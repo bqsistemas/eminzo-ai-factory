@@ -210,6 +210,8 @@ Dashboard and office (plain browser ESM, no build):
   theme/i18n data, polling board and drawer rendering.
 - `factory/artifact-cache.js`: the dashboard's cache of job files; only files that exist are kept,
   hits are dropped on every board change.
+- `factory/product-scope.js`: the dashboard's Product scope (pure helpers: rows per repository, scoped job list, board
+  markup) over `/product.json`, served by `lib/dashboard.js` from `lib/product-view.js` and the local index.
 - `factory/metrics-table.js`: rows and DOM-free table renderer for `board.metrics` (`job metrics`).
 - `factory/pipeline-canvas.js`, `factory/activity.js`, `factory/avatars.js`: stage
   inspector/job links, agent/card projections and constant-built octopus SVGs.
