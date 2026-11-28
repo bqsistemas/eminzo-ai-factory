@@ -63,8 +63,9 @@ function card(job, opts = {}) {
   const rows = roundsOf(job).map((r, i) =>
     `<div class="round"><span class="n">R${i + 1}</span>${roundChipsHtml(r)}</div>`).join('');
   const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
-  // An approved origin job waits at spec-review for a pull request of another repository: nobody has to approve anything (its note says what it waits for).
-  const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied');
+  // An APPROVED origin job waits at spec-review for a pull request of another repository: nobody has to approve anything (its note says what it waits for).
+  // An unapproved spec-review keeps its approve-spec hint, as `waitingFor` does.
+  const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied') && Boolean(job.spec_approval);
   return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
     <div class="card-top">
       <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>

@@ -1,6 +1,7 @@
 // Related repositories phase 5: a job that waits for an issue of another repository is not waiting for a person. Its waiting kind
 // is `repo` (never `approve-spec`, even parked at spec-review) and it is counted apart, like a job held by a broken base.
 import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 import { jobView, waitingFor } from '../factory/lib/state/jobs.js';
@@ -27,7 +28,7 @@ const { root } = fixture;
 const plain = stateFixture({ now: NOW });
 
 test('waitingFor: a parked or running job that waits for another repository has the kind repo, with what it waits for', () => {
-  const origin = waitingFor({ ...base, stage: 'spec-review', note: 'n', repo_wait: [wait()] });
+  const origin = waitingFor({ ...base, stage: 'spec-review', note: 'n', spec_approval: { by: 'ana', at: ago(2), sha256: 'a'.repeat(64) }, repo_wait: [wait()] });
   assert.deepEqual(origin, { kind: 'repo', reason: 'n', since: ago(2), repos: ['acme/api#74'] });
   const part = waitingFor({ ...base, stage: 'spec', repo_wait: [wait({ since: ago(9) }), wait({ repo: 'acme/docs', issue: 4 })] });
   assert.equal(part.kind, 'repo');
@@ -36,9 +37,20 @@ test('waitingFor: a parked or running job that waits for another repository has 
 });
 
 test('waitingFor: an approved origin job at spec-review is not approve-spec while it waits, and is again when nothing waits', () => {
-  assert.equal(waitingFor({ ...base, stage: 'spec-review', repo_wait: [wait()] }).kind, 'repo');
-  assert.equal(waitingFor({ ...base, stage: 'spec-review', repo_wait: [wait({ state: 'satisfied' })] }).kind, 'approve-spec');
+  const approval = { by: 'ana', at: ago(2), sha256: 'a'.repeat(64) };
+  assert.equal(waitingFor({ ...base, stage: 'spec-review', spec_approval: approval, repo_wait: [wait()] }).kind, 'repo');
+  assert.equal(waitingFor({ ...base, stage: 'spec-review', spec_approval: approval, repo_wait: [wait({ state: 'satisfied' })] }).kind, 'approve-spec');
   assert.equal(waitingFor({ ...base, stage: 'spec-review' }).kind, 'approve-spec');
+});
+
+test('waitingFor: an unapproved spec-review stays approve-spec even when the job already has waits (a delegated part, a recomputed wait)', () => {
+  const unapproved = waitingFor({ ...base, stage: 'spec-review', note: 'waiting for spec review', repo_wait: [wait()] });
+  assert.equal(unapproved.kind, 'approve-spec');
+  assert.equal(unapproved.reason, 'waiting for spec review');
+  assert.equal('repos' in unapproved, false);
+  // any other stage with a wait is not about an approval
+  assert.equal(waitingFor({ ...base, stage: 'spec', repo_wait: [wait()] }).kind, 'repo');
+  assert.equal(waitingFor({ ...base, stage: 'intake', repo_wait: [wait()] }).kind, 'repo');
 });
 
 test('waitingFor: a failed wait is a decision for a person (needs-human), a satisfied one waits for nobody', () => {
@@ -80,4 +92,12 @@ test('jobByRef says what a job waits for in plain words', () => {
   assert.match(found.summary, /waits for another repository \(acme\/api#74\), not for a person/);
   assert.equal(found.job.waiting.kind, 'repo');
   assert.deepEqual(jobView({ ...base, id: '1-x', stage: 'spec', repo_wait: [wait()] }, NOW).waiting.repos, ['acme/api#74']);
+});
+
+test('the dashboard card hides the approve-spec hint only for an approved spec-review that waits (the same rule as waitingFor)', () => {
+  const source = readFileSync(new URL('../factory/dashboard.js', import.meta.url), 'utf8');
+  const rule = source.match(/const repoWaiting = ([^\n]+)/)?.[1] ?? '';
+  assert.match(rule, /repo_wait/);
+  assert.match(rule, /spec_approval/, 'an unapproved spec-review still shows approve-spec and revise-spec');
+  assert.match(source, /job\.stage === 'spec-review' && !repoWaiting/);
 });

@@ -55,8 +55,9 @@ export function waitingFor(job) {
     return { kind: 'fix-base', reason: textOrNull(job.note), since: textOrNull(job.base_wait.since) ?? job.updated ?? null, fix_issue: intOrNull(job.base_wait.fix_issue) };
   }
   // Waiting for an issue of another repository (a delegated part, or the provider of this one): nobody has to act, so it is not
-  // `approve-spec` even when the job is parked at spec-review. A failed wait is a job in needs-human and is `decide` as usual.
-  if (job.stage !== 'needs-human' && STAGE_GROUPS[job.stage] !== 'terminal') {
+  // `approve-spec` once the spec is approved. An unapproved spec-review is still a person's decision, wait or not (a delegated part
+  // that must be approved, a wait recomputed by `delegate`). A failed wait is a job in needs-human and is `decide` as usual.
+  if (job.stage !== 'needs-human' && STAGE_GROUPS[job.stage] !== 'terminal' && (job.stage !== 'spec-review' || isObject(job.spec_approval))) {
     const waits = (Array.isArray(job.repo_wait) ? job.repo_wait : []).filter((w) => isObject(w) && typeof w.repo === 'string' && Number.isInteger(w.issue) && w.state !== 'satisfied' && w.state !== 'failed');
     if (waits.length) {
       const since = waits.map((w) => time(w.since)).filter((ms) => ms !== null);
