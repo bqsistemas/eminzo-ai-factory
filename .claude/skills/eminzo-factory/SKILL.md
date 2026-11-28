@@ -464,6 +464,8 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
     with exit status 4. That is not a failure: the job stays at **gate**, spawn nothing for it, never count it as a gate retry
     and never run `job <id> base` for it; go on to the other jobs and run the gate again on the next pass. The same holds
     for `job <id> to merging` refused with `waiting for the checks slot`: the job stays at **approve** and is merged on a later pass.
+    `job <id> base` can meet the same busy slot: it prints `slot: waiting for the checks slot ...` and changes nothing, which is
+    neither `own:` nor `wait:`: leave the job at **gate** and run it again on the next pass.
     `factory/bin/job checks-lock` says who has the slot.
   <!-- rule: round-context -->
   - **Round context.** The gate also writes `round-N/context.md`: the changed files, what changed

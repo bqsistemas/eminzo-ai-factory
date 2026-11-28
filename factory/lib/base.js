@@ -7,6 +7,7 @@
 // Three answers, and only one of them is a verdict about the base:
 //   PASS     checks.sh exited 0.
 //   FAIL     checks.sh exited with another code.
+//   WAITING  (not an answer) the machine-wide checks slot stayed busy: nothing ran, nothing is recorded or cached, exit 3
 //   UNKNOWN  the check could not run: a git or worktree step failed, the prepare step failed, checks.sh
 //            exited 126 or 127, a signal killed it, it did not start, another check held the lock too long.
 //            Nobody is ever blamed or held for an UNKNOWN, and it is never cached.
@@ -37,7 +38,7 @@ import { join } from 'node:path';
 import { checksInputs } from './check-stamp.js';
 import { runChecks } from './gate.js';
 import { BASE_FIX_LABEL } from './labels.js';
-import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
+import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { takeFileLock } from './lock.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
 import { prepareCommand, span } from './stacks.js';
@@ -55,7 +56,6 @@ const TRACE = /^\++\[factory\] (.*)$/;
 const COMMAND_MAX = 300;
 const CHECKS_TIMEOUT_MINUTES = 30;
 const FAIL_TTL_MS = 60 * 60 * 1000; // a FAIL may be a flaky or environment-only failure: it holds jobs for an hour, not for ever
-const EMPTY_LOCK_MS = 60 * 1000;
 const FETCH_TTL_MS = 60 * 1000;
 const LOCK_MARGIN_MS = 10 * 60 * 1000;
 // Secrets of the machine that neither the prepare step nor checks.sh of the base check may inherit. Registry tokens such as
@@ -155,7 +155,9 @@ export function recordResult(state, record) {
 // ---- the lock -------------------------------------------------------------------------------------
 
 /** The oldest a live holder's lock may be: its prepare timeout plus its checks timeout plus a margin. */
-const lockAge = (config) => envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS) + checksTimeoutMinutes(config) * 60 * 1000 + LOCK_MARGIN_MS;
+/** How long a check may wait for the machine-wide checks slot while it holds this repository's lock. */
+const slotWaitMs = (config) => checksSlotWaitMs(config, process.env, envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000));
+export const lockAge = (config) => envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS) + slotWaitMs(config) + checksTimeoutMinutes(config) * 60 * 1000 + LOCK_MARGIN_MS;
 const defaultLockAge = () => lockAge(null);
 
 /** Takes factory/jobs/.base/lock, waiting for a live holder. @returns {{ok: true, release: () => void}|{ok: false, reason: string}} */
@@ -424,14 +426,15 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
   // (which the caller holds): that order everywhere, and the gate takes only the slot.
   let checks;
   try {
-    checks = withChecksSlot(slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000) }), () => {
+    checks = withChecksSlot(slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), maxAgeMs: lockAge(config) }), () => {
       const began = Date.now(); // the wait for the slot is not part of the run
       const result = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
       return { result, began };
     });
   } catch (err) {
     if (!(err instanceof ChecksBusy)) throw err;
-    return stop(`the checks slot is held by ${holderSentence(err.holder)}`, { prepareRun });
+    // Not a verdict and not an UNKNOWN: nothing is written, recorded or cached, and the caller tries again later.
+    return { ...record({ status: 'WAITING', reason: clean(`the checks slot is held by ${holderSentence(err.holder)}`) }), report: null, holder: err.holder, fromCache: false };
   }
   const spanMs = Date.now() - checks.began;
   checks = checks.result;
@@ -678,6 +681,7 @@ export function answerLine(r, base) {
   const where = r.sha ? short(r.sha) : base;
   if (r.status === 'PASS') return `base: PASS ${where}`;
   if (r.status === 'FAIL') return `base: FAIL ${where}: ${r.command ?? `factory/checks.sh exited ${r.exit}`}`;
+  if (r.status === 'WAITING') return `base: WAITING ${where}: ${r.reason}`;
   return `base: UNKNOWN ${where}: ${r.reason}`;
 }
 

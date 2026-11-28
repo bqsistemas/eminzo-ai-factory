@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { ChecksBusy, checksLockPath, checksSlotHolder, checksSlotWaitMs, holderSentence, takeChecksSlot, withChecksSlot } from '../factory/lib/checks-lock.js';
+import { ChecksBusy, checksLockPath, slotOptions, checksSlotHolder, checksSlotWaitMs, holderSentence, takeChecksSlot, withChecksSlot } from '../factory/lib/checks-lock.js';
 
 const dir = () => mkdtempSync(join(tmpdir(), 'checks-lock-'));
 const fast = { waitMs: 150, pollMs: 20 };
@@ -162,4 +162,13 @@ test('how long a caller waits: the env var, then checks.slot_wait_minutes, then 
   assert.equal(checksSlotWaitMs({ checks: { slot_wait_minutes: 2 } }, { EMINZO_CHECKS_WAIT_MS: '1500' }), 1500);
   assert.equal(checksSlotWaitMs({ checks: { slot_wait_minutes: 'many' } }, {}), 5 * 60_000);
   assert.equal(checksSlotWaitMs(null, {}, 20 * 60_000), 20 * 60_000);
+});
+
+test('slotOptions: the poll never goes under 50 ms and the caller can bound the age of a live holder', () => {
+  const base = { root: '/r', config: {}, job: 'j', kind: 'base' };
+  assert.equal(slotOptions({ ...base, env: { EMINZO_CHECKS_POLL_MS: '0' } }).pollMs, 50);
+  assert.equal(slotOptions({ ...base, env: {} }).pollMs, 2000);
+  assert.equal(slotOptions({ ...base, env: {}, maxAgeMs: 123 }).maxAgeMs, 123);
+  assert.equal(slotOptions({ ...base, env: { EMINZO_CHECKS_LOCK_MAX_AGE_MS: '9' }, maxAgeMs: 123 }).maxAgeMs, 9);
+  assert.equal(slotOptions({ ...base, env: {} }).maxAgeMs, 4 * 60 * 60 * 1000, 'the gate keeps four hours');
 });
