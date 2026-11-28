@@ -80,6 +80,7 @@ import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, shor
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
+import { safeTitle } from './delegate.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
 import { reusedReport } from './report.js';
@@ -229,14 +230,9 @@ const safeDate = (s) => (Number.isNaN(Date.parse(s)) ? '' : new Date(Date.parse(
 // PR comments that count as a human review: people with a role in the repo.
 const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
-/**
- * The issue title, reduced to characters that are inert in a shell and in
- * markdown. job.json stores this; the builder passes it to `gh pr create`.
- */
-export function safeTitle(title) {
-  return String(title ?? '').replace(/[\r\n]+/g, ' ').replace(/[^\p{L}\p{N} .,:_+#()/-]/gu, '')
-    .replace(/\s+/g, ' ').trim().slice(0, 100) || 'Untitled';
-}
+// The issue title, reduced to characters that are inert in a shell and in markdown (job.json stores this; the builder
+// passes it to `gh pr create`). It lives in delegate.js, which also needs it.
+export { safeTitle };
 
 function repoOwner(c) {
   return String(c.config.repo ?? '').match(/^https:\/\/github\.com\/([\w.-]+)\/[\w.-]+$/)?.[1]?.toLowerCase() ?? null;

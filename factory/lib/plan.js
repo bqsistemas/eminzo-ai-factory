@@ -2,7 +2,7 @@
 // joins them and what each one waits for. Pure: no file, git or network access.
 //
 //   ## Repositories
-//   1. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job
+//   1. <name>: provides|consumes|independent; <what changes>; built by: own factory|own factory (reuse #<n>)|hosted job|this job
 //
 //   ## Contract
 //   <free text: what the provider adds and the consumer uses; additive only>
@@ -18,7 +18,8 @@ export const BUILT_BY = Object.freeze({ 'own factory': 'own-factory', 'hosted jo
 export const CONDITIONS = Object.freeze(['pr_merged']);
 
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/;
-const REPOSITORY = /^\s*\d+[.)]\s+`?([^\s:`]+)`?\s*:\s*(provides|consumes|independent)\s*;\s*(.+?)\s*;\s*built by:\s*(own factory|hosted job|this job)\s*\.?\s*$/;
+// `own factory (reuse #<n>)` reuses the open delegated issue #<n> of that repository instead of creating one.
+const REPOSITORY = /^\s*\d+[.)]\s+`?([^\s:`]+)`?\s*:\s*(provides|consumes|independent)\s*;\s*(.+?)\s*;\s*built by:\s*(?:(own factory)(?:\s*\(\s*reuse\s+#(\d+)\s*\))?|(hosted job)|(this job))\s*\.?\s*$/;
 const NUMBERED = /^\d+[.)]\s/;
 const WAIT = /^\s*[-*+]\s+`?([^\s:`]+)`?\s+waits for\s+`?([^\s:`]+)`?\s*:\s*(\S+?)\s*\.?\s*$/;
 const NONE = /^\s*[-*+]\s+none\.?\s*$/i;
@@ -40,7 +41,7 @@ export function parsePlan(specText) {
     if (!LIST_LINE.test(text)) continue;
     const m = REPOSITORY.exec(text);
     if (!m) { problems.push(`## Repositories: expected "<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job", got ${JSON.stringify(text.trim())}`); continue; }
-    repositories.push({ name: m[1], role: m[2], changes: m[3], builtBy: BUILT_BY[m[4]] });
+    repositories.push({ name: m[1], role: m[2], changes: m[3], builtBy: BUILT_BY[m[4] ?? m[6] ?? m[7]], ...(m[5] === undefined ? {} : { reuse: Number(m[5]) }) });
   }
   const waits = [];
   for (const { text } of sectionLines(specText, 'Wait', { exact: true }) ?? []) {
@@ -116,6 +117,7 @@ export function validatePlan(raw, { main, related }) {
     if (!isMain && repo.builtBy === 'this-job') problems.push(`${repo.name} is another repository and cannot be built by this job: use own factory or hosted job`);
     const factory = isMain ? undefined : known.get(repo.name)?.factory;
     if (repo.builtBy === 'own-factory' && factory === 'not-installed') problems.push(`${repo.name} is built by its own factory but its checkout has no factory: use hosted job, or install its factory`);
+    if (repo.reuse !== undefined && repo.reuse < 1) problems.push(`${repo.name}: (reuse #${repo.reuse}) is not an issue number`);
     if (repo.builtBy === 'hosted-job' && factory === 'installed') problems.push(`${repo.name} is built by a hosted job but it has its own factory: use own factory`);
   }
   if (main && plan.repositories.length && !listed.has(main)) problems.push(`the main repository ${main} is not listed in ## Repositories (it is part of every plan)`);

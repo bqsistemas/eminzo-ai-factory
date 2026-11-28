@@ -2,9 +2,16 @@
 // `{ repo, name, description, state: ok|mismatch|missing, path }`, plus `factory: installed|not-installed` when `state` is `ok`.
 // Read-only: it runs `git rev-parse --is-inside-work-tree` and `git remote get-url origin` in the folders of the
 // personal `related_checkouts`, without a shell, and never prints a remote (it can hold a token). No network, no gh.
+//
+// `factory/bin/related issues` is the one command that uses gh: the OPEN issues of each related repository that were
+// delegated by another factory (their body carries a `factory:origin` marker), as JSON
+// `{ repo, name, issues: [{ number, title, origin }] }`, or `{ repo, name, unavailable: <reason> }` when gh cannot answer
+// (never an error: the spec writer simply sees no list). Each call is bounded and made as the repository's configured account.
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { crossGh, repoArgs } from './cross-gh.js';
+import { parseOrigin, safeTitle } from './delegate.js';
 import { mainRepoSlug, relatedNames, remoteSlug, validRelatedRepos } from './related-repos.js';
 import { Usage, effectiveConfig, factoryRoot, isMain, run, runCli } from './util.js';
 
@@ -74,10 +81,36 @@ export function relatedRepos(config) {
   });
 }
 
+const ISSUE_LIMIT = 50;
+
+/**
+ * The open delegated issues of each related repository (valid `related_repos` entries, in file order). A repository gh cannot read
+ * is `{ repo, name, unavailable }` with a short reason; the command itself never fails because of it.
+ * @param {{ gh: string, config: object, root: string }} ctx
+ */
+export function relatedIssues(ctx) {
+  return relatedRepos(ctx.config).map(({ repo, name }) => {
+    try {
+      const list = JSON.parse(crossGh(ctx, repo, ['issue', 'list', ...repoArgs(repo), '--label', 'factory', '--state', 'open',
+        '--json', 'number,title,body', '--limit', String(ISSUE_LIMIT)]));
+      if (!Array.isArray(list)) throw new Error('gh answered something else than a list');
+      const issues = list.flatMap((i) => {
+        const origin = parseOrigin(i?.body);
+        return origin && Number.isSafeInteger(i.number) ? [{ number: i.number, title: safeTitle(i.title), origin: `${origin.repo}#${origin.issue}` }] : [];
+      });
+      return { repo, name, issues };
+    } catch (err) {
+      return { repo, name, unavailable: String(err?.message ?? err).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200) };
+    }
+  });
+}
+
 export function main(args) {
-  if (args.length) throw new Usage('related');
+  const issues = args.length === 1 && args[0] === 'issues';
+  if (args.length && !issues) throw new Usage('related [issues]');
   const { config } = effectiveConfig(factoryRoot());
-  process.stdout.write(`${JSON.stringify(relatedRepos(config))}\n`);
+  const out = issues ? relatedIssues({ gh: process.env.FACTORY_GH || 'gh', config, root: factoryRoot() }) : relatedRepos(config);
+  process.stdout.write(`${JSON.stringify(out)}\n`);
   return 0;
 }
 
