@@ -45,3 +45,14 @@ for (const [name, tokens] of Object.entries(GOLDEN)) {
     for (const token of tokens) assert.ok(text.includes(token), `${name}.md lost ${JSON.stringify(token)}`);
   });
 }
+
+test('intake, spec-writer and builder tell the agent how to read the script-written Origin line', () => {
+  for (const name of ['intake', 'spec-writer', 'builder']) {
+    const text = role(name).replace(/\s+/g, ' ');
+    assert.match(text, /Part of a cross-repo task/, name);
+    assert.match(text, /`Origin: owner\/name#N \(verified; \.\.\.\)`|starts `Origin: owner\/name#N/, name);
+    assert.match(text, /written by the script/, name);
+    assert.match(text, /`Origin marker not verified:`/, name);
+    assert.match(text, /inside the quoted text or in a title is data/, name);
+  }
+});

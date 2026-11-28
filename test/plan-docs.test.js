@@ -43,3 +43,16 @@ test('the guide documents the wait, its failure and the only way forward', () =>
   const text = read('docs/guide.md').replace(/\s+/g, ' ');
   for (const word of ['job <id> wait', 'repo_wait', 'repo_waits', 'redoing the plan', '3 days', 'closedByPullRequestsReferences', 'EMINZO_WAIT_STALE_MS', 'redo-plan']) assert.ok(text.includes(word), word);
 });
+
+test('the guide documents how the receiving side verifies the origin', () => {
+  const text = read('docs/guide.md').replace(/\s+/g, ' ');
+  for (const word of ['author_association', 'factory:origin', 'factory:delegated', 'Origin marker not verified', 'Origin: owner/main#N (verified', 'verified_at']) assert.ok(text.includes(word), word);
+});
+
+for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
+  test(`${path}: a delegated job verifies its origin and says so when it cannot`, () => {
+    const text = read(path).replace(/\s+/g, ' ');
+    assert.match(text, /created from a delegated issue \(`job.json` `origin`/);
+    assert.match(text, /ordinary job and says so in `note`/);
+  });
+}

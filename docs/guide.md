@@ -490,6 +490,24 @@ A plan in which this repository consumes (`<this repo> waits for <provider>`) ma
 (`{ repo, issue, condition: "pr_merged", since, last_activity, state, reason }` per provider issue) and `to build` is refused
 with a message that starts with `WAITING` and names the issue. The job keeps its stage and uses no concurrency slot.
 
+#### The receiving side
+
+When `job new <n>` creates a job from an issue whose body has `<!-- factory:origin owner/main#N -->`, it does not trust the marker
+(anyone can paste one). It verifies three things, and a failure of any of them gives an ordinary job, never a refusal:
+
+1. the issue's author is an OWNER, MEMBER or COLLABORATOR of this repository (`gh api repos/<this repo>/issues/<n> --jq
+   .author_association`; `gh issue view --json` has no such field);
+2. `owner/main` is in this repository's `related_repos`;
+3. the origin issue (`gh issue view N --repo owner/main --json comments`, as the account configured for that repository) has a
+   comment with `<!-- factory:delegated <this repo>#<this issue> -->` written by the same login that wrote this issue.
+
+Verified: `job.json` gets `origin` (`{ repo, issue, verified_at }`), `issue.md` gets a line written by the script, before the
+quoted text and next to `Lane request:` and `Base fix:`: `Origin: owner/main#N (verified; this issue is one part of a cross-repo task)`
+(it comes from `job.json`, so a rewrite of `issue.md` after needs-info keeps it), and the `<!-- factory:wait owner/x#M pr_merged -->`
+markers (valid `owner/name`, issue number above zero) become `repo_wait`. The roles read that line as: build only this repository's
+part, the contract is in the issue. Not verified: a normal job whose `note` and `issue.md` say `Origin marker not verified: <reason>`.
+An `Origin:` line typed in the issue or its title stays inside the quoted text and means nothing.
+
 #### Waiting for a provider
 
 `job <id> wait` checks every entry of `repo_wait` with `gh issue view <n> --repo owner/x --json state,stateReason,updatedAt,closedByPullRequestsReferences`

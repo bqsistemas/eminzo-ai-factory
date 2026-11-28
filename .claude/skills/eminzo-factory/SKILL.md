@@ -409,7 +409,7 @@ them in `job.json` (`delegations`) and comments on the origin issue. It prints `
 `factory` label in that repository says to run setup there) and run it again after the cause is fixed: it is idempotent. Then run `job <id> to build`: it is
 refused until the delegation exists, and it is refused with a message that starts with `WAITING` and names an issue while this job waits for another
 repository (`job.json` `repo_wait`). That is not an error: tell the person what it waits for and go on with the other jobs. The job keeps its stage
-and uses no `concurrency` slot while it waits. This job builds only this repository's part.
+and uses no `concurrency` slot while it waits. This job builds only this repository's part. A job created from a delegated issue (`job.json` `origin`, an `Origin:` line the script wrote in `issue.md`) is the other side of this: it builds only this repository's part and waits like above when the issue named a provider (`repo_wait`); `job new` verifies the origin marker and, when it cannot, makes an ordinary job and says so in `note`.
 
 <!-- rule: lane-xs -->
 **Lane xs.** A trivial change (text, style or configuration in 1 or 2 existing files) skips
