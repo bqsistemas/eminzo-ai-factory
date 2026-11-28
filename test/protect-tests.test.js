@@ -137,3 +137,78 @@ test('every fail-open path says why on stderr', () => {
   assert.equal(res.status, 0);
   assert.match(res.stderr, /protect-tests: not enforced: no readable factory\/config\.json/);
 });
+
+// Related repositories: their checkouts are read-only context for every job, factory or not.
+function relatedSetup(localConfig) {
+  const t = setup();
+  writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify({ base: 'origin/main', repo: 'acme/main', protected_tests: [], related_repos: [{ repo: 'acme/api', description: 'API' }, { repo: 'acme/web', description: 'Web' }] }));
+  const mk = (name, withFactory) => {
+    const dir = join(t.dir, name);
+    mkdirSync(join(dir, 'src'), { recursive: true });
+    if (withFactory) { mkdirSync(join(dir, 'factory'), { recursive: true }); writeFileSync(join(dir, 'factory/config.json'), '{}'); }
+    writeFileSync(join(dir, 'src/a.js'), '// a\n');
+    git(dir, 'init', '-q', '-b', 'main');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'init');
+    return dir;
+  };
+  const api = mk('api', false);
+  const web = mk('web', true);
+  const other = mk('other', false);
+  const local = localConfig ? localConfig({ api, web }) : { related_checkouts: { 'acme/api': { path: api }, 'acme/web': { path: web } } };
+  if (local !== undefined) writeFileSync(join(t.root, 'factory/config.local.json'), typeof local === 'string' ? local : JSON.stringify(local));
+  return { ...t, api, web, other };
+}
+const edit = (t, file_path) => t.call({ tool_name: 'Edit', tool_input: { file_path }, cwd: t.worktree });
+
+test('a related checkout is read-only whether or not it has a factory, for every file tool', () => {
+  const t = relatedSetup();
+  for (const [tool_name, key] of [['Edit', 'file_path'], ['Write', 'file_path'], ['MultiEdit', 'file_path'], ['NotebookEdit', 'notebook_path']]) {
+    for (const [dir, name, slug] of [[t.api, 'api', 'acme/api'], [t.web, 'web', 'acme/web']]) {
+      const res = t.call({ tool_name, tool_input: { [key]: join(dir, 'src/a.js') }, cwd: t.worktree });
+      assert.equal(res.status, 2, `${tool_name} ${name}`);
+      assert.match(res.stderr, new RegExp(`related repositories are read-only for factory jobs: ${name} is a checkout of ${slug}; read it, never write there`));
+    }
+  }
+  assert.equal(edit(t, join(t.api, 'new/dir/file.js')).status, 2, 'a new file in a new folder');
+  assert.equal(edit(t, join(t.api, 'src/../../api/src/a.js')).status, 2, '.. that lands back inside');
+});
+
+test('a symlink into a related checkout is denied', () => {
+  const t = relatedSetup();
+  symlinkSync(join(t.api, 'src'), join(t.worktree, 'linked'));
+  symlinkSync(join(t.api, 'src/a.js'), join(t.worktree, 'leaf.js'));
+  assert.equal(edit(t, join(t.worktree, 'leaf.js')).status, 2, 'leaf link');
+  assert.equal(edit(t, join(t.worktree, 'linked/new.js')).status, 2, 'folder link');
+});
+
+test('another worktree of a related repository, an unrelated repo and the job worktree are not denied by the related rule', () => {
+  const t = relatedSetup();
+  const hosted = join(t.api, '.worktrees', '009-hosted');
+  git(t.api, 'worktree', 'add', '-q', hosted, '-b', 'factory/009-hosted', 'HEAD');
+  assert.equal(edit(t, join(hosted, 'src/a.js')).status, 0, 'a different worktree of the related repo');
+  assert.equal(edit(t, join(t.other, 'src/a.js')).status, 0, 'an unrelated repo without factory');
+  assert.equal(edit(t, join(t.worktree, 'src/app.js')).status, 0, "the project's own job worktree");
+  assert.equal(edit(t, join(t.root, 'src/app.js')).status, 2, 'main checkout rule intact');
+});
+
+test('only entries of related_repos count; a checkout listed only in config.local.json is not locked', () => {
+  const t = relatedSetup(({ api, web }) => ({ related_checkouts: { 'acme/api': { path: api }, 'acme/web': { path: web }, 'acme/unlisted': { path: join(tmpdir(), 'nope') } } }));
+  const extra = join(t.dir, 'extra');
+  mkdirSync(extra, { recursive: true });
+  git(extra, 'init', '-q', '-b', 'main');
+  writeFileSync(join(t.root, 'factory/config.local.json'), JSON.stringify({ related_checkouts: { 'acme/api': { path: t.api }, 'acme/extra': { path: extra } } }));
+  assert.equal(edit(t, join(extra, 'x.js')).status, 0);
+  assert.equal(edit(t, join(t.api, 'src/a.js')).status, 2);
+});
+
+test('a missing or invalid config.local.json does not crash and keeps the existing behavior', () => {
+  for (const local of [undefined, '{ nope', '[]', JSON.stringify({ related_checkouts: 'x' }), JSON.stringify({ related_checkouts: { 'acme/api': { path: 5 } } })]) {
+    const t = relatedSetup(() => local);
+    const res = edit(t, join(t.api, 'src/a.js'));
+    assert.equal(res.status, 0, String(local));
+    assert.match(res.stderr, /no readable factory\/config\.json|^$/);
+    assert.equal(edit(t, join(t.root, 'src/app.js')).status, 2);
+    assert.equal(edit(t, join(t.worktree, 'src/app.js')).status, 0);
+  }
+});
