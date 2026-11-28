@@ -27,7 +27,8 @@ import { isTestFile } from './diff.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
 import { sectionLines } from './section.js';
-import { DEFAULT_AC_PATTERN, baseRef, jobDir, readText, run } from './util.js';
+import { baseOf, hostedChecks, isHosted } from './hosted.js';
+import { DEFAULT_AC_PATTERN, jobDir, readText, run } from './util.js';
 
 export { DEFAULT_AC_PATTERN };
 export const MAX_LINE = 2000;
@@ -170,18 +171,22 @@ export function planFindings(root, job) {
  * @returns {{problems: string[], warnings: string[]}} problems fail the check; warnings and notes are only printed
  */
 export function selfcheckFindings(root, job, config) {
-  const { base } = baseRef(config);
+  const { base } = baseOf(config, job);
   const worktree = job.worktree;
   if (!worktree) return { problems: ['the job has no worktree'], warnings: [] };
   const warnings = [];
-  const problems = [...coverageProblems(root, job, config, worktree, base, warnings)];
-  const guard = protectedChanges(worktree, base, config.protected_tests ?? []);
+  // A hosted job is a different repository: its ACs are found the way ITS stack writes tests, and this repository's protected
+  // tests and module map do not describe its files.
+  const hosted = isHosted(job);
+  const asked = hosted ? { ...config, selfcheck: { ...config.selfcheck, ac_pattern: hostedChecks(worktree).acPattern } } : config;
+  const problems = [...coverageProblems(root, job, asked, worktree, base, warnings)];
+  const guard = hosted ? { error: null, paths: [] } : protectedChanges(worktree, base, config.protected_tests ?? []);
   if (guard.error) problems.push(`protected tests not checked: ${guard.error}`);
   problems.push(...guard.paths.map((p) => `protected test changed (the gate fails the round): ${p}`));
   const plan = planFindings(root, job);
   problems.push(...plan.problems);
   warnings.push(...plan.warnings);
-  const map = projectMapStatus(worktree, base);
+  const map = hosted ? { status: 'not checked' } : projectMapStatus(worktree, base);
   if (map.status === 'stale') {
     warnings.push(`Module map in factory/project.md does not mention: ${map.paths.slice(0, 20).join(', ')}${map.paths.length > 20 ? `, and ${map.paths.length - 20} more` : ''} (the gate reports it too, without failing)`);
   }

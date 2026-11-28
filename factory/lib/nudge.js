@@ -38,9 +38,10 @@ import { appendFileSync, existsSync, linkSync, mkdtempSync, readFileSync, readdi
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { changedFiles, checksInputs, mergeBase, worktreeTree } from './check-stamp.js';
-import { runChecks } from './gate.js';
-import { JOB_ID, baseRef, factoryRoot, isMain, loadConfig, readText, runCli, tail, writeAtomic } from './util.js';
+import { changedFiles, mergeBase, worktreeTree } from './check-stamp.js';
+import { gateInputs, runChecks } from './gate.js';
+import { baseOf, isHosted, writeHostedChecks } from './hosted.js';
+import { JOB_ID, factoryRoot, isMain, loadConfig, readText, runCli, tail, writeAtomic } from './util.js';
 
 // Exit codes: 0 checks pass (or nothing to check), 1 another nudge of the job is running,
 // 2 checks failed, 64 bad usage or unknown job.
@@ -100,7 +101,9 @@ function main(args = []) {
   const dir = join(root, 'factory/jobs', id);
   const stampFile = join(dir, 'nudge.json');
   const logFile = join(dir, 'nudge.log');
-  const inputs = checksInputs(root);
+  // A hosted job's checks are the script generated from its worktree (also what the gate runs), so a pass of one is a pass of the other.
+  const hostedScript = isHosted(job) ? writeHostedChecks(dir, job.worktree) : null;
+  const inputs = gateInputs(root, job, hostedScript);
   const tree = worktreeTree(job.worktree);
   const last = readStamp(stampFile);
   // The hook (no job id) and --full need a full pass; only a by-hand nudge may settle for a focused one.
@@ -149,7 +152,7 @@ function main(args = []) {
       if (runs.first) bestEffort(() => appendFileSync(logFile, `cap reached: ${CAP_MSG.slice('cap reached: '.length)}\n`));
       return manual || runs.first ? EXIT_FAIL : 0;
     }
-    return runAndReport({ root, job, runs: runs.value, wantFull, stampFile, logFile, tree, inputs, childFile: lock.unlocked ? null : `${lockFile}.child` });
+    return runAndReport({ root, job, script: hostedScript?.path, runs: runs.value, wantFull, stampFile, logFile, tree, inputs, childFile: lock.unlocked ? null : `${lockFile}.child` });
   } finally {
     if (!lock.unlocked) releaseLock(lockFile);
   }
@@ -177,7 +180,7 @@ function focusedOptions(root, job) {
   const none = { options: {}, cleanup() {} };
   sweepStaleChangedFolders();
   try {
-    const found = changedFiles(job.worktree, baseRef(loadConfig(root)).base);
+    const found = changedFiles(job.worktree, baseOf(loadConfig(root), job).base);
     if (found.reason) {
       process.stderr.write(`factory nudge: ${found.reason}; running the full checks.\n`);
       return none;
@@ -199,10 +202,10 @@ function focusedOptions(root, job) {
 /** What FACTORY_BASE is for this job's checks: where its branch left the base, or null (a job that fixes the base, or no merge-base). */
 function scopeBase(root, job) {
   if (job.base_fix) return null;
-  return mergeBase(job.worktree, baseRef(loadConfig(root)).base);
+  return mergeBase(job.worktree, baseOf(loadConfig(root), job).base);
 }
 
-function runAndReport({ root, job, runs, wantFull, stampFile, logFile, tree, inputs, childFile }) {
+function runAndReport({ root, job, script, runs, wantFull, stampFile, logFile, tree, inputs, childFile }) {
   const focus = wantFull ? { options: {}, cleanup() {} } : focusedOptions(root, job);
   const mode = focus.options.mode ?? 'full';
   let result;
@@ -212,7 +215,7 @@ function runAndReport({ root, job, runs, wantFull, stampFile, logFile, tree, inp
   } catch { /* no config or no base: everything runs */ }
   try {
     // A focused nudge sets FACTORY_BASE only (it also sees uncommitted and untracked files, so there is no head to name); a full one sets nothing.
-    result = runChecks(root, job.worktree, { ...focus.options, scope: { base: scopeBaseSha ?? undefined }, ...(childFile ? { pidFile: childFile } : {}) });
+    result = runChecks(root, job.worktree, { script, ...focus.options, scope: { base: scopeBaseSha ?? undefined }, ...(childFile ? { pidFile: childFile } : {}) });
   } finally {
     focus.cleanup();
   }

@@ -7,13 +7,14 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
+import { baseOf, hostedChecks, isHosted, writeHostedChecks } from './hosted.js';
 import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { withImplied } from './intake.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
 import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
 import { roundContext } from './round-context.js';
 import { visualStatus } from './visual-analysis.js';
-import { Usage, baseRef, engineDir, factoryRoot, isMain, jobDir, engineVersion, loadConfig, readText, run, runCli, tail, writeAtomic } from './util.js';
+import { Usage, engineDir, factoryRoot, isMain, jobDir, engineVersion, loadConfig, readText, run, runCli, tail, writeAtomic } from './util.js';
 
 function visualLines(visual) {
   const label = visual.status === 'ERROR' ? 'ERROR (not blocking)' : visual.status;
@@ -68,12 +69,13 @@ const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
  * dropped, and without a scope every project is checked.
  * With `trace` the script runs under `sh -x` with the prefix `+[factory] `, so the base check can name
  * the command that failed (display text only; the trace is on stderr, merged into `output`).
+ * `script` is the checks script to run instead of the main checkout's factory/checks.sh (a hosted job's generated one).
  * `timeoutMs` (SIGKILL when it runs out), `dropEnv` (names to remove) and `dropFactoryEnv` (every FACTORY_* but FACTORY_ROOT) are for the
  * base check, which runs unattended on a machine that holds secrets.
  * @returns {{code: number, output: string, signal: string|null, failedToStart: boolean, timedOut: boolean}} `code` is 1 when
  *   the shell has no exit status (a signal, or it did not start); the base check tells those apart.
  */
-export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, scope, trace = false, timeoutMs, dropEnv = [], dropFactoryEnv = false } = {}) {
+export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, scope, trace = false, timeoutMs, dropEnv = [], dropFactoryEnv = false, script: checksScript } = {}) {
   const env = { ...process.env };
   for (const name of dropEnv) delete env[name];
   if (dropFactoryEnv) for (const name of Object.keys(env)) if (name.startsWith('FACTORY_') && name !== 'FACTORY_ROOT') delete env[name];
@@ -89,10 +91,10 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   if (focused) env.FACTORY_CHANGED_FILES = changedFiles;
   if (trace) env.PS4 = '+[factory] ';
   const sh = trace ? 'sh -x' : 'sh';
-  const script = pidFile ? `printf "%s\n" "$$" > "$1"; exec ${sh} "$0" 2>&1` : `exec ${sh} "$0" 2>&1`;
+  const shell = pidFile ? `printf "%s\n" "$$" > "$1"; exec ${sh} "$0" 2>&1` : `exec ${sh} "$0" 2>&1`;
   // Only a caller that passes a timeout gets one (the base check): the gate's own and the nudge's behavior do not change.
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs, killSignal: 'SIGKILL' } : {};
-  const res = run('sh', ['-c', script, join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { cwd, env, ...limit });
+  const res = run('sh', ['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { cwd, env, ...limit });
   const output = `${res.stdout ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   const timedOut = res.error?.code === 'ETIMEDOUT';
   return { code: res.status ?? 1, output, signal: res.signal ?? null, failedToStart: Boolean(res.error) && !timedOut, timedOut };
@@ -131,21 +133,24 @@ export const EXIT_WAITING = 4;
  */
 export function gate(root, job, outFile, options = {}) {
   const config = loadConfig(root);
-  const { base } = baseRef(config);
+  const { base } = baseOf(config, job);
+  const hosted = isHosted(job) ? writeHostedChecks(jobDir(root, job.id), job.worktree) : null; // regenerated at every run
   const dirty = uncommitted(job.worktree); // before the checks, which may write files
   const head = headSha(job.worktree);
-  const inputs = checksInputs(root);
+  const inputs = gateInputs(root, job, hosted);
   // A job that fixes the base is judged on everything: its goal is the whole base.
   const checksBase = job.base_fix ? null : mergeBase(job.worktree, base);
   const runIt = () => {
     const started = Date.now(); // the wait for the slot is not part of the run
-    const result = runChecks(root, job.worktree, { scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
+    const result = runChecks(root, job.worktree, { script: hosted?.path, scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
     return { checks: result, spanMs: Date.now() - started };
   };
   const { checks, spanMs } = options.slot ? runIt() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runIt);
-  const guard = protectedChanges(job.worktree, base, config.protected_tests ?? []);
-  const visual = checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
-  const visualSkippedForChecks = checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
+  // This repository's protected tests and visual check describe ITS files: a hosted job's repository has neither.
+  const guard = hosted ? { error: null, paths: [] } : protectedChanges(job.worktree, base, config.protected_tests ?? []);
+  const visual = !hosted && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
+  const visualSkippedForChecks = !hosted && checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
+  const unverified = hosted?.verification === 'none';
   const pass = checks.code === 0 && !guard.error && guard.paths.length === 0 && dirty.length === 0 && visual?.status !== 'FAIL';
   const log = tail(checks.output, LOG_LINES);
   const longest = Math.max(0, ...(log.match(/`+/g) ?? []).map((m) => m.length));
@@ -164,6 +169,7 @@ export function gate(root, job, outFile, options = {}) {
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
     `Checks inputs: ${inputs}`,
+    ...(unverified ? [`Verification: none (no automatic verification: the files of this repository show no way to run its tests, so the gate checked nothing; the reviewers and the pull request say so)`] : []),
     `Protected test violations: ${violations.length ? '' : 'none'}`,
     ...violations.map((v) => `- ${v}`),
     `Uncommitted changes: ${dirty.length ? 'commit them; the gate tests only committed work' : 'none'}`,
@@ -174,7 +180,7 @@ export function gate(root, job, outFile, options = {}) {
     '## Steps',
     '',
     ...table(['Step', 'Result'], [
-      ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}`],
+      ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
       ['Protected tests', violations.length ? `${violations.length} problem${violations.length === 1 ? '' : 's'}` : 'none changed'],
       ['Working tree', dirty.length ? 'uncommitted changes' : 'clean'],
       ...(visualCell ? [['Visual check', visualCell]] : []),
@@ -192,6 +198,15 @@ export function gate(root, job, outFile, options = {}) {
   ].join('\n'));
   writeRoundContext(root, config, job, outFile);
   return pass;
+}
+
+/**
+ * What a job's checks are stamped with: the main checkout's inputs, and for a hosted job also the script generated from its
+ * worktree (its checks.sh). `hosted` is that script when the caller already generated it.
+ */
+export function gateInputs(root, job, hosted = null) {
+  if (!isHosted(job)) return checksInputs(root);
+  return checksInputs(root, { extra: [['hosted/checks.sh', (hosted ?? hostedChecks(job.worktree)).script]] });
 }
 
 /** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */

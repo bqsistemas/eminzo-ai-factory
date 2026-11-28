@@ -74,9 +74,9 @@ import { dirname, join } from 'node:path';
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
 import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
-import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
+import { mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
-import { gate as runGate, uncommitted } from './gate.js';
+import { gate as runGate, gateInputs, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
@@ -85,7 +85,7 @@ import { overlapReport, overlaps } from './overlap.js';
 import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { isRepoSlug, knownRepoNames, mainRepoSlug, validRelatedRepos } from './related-repos.js';
 import { relatedRepos } from './related.js';
-import { createHostedWorktree, findHosted, freeId, hostedBaseId, hostedLine, hostedWorktree, isHosted, removeHostedWorktree, unhosted } from './hosted.js';
+import { baseOf, createHostedWorktree, findHosted, freeId, hostedBaseId, hostedLine, hostedWorktree, isHosted, nameSlug, removeHostedWorktree, unhosted } from './hosted.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -343,6 +343,10 @@ function openPr(c, job) {
 
 function ensureWorktree(c, job) {
   if (existsSync(job.worktree)) return;
+  if (isHosted(job)) {
+    createHostedWorktree({ checkout: job.hosted.checkout, worktree: job.worktree, id: job.id });
+    return;
+  }
   const branch = `factory/${job.id}`;
   const { base, remote } = baseRef(c.config);
   mustRun('git', ['fetch', remote], { cwd: c.root });
@@ -352,6 +356,10 @@ function ensureWorktree(c, job) {
 }
 
 function removeWorktree(c, job) {
+  if (isHosted(job)) {
+    removeHostedWorktree(job);
+    return;
+  }
   if (!existsSync(job.worktree)) return;
   const res = run('git', ['worktree', 'remove', '--force', job.worktree], { cwd: c.root });
   if (res.status !== 0) process.stderr.write(`warning: could not remove worktree ${job.worktree}\n`);
@@ -943,6 +951,11 @@ function refreshFromFiles(c, job) {
   if (!(job.round >= 1)) return;
   const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
   if (g) job.gate = g;
+  // A hosted gate that checked nothing says so; later phases and the pull request repeat it.
+  if (g && isHosted(job)) {
+    if (/^Verification: none\b/m.test(readText(file(c, job, `round-${job.round}/checks.md`)) ?? '')) job.gate_verification = 'none';
+    else delete job.gate_verification;
+  }
   for (const lens of Object.keys(job.reviews ?? {})) {
     const v = verdictOf(file(c, job, `round-${job.round}/review-${lens}.md`));
     if (v) job.reviews[lens] = v;
@@ -1072,7 +1085,7 @@ function postSyncDetail(c, job) {
  */
 function reuseRoundGate(c, job, head, base) {
   const g = job.gated;
-  if (!g || g.round !== job.round || g.head !== head || g.inputs !== checksInputs(c.root)) return false;
+  if (!g || g.round !== job.round || g.head !== head || g.inputs !== gateInputs(c.root, job)) return false;
   writeAtomic(file(c, job, 'merge-checks.md'), reusedReport({ round: g.round, base, head, inputs: g.inputs, engine: engineVersion() }));
   return true;
 }
@@ -1243,7 +1256,7 @@ function clearDecision(c, job) {
  * gate and again before the merge. A failure sends the job to `promote`.
  */
 function assertXsLimits(c, job) {
-  const { base } = baseRef(c.config);
+  const { base } = baseOf(c.config, job);
   const entries = diffEntries(c.root, base, `factory/${job.id}`);
   const hint = `; run: ${engineCommand('job')} ${job.id} promote`;
   if (!entries) throw new Refused(`lane xs: the branch diff could not be read${hint}`);
@@ -1899,6 +1912,7 @@ function failedGate(c, job) {
  * its tested head) has not been answered by `job <id> base`. A gate report written by hand names no head and passes.
  */
 function assertBaseAnswered(c, job) {
+  if (isHosted(job)) return; // the base of this repository never decides the gate of another one
   if (job.base_wait) {
     const n = job.base_wait.fix_issue;
     throw new Refused(`${baseRef(c.config).branch} is broken${Number.isInteger(n) ? `: waiting for #${n}` : ''}; `
@@ -1913,10 +1927,12 @@ function assertBaseAnswered(c, job) {
 }
 
 /** The job's own worktree, and nothing else: the one this job's id names under the main checkout, on its own branch. */
-function ownWorktree(c, job) {
-  const expected = join(c.root, '.worktrees', job.id);
+export function ownWorktree(c, job) {
+  // A hosted job's worktree is `.worktrees/hosted/<name>/<id>` (hosted.js), never `.worktrees/<id>`.
+  const under = isHosted(job) ? ['.worktrees', 'hosted', nameSlug(job.hosted.name)] : ['.worktrees'];
+  const expected = join(c.root, ...under, job.id);
   const real = (path) => { try { return realpathSync(path); } catch { return null; } };
-  if (job.worktree !== expected || !existsSync(expected) || real(expected) !== real(join(real(c.root), '.worktrees', job.id))) {
+  if (job.worktree !== expected || !existsSync(expected) || real(expected) !== real(join(real(c.root), ...under, job.id))) {
     throw new Refused(`${job.id}: job.json names a worktree that is not ${expected}; nothing was merged`);
   }
   const head = run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: expected });
@@ -1991,6 +2007,8 @@ function baseCommand(c, id, fresh = false) {
     saveJob(c, job);
     return `own: ${reason}`;
   };
+  // The checks of a hosted job are its own repository's: the base of this repository says nothing about them, and its checks never run.
+  if (isHosted(job)) return own(`this job builds ${job.hosted.repo}, which has no factory: the base of this repository does not decide its gate`);
 
   const again = job.base_check;
   if (!held && !fresh && again?.verdict === 'own' && again.round === job.round && again.head === facts.head) return `own: ${again.reason}`;
@@ -2206,7 +2224,7 @@ export const TRANSITIONS = {
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
     assertNotWaiting(job);
-    if (specReviewFor(c.config, job.intake?.risk)) {
+    if (!isHosted(job) && specReviewFor(c.config, job.intake?.risk)) { // a hosted job's plan was approved with its origin's
       throw new Refused(`spec_review asks for a spec review of ${job.intake?.risk ?? 'this'}-risk jobs before the build; `
         + `run: ${engineCommand('job')} ${job.id} to spec-review`);
     }
@@ -2215,6 +2233,7 @@ export const TRANSITIONS = {
   'spec>spec-review'(c, job) {
     const { text, sha256 } = specNow(c, job);
     if (job.lane === 'xs') throw new Refused('lane xs has no spec stage, so it has no spec review');
+    if (isHosted(job)) throw new Refused('a hosted job has no spec review: the person approved the plan it comes from; run: ' + `${engineCommand('job')} ${job.id} to build`);
     const found = specPlan(c, text, job);
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
@@ -2272,9 +2291,13 @@ export const TRANSITIONS = {
     if (!firstLine(file(c, job, 'build.md'))?.startsWith('STATUS: READY')) throw new Refused('build.md does not start with STATUS: READY');
     assertDeviationsSettled(c, job);
     if (job.lane === 'xs') assertXsLimits(c, job);
-    const pr = openPr(c, job);
-    if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
-    job.pr = pr;
+    // A hosted job's branch lives in the related repository, where the builder only pushes: the draft pull request is the engine's
+    // to open (phase 6, part B), so there is none to find here yet.
+    if (!isHosted(job)) {
+      const pr = openPr(c, job);
+      if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
+      job.pr = pr;
+    }
     job.gate = 'pending';
     delete job.gate_fail;
   },

@@ -5,7 +5,8 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { sectionLines } from './section.js';
-import { baseRef, firstLine, jobDir, readText, run } from './util.js';
+import { baseOf } from './hosted.js';
+import { firstLine, jobDir, readText, run } from './util.js';
 
 const CAP = 150;
 const AC_LINE = /^\s*(?:[-*]|\d+\.)\s*(?:\*\*|`)?AC-\d+/;
@@ -63,7 +64,7 @@ function openBlockers(root, job) {
 
 /** The markdown of round-N/context.md for `job` (job.json shape: id, round, worktree, lane, round_heads). */
 export function roundContext(root, config, job) {
-  const { base } = baseRef(config);
+  const { base } = baseOf(config, job);
   const cwd = job.worktree;
   const mb = run('git', ['merge-base', base, 'HEAD'], { cwd });
   const mergeBase = mb.status === 0 ? mb.stdout.trim() : null;
