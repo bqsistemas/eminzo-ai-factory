@@ -115,6 +115,17 @@ export function removeHostedWorktree(job, warn = (text) => process.stderr.write(
   }
 }
 
+/**
+ * Whether `branch` exists on origin of the hosted worktree: `{ pushed: true }`, `{ pushed: false }` (origin answered, no such branch)
+ * or `{ error }` (origin could not be asked).
+ */
+export function branchOnOrigin(worktree, branch) {
+  const res = git(worktree, ['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${branch}`]);
+  if (res.status === 0) return { pushed: true };
+  if (res.status === 2) return { pushed: false };
+  return { error: why(res) };
+}
+
 const readOr = (file, fallback) => { try { return readFileSync(file, 'utf8'); } catch { return fallback; } };
 
 /**

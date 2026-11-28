@@ -551,6 +551,15 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   `Hosted: <name> (owner/related)`: `factory/project.md` describes this repository only, so the builder reads the README and
   manifest of the related one. `FACTORY_ROOT` stays this checkout, where the builder runs `factory/bin/*`. The protect-tests
   hook lets the builder write in the hosted worktree and still denies the related checkout itself.
+- **Pull request.** The builder only pushes `factory/<id>` (git credentials; it never runs `gh pr create` for a hosted job). At
+  `build > gate` the engine looks for an open PR of that branch in the related repository
+  (`gh pr list --repo owner/related --head factory/<id> --state open`, same-repository only) and, if there is none, opens a draft
+  one there against the repository's default branch, as the account configured for it in `related_checkouts`. The body says
+  `Part of owner/main#N` (never `Closes`: the issue is in another repository) and carries the factory record; when the
+  repository has no detected test stack it also says `No automatic verification: this repository has no detected test stack.`
+  `job.pr` is that number. A branch that is not on origin refuses `build > gate`, writing nothing. From then on every pull
+  request call of the job (state, review comments, the record, `needs-human`, the merge) goes to the related repository with
+  `--repo` and that account; the issue comments and labels still go to the origin issue of this repository.
 
 #### The receiving side
 

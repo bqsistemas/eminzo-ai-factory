@@ -7,7 +7,9 @@
 //             unreachable: false | true, hang: false, fail: { '<args prefix>': 'message' } }
 //   issue = { number, title, body, author: { login }, authorAssociation, state: 'OPEN'|'CLOSED', stateReason, labels: [{ name }],
 //             comments: [{ author: { login }, body, viewerDidAuthor, createdAt }], updatedAt, closedBy: [{ number }] }
-//   pr    = { number, state: 'OPEN'|'MERGED'|'CLOSED', mergedAt, updatedAt, baseRefName (default: the repository's `defaultBranch`, main) }
+//   pr    = { number, state: 'OPEN'|'MERGED'|'CLOSED', mergedAt, updatedAt, baseRefName (default: the repository's `defaultBranch`, main),
+//             isDraft, title, body, headRefName, isCrossRepository, headRepositoryOwner: { login }, reviews: [], comments: [] }
+//             (`pr(number, extra)` builds one; `pr list --head/--state`, `pr create`, `pr ready`, `pr comment`, `pr edit` and `pr merge` act on it)
 //   issue.closedBy entries get `url` https://github.com/<repo>/pull/<n> unless they set their own (a foreign reference sets another repo)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,6 +17,11 @@ import { join } from 'node:path';
 export const issue = (number, extra = {}) => ({
   number, title: `Issue ${number}`, body: '', author: { login: 'alice' }, authorAssociation: 'OWNER', state: 'OPEN', stateReason: null,
   labels: [{ name: 'factory' }], comments: [], updatedAt: new Date().toISOString(), closedBy: [], ...extra,
+});
+
+export const pr = (number, extra = {}) => ({
+  number, state: 'OPEN', isDraft: true, title: `PR ${number}`, body: '', mergedAt: null, updatedAt: new Date().toISOString(), headRefName: `factory/pr-${number}`,
+  isCrossRepository: false, headRepositoryOwner: { login: 'acme' }, reviews: [], comments: [], ...extra,
 });
 
 /**
@@ -108,6 +115,26 @@ if (a === 'issue' && b === 'list') {
   const found = (repo.prs ?? []).find((p) => String(p.number) === String(c));
   if (!found) fail('no pull request found');
   out({ baseRefName: repo.defaultBranch ?? 'main', ...found });
+} else if (a === 'pr' && b === 'list') {
+  const states = flag('--state') ?? 'open';
+  const head = flag('--head');
+  out((repo.prs ?? []).filter((p) => (states === 'all' || p.state.toLowerCase() === states) && (!head || p.headRefName === head)));
+} else if (a === 'pr' && b === 'create') {
+  repo.prs = repo.prs ?? [];
+  const number = Math.max(0, ...repo.prs.map((p) => p.number)) + 1;
+  repo.prs.push({ number, state: 'OPEN', isDraft: args.includes('--draft'), title: flag('--title'), body: entry.body, mergedAt: null, updatedAt: new Date().toISOString(),
+    baseRefName: flag('--base'), headRefName: flag('--head'), isCrossRepository: false, headRepositoryOwner: { login: (key ?? repoName).split('/')[0] }, reviews: [], comments: [] });
+  save();
+  out('https://github.com/' + (key ?? repoName) + '/pull/' + number + '\\n');
+} else if (a === 'pr' && ['ready', 'comment', 'edit', 'merge'].includes(b)) {
+  const found = (repo.prs ?? []).find((p) => String(p.number) === String(c));
+  if (!found) fail('no pull request found');
+  if (b === 'ready') found.isDraft = false;
+  else if (b === 'comment') found.comments.push({ author: { login: viewer() }, authorAssociation: 'OWNER', body: entry.body, createdAt: new Date().toISOString() });
+  else if (b === 'edit') found.body = entry.body;
+  else { found.state = 'MERGED'; found.mergedAt = new Date().toISOString(); }
+  found.updatedAt = new Date().toISOString();
+  save();
 } else if (a === 'repo' && b === 'view') {
   out({ defaultBranchRef: { name: repo.defaultBranch ?? 'main' } });
 } else fail('unexpected gh call: ' + args.join(' '));

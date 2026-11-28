@@ -85,7 +85,7 @@ import { overlapReport, overlaps } from './overlap.js';
 import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { isRepoSlug, knownRepoNames, mainRepoSlug, validRelatedRepos } from './related-repos.js';
 import { relatedRepos } from './related.js';
-import { baseOf, createHostedWorktree, findHosted, freeId, hostedBaseId, hostedLine, hostedWorktree, isHosted, nameSlug, removeHostedWorktree, unhosted } from './hosted.js';
+import { baseOf, branchOnOrigin, createHostedWorktree, findHosted, freeId, hostedBaseId, hostedChecks, hostedLine, hostedWorktree, isHosted, nameSlug, removeHostedWorktree, unhosted } from './hosted.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -235,6 +235,31 @@ function ghWithBody(c, args, body) {
   }
 }
 
+// The pull request of a hosted job lives in the RELATED repository: every gh call about it goes there (`--repo`, the account and
+// the timeout of cross-gh.js). The issue of the job is the origin issue of the main repository, so issue comments and labels use gh().
+const prRepo = (job) => (isHosted(job) ? job.hosted.repo : null);
+
+/** gh for a pull request of `job`: the main checkout's repository for an ordinary job, the related repository for a hosted one. */
+function prGh(c, job, args) {
+  const repo = prRepo(job);
+  return repo ? crossGh(c, repo, [...args, ...repoArgs(repo)]) : gh(c, args);
+}
+
+function prGhWithBody(c, job, args, body) {
+  const repo = prRepo(job);
+  return repo ? crossGhWithBody(c, repo, [...args, ...repoArgs(repo)], body) : ghWithBody(c, args, body);
+}
+
+/** Like prGh but shaped as run(): `{ status, stdout, stderr }`, never throws (the callers say what failed in their own words). */
+function prRun(c, job, args) {
+  if (!prRepo(job)) return run(c.gh, args, { cwd: c.root });
+  try {
+    return { status: 0, stdout: prGh(c, job, args), stderr: '' };
+  } catch (err) {
+    return { status: 1, stdout: '', stderr: err.message };
+  }
+}
+
 const marker = (kind, id) => `<!-- factory:${kind} ${id} -->`;
 const isFactoryText = (body) => String(body ?? '').includes('<!-- factory:');
 const login = (who) => String(who?.login ?? 'unknown').replace(/[^\w.[\]-]/g, '');
@@ -327,9 +352,9 @@ function removeLabel(c, job, label) {
  */
 function openPr(c, job) {
   const branch = `factory/${job.id}`;
-  const list = JSON.parse(gh(c, ['pr', 'list', '--head', branch, '--state', 'open',
+  const list = JSON.parse(prGh(c, job, ['pr', 'list', '--head', branch, '--state', 'open',
     '--json', 'number,isCrossRepository,headRepositoryOwner,headRefName', '--limit', '50']));
-  const owner = repoOwner(c);
+  const owner = isHosted(job) ? job.hosted.repo.split('/')[0].toLowerCase() : repoOwner(c);
   const ours = list.filter((p) => Number.isInteger(p.number) && p.isCrossRepository === false
     && p.headRefName === branch && (!owner || login(p.headRepositoryOwner).toLowerCase() === owner));
   if (list.length > ours.length) {
@@ -337,6 +362,39 @@ function openPr(c, job) {
   }
   if (ours.length > 1) throw new Refused(`more than one open PR for ${branch}: ${ours.map((p) => `#${p.number}`).join(', ')}`);
   return ours[0]?.number ?? null;
+}
+
+/**
+ * The pull request of a hosted job at build > gate: the builder only pushed `factory/<id>` (git credentials), so the engine finds the
+ * open PR of that branch in the related repository or opens it there as a draft against the repository's default branch, "Part of"
+ * the origin issue (never `Closes`: the issue is in another repository), as the account configured for that repository.
+ * Refuses, writing nothing, while the branch is not on origin.
+ */
+function hostedPr(c, job) {
+  const { repo, base_branch: base } = job.hosted;
+  const branch = `factory/${job.id}`;
+  const remote = branchOnOrigin(job.worktree, branch);
+  if (remote.error) throw new Refused(`could not reach origin of ${repo} to check ${branch} (${cleanText(remote.error)}); nothing was opened`);
+  if (!remote.pushed) throw new Refused(`${branch} is not on origin of ${repo}: a hosted job's builder pushes it (git push -u origin ${branch}) and the engine opens the pull request; push it and run this again`);
+  const open = openPr(c, job);
+  if (open) return open;
+  const main = mainRepoSlug(c.config);
+  const lines = [`Part of ${main}#${job.issue}`];
+  if (hostedChecks(job.worktree).verification === 'none' || job.gate_verification === 'none') {
+    lines.push('', 'No automatic verification: this repository has no detected test stack.');
+  }
+  const text = lines.join('\n');
+  let body = text;
+  try { body = applyRecord(text, githubBody(c.lang, 'pr-record', recordFacts(c, job)), job.id) ?? text; } catch { /* the record is added later, at review */ }
+  let out;
+  try {
+    out = crossGhWithBody(c, repo, ['pr', 'create', ...repoArgs(repo), '--draft', '--base', base, '--head', branch, '--title', safeTitle(job.title)], body);
+  } catch (err) {
+    throw new Error(`could not open the pull request of ${branch} in ${repo} (${err.message}); the branch is pushed, run this again`);
+  }
+  const number = Number(/\/pull\/(\d+)\s*$/m.exec(out)?.[1]);
+  if (!Number.isInteger(number) || number < 1) throw new Error(`gh did not print the new pull request's URL for ${repo} (${cleanText(out)})`);
+  return number;
 }
 
 // --- git --------------------------------------------------------------------
@@ -966,8 +1024,8 @@ function refreshFromFiles(c, job) {
 function escalate(c, job, note) {
   job.parked_from = job.stage;
   if (prState(c, job) === 'OPEN') {
-    gh(c, ['pr', 'ready', String(job.pr)]);
-    ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'needs-human-pr', { id: job.id, note }));
+    prGh(c, job, ['pr', 'ready', String(job.pr)]);
+    prGhWithBody(c, job, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'needs-human-pr', { id: job.id, note }));
   }
   addLabel(c, job, LABEL.needsHuman);
   ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'needs-human-issue', { id: job.id, note }));
@@ -1030,14 +1088,14 @@ function mergeHoldingSlot(c, job, slot) {
   const head = run('git', ['rev-parse', 'HEAD'], wt);
   if (head.status !== 0) return stop('git rev-parse HEAD', why(head));
   updatePrRecord(c, job);
-  res = run(c.gh, ['pr', 'ready', String(job.pr)], { cwd: c.root });
+  res = prRun(c, job, ['pr', 'ready', String(job.pr)]);
   if (res.status !== 0) return stop('gh pr ready', why(res));
   // Only a missing key or boolean true merges; any other value means the factory does not.
   const autoMerge = c.config.auto_merge === undefined || c.config.auto_merge === true;
   if (!autoMerge) {
     const body = githubBody(c.lang, 'awaiting-merge', { id: job.id, pr: job.pr });
     try {
-      ghWithBody(c, ['pr', 'comment', String(job.pr)], body);
+      prGhWithBody(c, job, ['pr', 'comment', String(job.pr)], body);
     } catch (err) {
       return stop('gh pr comment', err.message);
     }
@@ -1045,7 +1103,7 @@ function mergeHoldingSlot(c, job, slot) {
     job.note = `waiting for a reviewer to merge PR #${job.pr}`;
     return job;
   }
-  res = run(c.gh, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head.stdout.trim()], { cwd: c.root });
+  res = prRun(c, job, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head.stdout.trim()]);
   if (res.status !== 0) return stop('gh pr merge', why(res));
   finish(c, job, 'merged', `merged PR #${job.pr}`);
   return job;
@@ -1093,7 +1151,7 @@ function reuseRoundGate(c, job, head, base) {
 /** The PR's state on GitHub, or null when there is no PR or the lookup fails. Never throws. */
 function prState(c, job) {
   if (!job.pr) return null;
-  const res = run(c.gh, ['pr', 'view', String(job.pr), '--json', 'state'], { cwd: c.root });
+  const res = prRun(c, job, ['pr', 'view', String(job.pr), '--json', 'state']);
   if (res.status !== 0) return null;
   try {
     const state = JSON.parse(res.stdout)?.state;
@@ -1105,7 +1163,7 @@ function prState(c, job) {
 
 /** Refuses unless job.pr is MERGED on GitHub; then finishes the job as merged. */
 function finishIfPrMerged(c, job, note, waitingHint = '') {
-  const { state } = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'state']));
+  const { state } = JSON.parse(prGh(c, job, ['pr', 'view', String(job.pr), '--json', 'state']));
   if (state !== 'MERGED') throw new Refused(`PR #${job.pr} is ${state}, not MERGED${waitingHint}`);
   finish(c, job, 'merged', note);
 }
@@ -1113,7 +1171,7 @@ function finishIfPrMerged(c, job, note, waitingHint = '') {
 /** Refuses unless job.pr is CLOSED (not merged) on GitHub; then comments and finishes the job as rejected. */
 function finishIfPrClosed(c, job) {
   if (!job.pr) throw new Refused('the job has no PR');
-  const { state } = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'state']));
+  const { state } = JSON.parse(prGh(c, job, ['pr', 'view', String(job.pr), '--json', 'state']));
   if (state === 'MERGED') throw new Refused(`PR #${job.pr} is MERGED; run: ${engineCommand('job')} ${job.id} to merged`);
   if (state !== 'CLOSED') throw new Refused(`PR #${job.pr} is ${state}, not CLOSED`);
   ghWithBody(c, ['issue', 'comment', String(job.issue)],
@@ -1129,7 +1187,7 @@ function mergedOutside(c, job, needPr = false, hint = '') {
 
 /** True when a trusted reviewer's latest APPROVED/CHANGES_REQUESTED/DISMISSED review is CHANGES_REQUESTED. */
 function changesRequested(c, job) {
-  const { reviews } = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'reviews']));
+  const { reviews } = JSON.parse(prGh(c, job, ['pr', 'view', String(job.pr), '--json', 'reviews']));
   const latest = new Map();
   (reviews ?? []).map((r, i) => ({ r, i, at: Date.parse(r.submittedAt) }))
     .filter(({ r }) => TRUSTED.has(r.authorAssociation) && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(r.state))
@@ -1139,7 +1197,7 @@ function changesRequested(c, job) {
 }
 
 function reworkNote(c, job) {
-  const data = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'reviews,comments']));
+  const data = JSON.parse(prGh(c, job, ['pr', 'view', String(job.pr), '--json', 'reviews,comments']));
   const all = [
     ...(data.reviews ?? []).map((r) => ({ who: login(r.author), role: r.authorAssociation, kind: r.state, body: r.body, at: r.submittedAt })),
     ...(data.comments ?? []).map((cm) => ({ who: login(cm.author), role: cm.authorAssociation, kind: 'COMMENTED', body: cm.body, at: cm.createdAt })),
@@ -2291,9 +2349,9 @@ export const TRANSITIONS = {
     if (!firstLine(file(c, job, 'build.md'))?.startsWith('STATUS: READY')) throw new Refused('build.md does not start with STATUS: READY');
     assertDeviationsSettled(c, job);
     if (job.lane === 'xs') assertXsLimits(c, job);
-    // A hosted job's branch lives in the related repository, where the builder only pushes: the draft pull request is the engine's
-    // to open (phase 6, part B), so there is none to find here yet.
-    if (!isHosted(job)) {
+    if (isHosted(job)) {
+      job.pr = hostedPr(c, job); // the builder only pushes; the engine opens the pull request in the related repository
+    } else {
       const pr = openPr(c, job);
       if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
       job.pr = pr;
@@ -2567,7 +2625,7 @@ function updatePrRecord(c, job) {
   if (!job.pr) return;
   const warn = (why) => process.stderr.write(`warning: Factory record on PR #${job.pr} not updated: ${why}\n`);
   const read = () => {
-    const view = run(c.gh, ['pr', 'view', String(job.pr), '--json', 'body,state'], { cwd: c.root });
+    const view = prRun(c, job, ['pr', 'view', String(job.pr), '--json', 'body,state']);
     if (view.status !== 0) return { error: `gh pr view failed: ${(view.stderr || view.error?.message || `exit ${view.status}`).trim().split('\n').slice(-1)[0]}` };
     const parsed = JSON.parse(view.stdout);
     return { body: parsed.body, state: parsed.state };
@@ -2585,7 +2643,7 @@ function updatePrRecord(c, job) {
     // it does not close it. The next transition retries.
     const again = read();
     if (again.error || again.body !== first.body) return warn(again.error ?? 'the body changed while the record was prepared; the next transition retries');
-    ghWithBody(c, ['pr', 'edit', String(job.pr)], next);
+    prGhWithBody(c, job, ['pr', 'edit', String(job.pr)], next);
   } catch (err) {
     warn(err.message);
   }
@@ -2597,8 +2655,8 @@ function toNeedsHuman(c, job, note) {
     if (decision !== null && /^ESCALATE\b/.test(decision)) {
       const reason = (note ?? decision.split(/\r?\n/)[1] ?? '').trim() || 'the approver escalated';
       if (prState(c, job) === 'OPEN') {
-        gh(c, ['pr', 'ready', String(job.pr)]);
-        ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'decision', { id: job.id, decision }));
+        prGh(c, job, ['pr', 'ready', String(job.pr)]);
+        prGhWithBody(c, job, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'decision', { id: job.id, decision }));
       }
       addLabel(c, job, LABEL.needsHuman);
       job.parked_from = job.stage;
