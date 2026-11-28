@@ -66,8 +66,14 @@ export const minorRange = (version) => {
 /** The oldest Node.js the engine runs on: `node:sqlite` (the local job index) needs 22.13. */
 export const MIN_NODE = '22.13.0';
 
-/** True when `version` (default: this Node) is MIN_NODE or newer, comparing major, minor and patch. */
+/** [major, minor, patch] from a Node version: a leading `v`, a `-prerelease` or `+build` tail and a missing patch are tolerated. */
+function parseNodeVersion(text) {
+  const m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:[-+].*)?$/.exec(typeof text === 'string' ? text.trim() : '');
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3] ?? 0)] : null;
+}
+
+/** True when `version` (default: this Node) is MIN_NODE or newer, comparing major, minor and patch (a prerelease tag is ignored). */
 export function nodeSupported(version = process.versions.node) {
-  const v = parseVersion(version);
+  const v = parseNodeVersion(version);
   return v !== null && compare(v, parseVersion(MIN_NODE)) >= 0;
 }
