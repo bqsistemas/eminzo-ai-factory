@@ -31,6 +31,9 @@
 //                                      job's branch (its own worktree), pushed (never forced, never the base) and the gate re-runs:
 //                                      "resumed: GATE: PASS" (then `to review`), "resumed: GATE: FAIL" (the job's own failure now) or
 //                                      "needs-human: <note>" (the merge conflicts or the push fails; nothing is resolved by itself)
+//   job index rebuild | status         rebuilds this repository's rows of the local job index (~/.eminzo/index.sqlite, or
+//                                      EMINZO_INDEX_PATH) from the job folders and prints how many jobs it indexed; status
+//                                      prints the path, schema version, change counter and job count. The index is derived data
 //   job graph                          the pipeline as JSON (the content of factory/pipeline.json); read-only, touches no job
 //   job summary [--orchestrator]       one line per job, then a total (and the orchestrator sessions)
 //   job lessons [--last N]             the `## Lessons` of the last N decision.md (default 20), deduplicated, become project.md
@@ -77,6 +80,7 @@ import { reusedReport } from './report.js';
 import { runMode } from './run-mode.js';
 import { acNumbers, selfcheckFindings } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
+import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
 import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, route, stageModels } from './route.js';
 import {
@@ -132,6 +136,31 @@ function writeBoard(c) {
   writeAtomic(join(c.root, 'factory/board.json'), `${JSON.stringify(board, null, 2)}\n`);
 }
 
+/** The job's row in the local index. Derived data: a failure never stops or changes the job (and indexJob never throws). */
+function writeIndex(c, job) {
+  let sourceMtime = null;
+  try { sourceMtime = statSync(join(jobDir(c.root, job.id), 'job.json')).mtimeMs; } catch { /* the row just has no mtime */ }
+  indexJob({ root: c.root, config: c.config }, job, { sourceMtime });
+}
+
+/** `job index rebuild | status`: the index of this repository, from the job folders. */
+function indexCommand(c, what) {
+  if (what === 'status') {
+    const status = indexStatus();
+    return status
+      ? `path ${status.path}\nschema ${status.schemaVersion}\nchange_counter ${status.changeCounter}\njobs ${status.jobs}`
+      : 'index: off or unavailable (set EMINZO_INDEX_PATH, needs Node.js 22.13 or newer)';
+  }
+  const jobs = allJobs(c.root).map((job) => {
+    let sourceMtime = null;
+    try { sourceMtime = statSync(join(jobDir(c.root, job.id), 'job.json')).mtimeMs; } catch { /* no mtime */ }
+    return { job, sourceMtime };
+  });
+  const count = rebuildJobs({ root: c.root, config: c.config }, jobs);
+  if (count === null) throw new Error('the job index is off or could not be written (see EMINZO_INDEX_PATH)');
+  return `indexed ${count} job${count === 1 ? '' : 's'}`;
+}
+
 function saveJob(c, job) {
   let from;
   try {
@@ -139,8 +168,10 @@ function saveJob(c, job) {
     from = previous === null ? null : JSON.parse(previous).stage;
   } catch { from = undefined; /* unreadable previous state: save, but do not guess an event */ }
   job.updated = now();
+  appendStageLog(job, from, job.updated); // every path that changes a stage ends here, so the log misses none
   writeAtomic(join(jobDir(c.root, job.id), 'job.json'), `${JSON.stringify(job, null, 2)}\n`);
   writeBoard(c);
+  writeIndex(c, job);
   // Only effective persisted stage changes emit; sync/approval writes do not.
   // Delivery never affects the command's result or saved state.
   if (from !== undefined) {
@@ -2162,7 +2193,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -2187,6 +2218,8 @@ function main(args) {
     out = runMode(context().config);
   } else if (first === 'config' && (args.length === 1 || args.length === 2)) {
     out = configLines(context(), args.length === 2 ? second : undefined);
+  } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
+    out = indexCommand(context(), second);
   } else if (first === 'graph' && args.length === 1) {
     out = JSON.stringify(buildGraph(), null, 2);
   } else if (first === 'summary' && (args.length === 1 || (args.length === 2 && second === '--orchestrator'))) {

@@ -113,7 +113,7 @@ Every role is a plain file you can read with `eminzo show roles/<role>.md`, and 
 ```sh
 npm i -g @eminzo/factory   # the eminzo command
 eminzo install             # the eminzo-factory and eminzo-product skills, the eight agents and the eminzo MCP server, for Claude Code and Codex
-eminzo doctor              # checks Node, git, gh, the PATH and the installed files
+eminzo doctor              # checks Node, node:sqlite, git, gh, the PATH and the installed files
 ```
 
 Restart Claude Code or Codex afterwards: a session loads its skills when it starts.
@@ -174,6 +174,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 | `eminzo init checks` | Writes `factory/checks.sh` when it is missing; in an Nx or Turborepo repo whose file checks every project, prints the affected-only script as a suggestion and never overwrites |
 | `eminzo dashboard [port]` | Serves the dashboard of the current repository (port 8000 by default) |
 | `eminzo job summary` | One line per job (issue, stage, cost, time) and the total |
+| `eminzo job index rebuild` | Rebuilds this repository's rows of the local job index (`~/.eminzo/index.sqlite`) from the job folders; `job index status` shows it |
 | `eminzo job metrics [--last N] [--json]` | Gate pass rate, rounds per job, review changes and time over the last jobs |
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | Delivery metrics (deployments, lead time, failures, rework, cost, work in progress) of a period, from the local jobs only; see [Delivery metrics](#delivery-metrics) |
 | `eminzo job config [<key>]` | The effective configuration, and where each key comes from |
