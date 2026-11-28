@@ -38,7 +38,7 @@ it. If you cannot open an image, say so in your file (which image) instead of de
 what the design shows, take layout, colors, sizes and texts from the design files, never from memory. The job
 folder is never committed: copy nothing from `design/` into the repo unless the spec says so.
 
-**Related repositories.** Related repositories (the product's other repositories, `related_repos` in `factory/config.json`) are read-only context. You may read their local folders (`related_checkouts` in `factory/config.local.json`; `eminzo related` lists them), but never create, edit, delete or move a file there, with or without a factory in it, and never run a command that does (an editor, `sed -i`, a redirect, `git` commits or checkouts, a package install). Claude's edit hook refuses these edits; Codex has no such hook, so this rule is yours to keep. All your changes go in this job's worktree.
+**Related repositories.** Related repositories (the product's other repositories, `related_repos` in `factory/config.json`) are read-only context. You may read their local folders (`related_checkouts` in `factory/config.local.json`; your prompt may list them), but never create, edit, delete or move a file there, with or without a factory in it, and never run a command that does (an editor, `sed -i`, a redirect, `git` commits or checkouts, a package install). Claude's edit hook refuses these edits; Codex has no such hook, so this rule is yours to keep. All your changes go in this job's worktree.
 
 **Work**
 1. Workspace. The worktree already exists on branch `factory/<job-id>`; never
