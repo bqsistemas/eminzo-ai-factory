@@ -544,6 +544,12 @@ A verified part (or any job with a `repo_wait`) is never routed to lane xs: inta
   the waits, drops the approval and keeps `delegations`: the new plan approves again, and `delegate` reuses the issues already
   created instead of making new ones.
 
+  A **delegated part** (a job with `origin`) does not own the plan: when its wait fails it is parked with `needs_human_options`
+  `["origin-replans"]`, the note says which provider failed and that the plan is redone in `owner/main#N`, and the only exit is
+  `to rejected` (it closes the part, with no PR needed; a plan redone in the origin creates a new delegated issue). `to spec`, `to
+  build`, `to intake` and `to merged` are refused naming that rule. The origin job keeps `redo-plan`. `to intake` from needs-human
+  ends the waits only on the redo-plan path; a needs-human for any other reason keeps the wait that is still pending.
+
 An origin job waits at spec-review, so `spec-review` can now go to needs-human through this dedicated path only (it is a
 parked stage, not an escalatable one: `to needs-human --note` is still refused there), and `needs-human` goes back to `spec`
 for a job parked from spec-review.

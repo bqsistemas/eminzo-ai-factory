@@ -1603,13 +1603,20 @@ function checkWait(c, w, nowMs) {
   }
 }
 
-/** Parks the job in needs-human for a failed wait. Only redoing the plan (or rejecting) leaves that state. */
+/**
+ * Parks the job in needs-human for a failed wait. The origin job (it made the plan) leaves only by redoing the plan (`redo-plan`) or
+ * being rejected. A delegated part (`job.origin`) does not own the plan: it is redone in the origin issue, which creates a new
+ * delegated issue, so the only exit of the part is `to rejected` (`origin-replans`).
+ */
 function failWait(c, job, text) {
   const target = job.stage === 'intake' ? 'intake' : 'spec';
-  const note = `${text}; the only way forward is redoing the plan: run ${engineCommand('job')} ${job.id} to ${target}`;
+  const note = job.origin
+    ? `${text}; this part was delegated by ${job.origin.repo}#${job.origin.issue}, so the plan is redone in ${job.origin.repo}#${job.origin.issue} and a new plan creates a new delegated issue; `
+      + `close this part: run ${engineCommand('job')} ${job.id} to rejected`
+    : `${text}; the only way forward is redoing the plan: run ${engineCommand('job')} ${job.id} to ${target}`;
   if (job.stage === 'spec-review') removeLabel(c, job, LABEL.specReview);
   escalate(c, job, note);
-  job.needs_human_options = ['redo-plan'];
+  job.needs_human_options = [job.origin ? 'origin-replans' : 'redo-plan'];
   return note;
 }
 
@@ -2176,8 +2183,9 @@ export const TRANSITIONS = {
     return merge(c, job);
   },
   'needs-human>intake'(c, job) {
+    const redo = job.needs_human_options?.includes('redo-plan') === true;
     resume(c, job, 'intake');
-    endRepoWaits(job);
+    if (redo) endRepoWaits(job); // a needs-human for any other reason keeps the wait that is still pending
   },
   'needs-human>spec'(c, job) {
     if (job.lane === 'xs') throw new Refused(`lane xs has no spec stage; resume at ${job.parked_from ?? 'build'}, or promote it once it is running`);
@@ -2221,7 +2229,16 @@ export const TRANSITIONS = {
   'review>rejected'(c, job) { finishIfPrClosed(c, job); },
   'awaiting-merge>rejected'(c, job) { finishIfPrClosed(c, job); },
   'approve>rejected'(c, job) { finishIfPrClosed(c, job); },
-  'needs-human>rejected'(c, job) { finishIfPrClosed(c, job); },
+  'needs-human>rejected'(c, job) {
+    // A delegated part whose provider failed has no PR to close: the plan is redone in the origin, so this part is simply closed.
+    if (job.needs_human_options?.includes('origin-replans') && !job.pr) {
+      removeLabel(c, job, LABEL.needsHuman);
+      delete job.needs_human_options;
+      finish(c, job, 'rejected', `closed: the plan is redone in ${job.origin?.repo}#${job.origin?.issue}`);
+      return;
+    }
+    finishIfPrClosed(c, job);
+  },
 };
 
 // --- pipeline graph -----------------------------------------------------------
@@ -2406,8 +2423,15 @@ function toNeedsHuman(c, job, note) {
   escalate(c, job, note.trim());
 }
 
-/** A job parked by a failed wait leaves needs-human only by redoing the plan (or being rejected). */
+/** A job parked by a failed wait leaves needs-human only by redoing the plan (or being rejected); a delegated part only by being rejected. */
 function assertRedoPlanOnly(job, to) {
+  if (job.stage === 'needs-human' && job.needs_human_options?.includes('origin-replans')) {
+    if (to !== 'rejected') {
+      throw new Refused(`this part was delegated by ${job.origin?.repo}#${job.origin?.issue} and a repository it waited for failed: the plan is redone there, so the only way forward `
+        + `here is closing this part, run: ${engineCommand('job')} ${job.id} to rejected`);
+    }
+    return;
+  }
   if (job.stage !== 'needs-human' || !job.needs_human_options?.includes('redo-plan')) return;
   const target = job.parked_from === 'intake' ? 'intake' : 'spec';
   if (to !== target && to !== 'rejected') {

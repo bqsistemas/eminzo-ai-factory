@@ -176,15 +176,49 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
     assert.equal(t.json().repo_wait[0].state, 'waiting');
   });
 
-  test('a job that waits at spec (a delegated job) is parked there and resumes with to spec', () => {
+  test('a delegated part whose provider failed is parked: the plan is redone in the origin and the only exit is rejected', () => {
     const t = setup({ stage: 'spec', spec: SPEC, job: { origin: { repo: MAIN, issue: 3, verified_at: new Date().toISOString() },
       repo_wait: [{ repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null }] } });
     t.fake.setState((s) => { s.repos['acme/api'].issues.push({ number: 1, title: 'Provider', body: '', author: { login: 'alice' }, state: 'CLOSED', stateReason: 'NOT_PLANNED', labels: [{ name: 'factory' }], comments: [], updatedAt: ago(1000), closedBy: [] }); });
     assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
-    assert.equal(t.json().parked_from, 'spec');
-    refused(t.job(ID, 'to', 'build'), /redoing the plan/);
-    assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
-    assert.equal('repo_wait' in t.json(), false);
+    const job = t.json();
+    assert.equal(job.parked_from, 'spec');
+    assert.deepEqual(job.needs_human_options, ['origin-replans']);
+    assert.match(job.note, /acme\/api#1/);
+    assert.match(job.note, /plan is redone in acme\/shop#3/);
+    assert.doesNotMatch(job.note, /run .* to spec/, 'redoing the plan is not an exit of this job');
+    const before = t.raw();
+    for (const to of ['spec', 'build', 'intake', 'merged']) {
+      refused(t.job(ID, 'to', to), /delegated by acme\/shop#3.*only way forward.*to rejected/s);
+      assert.equal(t.raw(), before);
+    }
+    assert.equal(ok(t.job(ID, 'to', 'rejected')), `${ID} rejected`);
+    const done = t.json();
+    assert.equal(done.stage, 'rejected');
+    assert.match(done.note, /acme\/shop#3/);
+    assert.equal(t.mainIssue().labels.some((l) => l.name === 'factory:needs-human'), false);
+  });
+});
+
+describe('needs-human to intake ends the waits only when the plan is redone', () => {
+  const wait = { repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null };
+  const parked = (extra) => setup({ stage: 'needs-human', spec: null, job: { parked_from: 'intake', repo_wait: [wait], ...extra } });
+
+  test('a needs-human for another reason keeps the pending wait when it goes back to intake', () => {
+    const t = parked({});
+    t.fake.setState((s) => { s.repos[MAIN].labels.push('factory:needs-human'); });
+    assert.equal(ok(t.job(ID, 'to', 'intake')), `${ID} intake`);
+    const job = t.json();
+    assert.equal(job.repo_wait.length, 1);
+    assert.equal('repo_waits' in job, false);
+  });
+
+  test('after a failed wait (redo-plan) the redo ends the wait and keeps it in the history', () => {
+    const t = parked({ needs_human_options: ['redo-plan'], repo_wait: [{ ...wait, state: 'failed', reason: 'closed' }] });
+    assert.equal(ok(t.job(ID, 'to', 'intake')), `${ID} intake`);
+    const job = t.json();
+    assert.equal('repo_wait' in job, false);
+    assert.equal(job.repo_waits.at(-1).state, 'failed');
   });
 });
 
