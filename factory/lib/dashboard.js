@@ -2,6 +2,7 @@
 // dependencies. Serves the factory/ folder on loopback, GET and HEAD only, and never a
 // path outside it (no traversal, no dotfiles). Under the installed CLI the page comes from
 // the engine and only board.json and jobs/ come from the repo's factory/ folder.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
@@ -104,7 +105,12 @@ export function createDashboardServer(root, { data, repoRoot, env = process.env 
         status = 500;
         body = JSON.stringify({ error: String(err?.message ?? err).split('\n')[0] });
       }
-      res.writeHead(status, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      const etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+      if (status === 200 && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end();
+      }
+      res.writeHead(status, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(status === 200 ? { ETag: etag } : {}) });
       return res.end(req.method === 'HEAD' ? undefined : body);
     }
     const file = await resolveRequest(folderFor(root, data, req.url ?? '/'), req.url ?? '/');

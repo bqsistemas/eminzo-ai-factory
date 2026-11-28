@@ -1,14 +1,14 @@
 // The product view (factory/lib/product-view.js): the repositories of a product, their jobs from the local index and
 // the agents running on this machine. Every test uses a temp index and a temp checks lock, never the home folder.
-import { describe, test } from 'node:test';
+import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { indexJob } from '../factory/lib/index-db.js';
-import { machineActivity, productJobs, productOf } from '../factory/lib/product-view.js';
+import { clearProductCache, machineActivity, productJobs, productOf } from '../factory/lib/product-view.js';
 
 const temp = (name) => mkdtempSync(join(tmpdir(), `product-view-${name}-`));
 const sh = (cwd, ...args) => assert.equal(spawnSync('git', args, { cwd, encoding: 'utf8' }).status, 0);
@@ -41,6 +41,7 @@ const web = { root: '/w/web', config: { repo: 'https://github.com/Acme/Web' } };
 const api = { root: '/w/api', config: { repo: 'https://github.com/Acme/Api' } };
 const other = { root: '/w/other', config: { repo: 'https://github.com/Else/Other' } };
 const put = (ctx, path, j, at) => indexJob(ctx, j, { path, at });
+beforeEach(() => clearProductCache());
 const indexFile = () => join(temp('idx'), 'index.sqlite');
 
 describe('productOf', () => {
@@ -83,7 +84,10 @@ describe('productJobs', () => {
       put(web, path, job(`${n}-m`, 'merged', { finished: `2026-02-01T00:${String(i).padStart(2, '0')}:00.000Z`, updated: `2026-02-01T00:${String(i).padStart(2, '0')}:00.000Z` }), 'x');
     }
     put(api, path, job('200-r', 'rejected'), 'x');
-    const root = mainRoot({ related: [entry('acme/api'), entry('acme/nofactory')] });
+    const root = mainRoot({
+      related: [entry('acme/api'), entry('acme/nofactory')],
+      local: { related_checkouts: { 'acme/api': { path: checkout('https://github.com/Acme/Api.git', { factory: true }) } } },
+    });
     const result = productJobs(root, { env: { EMINZO_INDEX_PATH: path } });
     assert.equal(result.schema, 1);
     assert.equal(result.index.available, true);
@@ -159,7 +163,7 @@ describe('the MCP tools', () => {
     const path = indexFile();
     put(web, path, job('001-a', 'build'), 'x');
     put(api, path, job('003-c', 'spec'), 'x');
-    const root = mainRoot({ related: [entry('acme/api')] });
+    const root = mainRoot({ related: [entry('acme/api')], local: { related_checkouts: { 'acme/api': { path: checkout('https://github.com/Acme/Api.git', { factory: true }) } } } });
     const tools = factoryTools({ root, env: { EMINZO_INDEX_PATH: path, EMINZO_CHECKS_LOCK: 'off' } });
     const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
     const jobs = byName.product_jobs.run({});
@@ -173,5 +177,69 @@ describe('the MCP tools', () => {
       assert.equal(byName[name].annotations.readOnlyHint, true);
       assert.equal(byName[name].annotations.openWorldHint, false);
     }
+  });
+});
+
+describe('review fixes', () => {
+  const apiCheckout = () => checkout('https://github.com/Acme/Api.git', { factory: true });
+
+  test('a job is projected through an allow-list: no worktree, no local path, anywhere in the output', () => {
+    const path = indexFile();
+    const root = mainRoot({ related: [entry('acme/api')], local: { related_checkouts: { 'acme/api': { path: apiCheckout() } } } });
+    const rich = job('001-a', 'review', {
+      branch: 'factory/001-a', worktree: join(root, '.worktrees', '001-a'), pr: 5, note: `see ${root}/factory/jobs/001-a/spec.md`,
+      reviews: { code: 'pending', ux: 'PASS' }, gate: 'PASS', intake: { decision: 'ACCEPT', risk: 'low', body: `${root}/x`, surfaces: [root] },
+      history: [{ gate: 'FAIL', reviews: { code: 'CHANGES' }, carried: { ui: { round: 1, verdict: 'PASS' } }, log: `${root}/log` }],
+      cost_usd: 1.5, cost_status: 'available', provider: 'claude', lane: 'normal', pr_body: 'long body', engine_version: '1', port: 4000,
+      cost_by_agent: { by_role: { builder: 1 }, file: `${root}/t.jsonl` },
+    });
+    put(web, path, rich, 'x');
+    const view = productJobs(root, { env: { EMINZO_INDEX_PATH: path } });
+    const text = JSON.stringify(view);
+    assert.ok(!text.includes(root), 'the temp root never appears');
+    assert.ok(!text.includes('/.worktrees/'));
+    const [shown] = view.jobs;
+    assert.equal(shown.worktree, undefined);
+    assert.equal(shown.pr_body, undefined);
+    assert.equal(shown.port, undefined);
+    for (const key of ['id', 'title', 'stage', 'round', 'pr', 'branch', 'cost_usd', 'provider', 'lane', 'gate']) assert.notEqual(shown[key], undefined, key);
+    assert.deepEqual(shown.reviews, { code: 'pending', ux: 'PASS' });
+    assert.equal(shown.intake.decision, 'ACCEPT');
+    assert.equal(shown.history[0].carried.ui.verdict, 'PASS');
+    assert.equal(shown.repository, 'acme/web');
+  });
+
+  test('the product membership is cached per root for 15 s, then read again', () => {
+    const root = mainRoot({ related: [entry('acme/api')] });
+    const first = productOf(root, { now: () => 1000 });
+    writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.2.x', repo: 'https://github.com/Acme/Web' }));
+    assert.deepEqual(productOf(root, { now: () => 1000 + 14_000 }), first, 'cached');
+    assert.equal(productOf(root, { now: () => 1000 + 16_000 }).repositories.length, 1, 'read again after the ttl');
+  });
+
+  test('only the main repository and related repositories with an ok checkout contribute jobs', () => {
+    const path = indexFile();
+    put(web, path, job('001-a', 'build'), 'x');
+    put(api, path, job('003-c', 'spec'), 'x');
+    const root = mainRoot({ related: [entry('acme/api')] }); // no checkout: another factory's jobs must not be pulled in
+    const view = productJobs(root, { env: { EMINZO_INDEX_PATH: path } });
+    assert.deepEqual(view.jobs.map((j) => j.repository), ['acme/web']);
+    assert.deepEqual(view.product.repositories.map((r) => [r.repo, r.checkout]), [['acme/web', 'ok'], ['acme/api', 'missing']]);
+  });
+
+  test('a symlinked root of a repository without a github url gets the slug of its real path', async () => {
+    const { repositorySlug } = await import('../factory/lib/index-db.js');
+    const real = temp('real');
+    const link = join(temp('links'), 'link');
+    symlinkSync(real, link);
+    assert.equal(repositorySlug({}, link), repositorySlug({}, real));
+  });
+
+  test('holder strings that are not slug or job-id shaped are not returned', () => {
+    const file = join(temp('lock'), 'checks.lock');
+    writeFileSync(file, JSON.stringify({ pid: process.pid, repository: '/Users/me/secret repo', job: '../../etc/passwd', kind: 'gate; rm', started: new Date().toISOString() }));
+    const { checks } = machineActivity({ env: { EMINZO_INDEX_PATH: join(temp('none'), 'i.sqlite'), EMINZO_CHECKS_LOCK: file } });
+    assert.equal(checks.state, 'busy');
+    assert.deepEqual(checks.holder, { repository: null, job: null, kind: null, started: checks.holder.started });
   });
 });
