@@ -50,6 +50,15 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)
   and a fix issue (`base fix-issue`), instead of burning rounds. Tests: `test/base-*.test.js`,
   `job-red-base.test.js`.
+- **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
+  time per machine, across every repository: `factory/lib/checks-lock.js` takes
+  `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test
+  runner). The gate waits for it up to `checks.slot_wait_minutes` (5, or `EMINZO_CHECKS_WAIT_MS`)
+  and, if it stays busy, runs nothing, leaves the job at `gate` and exits 4 (`GATE: WAITING ...`),
+  which the skill retries on the next pass. The nudge never takes it and agents are not capped.
+  Lock order: the repository's base lock first, then the slot; the gate takes only the slot.
+  `job checks-lock` shows the holder. Tests: `checks-lock*.test.js`, `gate-checks-slot.test.js`,
+  `base-checks-slot.test.js`.
 - **Ask Eminzo (product stage):** before any issue exists, a Product Lead/Owner takes an idea
   to an approved brief and a list of deliverables in functional language, with the repo as
   context (`/eminzo-product <idea>|status|estimate|map|report`, `$eminzo-product` in Codex;
