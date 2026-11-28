@@ -168,13 +168,25 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
     assert.deepEqual(job.delegations.map((d) => `${d.repo}#${d.issue}`), ['acme/api#1']);
     assert.equal(job.repo_waits.at(-1).state, 'failed');
     assert.equal(t.mainIssue().labels.some((l) => l.name === 'factory:needs-human'), false);
-    // a new plan reuses the issue that was delegated: nothing is created again
+    // the failed delegation stays for history but is never reused: the new plan gets a replacement issue and waits on it
+    assert.equal(job.delegations[0].failed, true);
     ok(t.job(ID, 'to', 'spec-review'));
     ok(t.job(ID, 'approve-spec'));
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate first`));
     t.fake.resetLog();
-    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
-    assert.equal(t.fake.creates().length, 0);
-    assert.equal(t.json().repo_wait[0].state, 'waiting');
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#2');
+    assert.equal(t.fake.creates().length, 1);
+    const again = t.json();
+    assert.deepEqual(again.delegations.map((d) => [`${d.repo}#${d.issue}`, d.failed === true]), [['acme/api#1', true], ['acme/api#2', false]]);
+    assert.deepEqual(again.repo_wait.map((w) => [`${w.repo}#${w.issue}`, w.state]), [['acme/api#2', 'waiting']]);
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#2/);
+  });
+
+  test('a wait that fails by silence marks its delegation failed too', () => {
+    const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '2000' } });
+    provider(t, { updatedAt: ago(60_000) });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+    assert.equal(t.json().delegations[0].failed, true);
   });
 
   test('a delegated part whose provider failed is parked: the plan is redone in the origin and the only exit is rejected', () => {
@@ -198,6 +210,33 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
     assert.equal(done.stage, 'rejected');
     assert.match(done.note, /acme\/shop#3/);
     assert.equal(t.mainIssue().labels.some((l) => l.name === 'factory:needs-human'), false);
+  });
+
+  test('rejecting that part tells its issue and closes it as not planned, so the origin wait fails at its next check', () => {
+    const t = setup({ stage: 'spec', spec: SPEC, job: { origin: { repo: MAIN, issue: 3, verified_at: new Date().toISOString() },
+      repo_wait: [{ repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null }] } });
+    t.fake.setState((s) => { s.repos['acme/api'].issues.push({ number: 1, title: 'Provider', body: '', author: { login: 'alice' }, state: 'CLOSED', stateReason: 'NOT_PLANNED', labels: [{ name: 'factory' }], comments: [], updatedAt: ago(1000), closedBy: [] }); });
+    ok(t.job(ID, 'wait'));
+    t.fake.resetLog();
+    ok(t.job(ID, 'to', 'rejected'));
+    const note = t.mainIssue().comments.find((c) => c.body.includes(`<!-- factory:note ${ID} -->`) && /acme\/shop#3/.test(c.body));
+    assert.ok(note, 'a factory note comment on the part issue');
+    assert.match(note.body, /closed/i);
+    const close = t.fake.calls().find((c) => c.args[0] === 'issue' && c.args[1] === 'close');
+    assert.deepEqual(close.args, ['issue', 'close', '7', '--reason', 'not planned']);
+    assert.equal(t.mainIssue().state, 'CLOSED');
+    assert.equal(t.mainIssue().stateReason, 'NOT_PLANNED');
+    assert.equal(t.json().stage, 'rejected');
+  });
+
+  test('if the part issue cannot be closed the rejection is refused and the job stays parked', () => {
+    const t = setup({ stage: 'spec', spec: SPEC, job: { origin: { repo: MAIN, issue: 3, verified_at: new Date().toISOString() },
+      repo_wait: [{ repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null }] } });
+    t.fake.setState((s) => { s.repos['acme/api'].issues.push({ number: 1, title: 'Provider', body: '', author: { login: 'alice' }, state: 'CLOSED', stateReason: 'NOT_PLANNED', labels: [{ name: 'factory' }], comments: [], updatedAt: ago(1000), closedBy: [] }); });
+    ok(t.job(ID, 'wait'));
+    t.fake.setState((s) => { s.fail = { 'issue close': 'HTTP 502' }; });
+    assert.equal(t.job(ID, 'to', 'rejected').status, 1);
+    assert.equal(t.json().stage, 'needs-human');
   });
 });
 

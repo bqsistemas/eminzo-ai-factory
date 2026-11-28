@@ -204,6 +204,7 @@ const KINDS = {
   'needs-human-issue': { id: '020-x', note: 'the note xyz' },
   'awaiting-merge': { id: '020-x', pr: 42 },
   'pr-closed': { id: '020-x', pr: 42 },
+  'part-closed': { id: '020-x', origin: 'acme/shop#3' },
 };
 
 describe('job 020: language', { concurrency: true }, () => {

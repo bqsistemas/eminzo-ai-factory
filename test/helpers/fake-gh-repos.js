@@ -90,6 +90,12 @@ if (a === 'issue' && b === 'list') {
   found.comments.push({ author: { login: viewer() }, body: entry.body, viewerDidAuthor: true, createdAt: new Date().toISOString() });
   found.updatedAt = new Date().toISOString();
   save();
+} else if (a === 'issue' && b === 'close') {
+  const found = find(c);
+  if (!found) fail('no such issue');
+  found.state = 'CLOSED';
+  found.stateReason = (flag('--reason') ?? 'completed').toUpperCase().replace(/ /g, '_');
+  save();
 } else if (a === 'issue' && b === 'edit') {
   const found = find(c);
   if (!found) fail('no such issue');

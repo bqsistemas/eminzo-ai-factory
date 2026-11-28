@@ -492,13 +492,22 @@ also when a wait the plan asks of this job (this repository consumes a delegated
 in `repo_waits`, which is recomputed from the plan every time. So a run that failed after some issues were created (a later
 create, the handshake), a `revise-spec` followed by a new approval, or a hand-edited `job.json` can never build without the
 wait: `delegate` reuses the issues already recorded, writes `repo_wait` (it also writes it after each issue, before the
-handshake) and posts the handshake. The search for an issue an earlier run created lists every state (`--state all`), so one
-closed between two runs is recorded, not created again; its wait then fails by itself.
+handshake) and posts the handshake. The search for an issue an earlier run created lists every state (`--state all`): an open one
+is recorded, and so is a closed one that a merged pull request closed (a rerun after it merged must not create it again). One
+closed without a merge failed, so it is never reused: `delegate` creates a replacement issue. For the same reason a delegation
+whose wait failed is marked `failed: true` in `job.json` (it stays as history) and `delegate`, `to build` and the waits ignore it.
 
 The handshake is posted by the account that created the issues. A delegated issue is created with the account configured for
 its repository (`related_checkouts[<repo>].account`) and the receiving factory trusts the origin marker only when the handshake
 comment has the same author, so the factory posts one `factory:delegated` comment per distinct account (the ambient login for
-repositories with no account), each with the issues that account created, and skips an account that already said it.
+repositories with no account), each with the issues that account created, and skips an account that already said it. If the
+account configured for a related repository cannot read or comment on the main repository, `delegate` refuses with `the account
+<account> configured for owner/x cannot comment on owner/main#N: give it access or remove the account` (the issues it already
+created stay recorded; fix the access or remove the `account` from `related_checkouts` and run `delegate` again). The token is
+never printed.
+
+A delegated part that delegates in turn (a job with `origin`) keeps the waits that came from its own wait markers: `delegate` adds
+the waits its plan computes to them instead of replacing them.
 
 A reused issue (`(reuse #N)`) is not a verified part: it already exists with its own job, written by someone else or earlier, and
 its origin marker is only in a comment, which the receiving side does not read. The origin job still waits on it through
@@ -550,12 +559,14 @@ as a silent provider (3 days, `EMINZO_WAIT_STALE_MS`) the wait fails with `could
   any activity for 3 days (`EMINZO_WAIT_STALE_MS` changes the limit, for tests). The job is parked in needs-human, the origin
   issue gets the usual comment and label, and **the only way forward is redoing the plan**: `to spec` (`needs_human_options`
   is `["redo-plan"]`; `to build`, `to intake` and `to merged` are refused, `to rejected` keeps its own rule). `to spec` ends
-  the waits, drops the approval and keeps `delegations`: the new plan approves again, and `delegate` reuses the issues already
-  created instead of making new ones.
+  the waits, drops the approval and the `delegated` mark and keeps `delegations` as history: the new plan approves again and
+  `delegate` runs again, which creates a replacement for the issue that failed (that delegation is marked `failed: true`) and
+  waits on it, while the issues that did not fail are reused.
 
   A **delegated part** (a job with `origin`) does not own the plan: when its wait fails it is parked with `needs_human_options`
   `["origin-replans"]`, the note says which provider failed and that the plan is redone in `owner/main#N`, and the only exit is
-  `to rejected` (it closes the part, with no PR needed; a plan redone in the origin creates a new delegated issue). `to spec`, `to
+  `to rejected` (it closes the part, with no PR needed: the factory first comments on the part's issue with a note and closes it as
+  not planned, so the wait of the origin fails at its next check; a plan redone in the origin creates a new delegated issue). `to spec`, `to
   build`, `to intake` and `to merged` are refused naming that rule. The origin job keeps `redo-plan`. `to intake` from needs-human
   ends the waits only on the redo-plan path; a needs-human for any other reason keeps the wait that is still pending.
 

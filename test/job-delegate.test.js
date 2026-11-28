@@ -226,6 +226,19 @@ describe('job delegate: refusals', () => {
 });
 
 describe('job delegate: accounts', () => {
+  test('an account that cannot read or comment on the main repository is named, with no token in the message', () => {
+    const t = setup({
+      approve: true,
+      local: (dir) => ({ related_checkouts: { 'acme/api': { path: join(dir, 'api'), account: 'work' } } }),
+      state: { tokens: { work: 'ghp_NEVERPRINT' }, tokenViewers: { ghp_NEVERPRINT: 'alice' }, fail: { [`issue view 7 --repo ${MAIN}`]: 'HTTP 404: Not Found ghp_NEVERPRINT' } },
+    });
+    const res = t.job(ID, 'delegate');
+    refused(res, /the account work configured for acme\/api cannot comment on acme\/shop#7: give it access or remove the account/);
+    assert.ok(!res.stderr.includes('ghp_NEVERPRINT'), res.stderr);
+    assert.equal(t.json().delegations.length, 1, 'the issue stays recorded');
+    assert.equal('delegated' in t.json(), false);
+  });
+
   test('the account configured for a repository becomes GH_TOKEN of the calls to it and the token is never printed or stored', () => {
     const t = setup({
       approve: true,
@@ -369,10 +382,10 @@ describe('job delegate: an unfinished delegation never leaves the job buildable'
 });
 
 describe('job delegate: reruns and closed issues', () => {
-  test('the search lists issues in every state: a delegated issue closed between runs is recorded, not created again', () => {
+  test('the search lists issues in every state: a delegated issue merged and closed between runs is recorded, not created again', () => {
     const t = setup({ approve: true });
     ok(t.job(ID, 'delegate'));
-    t.fake.setState((s) => { s.repos['acme/api'].issues[0].state = 'CLOSED'; });
+    merged(t);
     t.patch((job) => { delete job.delegations; delete job.delegated; delete job.repo_wait; });
     t.fake.resetLog();
     assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
@@ -381,8 +394,72 @@ describe('job delegate: reruns and closed issues', () => {
     const list = t.fake.calls().find((c) => c.args[1] === 'list' && c.repo === 'acme/api');
     assert.equal(list.args[list.args.indexOf('--state') + 1], 'all');
   });
+
+  test('an issue closed without a merged pull request is not reused: a replacement is created', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    t.fake.setState((s) => { Object.assign(s.repos['acme/api'].issues[0], { state: 'CLOSED', stateReason: 'NOT_PLANNED' }); });
+    t.patch((job) => { delete job.delegations; delete job.delegated; delete job.repo_wait; });
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#2');
+    assert.equal(t.fake.creates().length, 1);
+  });
+
+  test('an open issue wins over a closed one', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    t.fake.setState((s) => { Object.assign(s.repos['acme/api'].issues[0], { state: 'CLOSED', stateReason: 'NOT_PLANNED' }); });
+    t.patch((job) => { delete job.delegations; delete job.delegated; delete job.repo_wait; });
+    ok(t.job(ID, 'delegate')); // creates #2
+    t.patch((job) => { delete job.delegations; delete job.delegated; delete job.repo_wait; });
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#2');
+    assert.equal(t.fake.creates().length, 0);
+  });
 });
 
+describe('job delegate: a redone plan', () => {
+  const parkedByFailedWait = (t) => t.patch((job) => {
+    job.stage = 'needs-human';
+    job.parked_from = 'spec-review';
+    job.needs_human_options = ['redo-plan'];
+  });
+
+  test('to spec from a failed-wait park drops the delegated mark, so build is refused until delegate runs again even with no wait', () => {
+    const t = setup({ spec: SPEC + PLAN_INDEPENDENT, approve: true });
+    ok(t.job(ID, 'delegate'));
+    assert.ok(t.json().delegated);
+    t.fake.setState((s) => { s.repos[MAIN].labels.push('factory:needs-human'); });
+    parkedByFailedWait(t);
+    ok(t.job(ID, 'to', 'spec'));
+    assert.equal('delegated' in t.json(), false);
+    t.approved();
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate again`));
+    ok(t.job(ID, 'delegate'));
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+});
+
+describe('job delegate: a delegated part that delegates', () => {
+  test('keeps the waits that came from its own wait markers next to the ones the plan computes', () => {
+    const t = setup({ spec: SPEC + PLAN_CHAIN, job: { origin: { repo: 'acme/other', issue: 3, verified_at: new Date().toISOString() },
+      repo_wait: [{ repo: 'acme/api', issue: 5, condition: 'pr_merged', since: new Date().toISOString(), last_activity: null, state: 'waiting', reason: null }] } });
+    t.approved();
+    ok(t.job(ID, 'delegate'));
+    const job = t.json();
+    assert.deepEqual(job.repo_wait.map((w) => `${w.repo}#${w.issue}`).sort(), ['acme/api#5', 'acme/docs#1']);
+    assert.match(job.note, /acme\/api#5/);
+    assert.match(job.note, /acme\/docs#1/);
+    ok(t.job(ID, 'delegate'));
+    assert.equal(t.json().repo_wait.length, 2, 'a rerun does not duplicate them');
+  });
+
+  test('a job with no origin still gets only the waits of its plan', () => {
+    const t = setup({ spec: SPEC + PLAN_CHAIN, approve: true });
+    ok(t.job(ID, 'delegate'));
+    assert.deepEqual(t.json().repo_wait.map((w) => `${w.repo}#${w.issue}`), ['acme/docs#1']);
+  });
+});
 describe('job delegate: the handshake is posted by the account that created each issue', () => {
   const accounts = (t) => t; // readability
   test('two accounts: one handshake comment per account, each written by the login that wrote its issues', () => {

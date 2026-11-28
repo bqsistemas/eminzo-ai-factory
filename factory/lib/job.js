@@ -532,6 +532,7 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
       + 'A reviewer should review and merge it; the next `/eminzo-factory run` then marks the job merged.\n',
+    'part-closed': ({ id, origin }) => `${marker('note', id)}\nThe factory closed this part: the plan is redone in ${origin}, which creates a new delegated issue, so job \`${id}\` stops here.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`.\n`,
   }),
   es: Object.freeze({
@@ -543,6 +544,7 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
       + 'Una persona debe hacer el review y el merge; el próximo `/eminzo-factory run` marca el job como merged.\n',
+    'part-closed': ({ id, origin }) => `${marker('note', id)}\nLa factory cerró esta parte: el plan se rehace en ${origin}, que crea una nueva issue delegada, así que el job \`${id}\` se detiene acá.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
   }),
   pt: Object.freeze({
@@ -554,6 +556,7 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
       + 'Uma pessoa deve fazer o review e o merge; o próximo `/eminzo-factory run` marca o job como merged.\n',
+    'part-closed': ({ id, origin }) => `${marker('note', id)}\nA factory encerrou esta parte: o plano é refeito em ${origin}, que cria uma nova issue delegada, então o job \`${id}\` para aqui.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
   }),
 });
@@ -1373,7 +1376,9 @@ function reviseSpec(c, id, notesPath) {
 // and the account the person configured for it.
 
 const sameRepo = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
-const delegationOf = (job, target) => (job.delegations ?? []).find((d) => d.name === target.name || sameRepo(d.repo, target.slug));
+/** The delegations still in force: one whose wait failed (`failed: true`) stays in job.json as history and is never reused. */
+const liveDelegations = (job) => (Array.isArray(job.delegations) ? job.delegations : []).filter((d) => d && d.failed !== true);
+const delegationOf = (job, target) => liveDelegations(job).find((d) => d.name === target.name || sameRepo(d.repo, target.slug));
 
 /** The own-factory lines of the plan with the `owner/name` each one resolves to (a related repository of the config). */
 function ownFactoryTargets(c, plan) {
@@ -1424,14 +1429,19 @@ function delegationFailure(err, slug) {
 }
 
 /**
- * The issue an earlier run created in `slug` for this origin: labeled factory, created by the viewer, carrying the marker, in ANY
- * state (one closed between two runs must be found, not created again; its wait then fails on its own). An open one wins.
+ * The issue an earlier run created in `slug` for this origin: labeled factory, created by the viewer, carrying the marker. An open
+ * one wins; a closed one is found only when a merged pull request closed it (a rerun after it merged must not create it again),
+ * never one closed without a merge: that part failed, so `delegate` creates a replacement.
  */
 function findDelegated(c, job, slug, main) {
   const list = JSON.parse(crossGh(c, slug, ['issue', 'list', ...repoArgs(slug), '--label', 'factory', '--author', '@me', '--state', 'all',
     '--json', 'number,title,body,state', '--limit', '100']));
   const mine = (Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i?.number) && hasOrigin(i.body, main, job.issue));
-  return (mine.find((i) => String(i.state).toUpperCase() === 'OPEN') ?? mine[0])?.number ?? null;
+  const open = mine.find((i) => String(i.state).toUpperCase() === 'OPEN');
+  if (open) return open.number;
+  // A closed one only counts when a merged pull request closed it: one closed without a merge failed, and is replaced.
+  const defaults = new Map();
+  return mine.find((i) => checkWait(c, { repo: slug, issue: i.number }, Date.now(), defaults).status === 'satisfied')?.number ?? null;
 }
 
 /**
@@ -1457,7 +1467,7 @@ function providerIssues(c, job, plan, target, main) {
   const mainShort = mainName(c.config);
   return plan.waits.filter((w) => w.consumer === target.name).flatMap((w) => {
     if (w.provider === mainShort) return [{ repo: main, issue: job.issue }];
-    const d = (job.delegations ?? []).find((x) => x.name === w.provider);
+    const d = liveDelegations(job).find((x) => x.name === w.provider);
     return d ? [{ repo: d.repo, issue: d.issue }] : [];
   });
 }
@@ -1466,7 +1476,7 @@ function providerIssues(c, job, plan, target, main) {
 function expectedOriginWaits(c, job, plan) {
   const mainShort = mainName(c.config);
   return plan.waits.filter((w) => w.consumer === mainShort).flatMap((w) => {
-    const d = (job.delegations ?? []).find((x) => x.name === w.provider);
+    const d = liveDelegations(job).find((x) => x.name === w.provider);
     return d ? [{ repo: d.repo, issue: d.issue, condition: w.condition }] : [];
   });
 }
@@ -1481,7 +1491,13 @@ function originWaits(c, job, plan) {
 
 /** Sets `repo_wait` and the note from the plan and the delegations recorded so far (none: the job waits for nobody). */
 function recordOriginWaits(c, job, plan) {
-  const waits = originWaits(c, job, plan);
+  const computed = originWaits(c, job, plan);
+  // A delegated part that delegates in turn also waits for what its own wait markers named: the plan does not recompute those, so
+  // they stay (an entry of a failed delegation does not: its issue is replaced).
+  const own = job.origin ? (job.repo_wait ?? []).filter((k) => k && !computed.some((w) => sameRepo(w.repo, k.repo) && w.issue === k.issue)
+    && !expectedOriginWaits(c, job, plan).some((w) => sameRepo(w.repo, k.repo) && w.issue === k.issue)
+    && !(job.delegations ?? []).some((d) => d?.failed === true && sameRepo(d.repo, k.repo) && d.issue === k.issue)) : [];
+  const waits = [...own, ...computed];
   if (waits.length) {
     job.repo_wait = waits;
     job.note = waitingText(waits);
@@ -1504,14 +1520,20 @@ function postHandshakes(c, job, main, delegations) {
   }
   for (const [account, group] of groups) {
     const asAccount = account !== '';
-    const view = asAccount
-      ? crossGh(c, group[0].repo, ['issue', 'view', String(job.issue), ...repoArgs(main), '--json', 'comments'])
-      : gh(c, ['issue', 'view', String(job.issue), '--json', 'comments']);
-    const comments = JSON.parse(view).comments ?? [];
-    const missing = group.filter((d) => !comments.some((cm) => cm?.viewerDidAuthor === true && hasDelegated(cm.body, d.repo, d.issue)));
-    if (!missing.length) continue;
-    if (asAccount) crossGhWithBody(c, group[0].repo, ['issue', 'comment', String(job.issue), ...repoArgs(main)], handshakeComment(missing));
-    else ghWithBody(c, ['issue', 'comment', String(job.issue)], handshakeComment(missing));
+    try {
+      const view = asAccount
+        ? crossGh(c, group[0].repo, ['issue', 'view', String(job.issue), ...repoArgs(main), '--json', 'comments'])
+        : gh(c, ['issue', 'view', String(job.issue), '--json', 'comments']);
+      const comments = JSON.parse(view).comments ?? [];
+      const missing = group.filter((d) => !comments.some((cm) => cm?.viewerDidAuthor === true && hasDelegated(cm.body, d.repo, d.issue)));
+      if (!missing.length) continue;
+      if (asAccount) crossGhWithBody(c, group[0].repo, ['issue', 'comment', String(job.issue), ...repoArgs(main)], handshakeComment(missing));
+      else ghWithBody(c, ['issue', 'comment', String(job.issue)], handshakeComment(missing));
+    } catch (err) {
+      // The account the person set for a related repository may have no access to the main one: say which, never print its token.
+      if (asAccount) throw new Refused(`the account ${account} configured for ${[...new Set(group.map((d) => d.repo))].join(', ')} cannot comment on ${main}#${job.issue}: give it access or remove the account`);
+      throw err;
+    }
   }
 }
 
@@ -1559,6 +1581,7 @@ function delegateCommand(c, id) {
   try {
     postHandshakes(c, job, main, mine);
   } catch (err) {
+    if (err instanceof Refused) throw err;
     throw new Error(`the issues exist (${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}) but the handshake comment on #${job.issue} failed (${err.message}); run delegate again`);
   }
   job.delegated = { at: startedAt, handshake_at: now() };
@@ -1680,6 +1703,10 @@ function waitCommand(c, id) {
   }
   const failed = entries.find((w) => w.state === 'failed');
   if (failed) {
+    // A provider issue that failed is never reused: its delegation stays as history and the redone plan gets a replacement.
+    for (const w of entries.filter((k) => k.state === 'failed')) {
+      for (const d of Array.isArray(job.delegations) ? job.delegations : []) if (d && sameRepo(d.repo, w.repo) && d.issue === w.issue) d.failed = true;
+    }
     const note = failWait(c, job, failed.reason);
     saveJob(c, job);
     return `needs-human: ${note}`;
@@ -2236,6 +2263,7 @@ export const TRANSITIONS = {
     if (redo) {
       endRepoWaits(job);
       delete job.spec_approval; // the new plan is approved again
+      delete job.delegated; // and delegated again, as after a revise-spec
     }
   },
   'needs-human>build'(c, job) {
@@ -2272,6 +2300,9 @@ export const TRANSITIONS = {
   'needs-human>rejected'(c, job) {
     // A delegated part whose provider failed has no PR to close: the plan is redone in the origin, so this part is simply closed.
     if (job.needs_human_options?.includes('origin-replans') && !job.pr) {
+      // Tell the part's issue and close it as not planned: the origin's wait on it fails at its next check instead of going stale.
+      ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'part-closed', { id: job.id, origin: `${job.origin?.repo}#${job.origin?.issue}` }));
+      gh(c, ['issue', 'close', String(job.issue), '--reason', 'not planned']);
       removeLabel(c, job, LABEL.needsHuman);
       delete job.needs_human_options;
       finish(c, job, 'rejected', `closed: the plan is redone in ${job.origin?.repo}#${job.origin?.issue}`);
