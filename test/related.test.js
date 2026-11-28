@@ -52,10 +52,36 @@ describe('factory/bin/related', () => {
     const out = JSON.parse(res.stdout);
     assert.ok(res.stdout.endsWith('\n'));
     assert.deepEqual(out.map((e) => e.repo), repos);
-    for (const e of out) assert.deepEqual(Object.keys(e).sort(), ['description', 'name', 'path', 'repo', 'state']);
+    for (const e of out) assert.deepEqual(Object.keys(e).sort(), e.state === 'ok' ? ['description', 'factory', 'name', 'path', 'repo', 'state'] : ['description', 'name', 'path', 'repo', 'state']);
     assert.deepEqual(out.map((e) => e.state), ['ok', 'missing', 'missing', 'missing', 'mismatch', 'mismatch']);
     assert.deepEqual(out.map((e) => e.path), [ok, null, null, null, null, null]);
     assert.ok(!/https?:|s3cret|github\.com/.test(res.stdout), res.stdout);
+  });
+
+  test('an ok entry reports whether its checkout has a factory; other states have no factory field', () => {
+    const mk = (files) => {
+      const dir = gitRepo('git@github.com:acme/x.git');
+      for (const f of files) {
+        mkdirSync(join(dir, f, '..'), { recursive: true });
+        writeFileSync(join(dir, f), '{}');
+      }
+      return dir;
+    };
+    const cases = {
+      'acme/none': mk([]),
+      'acme/config': mk(['factory/config.json']),
+      'acme/manifest': mk(['factory/.manifest.json']),
+      'acme/installing': mk(['factory/config.json', 'factory/.installing']),
+      'acme/installing-manifest': mk(['factory/.manifest.json', 'factory/.installing']),
+    };
+    const checkouts = Object.fromEntries(Object.entries(cases).map(([slug, path]) => [slug, { path }]));
+    for (const slug of Object.keys(cases)) sh(cases[slug], 'remote', 'set-url', 'origin', `https://github.com/${slug}.git`);
+    checkouts['acme/other'] = { path: gitRepo('https://github.com/x/y.git') };
+    const root = mainRepo([...Object.keys(cases), 'acme/other', 'acme/gone'].map((r) => entry(r)), { related_checkouts: checkouts });
+    const out = JSON.parse(related(root).stdout);
+    assert.deepEqual(out.map((e) => e.factory), ['not-installed', 'installed', 'installed', 'not-installed', 'not-installed', undefined, undefined]);
+    assert.deepEqual(out.map((e) => e.state), ['ok', 'ok', 'ok', 'ok', 'ok', 'mismatch', 'missing']);
+    assert.ok(!('factory' in out[5]) && !('factory' in out[6]));
   });
 
   test('AC-3: names are short unless they repeat; no list prints []; an invalid local config is refused', () => {

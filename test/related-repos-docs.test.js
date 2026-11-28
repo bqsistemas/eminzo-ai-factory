@@ -41,3 +41,10 @@ test('AC-8: the project template has an optional Related repositories section an
   const { REQUIRED_SECTIONS } = await import('../factory/lib/project-map.js');
   assert.ok(!REQUIRED_SECTIONS.some((s) => /related/i.test(s)));
 });
+
+test('the guide says related checkouts are read-only for jobs and that eminzo related reports the factory', () => {
+  const guide = readFileSync(new URL('../docs/guide.md', import.meta.url), 'utf8');
+  assert.match(guide, /read-only for jobs/);
+  const row = guide.split('\n').find((l) => l.startsWith('| `eminzo related`'));
+  assert.match(row, /`factory`[^|]*`installed`[^|]*`not-installed`/);
+});
