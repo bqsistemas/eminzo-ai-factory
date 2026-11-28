@@ -357,6 +357,13 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
   or `job <id> to spec` for `normal` (it comments on the issue, routes the agents and creates
   the worktree; the wrong one is refused with the right command in the reason), or `to
   needs-info` or `to rejected`. `rejected` also comes from a PR closed without merging.
+<!-- rule: related-context -->
+- **Related repositories** (intake and spec prompts). Run `factory/bin/related` before spawning `eminzo-intake` or
+  `eminzo-spec-writer`. When it prints `[]`, add nothing. Otherwise append, after the prompt block and any role
+  line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
+  `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
+  ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
+  every agent: the builder's edit hook refuses writes there and the roles say so. Never paste a remote or an account.
 - **spec**: spawn `eminzo-spec-writer`. Then `job <id> to build`. A job in lane xs never has this
   stage; a promoted job comes back to it (see **xs-promotion**). When `to build` is refused
   naming the spec review (`spec_review` asks for it at the job's risk), run `job <id> to spec-review`

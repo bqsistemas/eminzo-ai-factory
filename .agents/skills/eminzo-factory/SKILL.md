@@ -126,6 +126,13 @@ Use the scripts for every transition. The stage contract is:
      comes back to `intake`), run `factory/bin/job <id> designs` and record each `<url> <folder>` line it prints with
      `factory/bin/job <id> design-failed '<url>' no-tool`. A design that was not downloaded never stops the job.
      Never edit `issue.md` or anything under `design/`: the engine writes them.
+<!-- rule: related-context -->
+  - **Related repositories** (intake and spec prompts). Run `factory/bin/related` before spawning `eminzo-intake` or
+    `eminzo-spec-writer`. When it prints `[]`, add nothing. Otherwise append, after the prompt block and any role
+    line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
+    `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
+    ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
+    every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
    `job <id> to build`. A job in lane xs never has this stage; a promoted job comes back to it
    (see **xs-promotion**). When `to build` is refused naming the spec review (`spec_review` asks

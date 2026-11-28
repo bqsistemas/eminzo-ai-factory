@@ -48,3 +48,17 @@ test('the guide says related checkouts are read-only for jobs and that eminzo re
   const row = guide.split('\n').find((l) => l.startsWith('| `eminzo related`'));
   assert.match(row, /`factory`[^|]*`installed`[^|]*`not-installed`/);
 });
+
+test('roles and both orchestrator skills carry the related repositories read-only rule', () => {
+  const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  assert.match(text('factory/roles/builder.md'), /\*\*Related repositories\.\*\*[^]*never create, edit, delete or move a file there[^]*Codex has no such hook/);
+  for (const role of ['intake', 'spec-writer']) {
+    assert.match(text(`factory/roles/${role}.md`), /\*\*Related repositories\.\*\* When your prompt lists[^]*Never write there/, role);
+  }
+  for (const skill of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
+    const s = text(skill);
+    assert.match(s, /<!-- rule: related-context -->/, skill);
+    assert.match(s, /factory\/bin\/related[^]*eminzo-intake[^]*eminzo-spec-writer[^]*read-only[^]*factory: installed[^]*factory: not-installed/, skill);
+  }
+  for (const f of ['.claude/agents/eminzo-builder.md', '.codex/agents/eminzo-builder.toml']) assert.match(text(f), /related repository's checkout/, f);
+});
