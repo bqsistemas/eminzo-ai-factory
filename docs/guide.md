@@ -586,6 +586,12 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   its own providers the same way (an issue of another repository as usual, or a hosted job by `job`), and a hosted part that
   fails a wait parks in `needs-human` with `origin-replans`: the only exit is `to rejected`, which never closes the origin issue.
 
+- **Index and views.** In the local job index a hosted job has `repository_id` = the related repository and
+  `executed_by_repository_id` = this one, belongs to the task of its origin job (`cross_repo_task`), and a job waiting for it has
+  a `job_wait` row with `waits_for_job_id`. `product_jobs` lists it under the related repository, and `list_jobs`/`job_detail`
+  add `executed_by` and `hosted: { repo, name }` to it (never the checkout or the worktree). A wait on a hosted job shows as
+  `owner/docs hosted job <id>` and has no `issue`.
+
 #### The receiving side
 
 When `job new <n>` creates a job from an issue whose body has `<!-- factory:origin owner/main#N -->`, it does not trust the marker

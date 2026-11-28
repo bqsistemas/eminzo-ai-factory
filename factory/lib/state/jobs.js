@@ -98,6 +98,8 @@ export function jobView(job, now = Date.now()) {
     reviews: isObject(job.reviews) ? job.reviews : {},
     decision: textOrNull(job.decision),
     note: textOrNull(job.note),
+    // A hosted job: the repository it builds and the one that runs it, by name; never its checkout or worktree.
+    ...(isObject(job.hosted) ? { executed_by: textOrNull(job.executed_by), hosted: { repo: textOrNull(job.hosted.repo), name: textOrNull(job.hosted.name) } } : {}),
     waiting: waitingFor(job),
     started: job.started ?? null,
     approve_entered: job.approve_entered ?? null,

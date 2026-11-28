@@ -51,7 +51,7 @@ export function productOf(root, { now = Date.now } = {}) {
 }
 
 const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_rounds', 'provider', 'lane', 'promoted_from',
-  'xs_requested', 'base_fix', 'parked_from', 'note', 'gate', 'cost_usd', 'cost_status', 'cost_reason', 'started', 'finished', 'updated'];
+  'xs_requested', 'base_fix', 'parked_from', 'executed_by', 'note', 'gate', 'cost_usd', 'cost_status', 'cost_reason', 'started', 'finished', 'updated'];
 // A string that holds an absolute path (a worktree, a transcript, a file of the job folder) is dropped: local paths carry the user name.
 const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
 
@@ -71,6 +71,8 @@ function publicJob(job) {
   for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models']) {
     if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
   }
+  // A hosted job says which repository it builds, by name: never its checkout or worktree (local paths).
+  if (job.hosted && typeof job.hosted === 'object' && !Array.isArray(job.hosted)) out.hosted = scrub({ repo: job.hosted.repo, name: job.hosted.name });
   if (job.intake && typeof job.intake === 'object') out.intake = scrub({ decision: job.intake.decision, risk: job.intake.risk, lane: job.intake.lane });
   return out;
 }

@@ -322,15 +322,17 @@ function ensureRelated(db, productId, slug) {
  */
 function writeCrossRepo(db, repoId, id, job) {
   const waits = [...(Array.isArray(job.repo_waits) ? job.repo_waits : []), ...(Array.isArray(job.repo_wait) ? job.repo_wait : [])]
-    .filter((w) => w && typeof w === 'object' && slugOf(w.repo) && positive(w.issue));
+    .filter((w) => w && typeof w === 'object' && slugOf(w.repo) && (positive(w.issue) || hostedWait(w)));
   db.prepare('DELETE FROM job_wait WHERE job_id = ?').run(id);
   const insertWait = db.prepare(`INSERT INTO job_wait (job_id, waits_for_repository_id, waits_for_issue, waits_for_job_id, condition, since, satisfied_at)
     VALUES (?, ?, ?, ?, ?, ?, ?)`);
   for (const w of waits) {
     const slug = slugOf(w.repo);
     ensureRelated(db, repoId, slug);
-    const local = one(db, `SELECT id FROM job WHERE repository_id = ? AND issue_number = ? AND json_extract(data, '$.hosted') IS NULL`, slug, w.issue)?.id ?? null;
-    insertWait.run(id, slug, w.issue, local, text(w.condition) ?? 'pr_merged', text(w.since), w.state === 'satisfied' ? text(w.until ?? w.last_activity ?? w.since) : null);
+    // A wait on an issue finds the job that builds it here; a wait on a hosted job names that job (its row, once it exists).
+    const local = hostedWait(w) ? one(db, 'SELECT id FROM job WHERE id = ?', `${repoId}:${w.job}`)?.id ?? null
+      : one(db, `SELECT id FROM job WHERE repository_id = ? AND issue_number = ? AND json_extract(data, '$.hosted') IS NULL`, slug, w.issue)?.id ?? null;
+    insertWait.run(id, slug, hostedWait(w) ? null : w.issue, local, text(w.condition) ?? 'pr_merged', text(w.since), w.state === 'satisfied' ? text(w.until ?? w.last_activity ?? w.since) : null);
   }
   for (const d of Array.isArray(job.delegations) ? job.delegations : []) if (slugOf(d?.repo)) ensureRelated(db, repoId, slugOf(d.repo));
 
@@ -346,9 +348,23 @@ function writeCrossRepo(db, repoId, id, job) {
       db.prepare('UPDATE cross_repo_task SET title = ?, status = ?, closed_at = ? WHERE id = ?').run(text(job.title), status, closed, taskId);
     }
     db.prepare('UPDATE job SET cross_repo_task_id = ? WHERE id = ?').run(taskId, id);
+    // The hosted jobs of this task (they belong to related repositories and are executed here) join it.
+    db.prepare(`UPDATE job SET cross_repo_task_id = ? WHERE executed_by_repository_id = ? AND json_extract(data, '$.hosted.origin_job') = ?`).run(taskId, repoId, job.id);
     // The parts that were saved before this task existed on this machine find it now.
     db.prepare(`UPDATE job SET cross_repo_task_id = ? WHERE cross_repo_task_id IS NULL AND json_extract(data, '$.origin.issue') = ?
       AND lower(json_extract(data, '$.origin.repo')) = ?`).run(taskId, job.issue, repoId);
+  }
+  if (hostedSlug(job)) {
+    const task = one(db, 'SELECT id FROM cross_repo_task WHERE origin_repository_id = ? AND origin_issue = ?', repoId, job.issue);
+    if (task) db.prepare('UPDATE job SET cross_repo_task_id = ? WHERE id = ?').run(task.id, id);
+    // A job that waited for this one before its row existed learns it now.
+    for (const { wid, data } of rows(db, `SELECT w.id AS wid, j.data AS data FROM job_wait w JOIN job j ON j.id = w.job_id
+        WHERE w.waits_for_job_id IS NULL AND w.waits_for_issue IS NULL AND w.waits_for_repository_id = ?`, hostedSlug(job))) {
+      let waiting = null;
+      try { waiting = JSON.parse(data); } catch { /* an unreadable job has no waits to link */ }
+      const named = [...(waiting?.repo_waits ?? []), ...(waiting?.repo_wait ?? [])].some((w) => w?.job === job.id);
+      if (named) db.prepare('UPDATE job_wait SET waits_for_job_id = ? WHERE id = ?').run(id, wid);
+    }
   }
   const origin = slugOf(job.origin?.repo);
   if (origin && positive(job.origin?.issue)) {
@@ -358,16 +374,29 @@ function writeCrossRepo(db, repoId, id, job) {
   }
 }
 
+/** The slug of the related repository a hosted job builds (job.json `hosted.repo`), or null for any other job. */
+function hostedSlug(job) {
+  const h = job?.hosted;
+  return h !== null && typeof h === 'object' && !Array.isArray(h) ? slugOf(h.repo) : null;
+}
+
+/** True for a wait on a hosted job (`job`, no `issue`): see repo-wait.js. */
+const hostedWait = (w) => typeof w?.job === 'string' && w.job !== '' && w.issue === undefined;
+
 function writeJob(db, repoId, job, sourceMtime) {
   const id = `${repoId}:${job.id}`;
+  // A hosted job belongs to the repository it changes and is executed by this one; its issue is the origin's (of this repository),
+  // so it is not recorded as an issue of the related one.
+  const owner = hostedSlug(job);
+  if (owner) ensureRelated(db, repoId, owner);
   db.prepare(`INSERT INTO job (id, repository_id, cross_repo_task_id, executed_by_repository_id, job_key, issue_number, pr_number,
       stage, state, risk, round, cost_usd, started_at, updated_at, finished_at, source_mtime, title, data)
     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET executed_by_repository_id = excluded.executed_by_repository_id, issue_number = excluded.issue_number,
+    ON CONFLICT(id) DO UPDATE SET repository_id = excluded.repository_id, executed_by_repository_id = excluded.executed_by_repository_id, issue_number = excluded.issue_number,
       pr_number = excluded.pr_number, stage = excluded.stage, state = excluded.state, risk = excluded.risk, round = excluded.round,
       cost_usd = excluded.cost_usd, started_at = excluded.started_at, updated_at = excluded.updated_at,
       finished_at = excluded.finished_at, source_mtime = excluded.source_mtime, title = excluded.title, data = excluded.data`)
-    .run(id, repoId, repoId, String(job.id), whole(job.issue), whole(job.pr), text(job.stage), jobState(job), text(job.intake?.risk),
+    .run(id, owner ?? repoId, repoId, String(job.id), owner ? null : whole(job.issue), whole(job.pr), text(job.stage), jobState(job), text(job.intake?.risk),
       whole(job.round), Number.isFinite(job.cost_usd) ? job.cost_usd : null, text(job.started), text(job.updated), text(job.finished),
       Number.isFinite(sourceMtime) ? sourceMtime : null, text(job.title), JSON.stringify(job));
 
@@ -434,10 +463,16 @@ function refillAttempt(file) {
 export function rebuildJobs(ctx, jobs, { at = new Date().toISOString(), path } = {}) {
   return withIndex((db) => transaction(db, () => {
     const repoId = ensureRepository(db, ctx, at);
-    for (const { job, sourceMtime } of jobs) writeJob(db, repoId, job, sourceMtime ?? null);
+    // Hosted jobs first: the waits and the task link of the others find their rows.
+    const ordered = [...jobs].sort((a, b) => Number(Boolean(hostedSlug(b.job))) - Number(Boolean(hostedSlug(a.job))));
+    for (const { job, sourceMtime } of ordered) writeJob(db, repoId, job, sourceMtime ?? null);
     const keep = new Set(jobs.map(({ job }) => String(job.id)));
     for (const { job_key: key } of rows(db, 'SELECT job_key FROM job WHERE repository_id = ?', repoId)) {
       if (!keep.has(key)) db.prepare('DELETE FROM job WHERE repository_id = ? AND job_key = ?').run(repoId, key); // children cascade
+    }
+    // The hosted jobs this checkout runs belong to related repositories: they go when their job folder does.
+    for (const { id } of rows(db, 'SELECT id FROM job WHERE executed_by_repository_id = ? AND repository_id != ?', repoId, repoId)) {
+      if (!keep.has(id.slice(repoId.length + 1))) db.prepare('DELETE FROM job WHERE id = ?').run(id);
     }
     // A task whose origin job is gone from the disk goes with it (tasks are derived from the origin job's job.json).
     const origins = new Set(jobs.filter(({ job }) => isOriginJob(job, repoId)).map(({ job }) => job.issue));
