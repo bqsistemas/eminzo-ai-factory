@@ -92,37 +92,60 @@ function jobIdAt(cwd, main) {
   return JOB_ID.test(basename(repo.top)) ? basename(repo.top) : null;
 }
 
-const readJson = (file) => {
+/** `{ json }` of the file, or `{ why }` (it is missing, unreadable, invalid or not an object). */
+function readJson(file) {
   try {
     const value = JSON.parse(readFileSync(file, 'utf8'));
-    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
-  } catch {
-    return null;
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? { json: value } : { why: `${basename(file)} is not an object` };
+  } catch (err) {
+    return { why: `${basename(file)}: ${err.code ?? err.message}` };
   }
-};
+}
 
-/** The related checkout (`{ name, repo }`) whose top-level folder is `top`, for the project whose main checkout is at `main`; null if none. Never throws. */
+/**
+ * The related checkout (`{ name, repo }`) whose top-level folder is `top`, for the project whose main checkout is at `main`.
+ * `{ related: null }` when `top` is none of them; `{ related: null, why }` when the lock could not be checked. Never throws.
+ */
 function relatedCheckoutAt(top, main) {
   const team = readJson(join(main, 'factory/config.json'));
-  const checkouts = readJson(join(main, 'factory/config.local.json'))?.related_checkouts;
-  if (!team || !checkouts || typeof checkouts !== 'object' || Array.isArray(checkouts)) return null;
-  const entries = validRelatedRepos(team);
+  if (!team.json) return { related: null, why: team.why };
+  const entries = validRelatedRepos(team.json);
+  if (!entries.length) return { related: null };
+  const local = readJson(join(main, 'factory/config.local.json'));
+  if (!local.json) return { related: null, why: local.why };
+  const checkouts = local.json.related_checkouts;
+  if (!checkouts || typeof checkouts !== 'object' || Array.isArray(checkouts)) return { related: null, why: 'config.local.json: no related_checkouts' };
   const names = relatedNames(entries.map((e) => e.repo));
   for (const [i, { repo }] of entries.entries()) {
     const key = Object.keys(checkouts).find((k) => k.toLowerCase() === repo.toLowerCase());
     const path = key === undefined ? undefined : checkouts[key]?.path;
     if (typeof path !== 'string' || !isAbsolute(path) || !isDir(path)) continue;
     const there = repoOf(path);
-    if (there && !there.error && there.top === top) return { name: names[i], repo };
+    if (there && !there.error && there.top === top) return { related: { name: names[i], repo } };
   }
-  return null;
+  return { related: null };
+}
+
+/** The project the hook runs for: `CLAUDE_PROJECT_DIR` when it is an existing absolute folder, else the folder of the hook cwd. */
+function projectOf(cwd, env) {
+  const dir = env?.CLAUDE_PROJECT_DIR;
+  if (typeof dir === 'string' && isAbsolute(dir) && isDir(dir)) {
+    const repo = repoOf(dir);
+    if (repo && !repo.error) return repo;
+  }
+  return repoOf(cwd);
 }
 
 /**
  * The verdict for one tool call: `{ deny: reason }` or `{ allow: true, note? }` (a note says why the hook could not decide).
- * Never throws.
+ * `env` is where `CLAUDE_PROJECT_DIR` is read. Never throws.
  */
-export function decide(input) {
+export function decide(input, env = process.env) {
+  const { lockNote, ...verdict } = decideInner(input, env);
+  return verdict.allow && !verdict.note && lockNote ? { ...verdict, note: lockNote } : verdict;
+}
+
+function decideInner(input, env) {
   const target = FILE_KEYS.map((k) => input?.tool_input?.[k]).find((v) => typeof v === 'string' && v);
   if (!target) return { allow: true };
   const cwd = typeof input.cwd === 'string' && isAbsolute(input.cwd) && isDir(input.cwd) ? input.cwd : process.cwd();
@@ -130,11 +153,20 @@ export function decide(input) {
   const repo = repoOf(existingDir(file));
   if (!repo) return { allow: true }; // not in a repository: nothing to protect
   if (repo.error) return { allow: true, note: repo.error };
-  const project = isDir(cwd) ? repoOf(cwd) : null;
-  if (project && !project.error && project.top !== repo.top) {
-    const related = relatedCheckoutAt(repo.top, project.main);
+  let lockNote;
+  const project = projectOf(cwd, env);
+  if (!project || project.error) {
+    lockNote = `related lock not checked: ${project?.error ?? 'the project repository is unknown'}`;
+  } else {
+    const { related, why } = relatedCheckoutAt(repo.top, project.main);
     if (related) return { deny: `${RELATED_REASON}: ${related.name} is a checkout of ${related.repo}; read it, never write there` };
+    if (why) lockNote = `related lock not checked: ${why}`;
   }
+  const rest = decideRest(input, repo, file);
+  return { ...rest, lockNote };
+}
+
+function decideRest(input, repo, file) {
   let config;
   try {
     config = JSON.parse(readFileSync(join(repo.main, 'factory/config.json'), 'utf8'));

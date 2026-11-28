@@ -28,7 +28,7 @@ function setup() {
   git(root, 'commit', '-q', '-m', 'init');
   const worktree = join(root, '.worktrees', '001-wt');
   git(root, 'worktree', 'add', '-q', worktree, '-b', 'factory/001-wt', 'HEAD');
-  const call = (input, cwd = worktree) => spawnSync('sh', [hook], { cwd, input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: undefined } });
+  const call = (input, cwd = worktree, env = {}) => spawnSync('sh', [hook], { cwd, input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: undefined, CLAUDE_PROJECT_DIR: undefined, ...env } });
   return { dir, root, worktree, call };
 }
 
@@ -211,4 +211,26 @@ test('a missing or invalid config.local.json does not crash and keeps the existi
     assert.equal(edit(t, join(t.root, 'src/app.js')).status, 2);
     assert.equal(edit(t, join(t.worktree, 'src/app.js')).status, 0);
   }
+});
+
+test('CLAUDE_PROJECT_DIR names the project when the hook cwd is inside a related checkout', () => {
+  const t = relatedSetup();
+  const inside = (env) => t.call({ tool_name: 'Edit', tool_input: { file_path: join(t.api, 'src/a.js') }, cwd: t.api }, t.api, env);
+  assert.equal(inside({ CLAUDE_PROJECT_DIR: t.root }).status, 2, 'project dir set: denied');
+  assert.equal(inside({ CLAUDE_PROJECT_DIR: t.worktree }).status, 2, 'a job worktree of the project resolves to the same project');
+  assert.equal(inside({}).status, 0, 'unset: the old cwd behavior');
+  for (const bad of ['relative/dir', join(t.dir, 'does-not-exist'), join(t.root, 'factory/config.json')]) {
+    const res = inside({ CLAUDE_PROJECT_DIR: bad });
+    assert.equal(res.status, 0, `invalid ${bad}: falls back to cwd`);
+  }
+});
+
+test('the related lock says on stderr when it could not be checked, and stays silent when the target is simply elsewhere', () => {
+  const t = relatedSetup(() => '{ nope');
+  const res = edit(t, join(t.worktree, 'src/app.js'));
+  assert.equal(res.status, 0);
+  assert.match(res.stderr, /related lock not checked: .*config\.local\.json/);
+  const quiet = relatedSetup();
+  assert.equal(edit(quiet, join(quiet.other, 'src/a.js')).stderr.includes('related lock'), false);
+  assert.equal(edit(quiet, join(quiet.worktree, 'src/app.js')).stderr, '');
 });
