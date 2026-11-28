@@ -58,6 +58,7 @@ test('roles and both orchestrator skills carry the related repositories read-onl
   for (const skill of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
     const s = text(skill);
     assert.match(s, /<!-- rule: related-context -->/, skill);
+    assert.match(s, /from the main checkout[^]*if the command fails or does not print a JSON list, add nothing and continue/i, skill);
     assert.match(s, /factory\/bin\/related[^]*eminzo-intake[^]*eminzo-spec-writer[^]*read-only[^]*factory: installed[^]*factory: not-installed/, skill);
   }
   for (const f of ['.claude/agents/eminzo-builder.md', '.codex/agents/eminzo-builder.toml']) assert.match(text(f), /related repository's checkout/, f);
