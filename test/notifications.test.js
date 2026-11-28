@@ -142,7 +142,7 @@ test('AC-1 AC-2 AC-5 AC-6: CLI emits only after persistence, preserves results o
   // This child posts through the stubbed fetch above, so it must not look like a test run.
   const { NODE_TEST_CONTEXT, ...parentEnv } = process.env;
   const run = (args, delivery = '204') => spawnSync(process.execPath, ['--import', preload, fileURLToPath(new URL('../factory/lib/job.js', import.meta.url)), ...args], {
-    encoding: 'utf8', env: { ...parentEnv, EMINZO_INDEX_PATH: 'off', FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_DISCORD_WEBHOOK_URL: webhook, FACTORY_TRANSCRIPTS: join(root, 'transcripts'), DELIVERY: delivery },
+    encoding: 'utf8', env: { ...parentEnv, EMINZO_INDEX_PATH: 'off', EMINZO_CHECKS_LOCK: 'off', FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_DISCORD_WEBHOOK_URL: webhook, FACTORY_TRANSCRIPTS: join(root, 'transcripts'), DELIVERY: delivery },
   });
   const requests = () => readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map(JSON.parse);
   const created = run(['new', '106']);

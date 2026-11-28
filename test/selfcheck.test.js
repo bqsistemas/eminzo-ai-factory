@@ -49,6 +49,7 @@ function setup({ config = {}, lane, spec = SPEC, intake = INTAKE, map = MAP, pla
   const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root };
   delete env.NODE_TEST_CONTEXT;
   env.EMINZO_INDEX_PATH = 'off'; // the child runs without the test-runner marker: keep it off the real ~/.eminzo
+  env.EMINZO_CHECKS_LOCK = 'off'; // and off the real checks slot
   const commit = (files, message = 'feat: work') => {
     for (const [rel, text] of Object.entries(files)) {
       mkdirSync(dirname(join(worktree, rel)), { recursive: true });

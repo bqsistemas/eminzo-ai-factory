@@ -7,6 +7,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
+import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { withImplied } from './intake.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
 import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
@@ -77,6 +78,7 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   for (const name of dropEnv) delete env[name];
   if (dropFactoryEnv) for (const name of Object.keys(env)) if (name.startsWith('FACTORY_') && name !== 'FACTORY_ROOT') delete env[name];
   delete env.NODE_TEST_CONTEXT; // a gate started from a test run must not report into it
+  env.EMINZO_CHECKS_LOCK = 'off'; // a gate or base check that checks.sh itself starts must not wait for the slot its parent holds
   delete env.FACTORY_CHANGED_FILES;
   delete env.FACTORY_BASE;
   delete env.FACTORY_HEAD;
@@ -118,21 +120,29 @@ export function uncommitted(worktree) {
   return res.stdout.split('\n').filter(Boolean).map((line) => `uncommitted: ${line.slice(3)}`);
 }
 
+/** `gate` exits with this when the checks slot stayed busy: nothing ran, the job did not move, the next pass tries again. */
+export const EXIT_WAITING = 4;
+
 /**
- * Runs the gate for a job and writes the report.
+ * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
+ * `options.slot` says the caller already holds it (and releases it).
  * @returns {boolean} true on PASS
+ * @throws {ChecksBusy} when the slot stayed busy past the wait: nothing ran and nothing was written
  */
-export function gate(root, job, outFile) {
+export function gate(root, job, outFile, options = {}) {
   const config = loadConfig(root);
   const { base } = baseRef(config);
   const dirty = uncommitted(job.worktree); // before the checks, which may write files
   const head = headSha(job.worktree);
   const inputs = checksInputs(root);
-  const started = Date.now();
   // A job that fixes the base is judged on everything: its goal is the whole base.
   const checksBase = job.base_fix ? null : mergeBase(job.worktree, base);
-  const checks = runChecks(root, job.worktree, { scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
-  const spanMs = Date.now() - started;
+  const runIt = () => {
+    const started = Date.now(); // the wait for the slot is not part of the run
+    const result = runChecks(root, job.worktree, { scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
+    return { checks: result, spanMs: Date.now() - started };
+  };
+  const { checks, spanMs } = options.slot ? runIt() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runIt);
   const guard = protectedChanges(job.worktree, base, config.protected_tests ?? []);
   const visual = checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
   const visualSkippedForChecks = checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
@@ -208,7 +218,14 @@ function main(args) {
     if (!(job.round >= 1)) throw new Usage(`${id} has no build round yet`);
     out = join(dir, `round-${job.round}`, 'checks.md');
   }
-  const pass = gate(root, job, out);
+  let pass;
+  try {
+    pass = gate(root, job, out);
+  } catch (err) {
+    if (!(err instanceof ChecksBusy)) throw err;
+    process.stdout.write(`${id} GATE: WAITING for the checks slot held by ${holderSentence(err.holder)}; the job stays at gate, try again on the next pass\n`);
+    return EXIT_WAITING;
+  }
   process.stdout.write(`${id} GATE: ${pass ? 'PASS' : 'FAIL'}\n`);
   return pass ? 0 : 1;
 }

@@ -163,6 +163,14 @@ Use the scripts for every transition. The stage contract is:
      it to `round-<n>/build.md`. A fresh builder for a later round reads those notes
      (`round-<round - 1>/build.md`) and the findings first, and opens only the files they name.
 5. **gate**: run `factory/bin/gate <id>`. A pass moves to review. Never spawn reviews before this step.
+   <!-- rule: checks-slot -->
+   The full checks run one at a time on the whole machine, across every repository: the gate first waits
+   (a few minutes, `checks.slot_wait_minutes`) for the slot. If it stays busy the gate runs nothing, does not touch
+   the job and prints `<id> GATE: WAITING for the checks slot held by <repository> <job> since <time>` with exit
+   status 4. That is not a failure: the job stays at gate, never count it as a gate retry and never run
+   `job <id> base` for it; go on to the other jobs and run the gate again on the next pass. The same holds for
+   `job <id> to merging` refused with `waiting for the checks slot` (the job stays at approve).
+   `factory/bin/job checks-lock` says who has the slot.
    <!-- rule: red-base -->
    On `GATE: FAIL` first run `factory/bin/job <id> base` (foreground, long timeout: it may install
    dependencies and run the checks on `<base>`) and act on its first word. `own:` returns the job to build with
