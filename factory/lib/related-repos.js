@@ -117,8 +117,11 @@ export function remoteSlug(url) {
   return isRepoSlug(path) ? path : null;
 }
 
-/** The name of each repository: the part after `/`, or the whole slug for entries whose name repeats (any case). */
-export function relatedNames(repos) {
+/**
+ * The name of each repository: the part after `/`, or the whole slug for entries whose name repeats (any case) or
+ * equals `mainName` (the name of the main repository, any case): a short name never points at two repositories.
+ */
+export function relatedNames(repos, mainName = null) {
   const count = new Map();
   for (const repo of repos) {
     const name = repo.slice(repo.indexOf('/') + 1).toLowerCase();
@@ -126,7 +129,7 @@ export function relatedNames(repos) {
   }
   return repos.map((repo) => {
     const name = repo.slice(repo.indexOf('/') + 1);
-    return count.get(name.toLowerCase()) > 1 ? repo : name;
+    return count.get(name.toLowerCase()) > 1 || (mainName && name.toLowerCase() === String(mainName).toLowerCase()) ? repo : name;
   });
 }
 
@@ -138,9 +141,9 @@ export function relatedNames(repos) {
  */
 export function knownRepoNames(team) {
   const valid = validRelatedRepos(team);
-  const names = relatedNames(valid.map((v) => v.repo));
-  const known = valid.map((v, i) => ({ name: names[i], repo: v.repo }));
   const main = mainRepoSlug(team);
+  const names = relatedNames(valid.map((v) => v.repo), main ? main.slice(main.indexOf('/') + 1) : null);
+  const known = valid.map((v, i) => ({ name: names[i], repo: v.repo }));
   if (main) known.push({ name: main.slice(main.indexOf('/') + 1), repo: null });
   return known;
 }

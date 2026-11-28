@@ -5,7 +5,7 @@
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { relatedNames, remoteSlug, validRelatedRepos } from './related-repos.js';
+import { mainRepoSlug, relatedNames, remoteSlug, validRelatedRepos } from './related-repos.js';
 import { Usage, effectiveConfig, factoryRoot, isMain, run, runCli } from './util.js';
 
 // The checkout's own origin is what identifies it; it is not the base remote of the factory.
@@ -66,7 +66,8 @@ export function factoryStatus(path) {
 /** One entry per valid `related_repos` of the effective config, in file order. */
 export function relatedRepos(config) {
   const entries = validRelatedRepos(config);
-  const names = relatedNames(entries.map((e) => e.repo));
+  const main = mainRepoSlug(config);
+  const names = relatedNames(entries.map((e) => e.repo), main ? main.slice(main.indexOf('/') + 1) : null);
   return entries.map((e, i) => {
     const checkout = checkoutState(e.repo, config.related_checkouts);
     return { repo: e.repo, name: names[i], description: e.description, ...checkout, ...(checkout.state === 'ok' ? { factory: factoryStatus(checkout.path) } : {}) };
