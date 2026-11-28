@@ -1,7 +1,9 @@
-// factory/bin/related: how each related repository of `related_repos` is checked out on this machine, as JSON.
+// factory/bin/related: how each related repository of `related_repos` is checked out on this machine, as JSON:
+// `{ repo, name, description, state: ok|mismatch|missing, path }`, plus `factory: installed|not-installed` when `state` is `ok`.
 // Read-only: it runs `git rev-parse --is-inside-work-tree` and `git remote get-url origin` in the folders of the
 // personal `related_checkouts`, without a shell, and never prints a remote (it can hold a token). No network, no gh.
 import { statSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { relatedNames, remoteSlug, validRelatedRepos } from './related-repos.js';
 import { Usage, effectiveConfig, factoryRoot, isMain, run, runCli } from './util.js';
@@ -42,11 +44,26 @@ export function checkoutState(repo, checkouts) {
   return { state: 'ok', path };
 }
 
+const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };
+
+/**
+ * Whether the checkout at `path` has a factory: `factory/config.json` or `factory/.manifest.json` and no
+ * `factory/.installing` (the rule the desktop uses to detect a factory).
+ * @returns {'installed' | 'not-installed'}
+ */
+export function factoryStatus(path) {
+  if (isFile(join(path, 'factory/.installing'))) return 'not-installed';
+  return isFile(join(path, 'factory/.manifest.json')) || isFile(join(path, 'factory/config.json')) ? 'installed' : 'not-installed';
+}
+
 /** One entry per valid `related_repos` of the effective config, in file order. */
 export function relatedRepos(config) {
   const entries = validRelatedRepos(config);
   const names = relatedNames(entries.map((e) => e.repo));
-  return entries.map((e, i) => ({ repo: e.repo, name: names[i], description: e.description, ...checkoutState(e.repo, config.related_checkouts) }));
+  return entries.map((e, i) => {
+    const checkout = checkoutState(e.repo, config.related_checkouts);
+    return { repo: e.repo, name: names[i], description: e.description, ...checkout, ...(checkout.state === 'ok' ? { factory: factoryStatus(checkout.path) } : {}) };
+  });
 }
 
 export function main(args) {
