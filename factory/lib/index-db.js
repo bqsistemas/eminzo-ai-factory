@@ -11,7 +11,7 @@
 // must never stop or change a job. Imports stay literal (the desktop vendors this file's static import closure).
 // Node 22.13+ (node:sqlite).
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -239,8 +239,10 @@ export function jobState(job) {
 export function repositorySlug(config, root) {
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(config?.repo ?? ''));
   if (match) return match[1].toLowerCase();
-  const hash = createHash('sha256').update(resolve(String(root))).digest('hex').slice(0, 8);
-  return `${basename(String(root))}-${hash}`.toLowerCase();
+  let real;
+  try { real = realpathSync(String(root)); } catch { real = resolve(String(root)); } // a symlinked root is the same checkout
+  const hash = createHash('sha256').update(real).digest('hex').slice(0, 8);
+  return `${basename(real)}-${hash}`.toLowerCase();
 }
 
 /**
@@ -323,15 +325,38 @@ function writeJob(db, repoId, job, sourceMtime) {
  * refill when their factories save a job or run `job index rebuild`. Returns true when it wrote. Never throws.
  */
 export function indexJob(ctx, job, { sourceMtime = null, at = new Date().toISOString(), path, currentJobs } = {}) {
-  return withIndex((db, _file, handle) => transaction(db, () => {
+  return withIndex((db, file, handle) => transaction(db, () => {
     const repoId = ensureRepository(db, ctx, at);
-    if (handle.recreated && typeof currentJobs === 'function') {
-      for (const entry of currentJobs()) writeJob(db, repoId, entry.job, entry.sourceMtime ?? null);
-    }
     writeJob(db, repoId, job, sourceMtime);
+    const marker = `needs_refill:${repoId}`;
+    if (handle.recreated) db.prepare('INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(marker, '1');
+    if (typeof currentJobs === 'function' && one(db, 'SELECT 1 AS found FROM meta WHERE key = ?', marker) && refillAttempt(file)) {
+      // Best effort: a failure keeps the marker (the next save tries again, a few times per process) and never loses this job.
+      db.exec('SAVEPOINT refill');
+      try {
+        for (const entry of currentJobs()) writeJob(db, repoId, entry.job, entry.sourceMtime ?? null);
+        writeJob(db, repoId, job, sourceMtime); // the job being saved is newer than its file read above
+        db.prepare('DELETE FROM meta WHERE key = ?').run(marker);
+        db.exec('RELEASE refill');
+      } catch (err) {
+        db.exec('ROLLBACK TO refill');
+        db.exec('RELEASE refill');
+        warn(err);
+      }
+    }
     bump(db);
     return true;
   }), path) === true;
+}
+
+const REFILL_ATTEMPTS = 3;
+const refills = new Map();
+/** True while this process may still try a refill of the index at `file` (bounded, so a broken folder is not re-read forever). */
+function refillAttempt(file) {
+  const n = refills.get(file) ?? 0;
+  if (n >= REFILL_ATTEMPTS) return false;
+  refills.set(file, n + 1);
+  return true;
 }
 
 /**

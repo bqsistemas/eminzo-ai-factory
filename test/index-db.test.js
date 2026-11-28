@@ -150,6 +150,37 @@ describe('schema v2: title and data', () => {
   });
 });
 
+describe('refill after a recreate that fails', () => {
+  test('the current job is still written, a needs_refill marker stays and a later save retries it', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, baseJob(), { path });
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+    raw.close();
+    let fail = true;
+    const currentJobs = () => { if (fail) throw new Error('corrupt job.json'); return [{ job: baseJob({ id: '008-new', issue: 8 }), sourceMtime: 2 }]; };
+    assert.equal(indexJob(ctx, baseJob({ stage: 'spec' }), { path, currentJobs }), true);
+    assert.deepEqual(query(path, 'SELECT job_key FROM job').map((r) => r.job_key), ['007-dark-mode']);
+    assert.deepEqual(query(path, "SELECT key FROM meta WHERE key LIKE 'needs_refill%'").map((r) => r.key), [`needs_refill:${slugId}`]);
+    fail = false;
+    indexJob(ctx, baseJob({ stage: 'build' }), { path, currentJobs });
+    assert.deepEqual(query(path, 'SELECT job_key FROM job ORDER BY job_key').map((r) => r.job_key), ['007-dark-mode', '008-new']);
+    assert.deepEqual(query(path, "SELECT key FROM meta WHERE key LIKE 'needs_refill%'"), [], 'cleared once it worked');
+  });
+
+  test('the retry is bounded per process', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, baseJob(), { path });
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+    raw.close();
+    let calls = 0;
+    const currentJobs = () => { calls += 1; throw new Error('still broken'); };
+    for (let i = 0; i < 8; i += 1) indexJob(ctx, baseJob({ round: i }), { path, currentJobs });
+    assert.ok(calls >= 1 && calls <= 3, `${calls} attempts`);
+  });
+});
+
 describe('writing', () => {
   test('a job row, its repository and its product; every write bumps the change counter', () => {
     const path = join(temp(), 'index.sqlite');
