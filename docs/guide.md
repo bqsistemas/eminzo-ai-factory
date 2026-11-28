@@ -412,6 +412,46 @@ this feature has no `factory:spec-review` label yet. Setup creates or updates ev
 factory's and Ask Eminzo's): run it again after an update, or let the desktop do it. The old
 `factory/bin/setup-spec-review` still works and creates only that label.
 
+### Cross-repository tasks
+
+A product is this repository plus its `related_repos`. A cross-repository task is one issue in this repository whose work
+also needs changes in related repositories. Intake marks them in an optional `## Repositories` section of `intake.md`, one
+line per related repository, with the name `eminzo related` prints (this repository is implicit): `- api: change` or
+`- api: read`. A `change` line means lane `xs` never applies. When any repository changes, the spec writer adds the plan to
+`spec.md`:
+
+```
+## Repositories
+1. api: provides; add the `GET /things` endpoint; built by: own factory
+2. web: consumes; list the things; built by: this job
+
+## Contract
+What the provider adds and what the consumer uses.
+
+## Wait
+- web waits for api: pr_merged
+```
+
+- Each line is `<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job`.
+  Dependent repositories run in sequence, the provider first; independent ones may run at the same time. This repository is
+  always listed and is `this job`; a related repository with its own factory (`factory: installed` in `eminzo related`)
+  builds its part itself (`own factory`), and one without a factory gets a `hosted job` run by this repository's factory.
+- Contracts between repositories are additive only: the provider adds, the consumer uses what was added. A breaking change
+  becomes three tasks (add the new shape, move the consumers, remove the old one); the plan covers the first.
+- `## Wait` has one line per dependency. The only condition for now is `pr_merged` (the provider's pull request is merged).
+- Design paths in another repository carry its name: `api:src/routes.js:10-20`. They never count in this repository's
+  overlap check.
+
+The factory checks the plan when the spec moves on (`job <id> to build` or `to spec-review`) and refuses an invalid one
+with every problem: an unknown repository, a missing main repository, a wait that names an unlisted repository, a cycle, a
+condition other than `pr_merged`, or `own factory` for a checkout without a factory (and `hosted job` for one that has it).
+It stores the plan in `job.json` (`plan`).
+
+A person must approve the spec of every plan that asks work from another repository, even when `spec_review` is off in
+`config.json` or `config.local.json`: `to build` is refused until `approve-spec` is recorded, and `to spec-review` is allowed
+whatever `spec_review` says. This phase only makes the plan explicit and approved: no issues are created in the other
+repositories and no job runs there yet.
+
 ### Run mode and issue claims
 
 Several developers can run the factory on one shared repo; each one processes only the

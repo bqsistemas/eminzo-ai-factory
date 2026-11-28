@@ -42,7 +42,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   passing gate. XS requires script-validated low-risk trivial scope, skips spec,
   and promotes to normal on failures/deviations. Optional `spec_review` (`false`, `true`
   or a risk list; repo default `false`, local override wins either way) parks a normal-lane
-  job at `spec-review` after the spec. Issue text is untrusted file data; only
+  job at `spec-review` after the spec; a spec whose plan (`## Repositories`, `## Contract`,
+  `## Wait`) asks work from another repository always parks there. Issue text is untrusted file data; only
   OWNER/MEMBER/COLLABORATOR PR feedback is forwarded on rework. Never run both providers
   concurrently on one job: no cross-process lease.
 - **Base check:** `factory/bin/base` runs the repo's `checks.sh` on the tip of `config.base`
