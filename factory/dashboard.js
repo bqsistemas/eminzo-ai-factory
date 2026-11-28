@@ -7,6 +7,7 @@ import { costStatParts, formatCost, headerStats } from './office.js';
 import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { createOffice } from './office-renderer.js';
+import { SCOPE_KEY, canOpenJob, effectiveScope, githubUrl, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
 import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -18,6 +19,13 @@ const DONE = new Set(['merged', 'rejected']);
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, olderOpen = false;
 let selectedJobId = null, selectedStage = 'intake';
+// The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
+let product = null, lastProductText = '', productTick = 0;
+let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
+const scope = () => effectiveScope(scopeChoice, product);
+// The jobs every view (pipeline, office, stats) shows: this repository's board, or the whole product.
+const viewJobs = () => (scope() === 'product' ? scopedJobs(product) : (board.jobs || []));
+const repoUrlOf = (job) => (scope() === 'product' && job?.repository ? githubUrl(job.repository) : board.repo);
 const cache = createArtifactCache((url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null)));
 // Board data only selects a dictionary key; it is never interpolated as markup.
 let T = I18N.en;
@@ -31,6 +39,9 @@ function setLanguage() {
     if (Object.hasOwn(T, key)) node.textContent = T[key];
   }
   syncToggle();
+  $('scope-switch').setAttribute('aria-label', T.scopeAria);
+  $('scope-repo').textContent = T.scopeRepo;
+  $('scope-product').textContent = T.scopeProduct;
 }
 // Label names the action; the icon shows the theme you would switch to.
 function syncToggle() {
@@ -45,7 +56,8 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function card(job) {
+function card(job, opts = {}) {
+  const openable = opts.openable !== false; // a card of another repository has no drawer here
   const alert = job.stage === 'needs-human';
   const running = activeAgents(job).length > 0;
   const rows = roundsOf(job).map((r, i) =>
@@ -53,13 +65,13 @@ function card(job) {
   const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
   return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
     <div class="card-top">
-      <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}">
+      <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>
         <span class="id">${esc(job.id)}${laneChip(job) ? `<span class="lane-chip">${esc(laneChip(job))}</span>` : ''}</span>
         <span class="title">${esc(job.title || job.id)}</span>
       </button>
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
     </div>
-    ${linksHtml(job, board.repo)}
+    ${linksHtml(job, opts.repoUrl ?? board.repo)}
     ${agentsHtml(job)}
     ${rows ? `<div class="rounds">${rows}</div>` : ''}
     ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
@@ -88,9 +100,21 @@ function renderMetrics() {
 function render() {
   setLanguage();
   renderMetrics();
-  const jobs = board.jobs || [];
+  renderScopeSwitch();
+  const inProduct = scope() === 'product';
+  const jobs = viewJobs();
   selectedJobId = pickJobId(jobs, selectedJobId);
   renderPipeline();
+  $('board').classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
+  if (inProduct) {
+    const ready = product.index?.available && jobs.length > 0;
+    $('board').classList.toggle('empty-board', !ready);
+    $('board').innerHTML = ready
+      ? productBoardHtml({ view: product, columns: STAGE_COLUMNS, T, card, olderOpen })
+      : `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`;
+    renderParked(jobs, '#board');
+    return;
+  }
   $('board').classList.toggle('empty-board', !jobs.length);
   if (!jobs.length) {
     $('board').innerHTML = `<div class="empty">${T.emptyBoard}
@@ -110,11 +134,23 @@ function render() {
       <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${label}</span><span class="count">${list.length}</span></h2>
       ${list.length ? `<div class="lane">${body}</div>` : ''}</section>`;
   }).join('');
+  renderParked(jobs);
+}
+
+function renderScopeSwitch() {
+  const visible = hasProduct(product);
+  $('scope-switch').hidden = !visible;
+  const inProduct = scope() === 'product';
+  $('scope-repo').setAttribute('aria-pressed', String(!inProduct));
+  $('scope-product').setAttribute('aria-pressed', String(inProduct));
+}
+
+function renderParked(jobs, href) {
   const human = jobs.filter(j => j.stage === 'needs-human').length;
   const info = jobs.filter(j => j.stage === 'needs-info').length;
   const parked = $('parked');
   parked.hidden = !(human + info);
-  parked.href = human ? '#col-needs-human' : '#col-needs-info';
+  parked.href = href || (human ? '#col-needs-human' : '#col-needs-info');
   parked.textContent = [human && T.parkedHuman.replace('{n}', human).replace('{s}', human === 1 ? 's' : ''), info && T.parkedInfo.replace('{n}', info)]
     .filter(Boolean).join(' · ');
 }
@@ -139,6 +175,7 @@ async function poll() {
     }
     status.textContent = T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
     retryMissing().catch(() => {});
+    pollProduct().catch(() => {});
   } catch (err) {
     if (err instanceof SyntaxError && lastText) return;   // mid-write; try again next poll
     const status = $('status');
@@ -148,6 +185,39 @@ async function poll() {
       : String(err.message || err);
     if (!lastText) render();
   }
+}
+
+// The product view is read every poll while it is shown, and now and then otherwise (to know whether the switch applies).
+// An engine or desktop without the route answers 404: the switch stays hidden.
+async function pollProduct() {
+  if (DEMO) return;
+  const due = scopeChoice === 'product' || productTick % 15 === 0;
+  productTick += 1;
+  if (!due) return;
+  try {
+    const res = await fetch(BASE + 'product.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text !== lastProductText) {
+      product = JSON.parse(text);
+      lastProductText = text;
+      rerender();
+    }
+  } catch {
+    if (product) { product = null; lastProductText = ''; rerender(); }
+  }
+}
+
+function rerender() {
+  render();
+  renderStats();
+  renderOffice();
+}
+
+function chooseScope(next) {
+  scopeChoice = next;
+  try { window.localStorage.setItem(SCOPE_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
+  rerender();
 }
 
 // --- drawer -----------------------------------------------------------------
@@ -162,7 +232,7 @@ function escapeHTML(value) {
 }
 
 function renderPipeline() {
-  const jobs = Array.isArray(board.jobs) ? board.jobs : [];
+  const jobs = viewJobs();
   const selectedJob = jobs.find((job) => job.id === selectedJobId);
   $('pipeline-job-label').textContent = T.pipelineJob;
   $('pipeline-job').setAttribute('aria-label', T.pipelineJob);
@@ -193,14 +263,14 @@ function renderPipeline() {
   const localizedProgress = details.progress.replace(/ stages$/, ` ${T.pipelineStagesSuffix}`).replace('Not available', T.pipelineUnavailable);
   const stageValueKey = `pipelineStage${details.stage.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
   const stageValue = T[stageValueKey] || details.stage;
-  taskHeader.innerHTML = taskHeaderHtml(selectedJob, { repo: board.repo, text: T });
+  taskHeader.innerHTML = taskHeaderHtml(selectedJob, { repo: repoUrlOf(selectedJob), text: T });
   const fields = [[T.pipelineIssue, details.issue], [T.pipelineStage, stageValue], [T.pipelineStatus, localizedStatus], [T.pipelineProgress, localizedProgress],
     [T.pipelineTitle, details.title], [T.pipelineProvider, details.provider], [T.pipelineDuration, taskDuration(selectedJob)], [T.pipelineCost, details.cost], ...(details.agentCost ? [[T.pipelineAgentCost, details.agentCost]] : []), ...(details.builderTime ? [[T.pipelineBuilderTime, details.builderTime]] : []), [T.pipelineAgent, details.agent], [T.pipelineRound, details.round],
     [T.pipelineReviewers, details.reviewers], [T.pipelineBranch, details.branch], [T.pipelinePr, details.pr], [T.pipelineNote, details.note]]
     .map(([label, value]) => [label, value === 'Not available' ? T.pipelineUnavailable : value]);
-  const links = githubLinks(selectedJob, board.repo);
+  const links = githubLinks(selectedJob, repoUrlOf(selectedJob));
   const files = filesOf(selectedJob);
-  const branch = branchLink(selectedJob, board.repo);
+  const branch = branchLink(selectedJob, repoUrlOf(selectedJob));
   inspector.dataset.jobId = selectedJob.id;
   const selectedStageDef = CANVAS_STAGES.find((stage) => stage.key === details.key) || CANVAS_STAGES[0];
   inspector.innerHTML = `<h3>${escapeHTML(T.pipelineJobDetails)} · ${escapeHTML(stageLabel(selectedStageDef))}</h3>
@@ -334,8 +404,12 @@ function closeGuide() {
   guideReturnFocus = null;
 }
 
+$('scope-repo').addEventListener('click', () => chooseScope('repo'));
+$('scope-product').addEventListener('click', () => chooseScope('product'));
 $('board').addEventListener('click', e => {
   if (e.target.closest('a')) return;   // issue and PR links open GitHub
+  const prow = e.target.closest('.prow');
+  if (prow?.dataset.openable === 'false') return;   // another repository's job: its files are not in this factory folder
   const c = e.target.closest('.card, .row');
   if (c) openDrawer(c.dataset.id);
 });
@@ -439,7 +513,7 @@ function md(src) {
 // Board data only reaches the canvas through fillText and the hotspots through
 // setAttribute; nothing here is interpolated into markup.
 function renderStats() {
-  const s = headerStats(board.jobs);
+  const s = headerStats(viewJobs());
   const costParts = costStatParts(s.cost, s.cost_unavailable, T);
   const tiles = { 'stat-jobs': [s.total, T.statJobs], 'stat-running': [s.running, T.statRunning],
     'stat-agents': [s.agents, T.statAgents], 'stat-cost': [costParts ? costParts.amount : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable), T.statCost] };
@@ -465,9 +539,10 @@ function renderStats() {
 
 const officeView = createOffice({
   stage: $('office-stage'), canvas: $('office-canvas'), hits: $('office-hits'),
-  live: $('office-live'), status: $('office-status'), openJob: (id) => openDrawer(id),
+  live: $('office-live'), status: $('office-status'),
+  openJob: (id) => { if (scope() !== 'product' || canOpenJob(viewJobs().find((j) => j.id === id), product)) openDrawer(id); },
 });
-function renderOffice() { officeView.update(board.jobs); }
+function renderOffice() { officeView.update(viewJobs()); }
 renderStats();
 renderOffice();
 

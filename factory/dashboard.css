@@ -60,6 +60,21 @@
   .empty-board .empty-action { display: inline-flex; margin-top: 12px; padding: 8px 12px; border: 1px solid color-mix(in srgb, var(--pending) 38%, var(--line));
                                border-radius: 9px; color: var(--ink); text-decoration: none; background: color-mix(in srgb, var(--pending) 10%, var(--panel)); }
   .empty-board .empty-action:hover { background: color-mix(in srgb, var(--pending) 17%, var(--panel)); }
+  /* Header scope switch: this repository / the whole product. */
+  .scope-switch { display: inline-flex; flex: none; height: 32px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); overflow: hidden; }
+  .scope-switch[hidden] { display: none; }
+  .scope-btn { font: inherit; font-size: 12px; padding: 0 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+  .scope-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--pending) 22%, var(--panel)); color: var(--ink); }
+  .scope-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  /* Product scope: one row per repository across the same lanes. */
+  .board.product-board { flex-direction: column; align-items: stretch; gap: 14px; overflow-y: auto; }
+  .prow { display: flex; flex-direction: column; flex: none; gap: 6px; }
+  .prow-head { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .prow-note { font-size: 12px; font-weight: 500; color: var(--muted); }
+  .prow-count { margin-left: auto; font: 600 11px var(--mono); color: var(--muted); }
+  .prow-lanes { display: flex; align-items: stretch; gap: 8px; min-height: 96px; }
+  .prow-lanes .lane { max-height: 320px; }
+  .prow[data-openable="false"] .card .open { cursor: default; }
   .col { --accent: var(--pending); display: flex; flex-direction: column; flex: 1 1 0; min-width: 180px; min-height: 0;
          padding: 8px 8px 8px; border-radius: 14px;
          border: 1px solid var(--line);
@@ -214,6 +229,7 @@
     body { display: block; height: auto; overflow: visible; }
     .board { flex-direction: column; align-items: stretch; overflow-x: visible; overflow-y: visible; padding: 8px 12px 16px; }
     .col, .col.quiet { flex: none; width: auto; min-width: 0; }
+    .prow-lanes { flex-direction: column; }
     .col.quiet { flex-direction: row; padding: 8px; }
     .col.quiet h2 { writing-mode: horizontal-tb; }
     .col.quiet .count { margin-left: auto; }

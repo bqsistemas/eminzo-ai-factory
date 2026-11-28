@@ -127,7 +127,7 @@ test('AC-7: dashboard loads activity.js as a module and honours reduced motion',
   assert.match(script, /import\s*\{[^}]*\bagentsHtml\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
   assert.match(script, /import\s*\{[^}]*\bactiveAgents\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
 
-  const cardBody = script.match(/function card\(job\)\s*\{([\s\S]*?)\n\}/)?.[1];
+  const cardBody = script.match(/function card\(job(?:, opts = \{\})?\)\s*\{([\s\S]*?)\n\}/)?.[1];
   assert.ok(cardBody, 'card(job) exists');
   assert.match(cardBody, /agentsHtml\(job\)/, 'card calls agentsHtml(job)');
 
