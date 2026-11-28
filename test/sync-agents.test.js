@@ -153,9 +153,12 @@ const SAFETY = {
   approver: [READ_ONLY, 'The orchestrator performs the transition and merge.'],
 };
 
+const RELATED = 'Never write in a related repository\'s checkout (any folder listed in `related_checkouts`): related repositories are read-only context.';
+
 test('safety rules are in every generated wrapper and profile, not only in the role', () => {
   assert.deepEqual(Object.keys(SAFETY).sort(), ROLES);
-  for (const [role, phrases] of Object.entries(SAFETY)) {
+  for (const [role, base] of Object.entries(SAFETY)) {
+    const phrases = [...base, RELATED];
     for (const file of [`.codex/agents/eminzo-${role}.toml`, `.claude/agents/eminzo-${role}.md`]) {
       const text = read(file);
       for (const phrase of [...phrases, DATA_RULE]) assert.ok(text.includes(phrase), `${file}: lost "${phrase}"`);
