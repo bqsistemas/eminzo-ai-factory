@@ -560,6 +560,13 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   `job.pr` is that number. A branch that is not on origin refuses `build > gate`, writing nothing. From then on every pull
   request call of the job (state, review comments, the record, `needs-human`, the merge) goes to the related repository with
   `--repo` and that account; the issue comments and labels still go to the origin issue of this repository.
+- **Merge.** A hosted job is never auto-merged, whatever `auto_merge` says. `approve > merging` syncs in the hosted worktree
+  (`git fetch origin`, merge of the related default branch, push of `factory/<id>`), reuses the round's gate when the sync
+  brought nothing or runs the gate again, marks the PR ready, comments on it (`awaiting-merge-hosted`) and parks the job at
+  `awaiting-merge` with the note `waiting for a person to merge PR #N in owner/related`. Someone merges it in the related
+  repository; the next `job <id> to merged` sees it and removes the worktree. A failed post-sync gate goes to `needs-human`
+  with the plain sentence: this repository's base check does not apply. `job lessons` skips the lessons of hosted jobs: they
+  describe another repository than the `factory/project.md` they would be written into.
 
 #### The receiving side
 

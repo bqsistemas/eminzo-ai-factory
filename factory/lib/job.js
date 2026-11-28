@@ -599,6 +599,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
       + 'A reviewer should review and merge it; the next `/eminzo-factory run` then marks the job merged.\n',
+    'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nThe factory approved PR #${pr}. A factory never merges the pull request of a hosted job: `
+      + `a person reviews it and merges it in ${repo}; the next \`/eminzo-factory run\` then marks job \`${id}\` merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nThe factory closed this part: the plan is redone in ${origin}, which creates a new delegated issue, so job \`${id}\` stops here.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`.\n`,
   }),
@@ -611,6 +613,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
       + 'Una persona debe hacer el review y el merge; el próximo `/eminzo-factory run` marca el job como merged.\n',
+    'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}. Una factory nunca mergea el pull request de un job hosted: `
+      + `una persona lo revisa y lo mergea en ${repo}; el próximo \`/eminzo-factory run\` marca el job \`${id}\` como merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nLa factory cerró esta parte: el plan se rehace en ${origin}, que crea una nueva issue delegada, así que el job \`${id}\` se detiene acá.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
   }),
@@ -623,6 +627,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
       + 'Uma pessoa deve fazer o review e o merge; o próximo `/eminzo-factory run` marca o job como merged.\n',
+    'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}. Uma factory nunca faz o merge do pull request de um job hosted: `
+      + `uma pessoa o revisa e faz o merge em ${repo}; o próximo \`/eminzo-factory run\` marca o job \`${id}\` como merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nA factory encerrou esta parte: o plano é refeito em ${origin}, que cria uma nova issue delegada, então o job \`${id}\` para aqui.\n`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
   }),
@@ -1056,7 +1062,7 @@ function merge(c, job) {
 }
 
 function mergeHoldingSlot(c, job, slot) {
-  const { base, remote } = baseRef(c.config);
+  const { base, remote } = baseOf(c.config, job);
   const branch = `factory/${job.id}`;
   const wt = { cwd: job.worktree };
   job.stage = 'merging';
@@ -1090,17 +1096,19 @@ function mergeHoldingSlot(c, job, slot) {
   updatePrRecord(c, job);
   res = prRun(c, job, ['pr', 'ready', String(job.pr)]);
   if (res.status !== 0) return stop('gh pr ready', why(res));
-  // Only a missing key or boolean true merges; any other value means the factory does not.
-  const autoMerge = c.config.auto_merge === undefined || c.config.auto_merge === true;
+  // Only a missing key or boolean true merges; any other value means the factory does not. A hosted job's pull request is never
+  // merged by this factory: it belongs to a repository whose people decide, whatever auto_merge says.
+  const hosted = isHosted(job);
+  const autoMerge = !hosted && (c.config.auto_merge === undefined || c.config.auto_merge === true);
   if (!autoMerge) {
-    const body = githubBody(c.lang, 'awaiting-merge', { id: job.id, pr: job.pr });
+    const body = hosted ? githubBody(c.lang, 'awaiting-merge-hosted', { id: job.id, pr: job.pr, repo: job.hosted.repo }) : githubBody(c.lang, 'awaiting-merge', { id: job.id, pr: job.pr });
     try {
       prGhWithBody(c, job, ['pr', 'comment', String(job.pr)], body);
     } catch (err) {
       return stop('gh pr comment', err.message);
     }
     job.stage = 'awaiting-merge';
-    job.note = `waiting for a reviewer to merge PR #${job.pr}`;
+    job.note = hosted ? `waiting for a person to merge PR #${job.pr} in ${job.hosted.repo}` : `waiting for a reviewer to merge PR #${job.pr}`;
     return job;
   }
   res = prRun(c, job, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head.stdout.trim()]);
@@ -1115,13 +1123,13 @@ function mergeHoldingSlot(c, job, slot) {
  */
 function postSyncDetail(c, job) {
   const plain = 'the gate failed after syncing; see merge-checks.md';
-  if (job.base_fix) return plain;
+  if (job.base_fix || isHosted(job)) return plain; // a hosted job's checks are another repository's: the base of this one says nothing
   try {
     const facts = gateFacts(readText(file(c, job, 'merge-checks.md')));
     if (facts.exit === 0 || !facts.head) return plain;
     const result = checkBase(c.root, { job: job.id, scope: facts.base ? { base: facts.base, head: facts.head } : null, config: c.config });
     if (result.status !== 'FAIL') return plain;
-    const { branch } = baseRef(c.config);
+    const { branch } = baseOf(c.config, job);
     try {
       const { number } = ensureFixIssue(c.root, c.config, result, { gh: c.gh });
       setFixIssue(c.root, result.key, number, c.config);
@@ -1973,7 +1981,7 @@ function assertBaseAnswered(c, job) {
   if (isHosted(job)) return; // the base of this repository never decides the gate of another one
   if (job.base_wait) {
     const n = job.base_wait.fix_issue;
-    throw new Refused(`${baseRef(c.config).branch} is broken${Number.isInteger(n) ? `: waiting for #${n}` : ''}; `
+    throw new Refused(`${baseOf(c.config, job).branch} is broken${Number.isInteger(n) ? `: waiting for #${n}` : ''}; `
       + `${engineCommand('job')} ${job.id} base checks it again, and the job continues when it passes`);
   }
   if (job.base_fix) return;
@@ -1981,7 +1989,7 @@ function assertBaseAnswered(c, job) {
   if (gateOf(report) !== 'FAIL') return;
   const { head } = gateFacts(readText(report));
   if (!head || (job.base_check?.round === job.round && job.base_check.head === head)) return;
-  throw new Refused(`run first: ${engineCommand('job')} ${job.id} base (it tells whether ${baseRef(c.config).base} fails the same checks)`);
+  throw new Refused(`run first: ${engineCommand('job')} ${job.id} base (it tells whether ${baseOf(c.config, job).base} fails the same checks)`);
 }
 
 /** The job's own worktree, and nothing else: the one this job's id names under the main checkout, on its own branch. */
@@ -2017,7 +2025,7 @@ function resumeFromBase(c, job, { base, remote, sha, own, record, stay }) {
   };
   if (uncommitted(job.worktree).length) return own(`the worktree has uncommitted changes, so ${base} was not merged into it`);
   // Merge the commit that was checked, never the ref name: the base may have moved while the check ran.
-  const now_ = run('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { cwd: c.root });
+  const now_ = run('git', ['rev-parse', '--verify', '--quiet', `${base}^{commit}`], { cwd: isHosted(job) ? job.worktree : c.root });
   if (now_.status !== 0 || now_.stdout.trim() !== sha) return stay();
   // The slot first: a busy one leaves the job held and untouched, because merging and pushing without gating would send it
   // to the builder on the next pass (the base would then already be in its branch).
@@ -2053,7 +2061,7 @@ const slotLine = (holder) => `slot: waiting for the checks slot held by ${holder
 function baseCommand(c, id, fresh = false) {
   const { job } = loadJob(c, id);
   const facts = failedGate(c, job);
-  const { base, remote, branch } = baseRef(c.config);
+  const { base, remote, branch } = baseOf(c.config, job);
   const held = job.base_wait ?? null;
   const record = (verdict, reason = null) => {
     job.base_check = { round: job.round, head: facts.head, verdict, reason, at: now() };
@@ -2175,7 +2183,7 @@ function switchProvider(c, id, provider) {
 
 /** The head of the job's branch, read from git (never from a file an agent writes); null when unreadable. */
 function branchHead(c, job) {
-  const res = run('git', ['rev-parse', `factory/${job.id}`], { cwd: c.root });
+  const res = run('git', ['rev-parse', `factory/${job.id}`], { cwd: isHosted(job) ? job.worktree : c.root }); // a hosted branch lives in its worktree's repository
   const sha = res.status === 0 ? res.stdout.trim() : '';
   return /^[0-9a-f]{7,64}$/.test(sha) ? sha : null;
 }

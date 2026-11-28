@@ -344,7 +344,7 @@ test('comment templates: en, es and pt share the same kinds, markers and no stra
   assert.deepEqual(commentKinds('es'), kinds);
   assert.deepEqual(commentKinds('pt'), kinds);
   const params = {
-    id: '001-x', origin: 'acme/shop#3', note: 'n', pr: 3, issue: 4, sha256: 'ab', spec: 's', decision: 'ESCALATE\nwhy\n', header: 'h', rest: 'r',
+    id: '001-x', origin: 'acme/shop#3', repo: 'acme/docs', note: 'n', pr: 3, issue: 4, sha256: 'ab', spec: 's', decision: 'ESCALATE\nwhy\n', header: 'h', rest: 'r',
     round: 1, engine: '1.0.0', intakeDecision: 'ACCEPT', risk: 'low', acs: 2, plan: true, gate: 'PASS', reviews: 'code: PASS', approval: 'ESCALATE',
   };
   for (const lang of ['en', 'es', 'pt']) {

@@ -57,10 +57,23 @@ export function compareJobIds(a, b) {
 }
 
 /** The ids of the last `last` jobs that have a decision.md, oldest first. */
+/**
+ * True for a hosted job (job.json `hosted`): it builds ANOTHER repository, so its lessons say nothing about the one whose
+ * factory/project.md they would go into. They are left out (the lessons of the hosted job stay in its decision.md).
+ */
+function isHostedJob(jobJson) {
+  try {
+    const hosted = JSON.parse(readText(jobJson) ?? 'null')?.hosted;
+    return hosted !== null && typeof hosted === 'object' && !Array.isArray(hosted);
+  } catch {
+    return false;
+  }
+}
+
 function jobIds(root, last) {
   const dir = join(root, 'factory/jobs');
   if (!existsSync(dir)) return [];
-  const ids = readdirSync(dir).filter((n) => JOB_ID.test(n) && existsSync(join(dir, n, 'decision.md'))).sort(compareJobIds);
+  const ids = readdirSync(dir).filter((n) => JOB_ID.test(n) && existsSync(join(dir, n, 'decision.md')) && !isHostedJob(join(dir, n, 'job.json'))).sort(compareJobIds);
   return ids.slice(-last);
 }
 
