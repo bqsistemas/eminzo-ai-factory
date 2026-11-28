@@ -18,12 +18,12 @@ function repoFixture() {
   return root;
 }
 
-async function ask(server, path, { method = 'GET', host } = {}) {
+async function ask(server, path, { method = 'GET', host, headers = {} } = {}) {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   try {
     return await new Promise((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port, path, method, headers: { Host: host ?? `127.0.0.1:${port}` } }, (res) => {
+      const req = request({ host: '127.0.0.1', port, path, method, headers: { Host: host ?? `127.0.0.1:${port}`, ...headers } }, (res) => {
         let text = '';
         res.on('data', (d) => { text += d; });
         res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, text }));
@@ -82,4 +82,22 @@ test('without a repository it is just a missing file, and a broken config answer
   assert.equal(res.status, 500);
   assert.equal(res.headers['content-type'], 'application/json; charset=utf-8');
   assert.equal(typeof JSON.parse(res.text).error, 'string');
+});
+
+test('/product.json carries an ETag: the same answer to If-None-Match is a 304 without a body, a changed one is not', async () => {
+  const root = repoFixture();
+  const path = join(temp(), 'index.sqlite');
+  const ctx = { root, config: { repo: 'https://github.com/Acme/Web' } };
+  indexJob(ctx, job, { path });
+  const make = () => createDashboardServer(join(root, 'factory'), { repoRoot: root, env: { EMINZO_INDEX_PATH: path } });
+  const first = await ask(make(), '/product.json');
+  const etag = first.headers.etag;
+  assert.match(etag, /^"[0-9a-f]{16}"$/);
+  const same = await ask(make(), '/product.json', { headers: { 'If-None-Match': etag } });
+  assert.equal(same.status, 304);
+  assert.equal(same.text, '');
+  indexJob(ctx, { ...job, id: '002-b' }, { path });
+  const changed = await ask(make(), '/product.json', { headers: { 'If-None-Match': etag } });
+  assert.equal(changed.status, 200);
+  assert.notEqual(changed.headers.etag, etag);
 });

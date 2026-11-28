@@ -16,13 +16,23 @@ import { effectiveConfig } from './util.js';
 /** The newest finished (merged or rejected) jobs shown per repository: those lanes can grow without bound. */
 export const DONE_PER_REPOSITORY = 30;
 
+const PRODUCT_TTL_MS = 15_000;
+const products = new Map();
+
+/** Forgets the cached product membership (tests). */
+export const clearProductCache = () => products.clear();
+
 /**
  * The repositories of the product `root` belongs to, main first: `{ repo, name, role, description, checkout, factory }`.
  * `repo` is the lowercased owner/name that names the repository in the index; `checkout` is ok, mismatch or missing
  * (the main repository is the open one: ok); `factory` is installed or not-installed, null unless the checkout is ok.
- * Reads the effective config and, for each related repository, its checkout (a local git call); no network.
+ * Reads the effective config and, for each related repository, its checkout (two local git calls each, no network), so the
+ * answer is kept for 15 seconds per root: the dashboard asks every two seconds.
  */
-export function productOf(root) {
+export function productOf(root, { now = Date.now } = {}) {
+  const at = now();
+  const hit = products.get(root);
+  if (hit && at - hit.at < PRODUCT_TTL_MS) return hit.product;
   const { config } = effectiveConfig(root, { warn: () => {} });
   const main = repositorySlug(config, root);
   const repositories = [{ repo: main, name: main.split('/').pop(), role: 'main', description: null, checkout: 'ok', factory: 'installed' }];
@@ -35,7 +45,34 @@ export function productOf(root) {
       repo, name: entry.name, role: 'related', description: entry.description, checkout: entry.state, factory: entry.factory ?? null,
     });
   }
-  return { main, repositories };
+  const product = { main, repositories };
+  products.set(root, { at, product });
+  return product;
+}
+
+const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_rounds', 'provider', 'lane', 'promoted_from',
+  'xs_requested', 'base_fix', 'parked_from', 'note', 'gate', 'cost_usd', 'cost_status', 'cost_reason', 'started', 'finished', 'updated'];
+// A string that holds an absolute path (a worktree, a transcript, a file of the job folder) is dropped: local paths carry the user name.
+const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
+
+/** A copy of `value` (JSON data) without any string that holds a local path. */
+function scrub(value, depth = 0) {
+  if (typeof value === 'string') return LOCAL_PATH.test(value) ? undefined : value;
+  if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
+  if (depth > 6 || typeof value !== 'object') return undefined;
+  if (Array.isArray(value)) return value.slice(0, 50).map((v) => scrub(v, depth + 1)).filter((v) => v !== undefined);
+  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => { const c = scrub(v, depth + 1); return c === undefined ? [] : [[k, c]]; }));
+}
+
+/** The fields of a job the dashboard, the office and Ask use; never the worktree, ports, bodies or any path. */
+function publicJob(job) {
+  const out = {};
+  for (const key of SCALARS) if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
+  for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models']) {
+    if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
+  }
+  if (job.intake && typeof job.intake === 'object') out.intake = scrub({ decision: job.intake.decision, risk: job.intake.risk, lane: job.intake.lane });
+  return out;
 }
 
 const parse = (text) => {
@@ -52,13 +89,16 @@ const parse = (text) => {
  * each. `{ schema: 1, product, index: { available, reason?, change_counter }, jobs: [{ ...job, repository }] }`; a job is
  * the object board.json holds for it. `env` picks the index (EMINZO_INDEX_PATH).
  */
-export function productJobs(root, { env = process.env } = {}) {
-  const product = productOf(root);
+export function productJobs(root, { env = process.env, now } = {}) {
+  const product = productOf(root, now ? { now: typeof now === 'function' ? now : () => now } : {});
   const found = readIndex(indexPath(env), (db) => {
     const open = db.prepare("SELECT data FROM job WHERE repository_id = ? AND state != 'done' ORDER BY job_key");
     const done = db.prepare("SELECT data FROM job WHERE repository_id = ? AND state = 'done' ORDER BY COALESCE(finished_at, updated_at) DESC, job_key DESC LIMIT ?");
-    return product.repositories.flatMap(({ repo }) => [...open.all(repo), ...done.all(repo, DONE_PER_REPOSITORY)]
-      .flatMap(({ data }) => { const job = parse(data); return job ? [{ ...job, repository: repo }] : []; }));
+    // Only the open repository and related ones with a checkout on this computer (related_checkouts is local): a shared
+    // related_repos entry must not pull in the jobs of any other repository whose factory runs here.
+    const shown = product.repositories.filter((r) => r.role === 'main' || r.checkout === 'ok');
+    return shown.flatMap(({ repo }) => [...open.all(repo), ...done.all(repo, DONE_PER_REPOSITORY)]
+      .flatMap(({ data }) => { const job = parse(data); return job ? [{ ...publicJob(job), repository: repo }] : []; }));
   });
   return {
     schema: 1,
@@ -85,8 +125,13 @@ export function machineActivity({ env = process.env } = {}) {
   });
   const byRepository = found.available ? found.value : [];
   const slot = checksSlotHolder({ file: checksLockPath(env) });
+  const pick = (value, shape) => (typeof value === 'string' && shape.test(value) ? value : null);
+  const holder = slot.holder && {
+    repository: pick(slot.holder.repository, /^[\w.-]{1,100}(?:\/[\w.-]{1,100})?$/), job: pick(slot.holder.job, /^[\w.-]{1,100}$/),
+    kind: pick(slot.holder.kind, /^(?:gate|base)$/), started: pick(slot.holder.started, /^[\dT:.+Z-]{10,40}$/),
+  };
   const checks = slot.status === 'busy' || slot.status === 'stale'
-    ? { state: slot.status, ...(slot.holder ? { holder: { repository: slot.holder.repository ?? null, job: slot.holder.job ?? null, kind: slot.holder.kind ?? null, started: slot.holder.started ?? null } } : {}) }
+    ? { state: slot.status, ...(holder ? { holder } : {}) }
     : { state: 'free' };
   return {
     schema: 1,
