@@ -1,6 +1,6 @@
 // The visual check's pure core: no browser, no I/O. It reads the adapter block
 // `config.visual`, expands the matrix, finds Chrome, analyzes a serialized snapshot
-// (boxes and computed styles) and formats round-N/visual.md. Node 20 ESM.
+// (boxes and computed styles) and formats round-N/visual.md. Node 22.13 ESM.
 //
 // Snapshot element: { i, p (parent index, -1 at the root), sel, x, y, w, h, sw, cw,
 // ox (overflow-x), to (text-overflow), color, tf (-webkit-text-fill-color), bg, bgImg, op, fs,

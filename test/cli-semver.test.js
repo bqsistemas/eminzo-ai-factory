@@ -54,3 +54,11 @@ test('an unknown range form is refused, not treated as a match', () => {
     assert.throws(() => satisfies('0.4.0', bad), /range/);
   }
 });
+
+test('nodeSupported compares major, minor and patch against Node 22.13.0', async () => {
+  const { MIN_NODE, nodeSupported } = await import('../cli/src/semver.js');
+  assert.equal(MIN_NODE, '22.13.0');
+  for (const v of ['20.19.5', '22.12.0', '22.12.9', '18.0.0', '21.99.0']) assert.equal(nodeSupported(v), false, v);
+  for (const v of ['22.13.0', '22.13.1', '22.14.0', '23.9.0', '24.1.0']) assert.equal(nodeSupported(v), true, v);
+  for (const v of ['', null, 'nope']) assert.equal(nodeSupported(v), false, String(v));
+});

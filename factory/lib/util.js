@@ -1,5 +1,5 @@
 // Shared helpers for the factory scripts: paths, config, files and child processes.
-// Node 20 ESM, no dependencies.
+// Node 22.13 ESM, no dependencies.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';

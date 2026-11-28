@@ -87,7 +87,7 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 
 ## Stack
 
-- Node.js >=20 (root and `cli/package.json` `engines`), JavaScript ESM (`factory/package.json`
+- Node.js >=22.13.0 (root and `cli/package.json` `engines`), JavaScript ESM (`factory/package.json`
   is `type: module`), built-in HTTP/fs/test APIs; no runtime dependencies (engine and CLI).
   Exact dev pin: `puppeteer-core` 24.43.1 for visual checks (requires a compatible local Chrome).
 - POSIX `sh` entrypoints in `factory/bin/` and `factory/checks.sh`; `gh` and `git` are required
