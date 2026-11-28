@@ -105,12 +105,15 @@ export function xsLimitProblems(entries, config) {
 }
 
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)]|\|)\s/;
+// `<name>:path/file.ext` (the name is a repository name or an `owner/name` slug): the path belongs to another repository.
+const FOREIGN = /^[A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?:(?![/:])[\w.@-]+(?:\/[\w.@-]+)*$/;
 const NEGATED = /\b(?:not|do not|don't|dont|without|except)\b/i;
 
 /**
  * The exact files a spec section names: backticked repo-relative paths (optionally `:start-end`) on
  * list items or table rows. Prose lines are ignored, and so is a line that negates the path (`not`,
- * `do not`, `don't`, `without`, `except`). A directory, glob, absolute or `..` path is collected in
+ * `do not`, `don't`, `without`, `except`). A `<name>:path` token belongs to another repository: it goes to `foreign`, never to
+ * `files`, so it never counts in this repository's scope or overlap. A directory, glob, absolute or `..` path is collected in
  * `unsafe`. A token with code marks (`=`, a quote, a parenthesis, or a leading `:`) is code, not a
  * path: it is ignored and never listed, unless it is also absolute, has a `..` segment or ends in `/`. Known limit: a negation the regex does not know can still list a path; the script then
  * only widens the scope to a file the section names on purpose.
@@ -118,12 +121,14 @@ const NEGATED = /\b(?:not|do not|don't|dont|without|except)\b/i;
 export function scopeTokens(text, title) {
   const lines = (sectionLines(text, title) ?? []).map((l) => l.text);
   const files = new Set();
+  const foreign = new Set();
   const unsafe = [];
   for (const line of lines) {
     if (!LIST_LINE.test(line) || NEGATED.test(line)) continue;
     for (const m of line.matchAll(/`([^`\n]+)`/g)) {
       const token = m[1].trim().replace(/:\d+(?:-\d+)?$/, '');
       if (!/[\w]/.test(token) || /\s/.test(token)) continue; // code, not a path
+      if (FOREIGN.test(token)) { foreign.add(token); continue; } // `<name>:path`: a file of another repository
       if (/^\/|(^|\/)\.\.(\/|$)|\/$/.test(token)) unsafe.push(token);
       else if (/[="'()]|^:/.test(token)) continue; // code (selector, call, assignment), not a path
       else if (/[*?[\]{}]/.test(token)) unsafe.push(token);
@@ -132,5 +137,5 @@ export function scopeTokens(text, title) {
       }
     }
   }
-  return { files, unsafe };
+  return { files, foreign, unsafe };
 }
