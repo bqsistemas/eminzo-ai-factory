@@ -1194,8 +1194,13 @@ function acceptIntake(c, job, wanted) {
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   providerConfig(c.config, provider);
   // A promoted job never goes back to xs, whatever a re-intake says.
-  const { lane, reason } = job.promoted_from ? { lane: 'normal', reason: null }
+  // A part of a cross-repo task (verified origin) or a job that waits for another repository needs a spec and the wait check: xs skips both.
+  const partOfTask = Boolean(job.origin) || pendingWaits(job).length > 0;
+  const decided = job.promoted_from ? { lane: 'normal', reason: null }
     : decideLane(c.config, intake, provider, { requested: job.xs_requested === true });
+  const { lane, reason } = partOfTask && decided.lane === 'xs'
+    ? { lane: 'normal', reason: 'this job is part of another repository\'s task or waits for another repository, and xs would skip the spec and the wait' }
+    : decided;
   if (wanted === 'xs' && lane !== 'xs') throw new Refused(`the lane is normal${reason ? ` (${reason})` : ''}; run: ${engineCommand('job')} ${job.id} to spec`);
   if (wanted === 'normal' && lane === 'xs') throw new Refused(`the lane is xs and skips the spec; run: ${engineCommand('job')} ${job.id} to build`);
   const agents = route(c.config, intake, provider, lane);
@@ -1918,7 +1923,10 @@ export function approvalFacts(id, root = factoryRoot()) {
 
 export const TRANSITIONS = {
   'intake>spec'(c, job) { acceptIntake(c, job, 'normal'); },
-  'intake>build'(c, job) { acceptIntake(c, job, 'xs'); },
+  'intake>build'(c, job) {
+    assertNotWaiting(job); // defence in depth: the lane check below also keeps a waiting job out of xs
+    acceptIntake(c, job, 'xs');
+  },
   'intake>needs-info'(c, job) {
     const { intake, text } = readIntake(c, job, 'NEEDS-INFO');
     const decision = 'NEEDS-INFO';

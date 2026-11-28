@@ -508,6 +508,8 @@ markers (valid `owner/name`, issue number above zero) become `repo_wait`. The ro
 part, the contract is in the issue. Not verified: a normal job whose `note` and `issue.md` say `Origin marker not verified: <reason>`.
 An `Origin:` line typed in the issue or its title stays inside the quoted text and means nothing.
 
+A verified part (or any job with a `repo_wait`) is never routed to lane xs: intake forces the normal lane and says why (`lane_reason`), because xs skips the spec and the wait. `intake` to `build` also refuses with `WAITING` while a wait is pending.
+
 #### Waiting for a provider
 
 `job <id> wait` checks every entry of `repo_wait` with `gh issue view <n> --repo owner/x --json state,stateReason,updatedAt,closedByPullRequestsReferences`

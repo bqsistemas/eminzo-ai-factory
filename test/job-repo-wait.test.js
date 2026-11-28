@@ -210,3 +210,36 @@ describe('waits block only to build', () => {
     assert.equal(PLAN_API.includes('waits for api'), true);
   });
 });
+
+describe('lane xs never skips a wait', () => {
+  const XS = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: xs\n\n## Scope\nA small change.\n';
+  const origin = { repo: 'acme/shop', issue: 3, verified_at: new Date().toISOString() };
+  const wait = { repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null };
+  const intaken = (job) => { const t = setup({ stage: 'intake', spec: null, job }); t.write('intake.md', XS); return t; };
+
+  test('baseline: a plain xs job goes from intake to build', () => {
+    const t = intaken({});
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+    assert.equal(t.json().lane, 'xs');
+  });
+
+  test('a verified delegated part is never xs: it needs a spec, and the refusal says why', () => {
+    const t = intaken({ origin });
+    const before = t.raw();
+    refused(t.job(ID, 'to', 'build'), /lane is normal.*delegated|part of another repository/s);
+    assert.equal(t.raw(), before);
+    assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
+    const job = t.json();
+    assert.equal(job.lane, 'normal');
+    assert.match(job.lane_reason, /part of another repository|delegated/);
+  });
+
+  test('a job that waits for another repository is never xs and intake to build says WAITING', () => {
+    const t = intaken({ repo_wait: [wait] });
+    const before = t.raw();
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#1/);
+    assert.equal(t.raw(), before);
+    assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
+    assert.equal(t.json().lane, 'normal');
+  });
+});
