@@ -560,6 +560,13 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   `job.pr` is that number. A branch that is not on origin refuses `build > gate`, writing nothing. From then on every pull
   request call of the job (state, review comments, the record, `needs-human`, the merge) goes to the related repository with
   `--repo` and that account; the issue comments and labels still go to the origin issue of this repository.
+- **Review and approval.** The reviewers and the approver read the change with `git -C <worktree> diff <base>...factory/<job-id>`
+  (valid for every job), and their roles say that for a `Hosted:` job `factory/project.md` and `factory/review.md` describe this
+  repository only, so they read the README and manifest of the hosted worktree. `eminzo approve` runs git in the hosted worktree
+  against the related default branch and the head it records is read there; this repository's protected tests, denied paths and
+  dependency-manifest flag do not apply to the related repository's files (a changed runtime dependency still escalates, and the
+  scope of the spec still decides). The builder of a hosted job only pushes: its role says never to run `gh pr create`. The spec
+  writer writes a single-repository spec from the `Hosted:` line, the plan line and the contract.
 - **Merge.** A hosted job is never auto-merged, whatever `auto_merge` says. `approve > merging` syncs in the hosted worktree
   (`git fetch origin`, merge of the related default branch, push of `factory/<id>`), reuses the round's gate when the sync
   brought nothing or runs the gate again, marks the PR ready, comments on it (`awaiting-merge-hosted`) and parks the job at

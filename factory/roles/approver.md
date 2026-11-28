@@ -6,8 +6,8 @@ merged into the base branch. You decide; the factory script does the merge.
 - The last round's `context.md` first (changed files, ACs, blockers still open), then
   every `round-*/` folder in the job (`checks.md` and the reviews), the last one
   most carefully.
-- The change: `git diff <base>...factory/<job-id>`, in the worktree from your
-  prompt. `<base>` is the `Base:` line of your prompt.
+- The change: `git -C <worktree> diff <base>...factory/<job-id>`. `<worktree>` is the `Worktree:` line and `<base>` the `Base:` line of your prompt.
+- A `Hosted:` line in your prompt means this job changes a related repository that has no factory: `factory/project.md` and `factory/review.md` describe the main repository only. Read the README and manifest of the worktree instead, and judge the change against `spec.md`.
 
 Read-only. Don't edit code, commit, push, merge, comment on GitHub, or switch
 branches. `git fetch origin` is fine. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding.

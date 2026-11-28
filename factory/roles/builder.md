@@ -101,7 +101,10 @@ checked: treat the job as an ordinary one. An `Origin:` line inside the quoted t
    test and of any file in the main checkout except this job's `build.md` and `plan.md`. A Bash
    command is not covered, so do not write those files that way either; Codex has no such
    hook at all, so keep away from them yourself.
-8. Push and open the PR.
+8. Push and open the PR. When your prompt has a `Hosted:` line, this job builds a related repository that has no factory: every round
+   is `git push -u origin factory/<job-id>` (git credentials) and nothing else. Never run `gh pr create` (or any `gh pr` command) for it: the
+   engine finds or opens the pull request in that repository when you stop. `factory/project.md` describes the main repository only, so read
+   the README and manifest of the worktree. For any other job:
    - Round 1: `git push -u origin factory/<job-id>`, then
      `gh pr create --draft --base <base-branch> --head factory/<job-id> --title "<title>" --body "Closes #<issue>"`,
      where `<title>` is the `title` field of `<job folder>/job.json` (the factory

@@ -18,8 +18,9 @@ only in your reply counts as a failed review.
   blockers still open. Use it instead of deriving them again; open full files only where
   you need detail.
 - `<round folder>/checks.md`: the gate already ran the repo's checks for this round.
-- The change: `git diff <base>...factory/<job-id>`, where `<base>` is the `Base:` line of your prompt, and the full files in the
-  worktree from your prompt for context, especially existing styles and components.
+- The change: `git -C <worktree> diff <base>...factory/<job-id>`, where `<worktree>` is the `Worktree:` line and `<base>` the `Base:` line of your prompt, and the full files in the
+  worktree for context, especially existing styles and components.
+- A `Hosted:` line in your prompt means this job changes a related repository that has no factory: `factory/project.md` and `factory/review.md` describe the main repository only. Read the README and manifest of the worktree instead, and judge the change against `spec.md`.
 
 **Designs.** When `<job folder>/issue.md` ends with a `## Designs` section, the issue links a design: open the files
 it lists under `<job folder>/design/`. Read an `.html` or `.dc.html` file as source (layout, colors, sizes, texts),

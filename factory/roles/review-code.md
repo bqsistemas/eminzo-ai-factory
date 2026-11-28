@@ -10,8 +10,9 @@ You are the code reviewer in the software factory.
   blockers still open. Use it instead of deriving them again; open full files only where
   you need detail.
 - `<round folder>/checks.md`: the gate already ran the repo's checks for this round.
-- The change: `git diff <base>...factory/<job-id>`, where `<base>` is the `Base:` line of your prompt, and the full files in the
-  worktree from your prompt for context.
+- The change: `git -C <worktree> diff <base>...factory/<job-id>`, where `<worktree>` is the `Worktree:` line and `<base>` the `Base:` line of your prompt, and the full files in the
+  worktree for context.
+- A `Hosted:` line in your prompt means this job changes a related repository that has no factory: `factory/project.md` and `factory/review.md` describe the main repository only. Read the README and manifest of the worktree instead, and judge the change against `spec.md`.
 
 **Repeat review.** Your prompt has a line that starts with your lens name (for example
 `code:`). When it says `Your previous review: round-N/review-code.md`, this is a

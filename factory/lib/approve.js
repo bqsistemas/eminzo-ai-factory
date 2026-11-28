@@ -10,8 +10,9 @@
 import { join } from 'node:path';
 
 import { diffEntries, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
+import { baseOf, isHosted } from './hosted.js';
 import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
-import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
+import { Refused, Usage, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
 const SENSITIVE = /auth|secret|credential|permission|migration|\.env/i;
 const RUNTIME_KEYS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
@@ -26,13 +27,15 @@ function runtimeDeps(text) {
   }
 }
 
-/** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout. */
+/** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout, or in the worktree of a hosted job (its branch is in another repository). */
 export function inspect(root, id) {
   const facts = approvalFacts(id, root);
   const { job, config } = facts;
-  const { base } = baseRef(config);
+  const { base } = baseOf(config, job);
   const branch = `factory/${id}`;
-  const git = (...args) => run('git', args, { cwd: root });
+  const hosted = isHosted(job);
+  const cwd = hosted ? job.worktree : root;
+  const git = (...args) => run('git', args, { cwd });
   const hard = [];
   const soft = [];
   const checks = [];
@@ -56,7 +59,7 @@ export function inspect(root, id) {
   else check('Merges cleanly', false, `git merge-tree could not run (exit ${merge.status})`);
 
   // 4. the diff is fully visible and stays inside the scope the spec set (xs jobs: intake's ## Scope)
-  const entries = diffEntries(root, base, branch);
+  const entries = diffEntries(cwd, base, branch);
   const files = entries?.map((e) => e.path) ?? null;
   if (!entries) {
     check('Diff within scope', false, 'the diff could not be read');
@@ -96,6 +99,8 @@ export function inspect(root, id) {
   if (facts.deviatedACs.length) flags.push(`spec deviation touches ${facts.deviatedACs.join(', ')}`);
   for (const f of files ?? []) {
     if (SENSITIVE.test(f)) flags.push(`sensitive path: ${f}`);
+    // The protected tests, manifests and denied paths are this repository's; a hosted job changes another one.
+    if (hosted) continue;
     if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
     if (isManifest(f)) flags.push(`dependency manifest changed: ${f}`);
     if (isDenied(f, config)) flags.push(`engine, CI or denied path: ${f}`);
