@@ -69,6 +69,45 @@ describe('schema', () => {
     assert.deepEqual(indexStatus(path), { path, schemaVersion: SCHEMA_VERSION, changeCounter: 0, jobs: 0 });
   });
 
+  test('a foreign table in the file survives a recreate; only this module tables are dropped', () => {
+    const path = join(temp(), 'index.sqlite');
+    const raw = new DatabaseSync(path);
+    raw.exec("CREATE TABLE notes (id INTEGER); INSERT INTO notes VALUES (42); CREATE TABLE product (legacy TEXT)");
+    raw.close();
+    assert.deepEqual(indexStatus(path), { path, schemaVersion: SCHEMA_VERSION, changeCounter: 0, jobs: 0 });
+    assert.deepEqual(query(path, 'SELECT id FROM notes'), [{ id: 42 }]);
+    assert.deepEqual(query(path, "SELECT name FROM pragma_table_info('product') ORDER BY cid").map((r) => r.name), ['id', 'name', 'main_repository_id', 'created_at']);
+  });
+
+  test('a NEWER schema_version is left untouched and the index is unavailable, not dropped', () => {
+    const path = join(temp(), 'index.sqlite');
+    assert.equal(indexJob(ctx, baseJob(), { path }), true);
+    const raw = new DatabaseSync(path);
+    raw.exec(`UPDATE meta SET value = '${SCHEMA_VERSION + 1}' WHERE key = 'schema_version'`);
+    raw.close();
+    const write = process.stderr.write;
+    process.stderr.write = () => true;
+    try {
+      assert.equal(indexJob(ctx, baseJob({ stage: 'spec' }), { path }), false);
+      assert.equal(indexStatus(path), null);
+      assert.equal(openIndex(path), null);
+    } finally { process.stderr.write = write; }
+    assert.deepEqual(query(path, 'SELECT value FROM meta WHERE key = \'schema_version\''), [{ value: String(SCHEMA_VERSION + 1) }]);
+    assert.deepEqual(query(path, 'SELECT stage FROM job'), [{ stage: 'intake' }], 'rows untouched');
+  });
+
+  test('a read error while checking the version makes the index unavailable instead of dropping it', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, baseJob(), { path });
+    const raw = new DatabaseSync(path);
+    raw.exec('DROP TABLE meta; CREATE VIEW meta AS SELECT nope FROM missing_table');
+    raw.close();
+    const write = process.stderr.write;
+    process.stderr.write = () => true;
+    try { assert.equal(openIndex(path), null); } finally { process.stderr.write = write; }
+    assert.equal(query(path, 'SELECT COUNT(*) AS n FROM job')[0].n, 1, 'nothing was dropped');
+  });
+
   test('constraints: role, status and state only take their allowed values', () => {
     const path = join(temp(), 'index.sqlite');
     const handle = openIndex(path);
@@ -105,9 +144,12 @@ describe('writing', () => {
     for (const table of ['cross_repo_task', 'job_wait', 'agent_run']) assert.deepEqual(query(path, `SELECT * FROM ${table}`), [], `${table} stays empty in phase 0`);
   });
 
-  test('the repository id is the lowercased owner/name of config.repo, else the folder name', () => {
+  test('the repository id is the lowercased owner/name of config.repo, else the folder name plus a hash of its path', () => {
     assert.equal(repositorySlug({ repo: 'https://github.com/Acme/Web.git' }, '/x/y'), 'acme/web');
-    assert.equal(repositorySlug({}, '/x/My-Repo'), 'my-repo');
+    const a = repositorySlug({}, '/x/My-Repo');
+    assert.match(a, /^my-repo-[0-9a-f]{8}$/);
+    assert.equal(a, repositorySlug({}, '/x/My-Repo'), 'stable');
+    assert.notEqual(a, repositorySlug({}, '/y/My-Repo'), 'two checkouts with the same folder name differ');
   });
 
   test('state: done for merged and rejected, waiting for the parked stages or a held base, else active', () => {
@@ -171,6 +213,23 @@ describe('writing', () => {
     assert.deepEqual(query(path, 'SELECT job_key FROM job ORDER BY job_key').map((r) => r.job_key), ['007-dark-mode', '008-new']);
     assert.equal(changeCounter(path), before + 1);
   });
+
+  test('a rebuild keeps what later phases hang on a job that still exists (waits, task link) and drops only vanished jobs', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, baseJob(), { path });
+    indexJob(ctx, baseJob({ id: '001-gone', issue: 1 }), { path });
+    const raw = new DatabaseSync(path);
+    raw.exec('PRAGMA foreign_keys = ON');
+    raw.exec(`INSERT INTO cross_repo_task (id, product_id, title) VALUES (1, '${slugId}', 't');
+      UPDATE job SET cross_repo_task_id = 1 WHERE job_key = '007-dark-mode';
+      INSERT INTO job_wait (job_id, waits_for_issue) VALUES ('${slugId}:007-dark-mode', 9), ('${slugId}:001-gone', 9);
+      INSERT INTO agent_run (job_id, role) VALUES ('${slugId}:007-dark-mode', 'builder')`);
+    raw.close();
+    assert.equal(rebuildJobs(ctx, [{ job: baseJob(), sourceMtime: 1 }], { path }), 1);
+    assert.deepEqual(query(path, 'SELECT job_id FROM job_wait'), [{ job_id: `${slugId}:007-dark-mode` }]);
+    assert.equal(query(path, 'SELECT COUNT(*) AS n FROM agent_run')[0].n, 1);
+    assert.deepEqual(query(path, 'SELECT job_key, cross_repo_task_id FROM job'), [{ job_key: '007-dark-mode', cross_repo_task_id: 1 }]);
+  });
 });
 
 describe('stage log', () => {
@@ -193,6 +252,17 @@ describe('stage log', () => {
     const job = baseJob({ stage: 'gate', round: 1 });
     appendStageLog(job, 'build', at);
     assert.deepEqual(job.stage_log, [{ stage: 'build', round: null, at: job.started }, { stage: 'gate', round: 1, at }]);
+  });
+});
+
+describe('stage log robustness', () => {
+  test('a hand-edited stage_log with null or non-object entries never throws', () => {
+    for (const bad of [[null], [1, 'x'], [{ stage: 'intake' }, null], 'nope', { a: 1 }, [{ round: 1 }]]) {
+      const job = baseJob({ stage: 'spec', stage_log: bad });
+      assert.doesNotThrow(() => appendStageLog(job, 'intake', '2026-02-01T00:00:00.000Z'));
+      assert.ok(job.stage_log.every((e) => e && typeof e.stage === 'string'));
+      assert.equal(job.stage_log.at(-1).stage, 'spec');
+    }
   });
 });
 
