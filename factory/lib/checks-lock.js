@@ -51,14 +51,26 @@ export function checksSlotWaitMs(config, env = process.env, fallbackMs = DEFAULT
   return minutes !== null ? minutes * 60 * 1000 : fallbackMs;
 }
 
+/**
+ * What `takeChecksSlot` needs for a run of `root`: who it is, how long to wait (EMINZO_CHECKS_WAIT_MS, `checks.slot_wait_minutes`,
+ * else `fallbackWaitMs`) and how often to look (EMINZO_CHECKS_POLL_MS, two seconds).
+ */
+export function slotOptions({ root, config, job, kind, env = process.env, fallbackWaitMs = DEFAULT_WAIT_MS }) {
+  return {
+    repository: repositorySlug(config, root),
+    job,
+    kind,
+    waitMs: checksSlotWaitMs(config, env, fallbackWaitMs),
+    pollMs: number(env.EMINZO_CHECKS_POLL_MS) ?? DEFAULT_POLL_MS,
+    maxAgeMs: number(env.EMINZO_CHECKS_LOCK_MAX_AGE_MS) ?? DEFAULT_MAX_AGE_MS,
+  };
+}
+
 /** "<repository> <job> since <started>": who has the slot. */
 export function holderSentence(holder) {
   if (!holder || typeof holder !== 'object') return 'another run';
   return `${holder.repository ?? 'another repository'} ${holder.job ?? 'a job'} since ${holder.started ?? 'an unknown time'}`;
 }
-
-/** The repository name the slot shows for a checkout (config.repo as `owner/name`, else its folder). */
-export const slotRepository = (config, root) => repositorySlug(config, root);
 
 export class ChecksBusy extends Error {
   constructor(holder) {

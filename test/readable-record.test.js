@@ -103,6 +103,7 @@ function setup() {
   };
   delete env.NODE_TEST_CONTEXT;
   env.EMINZO_INDEX_PATH = 'off'; // the child runs without the test-runner marker: keep it off the real ~/.eminzo
+  env.EMINZO_CHECKS_LOCK = 'off'; // and off the real checks slot
   const jobsDir = join(root, 'factory/jobs');
   const setState = (fn) => {
     const s = JSON.parse(readFileSync(stateFile, 'utf8'));
