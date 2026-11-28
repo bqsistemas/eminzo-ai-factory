@@ -407,7 +407,7 @@ allowed: run it, and tell the person why the spec waits (the plan asks work from
 (`nothing to delegate` otherwise): it creates, or reuses with `(reuse #N)`, one issue per such repository in plan order, providers first, records
 them in `job.json` (`delegations`) and comments on the origin issue. It prints `delegated owner/x#74, ...`; report a refusal to the person (a missing
 `factory` label in that repository says to run setup there) and run it again after the cause is fixed: it is idempotent. Then run `job <id> to build`: it is
-refused until the delegation exists, and it is refused with a message that starts with `WAITING` and names an issue while this job waits for another
+refused until the delegation is finished (every issue recorded and the handshake posted: after a failed run or a `revise-spec`, run `delegate` again), and it is refused with a message that starts with `WAITING` and names an issue while this job waits for another
 repository (`job.json` `repo_wait`). That is not an error: tell the person what it waits for and go on with the other jobs. The job keeps its stage
 and uses no `concurrency` slot while it waits. This job builds only this repository's part. A job created from a delegated issue (`job.json` `origin`, an `Origin:` line the script wrote in `issue.md`) is the other side of this: it builds only this repository's part and waits like above when the issue named a provider (`repo_wait`); `job new` verifies the origin marker and, when it cannot, makes an ordinary job and says so in `note`.
 

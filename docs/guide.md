@@ -486,6 +486,24 @@ when `spec.md` changed after the approval, when gh fails (the message names the 
 recorded and a rerun finishes the job) and when the `factory` label is missing in that repository (`run setup in owner/x`).
 `to build` from spec-review is refused ("run job <id> delegate first") while an own-factory part has no delegation recorded.
 
+The delegation is finished only when the handshake is posted: `job.json` `delegated` (`{ at, handshake_at }`) is written after it and
+removed by every new `delegate` run and by `revise-spec`. `to build` is refused ("run job <id> delegate again") without it, and
+also when a wait the plan asks of this job (this repository consumes a delegated part) is neither in `repo_wait` nor satisfied
+in `repo_waits`, which is recomputed from the plan every time. So a run that failed after some issues were created (a later
+create, the handshake), a `revise-spec` followed by a new approval, or a hand-edited `job.json` can never build without the
+wait: `delegate` reuses the issues already recorded, writes `repo_wait` (it also writes it after each issue, before the
+handshake) and posts the handshake. The search for an issue an earlier run created lists every state (`--state all`), so one
+closed between two runs is recorded, not created again; its wait then fails by itself.
+
+The handshake is posted by the account that created the issues. A delegated issue is created with the account configured for
+its repository (`related_checkouts[<repo>].account`) and the receiving factory trusts the origin marker only when the handshake
+comment has the same author, so the factory posts one `factory:delegated` comment per distinct account (the ambient login for
+repositories with no account), each with the issues that account created, and skips an account that already said it.
+
+A reused issue (`(reuse #N)`) is not a verified part: it already exists with its own job, written by someone else or earlier, and
+its origin marker is only in a comment, which the receiving side does not read. The origin job still waits on it through
+`repo_wait`.
+
 A plan in which this repository consumes (`<this repo> waits for <provider>`) makes the job wait: `job.json` gets `repo_wait`
 (`{ repo, issue, condition: "pr_merged", since, last_activity, state, reason }` per provider issue) and `to build` is refused
 with a message that starts with `WAITING` and names the issue. The job keeps its stage and uses no concurrency slot.

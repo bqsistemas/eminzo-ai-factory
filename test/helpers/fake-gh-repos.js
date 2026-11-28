@@ -70,12 +70,12 @@ if (a === 'issue' && b === 'list') {
   const states = flag('--state') ?? 'open';
   const labels = flags('--label');
   const mine = flag('--author') === '@me';
-  const found = repo.issues.filter((i) => i.state.toLowerCase() === states && labels.every((l) => i.labels.some((x) => x.name === l)) && (!mine || i.author.login === viewer()));
+  const found = repo.issues.filter((i) => (states === 'all' || i.state.toLowerCase() === states) && labels.every((l) => i.labels.some((x) => x.name === l)) && (!mine || i.author.login === viewer()));
   out(found);
 } else if (a === 'issue' && b === 'view') {
   const found = find(c);
   if (!found) fail('could not resolve to an issue or pull request with the number of ' + c);
-  out({ ...found, closedByPullRequestsReferences: found.closedBy ?? [] });
+  out({ ...found, comments: (found.comments ?? []).map((cm) => ({ ...cm, viewerDidAuthor: cm.author?.login === viewer() })), closedByPullRequestsReferences: found.closedBy ?? [] });
 } else if (a === 'issue' && b === 'create') {
   for (const l of flags('--label')) if (!(repo.labels ?? []).includes(l)) fail("could not add label: '" + l + "' not found");
   const number = Math.max(0, ...repo.issues.map((i) => i.number)) + 1;

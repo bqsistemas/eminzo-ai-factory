@@ -89,7 +89,7 @@ import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, shor
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
-import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
+import { accountFor, crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { delegatedBody, delegatedTitle, handshakeComment, hasDelegated, hasOrigin, parseOrigin, parseWaits, reuseComment, safeTitle } from './delegate.js';
 import { pendingWaits, waitingText, withHistory } from './repo-wait.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
@@ -1391,11 +1391,24 @@ function approvedPlan(c, job) {
   return specPlan(c, text, job)?.plan ?? null;
 }
 
-/** spec-review → build is refused while an own-factory part of the plan has no issue recorded. */
+/** True when an earlier wait on `repo#issue` ended satisfied (it is in the history, so it is not waited for again). */
+const satisfiedBefore = (job, w) => (Array.isArray(job.repo_waits) ? job.repo_waits : []).some((h) => h?.state === 'satisfied' && sameRepo(h.repo, w.repo) && h.issue === w.issue);
+
+/**
+ * spec-review → build is refused while the delegation is not finished: an own-factory part of the plan has no issue recorded,
+ * the handshake was never posted (`job.delegated.handshake_at` is only written after it), or a wait the plan asks of this job is
+ * neither in `repo_wait` nor satisfied in `repo_waits` (a revise-spec, a hand edit or a crash dropped it). `delegate` fixes each.
+ */
 function assertDelegated(c, job, plan) {
   if (!plan) return;
-  const missing = ownFactoryTargets(c, plan).filter((t) => !delegationOf(job, t)).map((t) => t.name);
+  const targets = ownFactoryTargets(c, plan);
+  const missing = targets.filter((t) => !delegationOf(job, t)).map((t) => t.name);
   if (missing.length) throw new Refused(`the plan asks the own factory of ${missing.join(', ')} to build its part and nothing was delegated; run: ${engineCommand('job')} ${job.id} delegate first`);
+  if (!targets.length) return;
+  const again = `run: ${engineCommand('job')} ${job.id} delegate again`;
+  if (!job.delegated?.handshake_at) throw new Refused(`the delegation did not finish (the handshake comment on #${job.issue} is not posted); ${again}`);
+  const lost = expectedOriginWaits(c, job, plan).filter((w) => !(job.repo_wait ?? []).some((k) => sameRepo(k.repo, w.repo) && k.issue === w.issue) && !satisfiedBefore(job, w));
+  if (lost.length) throw new Refused(`the plan makes this job wait for ${lost.map((w) => `${w.repo}#${w.issue}`).join(', ')} and that wait is not recorded; ${again}`);
 }
 
 /** Why an issue of another repository could not be written, in one line a person can act on. */
@@ -1406,14 +1419,22 @@ function delegationFailure(err, slug) {
   return new Error(`${err.message} (repository ${slug}); issues already created stay recorded, run delegate again`);
 }
 
-/** The issue an earlier run created in `slug` for this origin: open, labeled factory, created by the viewer, carrying the marker. */
+/**
+ * The issue an earlier run created in `slug` for this origin: labeled factory, created by the viewer, carrying the marker, in ANY
+ * state (one closed between two runs must be found, not created again; its wait then fails on its own). An open one wins.
+ */
 function findDelegated(c, job, slug, main) {
-  const list = JSON.parse(crossGh(c, slug, ['issue', 'list', ...repoArgs(slug), '--label', 'factory', '--author', '@me', '--state', 'open',
-    '--json', 'number,title,body', '--limit', '100']));
-  return (Array.isArray(list) ? list : []).find((i) => Number.isInteger(i?.number) && hasOrigin(i.body, main, job.issue))?.number ?? null;
+  const list = JSON.parse(crossGh(c, slug, ['issue', 'list', ...repoArgs(slug), '--label', 'factory', '--author', '@me', '--state', 'all',
+    '--json', 'number,title,body,state', '--limit', '100']));
+  const mine = (Array.isArray(list) ? list : []).filter((i) => Number.isInteger(i?.number) && hasOrigin(i.body, main, job.issue));
+  return (mine.find((i) => String(i.state).toUpperCase() === 'OPEN') ?? mine[0])?.number ?? null;
 }
 
-/** Links an existing open issue of `slug` to this origin with a comment (once: an earlier link comment by the viewer is enough). */
+/**
+ * Links an existing open issue of `slug` to this origin with a comment (once: an earlier link comment by the viewer is enough).
+ * A reused issue is NOT a verified part: it was written by someone else (or earlier), its own job already exists and its origin
+ * marker is only in a comment, which the receiving side never reads. The origin job still waits on it through `repo_wait`.
+ */
 function linkReused(c, job, target, main, plan) {
   let view;
   try {
@@ -1437,16 +1458,57 @@ function providerIssues(c, job, plan, target, main) {
   });
 }
 
-/** The waits of this job on the issues it delegated: one for each plan wait whose consumer is this repository. */
-function originWaits(c, job, plan) {
+/** The waits the plan asks of this job on the issues it delegated (one for each plan wait whose consumer is this repository and whose provider has an issue). */
+function expectedOriginWaits(c, job, plan) {
   const mainShort = mainName(c.config);
-  const kept = job.repo_wait ?? [];
   return plan.waits.filter((w) => w.consumer === mainShort).flatMap((w) => {
     const d = (job.delegations ?? []).find((x) => x.name === w.provider);
-    if (!d) return [];
-    const existing = kept.find((k) => sameRepo(k.repo, d.repo) && k.issue === d.issue);
-    return [existing ?? { repo: d.repo, issue: d.issue, condition: w.condition, since: now(), last_activity: null, state: 'waiting', reason: null }];
+    return d ? [{ repo: d.repo, issue: d.issue, condition: w.condition }] : [];
   });
+}
+
+/** The entries of `repo_wait` for those waits: an existing entry is kept, one that ended satisfied is not asked again. */
+function originWaits(c, job, plan) {
+  const kept = job.repo_wait ?? [];
+  return expectedOriginWaits(c, job, plan).filter((w) => !satisfiedBefore(job, w)).map((w) => (
+    kept.find((k) => sameRepo(k.repo, w.repo) && k.issue === w.issue)
+    ?? { repo: w.repo, issue: w.issue, condition: w.condition, since: now(), last_activity: null, state: 'waiting', reason: null }));
+}
+
+/** Sets `repo_wait` and the note from the plan and the delegations recorded so far (none: the job waits for nobody). */
+function recordOriginWaits(c, job, plan) {
+  const waits = originWaits(c, job, plan);
+  if (waits.length) {
+    job.repo_wait = waits;
+    job.note = waitingText(waits);
+  } else {
+    delete job.repo_wait;
+  }
+}
+
+/**
+ * The handshake on the origin issue, one comment per account: a delegated issue is created with the account configured for its
+ * repository, and the receiving factory trusts the marker only when the comment has the SAME author, so each group of issues is
+ * confirmed with the account that wrote them (the ambient login for repositories with no account). Skipped when that account
+ * already said it.
+ */
+function postHandshakes(c, job, main, delegations) {
+  const groups = new Map();
+  for (const d of delegations) {
+    const account = accountFor(c.config, d.repo) ?? '';
+    groups.set(account, [...(groups.get(account) ?? []), d]);
+  }
+  for (const [account, group] of groups) {
+    const asAccount = account !== '';
+    const view = asAccount
+      ? crossGh(c, group[0].repo, ['issue', 'view', String(job.issue), ...repoArgs(main), '--json', 'comments'])
+      : gh(c, ['issue', 'view', String(job.issue), '--json', 'comments']);
+    const comments = JSON.parse(view).comments ?? [];
+    const missing = group.filter((d) => !comments.some((cm) => cm?.viewerDidAuthor === true && hasDelegated(cm.body, d.repo, d.issue)));
+    if (!missing.length) continue;
+    if (asAccount) crossGhWithBody(c, group[0].repo, ['issue', 'comment', String(job.issue), ...repoArgs(main)], handshakeComment(missing));
+    else ghWithBody(c, ['issue', 'comment', String(job.issue)], handshakeComment(missing));
+  }
 }
 
 function delegateCommand(c, id) {
@@ -1457,6 +1519,8 @@ function delegateCommand(c, id) {
   const main = mainRepoSlug(c.config);
   if (!main) throw new Refused('the main repository is not a GitHub repository (repo in factory/config.json), so nothing can be delegated');
   job.delegations = Array.isArray(job.delegations) ? job.delegations : [];
+  const startedAt = now();
+  delete job.delegated; // set again only after the handshake: a rerun that fails midway must not leave the job buildable
   for (const target of targets) {
     if (delegationOf(job, target)) continue;
     let number;
@@ -1479,25 +1543,21 @@ function delegateCommand(c, id) {
       throw err instanceof Refused ? err : delegationFailure(err, target.slug);
     }
     job.delegations.push({ repo: target.slug, name: target.name, issue: number, reused, at: now() });
-    saveJob(c, job); // at once: a crash after the next issue must not forget this one
+    // At once: a crash after the next issue must not forget this one, and the waits it already implies are written with it, so a
+    // failure later in this run (another create, the handshake) never leaves the job free to build.
+    recordOriginWaits(c, job, plan);
+    saveJob(c, job);
   }
   const mine = targets.map((t) => delegationOf(job, t));
+  recordOriginWaits(c, job, plan);
+  saveJob(c, job);
   // The handshake: the receiving factory only trusts an origin marker that this issue confirms, with the same author.
   try {
-    const comments = JSON.parse(gh(c, ['issue', 'view', String(job.issue), '--json', 'comments'])).comments ?? [];
-    const said = (d) => comments.some((cm) => cm?.viewerDidAuthor === true && hasDelegated(cm.body, d.repo, d.issue));
-    const missing = mine.filter((d) => !said(d));
-    if (missing.length) ghWithBody(c, ['issue', 'comment', String(job.issue)], handshakeComment(missing));
+    postHandshakes(c, job, main, mine);
   } catch (err) {
     throw new Error(`the issues exist (${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}) but the handshake comment on #${job.issue} failed (${err.message}); run delegate again`);
   }
-  const waits = originWaits(c, job, plan);
-  if (waits.length) {
-    job.repo_wait = waits;
-    job.note = waitingText(waits);
-  } else {
-    delete job.repo_wait;
-  }
+  job.delegated = { at: startedAt, handshake_at: now() };
   saveJob(c, job);
   return `delegated ${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}`;
 }
@@ -2021,8 +2081,10 @@ export const TRANSITIONS = {
       quote(c.specNotes), '',
     ].join('\n'));
     delete job.spec_approval;
-    // What an origin job waits for comes from its plan, and a revised spec may plan something else: `delegate` sets it again.
+    // What an origin job waits for comes from its plan, and a revised spec may plan something else: `delegate` sets it again,
+    // and `to build` is refused until it does (assertDelegated recomputes the waits from the plan).
     if (!job.origin) endRepoWaits(job);
+    delete job.delegated;
     removeLabel(c, job, LABEL.specReview);
     job.spec_notes = SPEC_NOTES;
     job.note = 'spec revision requested';

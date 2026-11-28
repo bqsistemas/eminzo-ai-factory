@@ -235,7 +235,11 @@ describe('job delegate: accounts', () => {
     const res = t.job(ID, 'delegate');
     assert.equal(res.status, 0, res.stderr);
     for (const call of t.fake.calls().filter((c) => c.repo === 'acme/api')) assert.equal(call.token, 'ghp_NEVERPRINT', call.args.join(' '));
-    for (const call of t.fake.calls().filter((c) => c.repo === MAIN)) assert.equal(call.token, null, 'the main repository keeps the ambient login');
+    for (const call of t.fake.calls().filter((c) => c.repo === MAIN && !c.args.includes('comment') && !(c.args[1] === 'view' && c.args.includes('comments')))) {
+      assert.equal(call.token, null, 'the main repository keeps the ambient login');
+    }
+    // the handshake is the exception: it is posted by the account that created the issue (see the handshake tests)
+    assert.equal(t.fake.calls().filter((c) => c.repo === MAIN && c.args[1] === 'comment').at(-1).token, 'ghp_NEVERPRINT');
     assert.ok(!res.stdout.includes('ghp_NEVERPRINT') && !res.stderr.includes('ghp_NEVERPRINT'));
     assert.ok(!t.raw().includes('ghp_NEVERPRINT'));
     assert.equal(t.fake.calls().some((c) => c.args.join(' ').includes('ghp_NEVERPRINT')), false);
@@ -283,5 +287,133 @@ describe('spec-review to build', () => {
   test('a plan with only hosted jobs needs no delegation', () => {
     const t = setup({ spec: SPEC + PLAN_HOSTED, approve: true });
     assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+});
+
+const PLAN_TWO = ['', '## Repositories', '1. api: provides; add the things endpoint; built by: own factory', '2. docs: independent; document it; built by: own factory',
+  '3. shop: consumes; list the things; built by: this job', '', '## Contract', CONTRACT, '', '## Wait', '- shop waits for api: pr_merged', ''].join('\n');
+const DAY = 24 * 60 * 60 * 1000;
+const merged = (t, n = 1) => t.fake.setState((s) => {
+  Object.assign(s.repos['acme/api'].issues[n - 1], { state: 'CLOSED', stateReason: 'COMPLETED', closedBy: [{ number: 9 }], updatedAt: new Date().toISOString() });
+  s.repos['acme/api'].prs.push({ number: 9, state: 'MERGED', mergedAt: new Date(Date.now() - 1000).toISOString(), updatedAt: new Date().toISOString() });
+});
+
+describe('job delegate: an unfinished delegation never leaves the job buildable', () => {
+  test('a failure after the first issue records its wait at once, and to build is refused until delegate finishes', () => {
+    const t = setup({ spec: SPEC + PLAN_TWO, approve: true, state: { fail: { 'issue create --repo acme/docs': 'HTTP 502 bad gateway' } } });
+    assert.notEqual(t.job(ID, 'delegate').status, 0);
+    const job = t.json();
+    assert.deepEqual(job.delegations.map((d) => `${d.repo}#${d.issue}`), ['acme/api#1']);
+    assert.deepEqual(job.repo_wait.map((w) => `${w.repo}#${w.issue}`), ['acme/api#1'], 'the wait the job can already compute is written first');
+    assert.equal('delegated' in job, false);
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate first`));
+    t.fake.setState((s) => { s.fail = {}; });
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1, acme/docs#1');
+    const done = t.json();
+    assert.ok(Number.isFinite(Date.parse(done.delegated.handshake_at)) && Number.isFinite(Date.parse(done.delegated.at)));
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#1/);
+  });
+
+  test('a failure at the handshake leaves the issues recorded and the job unbuildable until a rerun posts it', () => {
+    const t = setup({ spec: SPEC + PLAN_MAIN_FIRST, approve: true });
+    t.fake.setState((s) => { s.fail = { 'issue comment': 'HTTP 502 bad gateway' }; });
+    const res = t.job(ID, 'delegate');
+    assert.notEqual(res.status, 0);
+    assert.match(res.stderr, /handshake/);
+    assert.equal('delegated' in t.json(), false);
+    assert.equal(t.json().delegations.length, 1);
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate again`));
+    t.fake.setState((s) => { s.fail = {}; });
+    ok(t.job(ID, 'delegate'));
+    assert.equal(t.fake.creates().length, 1, 'the issue is not created again');
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+
+  test('a hand-edited job that lost its wait is refused: the waits are recomputed from the plan', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    t.patch((job) => { delete job.repo_wait; });
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate again`));
+    ok(t.job(ID, 'delegate'));
+    assert.equal(t.json().repo_wait.length, 1);
+  });
+
+  test('revise-spec then approve: build is refused until delegate runs again, which reuses the issues and restores the waits', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    t.write('notes.md', 'Change the endpoint name.');
+    ok(t.job(ID, 'revise-spec', '--notes-file', join(t.jobDir, 'notes.md')));
+    assert.equal('repo_wait' in t.json(), false);
+    assert.equal('delegated' in t.json(), false);
+    t.approved();
+    refused(t.job(ID, 'to', 'build'), new RegExp(`job ${ID} delegate again`));
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
+    assert.equal(t.fake.creates().length, 0);
+    assert.equal(t.json().repo_wait.length, 1);
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#1/);
+    merged(t);
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+
+  test('a provider that is already satisfied in the history is not waited for again', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    merged(t);
+    ok(t.job(ID, 'wait'));
+    ok(t.job(ID, 'delegate'));
+    assert.equal('repo_wait' in t.json(), false);
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+});
+
+describe('job delegate: reruns and closed issues', () => {
+  test('the search lists issues in every state: a delegated issue closed between runs is recorded, not created again', () => {
+    const t = setup({ approve: true });
+    ok(t.job(ID, 'delegate'));
+    t.fake.setState((s) => { s.repos['acme/api'].issues[0].state = 'CLOSED'; });
+    t.patch((job) => { delete job.delegations; delete job.delegated; delete job.repo_wait; });
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
+    assert.equal(t.fake.creates().length, 0);
+    assert.equal(t.fake.repoIssues('acme/api').length, 1);
+    const list = t.fake.calls().find((c) => c.args[1] === 'list' && c.repo === 'acme/api');
+    assert.equal(list.args[list.args.indexOf('--state') + 1], 'all');
+  });
+});
+
+describe('job delegate: the handshake is posted by the account that created each issue', () => {
+  const accounts = (t) => t; // readability
+  test('two accounts: one handshake comment per account, each written by the login that wrote its issues', () => {
+    const t = setup({
+      spec: SPEC + PLAN_CHAIN, approve: true,
+      local: (dir) => ({ related_checkouts: { 'acme/api': { path: join(dir, 'api'), account: 'ana' }, 'acme/docs': { path: join(dir, 'docs'), account: 'bob' } } }),
+      state: { tokens: { ana: 'tok_ana', bob: 'tok_bob' }, tokenViewers: { tok_ana: 'ana', tok_bob: 'bob' } },
+    });
+    accounts(t);
+    ok(t.job(ID, 'delegate'));
+    const api = t.fake.repoIssues('acme/api')[0];
+    const docs = t.fake.repoIssues('acme/docs')[0];
+    assert.equal(api.author.login, 'ana');
+    assert.equal(docs.author.login, 'bob');
+    const marks = t.mainIssue().comments.filter((c) => c.body.includes('factory:delegated'));
+    assert.equal(marks.length, 2);
+    const byLogin = Object.fromEntries(marks.map((c) => [c.author.login, markers(c.body)]));
+    assert.deepEqual(byLogin, { ana: ['delegated acme/api#1'], bob: ['delegated acme/docs#1'] });
+    ok(t.job(ID, 'delegate'));
+    assert.equal(t.mainIssue().comments.filter((c) => c.body.includes('factory:delegated')).length, 2, 'each account already said it');
+    assert.ok(!JSON.stringify(t.json()).includes('tok_'));
+  });
+
+  test('issues created with the ambient login are confirmed with the ambient login, in the same comment', () => {
+    const t = setup({
+      spec: SPEC + PLAN_CHAIN, approve: true,
+      local: (dir) => ({ related_checkouts: { 'acme/docs': { path: join(dir, 'docs'), account: 'bob' } } }),
+      state: { tokens: { bob: 'tok_bob' }, tokenViewers: { tok_bob: 'bob' } },
+    });
+    ok(t.job(ID, 'delegate'));
+    const marks = t.mainIssue().comments.filter((c) => c.body.includes('factory:delegated'));
+    assert.deepEqual(Object.fromEntries(marks.map((c) => [c.author.login, markers(c.body)])), { alice: ['delegated acme/api#1'], bob: ['delegated acme/docs#1'] });
   });
 });
