@@ -66,7 +66,7 @@ import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../acti
 import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
-import { ChecksBusy, checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
+import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
 import { gate as runGate, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
@@ -930,8 +930,22 @@ function finish(c, job, stage, note) {
   removeWorktree(c, job);
 }
 
-/** approve → merging → merged | awaiting-merge | needs-human. Saves `merging` first so the board shows it. */
+/**
+ * approve → merging → merged | awaiting-merge | needs-human. Saves `merging` first so the board shows it.
+ * The checks slot comes before anything else (no stage change, no git change): a busy one refuses and the same approval still
+ * holds on the next pass, because the branch head is still the one that was reviewed.
+ */
 function merge(c, job) {
+  const slot = takeChecksSlot(slotOptions({ root: c.root, config: c.config, job: job.id, kind: 'gate' }));
+  if (!slot.ok) throw new Refused(`waiting for the checks slot held by ${holderSentence(slot.holder)}; ${job.id} stays at ${job.stage}, merge it again on the next pass`);
+  try {
+    return mergeHoldingSlot(c, job, slot);
+  } finally {
+    slot.release();
+  }
+}
+
+function mergeHoldingSlot(c, job, slot) {
   const { base, remote } = baseRef(c.config);
   const branch = `factory/${job.id}`;
   const wt = { cwd: job.worktree };
@@ -957,17 +971,8 @@ function merge(c, job) {
   if (res.status !== 0) return stop(`git push origin ${branch}`, why(res));
   const synced = run('git', ['rev-parse', 'HEAD'], wt);
   if (synced.status !== 0) return stop('git rev-parse HEAD', why(synced));
-  let passed;
-  try {
-    passed = reuseRoundGate(c, job, synced.stdout.trim(), base) || runGate(c.root, job, file(c, job, 'merge-checks.md'));
-  } catch (err) {
-    if (!(err instanceof ChecksBusy)) throw err;
-    // The checks slot is busy: not a failure. The job goes back to approve (the sync and the push are harmless to repeat) and the next pass merges it.
-    job.stage = 'approve';
-    job.note = err.message;
-    saveJob(c, job);
-    throw new Refused(`${err.message}; ${job.id} stays at approve, merge it again on the next pass`);
-  }
+  const passed = reuseRoundGate(c, job, synced.stdout.trim(), base) || runGate(c.root, job, file(c, job, 'merge-checks.md'), { slot });
+  slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) return stop('post-sync checks', postSyncDetail(c, job));
   // GitHub must merge exactly the commit that was just pushed and gated.
   const head = run('git', ['rev-parse', 'HEAD'], wt);
