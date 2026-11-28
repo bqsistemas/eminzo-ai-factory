@@ -586,6 +586,10 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   its own providers the same way (an issue of another repository as usual, or a hosted job by `job`), and a hosted part that
   fails a wait parks in `needs-human` with `origin-replans`: the only exit is `to rejected`, which never closes the origin issue.
 
+- **Running them.** After `approve-spec`, `delegate` creates the hosted jobs next to the issues, and `/eminzo-factory run` advances
+  them like any other job: they count against `concurrency` while they are active, and a hosted job parked in `awaiting-merge`
+  uses no slot until a person merges its pull request in the related repository (the orchestrator says which one). Both skill
+  copies (Claude and Codex) say so.
 - **Index and views.** In the local job index a hosted job has `repository_id` = the related repository and
   `executed_by_repository_id` = this one, belongs to the task of its origin job (`cross_repo_task`), and a job waiting for it has
   a `job_wait` row with `waits_for_job_id`. `product_jobs` lists it under the related repository, and `list_jobs`/`job_detail`
