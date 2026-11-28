@@ -73,6 +73,9 @@ import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
+import { otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
+import { knownRepoNames, mainRepoSlug } from './related-repos.js';
+import { relatedRepos } from './related.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -345,6 +348,12 @@ function readIntake(c, job, expected) {
     throw new Refused(err.message);
   }
   if (intake.decision !== expected) throw new Refused(`intake.md says ${intake.decision}, not ${expected}`);
+  const related = knownRepoNames(c.config).filter((k) => k.repo !== null).map((k) => k.name);
+  const unknown = (intake.repositories ?? []).map((r) => r.name).filter((name) => !related.includes(name));
+  if (unknown.length) {
+    throw new Refused(`intake.md ## Repositories names ${unknown.join(', ')}, which ${unknown.length === 1 ? 'is' : 'are'} not related repositories `
+      + `(known: ${related.join(', ') || 'none'}; the main repository is implicit and is never listed)`);
+  }
   return { intake, text };
 }
 
@@ -572,8 +581,8 @@ function postIntake(c, job, text, decision) {
   ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'intake', { id: job.id, decision, header, rest }));
 }
 
-function setIntake(job, { decision, rescoped, risk, surfaces, size }) {
-  job.intake = { decision, rescoped, risk, surfaces, ...(size ? { size } : {}) };
+function setIntake(job, { decision, rescoped, risk, surfaces, size, repositories }) {
+  job.intake = { decision, rescoped, risk, surfaces, ...(size ? { size } : {}), ...(repositories?.length ? { repositories } : {}) };
 }
 
 /**
@@ -1238,6 +1247,38 @@ function specNow(c, job) {
   return { text, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
+/** The name of the main repository as written in `repo` of factory/config.json, or null. */
+function mainName(config) {
+  return mainRepoSlug(config) ? String(config.repo).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop() : null;
+}
+
+/**
+ * The plan of spec.md (`## Repositories`, `## Contract`, `## Wait`), or null when the spec has none. Refused with every
+ * problem when the plan is not valid, or when intake marked a repository `change` and the plan does not list it.
+ * `others` lists the repositories other than the main one: while there are any, a person must approve the spec.
+ */
+function specPlan(c, text, job) {
+  const plan = parsePlan(text);
+  const changing = (job.intake?.repositories ?? []).filter((r) => r.access === 'change').map((r) => r.name);
+  if (!plan) {
+    if (changing.length) {
+      throw new Refused(`intake marked ${changing.join(', ')} to change, but spec.md has no plan: the spec writer adds ## Repositories (and ## Contract, ## Wait)`);
+    }
+    return null;
+  }
+  const main = mainName(c.config);
+  const others = otherRepositories(plan, main);
+  const related = others.length || plan.repositories.length ? relatedRepos(c.config).map(({ name, factory }) => ({ name, factory })) : [];
+  const problems = validatePlan(plan, { main, related });
+  const missing = changing.filter((name) => !plan.repositories.some((r) => r.name === name));
+  if (missing.length) problems.push(`intake marked ${missing.join(', ')} to change, but ## Repositories does not list ${missing.length === 1 ? 'it' : 'them'}`);
+  if (problems.length) throw new Refused(`the plan in spec.md is not valid: ${problems.join('; ')}`);
+  return { plan, others };
+}
+
+/** Why a person must approve this spec even when spec_review is off, or null. */
+const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
+
 /** spec → build (directly, or after an approved spec-review): reclassify, start round 1, drop any old decision. */
 function enterBuildFromSpec(c, job) {
   specNow(c, job);
@@ -1645,7 +1686,13 @@ export const TRANSITIONS = {
     removeLabel(c, job, LABEL.needsInfo);
   },
   'spec>build'(c, job) {
-    specNow(c, job);
+    const { text } = specNow(c, job);
+    const found = specPlan(c, text, job);
+    if (found?.others.length) {
+      throw new Refused(`${planApprovalReason(found.others)}; run: ${engineCommand('job')} ${job.id} to spec-review, then the developer runs approve-spec`);
+    }
+    if (found) job.plan = planSummary(found.plan);
+    else delete job.plan;
     if (specReviewFor(c.config, job.intake?.risk)) {
       throw new Refused(`spec_review asks for a spec review of ${job.intake?.risk ?? 'this'}-risk jobs before the build; `
         + `run: ${engineCommand('job')} ${job.id} to spec-review`);
@@ -1655,7 +1702,10 @@ export const TRANSITIONS = {
   'spec>spec-review'(c, job) {
     const { text, sha256 } = specNow(c, job);
     if (job.lane === 'xs') throw new Refused('lane xs has no spec stage, so it has no spec review');
-    if (!specReviewFor(c.config, job.intake?.risk)) {
+    const found = specPlan(c, text, job);
+    if (found) job.plan = planSummary(found.plan);
+    else delete job.plan;
+    if (!found?.others.length && !specReviewFor(c.config, job.intake?.risk)) {
       throw new Refused(`spec_review does not ask for a spec review of ${job.intake?.risk ?? 'this'}-risk jobs; run: ${engineCommand('job')} ${job.id} to build`);
     }
     reclassifyAsked(c, job);
