@@ -481,7 +481,7 @@ never loses it. The command is idempotent: before creating it lists the open `fa
 repository, with their bodies, and matches the origin marker (GitHub search does not index HTML comments), so a rerun after
 a crash finds the issue it already made. When all issues exist it posts one comment on the origin issue,
 `<!-- factory:delegated owner/rel#74 -->` for each, once (an identical comment by the viewer is not repeated). It prints
-`delegated owner/api#74, owner/docs#12`, or `nothing to delegate` when no line is `own factory`. It is refused before approval,
+`delegated owner/api#74, owner/docs hosted 007-hosted-docs`, or `nothing to delegate` when no line is `own factory` or `hosted job`. It is refused before approval,
 when `spec.md` changed after the approval, when gh fails (the message names the repository; issues already created stay
 recorded and a rerun finishes the job) and when the `factory` label is missing in that repository (`run setup in owner/x`).
 `to build` from spec-review is refused ("run job <id> delegate first") while an own-factory part has no delegation recorded.
@@ -516,6 +516,41 @@ its origin marker is only in a comment, which the receiving side does not read. 
 A plan in which this repository consumes (`<this repo> waits for <provider>`) makes the job wait: `job.json` gets `repo_wait`
 (`{ repo, issue, condition: "pr_merged", since, last_activity, state, reason }` per provider issue) and `to build` is refused
 with a message that starts with `WAITING` and names the issue. The job keeps its stage and uses no concurrency slot.
+
+#### Hosted jobs
+
+A `built by: hosted job` line is for a related repository whose checkout has no factory. `job <id> delegate` creates one job of
+THIS factory for it, next to the issues it creates for the `own factory` lines (the handshake covers the issues only). The
+related repository needs a checkout on this machine (`related_checkouts` in `factory/config.local.json`, state `ok` in
+`eminzo related`) with no factory: otherwise the command is refused, with nothing created, and says which one.
+
+- **Job.** Its id is `<issue, 3 digits>-hosted-<name>` (`007-hosted-docs`; `-2` if that id is taken). `issue` is the origin issue,
+  so labels and comments still land there, and the title is `<origin title> (<name> part)`. `job.json` has
+  `hosted = { repo, name, checkout, base, base_branch, origin_job }` and `executed_by` (this repository). It starts at `spec`,
+  lane `normal`, with an `intake.md` copied as ACCEPT with the origin's risk and surfaces, and its own port. No spec review:
+  the person already approved the plan. Its `issue.md` is the origin's with a script-written line
+  `Hosted: this job builds the <name> part (owner/related) of owner/main#N; the repository has no factory`, and the plan line
+  and the `## Contract` of the origin spec as quoted data. The spec writer derives a spec for that repository alone.
+- **Worktree.** `<main>/.worktrees/hosted/<name>/<id>`, on `factory/<id>`, created when the job is created:
+  `git -C <checkout> fetch origin`, then `git worktree add` from `origin/<default branch>`. The default branch is what
+  `origin/HEAD` of the checkout says, else `git remote show origin`; neither answering refuses. An existing branch of that name
+  is reused. When the job ends the worktree is removed with `git worktree remove --force` in the checkout, or, if the checkout
+  is gone, by deleting the folder and pruning (a warning, never an error).
+- **Idempotent.** A rerun finds the job by its origin job and name; a lost `delegations` record is written again and nothing is
+  created twice. `delegations` gets `{ repo, name, hosted: <job id>, at }`, and `to build` of the origin job is refused until
+  every hosted part exists.
+- **Base and checks.** Everything that takes "the base" of a job (the gate, selfcheck, the round context, the worker prompt) uses the
+  default branch of the related repository for a hosted job. Its gate does not run this repository's `checks.sh`: it generates
+  one for the related repository from its files (`stacks.js`, the same detection as `eminzo enable`), writes it to
+  `factory/jobs/<id>/checks.sh` on every gate run and runs it in the hosted worktree; the script is part of the check-stamp
+  inputs. A repository with no way to run tests (stack `none`) passes the gate with `Verification: none` in `checks.md`
+  (`gate_verification: "none"` in `job.json`): there is no automatic verification, and the reviews and the pull request say so.
+  The protected tests and the visual check of this repository do not apply, selfcheck finds acceptance criteria with the pattern
+  of the stack, and `job <id> base` answers `own` (the base of this repository never decides a hosted gate).
+- **Builder.** Its prompt has `Worktree:` (the hosted path), `Base:` and `Base branch:` of the related repository, and
+  `Hosted: <name> (owner/related)`: `factory/project.md` describes this repository only, so the builder reads the README and
+  manifest of the related one. `FACTORY_ROOT` stays this checkout, where the builder runs `factory/bin/*`. The protect-tests
+  hook lets the builder write in the hosted worktree and still denies the related checkout itself.
 
 #### The receiving side
 

@@ -55,6 +55,11 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   wait parks it in needs-human, where only `to spec` (a new plan) leaves. Calls to other repositories are bounded
   (`EMINZO_GH_TIMEOUT_MS`) and use `related_checkouts[].account` as `GH_TOKEN`. Tests: `test/job-delegate.test.js`,
   `job-repo-wait.test.js`, `job-origin.test.js`, `index-cross-repo.test.js`.
+- **Hosted jobs:** `built by: hosted job` is a related repository with no factory; `delegate` also creates a job of this
+  factory for it (`job.hosted`, `executed_by`, id `<issue>-hosted-<name>`) with its worktree in the related checkout
+  (`.worktrees/hosted/<name>/<id>`), found by origin job and name on a rerun. `lib/hosted.js` owns the paths, `baseOf` (the
+  related repository's base for a hosted job) and the generated checks. Issue-based lookups (`job new`, `findJob`, the index's
+  origin test) skip hosted jobs. Tests: `test/job-hosted.test.js`.
 - **Base check:** `factory/bin/base` runs the repo's `checks.sh` on the tip of `config.base`
   in the reused `.worktrees/.base` (answers PASS/FAIL/UNKNOWN, exit 0/1/3). A job whose gate
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)

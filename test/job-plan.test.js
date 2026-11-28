@@ -118,11 +118,16 @@ test('spec to spec-review is allowed even when spec_review is off, and the plan 
 });
 
 test('after approve-spec the job builds, with spec_review off', () => {
-  // The other repository is a hosted job: an own-factory part must be delegated first (test/job-delegate.test.js).
-  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace('built by: own factory', 'built by: hosted job').replace(`- ${MAIN} waits for api: pr_merged`, '- none') });
+  // The other repository is delegated (the delegation itself is tested in test/job-delegate.test.js): recorded here by hand, with no wait.
+  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace(`- ${MAIN} waits for api: pr_merged`, '- none') });
   ok(t.job(ID, 'to', 'spec-review'));
   refused(t.job(ID, 'to', 'build'), /not approved/);
   ok(t.job(ID, 'approve-spec'));
+  const file = join(t.dir, 'root/factory/jobs', ID, 'job.json');
+  const job = t.json();
+  job.delegations = [{ repo: 'acme/api', name: 'api', issue: 1, reused: false, at: '2026-01-01T00:00:00Z' }];
+  job.delegated = { at: '2026-01-01T00:00:00Z', handshake_at: '2026-01-01T00:00:01Z' };
+  writeFileSync(file, JSON.stringify(job, null, 2));
   assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
   assert.equal(t.json().round, 1);
   assert.equal(t.json().plan.repositories.length, 2);

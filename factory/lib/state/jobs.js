@@ -117,7 +117,7 @@ export function findJob(jobs, ref) {
   if (JOB_ID.test(text)) return jobs.find((j) => j.id === text) ?? null;
   const issue = text.match(/^#?(\d+)$/)?.[1];
   if (!issue) return null;
-  const matches = jobs.filter((j) => j.issue === Number(issue));
+  const matches = jobs.filter((j) => j.issue === Number(issue) && !(j.hosted && typeof j.hosted === 'object')); // a hosted job carries its origin's number
   return matches.length ? matches[matches.length - 1] : null;
 }
 

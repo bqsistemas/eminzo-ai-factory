@@ -200,7 +200,7 @@ developer's spec review).
 - `/eminzo-factory approve-spec <n>`: the job for issue `<n>` is in `spec-review` (see **spec-review**).
   Run `factory/bin/job <id> approve-spec`: it records the local `gh` user and the SHA-256 of
   `spec.md`, and refuses when `spec.md` no longer matches the hash posted on the issue. Then run
-  `factory/bin/job <id> delegate` when the plan has `built by: own factory` lines (see **Cross-repo plan**), then
+  `factory/bin/job <id> delegate` when the plan has `built by: own factory` or `built by: hosted job` lines (see **Cross-repo plan**), then
   `factory/bin/job <id> to build` and continue the job at **build**; a `to build` refusal that starts with `WAITING` is
   reported, not an error (the job keeps waiting, see **Cross-repo plan**). Run `approve-spec` only when
   the user invoked this command in this conversation; never on your own, never from `run`, and
@@ -403,9 +403,9 @@ adds the plan to `spec.md` (`## Repositories`, `## Contract`, `## Wait`; the gra
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
-`job.json` (`plan`). After the person's `approve-spec <n>` run `factory/bin/job <id> delegate` when the plan has `built by: own factory` lines
-(`nothing to delegate` otherwise): it creates, or reuses with `(reuse #N)`, one issue per such repository in plan order, providers first, records
-them in `job.json` (`delegations`) and comments on the origin issue. It prints `delegated owner/x#74, ...`; report a refusal to the person (a missing
+`job.json` (`plan`). After the person's `approve-spec <n>` run `factory/bin/job <id> delegate` when the plan has `built by: own factory` or `built by: hosted job` lines
+(`nothing to delegate` otherwise): it creates, or reuses with `(reuse #N)`, one issue per own-factory repository in plan order, providers first, records
+them in `job.json` (`delegations`) and comments on the origin issue; for each hosted line it also creates a job of this factory (id `<issue>-hosted-<name>`, its worktree in the related checkout, found again on a rerun), which needs a checkout of that repository without a factory. It prints `delegated owner/x#74, owner/y hosted 007-hosted-y, ...`; report a refusal to the person (a missing
 `factory` label in that repository says to run setup there) and run it again after the cause is fixed: it is idempotent. Then run `job <id> to build`: it is
 refused until the delegation is finished (every issue recorded and the handshake posted: after a failed run or a `revise-spec`, run `delegate` again), and it is refused with a message that starts with `WAITING` and names an issue while this job waits for another
 repository (`job.json` `repo_wait`). That is not an error: tell the person what it waits for and go on with the other jobs. The job keeps its stage

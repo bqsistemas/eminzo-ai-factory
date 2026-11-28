@@ -27,9 +27,9 @@ import { isTestFile } from './diff.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
 import { sectionLines } from './section.js';
-import { baseRef, jobDir, readText, run } from './util.js';
+import { DEFAULT_AC_PATTERN, baseRef, jobDir, readText, run } from './util.js';
 
-export const DEFAULT_AC_PATTERN = 'AC-\\d+';
+export { DEFAULT_AC_PATTERN };
 export const MAX_LINE = 2000;
 export const PLAN_MAX_LINES = 30;
 export const PLAN_HEADINGS = Object.freeze(['Files that change', 'Order of work', 'Risks', 'Proof']);

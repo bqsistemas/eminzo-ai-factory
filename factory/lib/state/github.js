@@ -32,7 +32,7 @@ export function factoryQueue(root, { gh = process.env.FACTORY_GH || 'gh', runner
     throw new Error('could not read the queue from GitHub: gh did not return JSON');
   }
   if (!Array.isArray(issues)) throw new Error('could not read the queue from GitHub: gh did not return a list');
-  const taken = new Set(readJobs(root).map((j) => j.issue));
+  const taken = new Set(readJobs(root).filter((j) => !(j.hosted && typeof j.hosted === 'object')).map((j) => j.issue));
   const items = issues.filter((i) => Number.isInteger(i?.number) && !taken.has(i.number)).map((i) => ({
     issue: i.number,
     title: safeTitle(i.title),

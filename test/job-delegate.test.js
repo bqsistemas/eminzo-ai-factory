@@ -6,7 +6,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import {
-  CONTRACT, ID, MAIN, PLAN_API, PLAN_CHAIN, PLAN_HOSTED, PLAN_INDEPENDENT, PLAN_MAIN_FIRST, PLAN_REUSE, SPEC, ok, refused, setup,
+  CONTRACT, ID, MAIN, PLAN_API, PLAN_CHAIN, PLAN_INDEPENDENT, PLAN_MAIN_FIRST, PLAN_REUSE, SPEC, ok, refused, setup,
 } from './helpers/delegation-harness.js';
 import { issue } from './helpers/fake-gh-repos.js';
 
@@ -62,8 +62,9 @@ describe('job delegate: creating issues', () => {
     assert.equal('repo_wait' in t.json(), false, 'main is the provider: the origin job builds right away');
   });
 
-  test('a plan with no own-factory line has nothing to delegate', () => {
-    const t = setup({ spec: SPEC + PLAN_HOSTED, approve: true });
+  test('a plan with no other repository has nothing to delegate', () => {
+    const only = ['', '## Repositories', '1. shop: independent; list the things; built by: this job', '', '## Wait', '- none', ''].join('\n');
+    const t = setup({ spec: SPEC + only, approve: true });
     assert.equal(ok(t.job(ID, 'delegate')), 'nothing to delegate');
     assert.equal(t.fake.creates().length, 0);
     assert.equal('delegations' in t.json(), false);
@@ -297,10 +298,6 @@ describe('spec-review to build', () => {
     assert.equal(t.json().stage, 'spec-review');
   });
 
-  test('a plan with only hosted jobs needs no delegation', () => {
-    const t = setup({ spec: SPEC + PLAN_HOSTED, approve: true });
-    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
-  });
 });
 
 const PLAN_TWO = ['', '## Repositories', '1. api: provides; add the things endpoint; built by: own factory', '2. docs: independent; document it; built by: own factory',

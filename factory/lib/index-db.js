@@ -303,6 +303,7 @@ const positive = (v) => (Number.isSafeInteger(v) && v > 0 ? v : null);
 
 /** True for the job that asked other repositories for work: it has delegations, or its plan names a repository other than its own. */
 export function isOriginJob(job, repoId) {
+  if (job?.hosted !== undefined && job.hosted !== null) return false; // a hosted part is built for an origin, it is never one
   if (Array.isArray(job?.delegations) && job.delegations.some((d) => slugOf(d?.repo))) return true;
   const own = String(repoId).split('/').pop();
   return Array.isArray(job?.plan?.repositories) && job.plan.repositories.some((r) => typeof r?.name === 'string' && r.name.toLowerCase() !== own);
@@ -328,7 +329,7 @@ function writeCrossRepo(db, repoId, id, job) {
   for (const w of waits) {
     const slug = slugOf(w.repo);
     ensureRelated(db, repoId, slug);
-    const local = one(db, 'SELECT id FROM job WHERE repository_id = ? AND issue_number = ?', slug, w.issue)?.id ?? null;
+    const local = one(db, `SELECT id FROM job WHERE repository_id = ? AND issue_number = ? AND json_extract(data, '$.hosted') IS NULL`, slug, w.issue)?.id ?? null;
     insertWait.run(id, slug, w.issue, local, text(w.condition) ?? 'pr_merged', text(w.since), w.state === 'satisfied' ? text(w.until ?? w.last_activity ?? w.since) : null);
   }
   for (const d of Array.isArray(job.delegations) ? job.delegations : []) if (slugOf(d?.repo)) ensureRelated(db, repoId, slugOf(d.repo));

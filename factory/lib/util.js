@@ -7,6 +7,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { relatedCheckoutsProblem } from './related-repos.js';
 
+/** The regular expression (source) that finds an `AC-n` reference in a test when `selfcheck.ac_pattern` is not set. */
+export const DEFAULT_AC_PATTERN = 'AC-\\d+';
+
 /** A job id: a 3-digit (or longer) number, then a lowercase slug. Never a path. */
 export const JOB_ID = /^\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
