@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 export const TABLES = Object.freeze([
   'product', 'repository', 'cross_repo_task', 'job', 'job_wait', 'stage_event', 'round_check', 'agent_run', 'meta',
 ]);
@@ -40,6 +40,7 @@ const SCHEMA = [
     executed_by_repository_id TEXT REFERENCES repository(id) ON DELETE SET NULL, job_key TEXT NOT NULL,
     issue_number INTEGER, pr_number INTEGER, stage TEXT, state TEXT NOT NULL CHECK (state IN ('active', 'waiting', 'done')),
     risk TEXT, round INTEGER, cost_usd REAL, started_at TEXT, updated_at TEXT, finished_at TEXT, source_mtime REAL,
+    title TEXT, data TEXT,
     UNIQUE (repository_id, job_key))`,
   `CREATE TABLE job_wait (
     id INTEGER PRIMARY KEY, job_id TEXT NOT NULL REFERENCES job(id) ON DELETE CASCADE,
@@ -72,7 +73,7 @@ let sqlite;
  * node:sqlite, loaded once, without its "SQLite is an experimental feature" warning (and only that warning).
  * Throws when this Node does not have it.
  */
-function requireSqlite() {
+export function requireSqlite() {
   if (sqlite) return sqlite;
   const emit = process.emitWarning;
   process.emitWarning = function emitWarning(warning, ...rest) {
@@ -131,7 +132,7 @@ function transaction(db, fn) {
 let warnedNewer = false;
 
 /**
- * Makes sure the file has this engine's schema. True when it is usable. A file with no `meta` table, or an older
+ * Makes sure the file has this engine's schema. `{ recreated }` when it is usable (recreated: this call created the tables), else null. A file with no `meta` table, or an older
  * schema_version, is recreated (only the tables this module owns are dropped). A NEWER version (written by a newer
  * engine) is left untouched and the index is unavailable for this process. A read error propagates: never a drop.
  */
@@ -149,6 +150,7 @@ function ensureSchema(db) {
     return version !== null && version > SCHEMA_VERSION ? 'newer' : 'recreate';
   };
   let state = check();
+  let recreated = false;
   if (state === 'recreate') {
     db.exec('PRAGMA foreign_keys = OFF'); // dropping tables in any order; a no-op inside a transaction, so set it first
     try {
@@ -159,6 +161,7 @@ function ensureSchema(db) {
         for (const statement of SCHEMA) db.exec(statement);
         db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION));
         db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('change_counter', '0');
+        recreated = true;
         return 'ok';
       });
     } finally {
@@ -169,7 +172,7 @@ function ensureSchema(db) {
     warnedNewer = true;
     warn('the job index was written by a newer engine; leaving it untouched (update eminzo to use it)');
   }
-  return state === 'ok';
+  return state === 'ok' ? { recreated } : null;
 }
 
 /**
@@ -187,8 +190,9 @@ export function openIndex(path = indexPath()) {
     db.exec('PRAGMA busy_timeout = 5000');
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
-    if (!ensureSchema(db)) { db.close(); return null; }
-    return { db, path };
+    const schema = ensureSchema(db);
+    if (!schema) { db.close(); return null; }
+    return { db, path, recreated: schema.recreated };
   } catch (err) {
     warn(err);
     try { db?.close(); } catch { /* nothing to close */ }
@@ -205,7 +209,7 @@ function withIndex(fn, path) {
   const handle = openIndex(path);
   if (!handle) return null;
   try {
-    return fn(handle.db, handle.path);
+    return fn(handle.db, handle.path, handle);
   } catch (err) {
     warn(err);
     return null;
@@ -290,15 +294,15 @@ function ensureRepository(db, { root, config }, at) {
 function writeJob(db, repoId, job, sourceMtime) {
   const id = `${repoId}:${job.id}`;
   db.prepare(`INSERT INTO job (id, repository_id, cross_repo_task_id, executed_by_repository_id, job_key, issue_number, pr_number,
-      stage, state, risk, round, cost_usd, started_at, updated_at, finished_at, source_mtime)
-    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      stage, state, risk, round, cost_usd, started_at, updated_at, finished_at, source_mtime, title, data)
+    VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET executed_by_repository_id = excluded.executed_by_repository_id, issue_number = excluded.issue_number,
       pr_number = excluded.pr_number, stage = excluded.stage, state = excluded.state, risk = excluded.risk, round = excluded.round,
       cost_usd = excluded.cost_usd, started_at = excluded.started_at, updated_at = excluded.updated_at,
-      finished_at = excluded.finished_at, source_mtime = excluded.source_mtime`)
+      finished_at = excluded.finished_at, source_mtime = excluded.source_mtime, title = excluded.title, data = excluded.data`)
     .run(id, repoId, repoId, String(job.id), whole(job.issue), whole(job.pr), text(job.stage), jobState(job), text(job.intake?.risk),
       whole(job.round), Number.isFinite(job.cost_usd) ? job.cost_usd : null, text(job.started), text(job.updated), text(job.finished),
-      Number.isFinite(sourceMtime) ? sourceMtime : null);
+      Number.isFinite(sourceMtime) ? sourceMtime : null, text(job.title), JSON.stringify(job));
 
   db.prepare('DELETE FROM stage_event WHERE job_id = ?').run(id);
   const log = stageLogOf(job).filter((e) => e && typeof e.stage === 'string');
@@ -314,11 +318,17 @@ function writeJob(db, repoId, job, sourceMtime) {
 
 /**
  * Writes (or updates) the row of one job with its stage events and round checks. `ctx` is `{ root, config }` of the
- * checkout. Returns true when it wrote. Never throws.
+ * checkout. When this call had to recreate the file (a schema change), `currentJobs()` (`[{ job, sourceMtime }]`, read
+ * from the job folders) refills this checkout's repository so the product view is not empty; the other repositories
+ * refill when their factories save a job or run `job index rebuild`. Returns true when it wrote. Never throws.
  */
-export function indexJob(ctx, job, { sourceMtime = null, at = new Date().toISOString(), path } = {}) {
-  return withIndex((db) => transaction(db, () => {
-    writeJob(db, ensureRepository(db, ctx, at), job, sourceMtime);
+export function indexJob(ctx, job, { sourceMtime = null, at = new Date().toISOString(), path, currentJobs } = {}) {
+  return withIndex((db, _file, handle) => transaction(db, () => {
+    const repoId = ensureRepository(db, ctx, at);
+    if (handle.recreated && typeof currentJobs === 'function') {
+      for (const entry of currentJobs()) writeJob(db, repoId, entry.job, entry.sourceMtime ?? null);
+    }
+    writeJob(db, repoId, job, sourceMtime);
     bump(db);
     return true;
   }), path) === true;

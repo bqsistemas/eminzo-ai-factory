@@ -120,6 +120,36 @@ describe('schema', () => {
   });
 });
 
+describe('schema v2: title and data', () => {
+  test('the schema is version 2 and a job row keeps its title and the whole job as JSON', () => {
+    assert.equal(SCHEMA_VERSION, 2);
+    const path = join(temp(), 'index.sqlite');
+    const job = baseJob({ title: 'Dark mode', stage: 'build' });
+    indexJob(ctx, job, { path });
+    const [row] = query(path, 'SELECT title, data FROM job');
+    assert.equal(row.title, 'Dark mode');
+    assert.deepEqual(JSON.parse(row.data), job);
+  });
+
+  test('an older file is recreated and the current repository is rebuilt from its job folders at once', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, baseJob(), { path });
+    const raw = new DatabaseSync(path);
+    raw.exec("UPDATE meta SET value = '1' WHERE key = 'schema_version'");
+    raw.close();
+    let asked = 0;
+    const currentJobs = () => { asked += 1; return [{ job: baseJob(), sourceMtime: 1 }, { job: baseJob({ id: '008-new', issue: 8 }), sourceMtime: 2 }]; };
+    assert.equal(indexJob(ctx, baseJob({ stage: 'spec' }), { path, currentJobs }), true);
+    assert.equal(asked, 1);
+    assert.deepEqual(query(path, 'SELECT job_key, stage FROM job ORDER BY job_key').map((r) => ({ ...r })), [
+      { job_key: '007-dark-mode', stage: 'spec' }, { job_key: '008-new', stage: 'intake' },
+    ]);
+    asked = 0;
+    indexJob(ctx, baseJob({ stage: 'build' }), { path, currentJobs });
+    assert.equal(asked, 0, 'only a recreate rebuilds');
+  });
+});
+
 describe('writing', () => {
   test('a job row, its repository and its product; every write bumps the change counter', () => {
     const path = join(temp(), 'index.sqlite');
@@ -139,7 +169,8 @@ describe('writing', () => {
     assert.deepEqual({ ...job }, {
       id: `${slugId}:007-dark-mode`, repository_id: slugId, cross_repo_task_id: null, executed_by_repository_id: slugId, job_key: '007-dark-mode',
       issue_number: 7, pr_number: 31, stage: 'spec', state: 'active', risk: 'low', round: 0, cost_usd: 1.25, started_at: '2026-01-01T10:00:00.000Z',
-      updated_at: '2026-01-01T11:00:00.000Z', finished_at: null, source_mtime: null,
+      updated_at: '2026-01-01T11:00:00.000Z', finished_at: null, source_mtime: null, title: null,
+      data: JSON.stringify(baseJob({ stage: 'spec', updated: '2026-01-01T11:00:00.000Z', cost_usd: 1.25, pr: 31, intake: { risk: 'low' } })),
     });
     for (const table of ['cross_repo_task', 'job_wait', 'agent_run']) assert.deepEqual(query(path, `SELECT * FROM ${table}`), [], `${table} stays empty in phase 0`);
   });
@@ -355,7 +386,7 @@ describe('through factory/bin/job', { concurrency: true }, () => {
     assert.equal(res.status, 0, res.stderr);
     assert.equal(res.stdout.trim(), 'indexed 1 job');
     assert.deepEqual(snapshot(), before);
-    assert.match((await t.job('index', 'status')).stdout, /^path .*index\.sqlite\nschema 1\nchange_counter 1\njobs 1\n$/);
+    assert.match((await t.job('index', 'status')).stdout, /^path .*index\.sqlite\nschema 2\nchange_counter 1\njobs 1\n$/);
   });
 
   test('a job saved before stage_log existed gets it on its next save and the index follows', async () => {

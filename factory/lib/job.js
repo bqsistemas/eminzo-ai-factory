@@ -143,7 +143,16 @@ function writeBoard(c) {
 function writeIndex(c, job) {
   let sourceMtime = null;
   try { sourceMtime = statSync(join(jobDir(c.root, job.id), 'job.json')).mtimeMs; } catch { /* the row just has no mtime */ }
-  indexJob({ root: c.root, config: c.config }, job, { sourceMtime });
+  indexJob({ root: c.root, config: c.config }, job, { sourceMtime, currentJobs: () => diskJobs(c) });
+}
+
+/** Every job of this checkout with the mtime of its job.json, as the index takes them. */
+function diskJobs(c) {
+  return allJobs(c.root).map((job) => {
+    let sourceMtime = null;
+    try { sourceMtime = statSync(join(jobDir(c.root, job.id), 'job.json')).mtimeMs; } catch { /* no mtime */ }
+    return { job, sourceMtime };
+  });
 }
 
 /** `job index rebuild | status`: the index of this repository, from the job folders. */
@@ -154,12 +163,7 @@ function indexCommand(c, what) {
       ? `path ${status.path}\nschema ${status.schemaVersion}\nchange_counter ${status.changeCounter}\njobs ${status.jobs}`
       : 'index: off or unavailable (set EMINZO_INDEX_PATH, needs Node.js 22.13 or newer)';
   }
-  const jobs = allJobs(c.root).map((job) => {
-    let sourceMtime = null;
-    try { sourceMtime = statSync(join(jobDir(c.root, job.id), 'job.json')).mtimeMs; } catch { /* no mtime */ }
-    return { job, sourceMtime };
-  });
-  const count = rebuildJobs({ root: c.root, config: c.config }, jobs);
+  const count = rebuildJobs({ root: c.root, config: c.config }, diskJobs(c));
   if (count === null) throw new Error('the job index is off or could not be written (see EMINZO_INDEX_PATH)');
   return `indexed ${count} job${count === 1 ? '' : 's'}`;
 }
