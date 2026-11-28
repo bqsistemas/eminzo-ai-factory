@@ -102,6 +102,7 @@ function setup() {
     ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
   };
   delete env.NODE_TEST_CONTEXT;
+  env.EMINZO_INDEX_PATH = 'off'; // the child runs without the test-runner marker: keep it off the real ~/.eminzo
   const jobsDir = join(root, 'factory/jobs');
   const setState = (fn) => {
     const s = JSON.parse(readFileSync(stateFile, 'utf8'));
