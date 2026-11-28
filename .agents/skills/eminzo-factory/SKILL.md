@@ -127,8 +127,8 @@ Use the scripts for every transition. The stage contract is:
      `factory/bin/job <id> design-failed '<url>' no-tool`. A design that was not downloaded never stops the job.
      Never edit `issue.md` or anything under `design/`: the engine writes them.
 <!-- rule: related-context -->
-  - **Related repositories** (intake and spec prompts). Run `factory/bin/related` before spawning `eminzo-intake` or
-    `eminzo-spec-writer`. When it prints `[]`, add nothing. Otherwise append, after the prompt block and any role
+  - **Related repositories** (intake and spec prompts). Run `factory/bin/related` from the main checkout before spawning `eminzo-intake` or
+    `eminzo-spec-writer`. When it prints `[]`, add nothing. If the command fails or does not print a JSON list, add nothing and continue: intake and spec still run. Otherwise append, after the prompt block and any role
     line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
     `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
     ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
