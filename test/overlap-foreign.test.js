@@ -39,3 +39,9 @@ test('prefixed tokens neither block nor match local paths in overlaps', () => {
   assert.deepEqual([...jobScope(dir, mine)], ['src/routes.js']);
   assert.deepEqual(overlaps(dir, mine, [older, mine]), []);
 });
+
+test('a prefixed token with a .. segment is never a foreign path', () => {
+  const out = scopeTokens(spec('`api:../secret.js`: no', '`api:a/../b.js`: no'), 'Design');
+  assert.equal(out.foreign.size, 0);
+  assert.equal(out.files.size, 0);
+});

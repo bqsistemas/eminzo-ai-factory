@@ -106,7 +106,7 @@ export function xsLimitProblems(entries, config) {
 
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)]|\|)\s/;
 // `<name>:path/file.ext` (the name is a repository name or an `owner/name` slug): the path belongs to another repository.
-const FOREIGN = /^[A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?:(?![/:])[\w.@-]+(?:\/[\w.@-]+)*$/;
+const FOREIGN = /^[A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?:(?![/:])(?!(?:.*\/)?\.\.(?:\/|$))[\w.@-]+(?:\/[\w.@-]+)*$/;
 const NEGATED = /\b(?:not|do not|don't|dont|without|except)\b/i;
 
 /**
@@ -129,7 +129,7 @@ export function scopeTokens(text, title) {
       const token = m[1].trim().replace(/:\d+(?:-\d+)?$/, '');
       if (!/[\w]/.test(token) || /\s/.test(token)) continue; // code, not a path
       if (FOREIGN.test(token)) { foreign.add(token); continue; } // `<name>:path`: a file of another repository
-      if (/^\/|(^|\/)\.\.(\/|$)|\/$/.test(token)) unsafe.push(token);
+      if (/^\/|(^|[/:])\.\.(\/|$)|\/$/.test(token)) unsafe.push(token);
       else if (/[="'()]|^:/.test(token)) continue; // code (selector, call, assignment), not a path
       else if (/[*?[\]{}]/.test(token)) unsafe.push(token);
       else if (/^[\w.@-]+(?:\/[\w.@-]+)*$/.test(token.replace(/^\.\//, '')) && (token.includes('/') || /\.[A-Za-z][A-Za-z0-9]{0,5}$/.test(token))) {
