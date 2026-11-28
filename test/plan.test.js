@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { readFileSync } from 'node:fs';
 
-import { parsePlan, planSummary, validatePlan } from '../factory/lib/plan.js';
+import { normalizePlan, parsePlan, planSummary, validatePlan } from '../factory/lib/plan.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
@@ -156,3 +156,35 @@ test('the spec-writer role documents the plan sections with a grammar the parser
   assert.ok(plan.repositories.length >= 2 && plan.waits.length >= 1 && plan.contract);
 });
 
+
+test('only the exact headings are plan sections', () => {
+  assert.equal(parsePlan('## Repositories in scope\n1. x: y\n'), null);
+  assert.equal(parsePlan('### Repositories\n1. web-app: independent; x; built by: this job\n').repositories.length, 1);
+  const plan = parsePlan('## Repositories:\n1. web-app: independent; x; built by: this job\n\n## Waiting for review\n- not a wait\n\n## Contracts\n- not a contract\n');
+  assert.deepEqual(plan.problems, []);
+  assert.equal(plan.contract, null);
+  assert.deepEqual(plan.waits, []);
+});
+
+test('a Repositories section without a numbered line is prose, not a plan', () => {
+  assert.equal(parsePlan('## Repositories\nOnly this repository changes.\n- the web app\n'), null);
+});
+
+test('indented sub-bullets and continuation lines under a repository line are ignored', () => {
+  const plan = parsePlan('## Repositories\n1. api: provides; add it; built by: own factory\n   - detail one\n  - detail two\n2. web-app: consumes; use it; built by: this job\n\t- tab detail\n');
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(plan.repositories.map((r) => r.name), ['api', 'web-app']);
+});
+
+test('names match case-insensitively and are reported with the canonical name', () => {
+  const plan = parsePlan(SPEC.replace('1. api:', '1. API:').replace('waits for api', 'waits for Api').replace('2. web-app:', '2. Web-App:').replace('- web-app waits', '- WEB-APP waits'));
+  assert.deepEqual(validatePlan(plan, ctx()), []);
+  const canonical = normalizePlan(plan, ctx());
+  assert.deepEqual(canonical.repositories.map((r) => r.name), ['api', 'web-app', 'docs']);
+  assert.deepEqual(canonical.waits, [{ consumer: 'web-app', provider: 'api', condition: 'pr_merged' }]);
+  assert.match(validatePlan(parsePlan(SPEC.replace('3. docs', '3. Api')), ctx()).join('\n'), /api is listed more than once/);
+});
+
+test('the spec-writer role says a repository is one line and indented details are ignored', () => {
+  assert.match(read('factory/roles/spec-writer.md'), /one line[^\n]*indented sub-bullets[^\n]*ignored/i);
+});

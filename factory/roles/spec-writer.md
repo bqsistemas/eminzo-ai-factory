@@ -30,6 +30,7 @@ these sections. Rules for the plan:
 - `built by: own factory` for a related repository whose status says `factory: installed`, `built by: hosted job` for
   one that says `factory: not-installed`, and `built by: this job` for this repository (the status comes from the
   related list in your prompt; a repository you cannot see there is not planned).
+- Each repository is one line of `## Repositories`; details may follow as indented sub-bullets, which are ignored.
 - The only wait condition is `pr_merged` (the provider's pull request is merged).
 - In `## Design`, a path in another repository carries its name: `<name>:path/file.ext:start-end`. Plain paths are
   always this repository's.

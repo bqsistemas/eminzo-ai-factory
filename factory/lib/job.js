@@ -73,7 +73,7 @@ import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
-import { otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
+import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
@@ -349,11 +349,13 @@ function readIntake(c, job, expected) {
   }
   if (intake.decision !== expected) throw new Refused(`intake.md says ${intake.decision}, not ${expected}`);
   const related = knownRepoNames(c.config).filter((k) => k.repo !== null).map((k) => k.name);
-  const unknown = (intake.repositories ?? []).map((r) => r.name).filter((name) => !related.includes(name));
+  const canonical = (name) => related.find((r) => r.toLowerCase() === name.toLowerCase());
+  const unknown = (intake.repositories ?? []).map((r) => r.name).filter((name) => !canonical(name));
   if (unknown.length) {
     throw new Refused(`intake.md ## Repositories names ${unknown.join(', ')}, which ${unknown.length === 1 ? 'is' : 'are'} not related repositories `
       + `(known: ${related.join(', ') || 'none'}; the main repository is implicit and is never listed)`);
   }
+  if (intake.repositories) intake.repositories = intake.repositories.map((r) => ({ ...r, name: canonical(r.name) }));
   return { intake, text };
 }
 
@@ -1258,17 +1260,18 @@ function mainName(config) {
  * `others` lists the repositories other than the main one: while there are any, a person must approve the spec.
  */
 function specPlan(c, text, job) {
-  const plan = parsePlan(text);
+  const parsed = parsePlan(text);
   const changing = (job.intake?.repositories ?? []).filter((r) => r.access === 'change').map((r) => r.name);
-  if (!plan) {
+  if (!parsed) {
     if (changing.length) {
       throw new Refused(`intake marked ${changing.join(', ')} to change, but spec.md has no plan: the spec writer adds ## Repositories (and ## Contract, ## Wait)`);
     }
     return null;
   }
   const main = mainName(c.config);
+  const related = relatedRepos(c.config).map(({ name, factory }) => ({ name, factory }));
+  const plan = normalizePlan(parsed, { main, related });
   const others = otherRepositories(plan, main);
-  const related = others.length || plan.repositories.length ? relatedRepos(c.config).map(({ name, factory }) => ({ name, factory })) : [];
   const problems = validatePlan(plan, { main, related });
   const missing = changing.filter((name) => !plan.repositories.some((r) => r.name === name));
   if (missing.length) problems.push(`intake marked ${missing.join(', ')} to change, but ## Repositories does not list ${missing.length === 1 ? 'it' : 'them'}`);
