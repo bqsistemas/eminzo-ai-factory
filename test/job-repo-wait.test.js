@@ -34,7 +34,7 @@ describe('job wait: satisfied', () => {
     assert.ok(Number.isFinite(Date.parse(job.repo_waits[0].until)));
     const calls = t.fake.calls().filter((c) => c.repo === 'acme/api');
     assert.ok(calls.some((c) => c.args[0] === 'issue' && c.args[1] === 'view' && c.args.includes('state,stateReason,updatedAt,closedByPullRequestsReferences')));
-    assert.ok(calls.some((c) => c.args[0] === 'pr' && c.args[1] === 'view' && c.args.includes('9') && c.args.includes('state,mergedAt,updatedAt')), 'the referenced PR is verified as merged');
+    assert.ok(calls.some((c) => c.args[0] === 'pr' && c.args[1] === 'view' && c.args.includes('9') && c.args.includes('state,mergedAt,updatedAt,baseRefName')), 'the referenced PR is verified as merged');
     assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
   });
 
@@ -95,7 +95,8 @@ describe('job wait: still waiting', () => {
     assert.match(out, /could not check.*error connecting/s);
     const after = t.json();
     assert.equal(after.stage, 'spec-review');
-    assert.deepEqual(after.repo_wait, before.repo_wait);
+    assert.ok(Number.isFinite(Date.parse(after.repo_wait[0].unreachable_since)), 'the first failure is recorded');
+    assert.deepEqual({ ...after.repo_wait[0], unreachable_since: undefined }, { ...before.repo_wait[0], unreachable_since: undefined });
   });
 });
 
@@ -275,5 +276,91 @@ describe('lane xs never skips a wait', () => {
     assert.equal(t.raw(), before);
     assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
     assert.equal(t.json().lane, 'normal');
+  });
+});
+
+describe('job wait: what counts as the provider being merged', () => {
+  test('a pull request reference that belongs to another repository is skipped before gh pr view', () => {
+    const t = waiting();
+    provider(t, { closedBy: [{ number: 9, url: 'https://github.com/evil/other/pull/9' }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500) });
+    t.fake.resetLog();
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    assert.equal(t.fake.calls().some((c) => c.args[0] === 'pr' && c.args[1] === 'view'), false, 'a foreign reference is never viewed');
+    assert.equal(t.json().repo_wait[0].state, 'waiting');
+  });
+
+  test('a reference of this repository in another case still counts', () => {
+    const t = waiting();
+    provider(t, { closedBy: [{ number: 9, url: 'https://github.com/ACME/API/pull/9' }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500) });
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+  });
+
+  test('a PR merged into another branch than the default one does not satisfy the wait', () => {
+    const t = waiting();
+    provider(t, { closedBy: [{ number: 9 }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500), baseRefName: 'feature/x' });
+    t.fake.resetLog();
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    const calls = t.fake.calls().filter((c) => c.repo === 'acme/api');
+    assert.ok(calls.some((c) => c.args[0] === 'pr' && c.args.includes('state,mergedAt,updatedAt,baseRefName')), 'the base branch is read');
+    assert.ok(calls.some((c) => c.args[0] === 'repo' && c.args[1] === 'view' && c.args.includes('defaultBranchRef')));
+  });
+
+  test('the default branch is read once per check run, and a non-default merge on a closed issue fails the wait', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', closedBy: [{ number: 9 }, { number: 10 }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500), baseRefName: 'feature/x' });
+    addPr(t, { number: 10, state: 'MERGED', mergedAt: ago(400), updatedAt: ago(400), baseRefName: 'release' });
+    t.fake.resetLog();
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human: acme\/api#1 was closed without a merged pull request/);
+    assert.equal(t.fake.calls().filter((c) => c.args[0] === 'repo' && c.args[1] === 'view').length, 1);
+  });
+
+  test('a repository whose default branch is not main is read, not assumed', () => {
+    const t = waiting();
+    t.fake.setState((s) => { s.repos['acme/api'].defaultBranch = 'trunk'; });
+    provider(t, { closedBy: [{ number: 9 }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500), baseRefName: 'trunk' });
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+  });
+});
+
+describe('job wait: GitHub unreachable for too long', () => {
+  const down = (t) => t.fake.setState((s) => { s.unreachable = true; });
+
+  test('the first failure records unreachable_since and any success clears it', () => {
+    const t = waiting();
+    down(t);
+    assert.match(ok(t.job(ID, 'wait')), /could not check/);
+    const since = t.json().repo_wait[0].unreachable_since;
+    assert.ok(Number.isFinite(Date.parse(since)));
+    assert.match(ok(t.job(ID, 'wait')), /could not check/);
+    assert.equal(t.json().repo_wait[0].unreachable_since, since, 'the first failure is kept');
+    t.fake.setState((s) => { s.unreachable = false; });
+    provider(t, { updatedAt: ago(1000) });
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    assert.equal('unreachable_since' in t.json().repo_wait[0], false);
+  });
+
+  test('older than the stale threshold, the wait fails: could not reach GitHub for 3 days', () => {
+    const t = waiting();
+    down(t);
+    t.patch((job) => { job.repo_wait[0].unreachable_since = ago(3 * DAY + 60_000); });
+    const out = ok(t.job(ID, 'wait'));
+    assert.match(out, /^needs-human: acme\/api#1: could not reach GitHub for 3 days/);
+    const job = t.json();
+    assert.equal(job.stage, 'needs-human');
+    assert.equal(job.repo_wait[0].state, 'failed');
+    assert.match(job.repo_wait[0].reason, /could not reach GitHub for 3 days/);
+  });
+
+  test('younger than the threshold it keeps waiting', () => {
+    const t = waiting();
+    down(t);
+    t.patch((job) => { job.repo_wait[0].unreachable_since = ago(2 * DAY); });
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    assert.equal(t.json().stage, 'spec-review');
   });
 });

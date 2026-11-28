@@ -7,7 +7,8 @@
 //             unreachable: false | true, hang: false, fail: { '<args prefix>': 'message' } }
 //   issue = { number, title, body, author: { login }, authorAssociation, state: 'OPEN'|'CLOSED', stateReason, labels: [{ name }],
 //             comments: [{ author: { login }, body, viewerDidAuthor, createdAt }], updatedAt, closedBy: [{ number }] }
-//   pr    = { number, state: 'OPEN'|'MERGED'|'CLOSED', mergedAt, updatedAt }
+//   pr    = { number, state: 'OPEN'|'MERGED'|'CLOSED', mergedAt, updatedAt, baseRefName (default: the repository's `defaultBranch`, main) }
+//   issue.closedBy entries get `url` https://github.com/<repo>/pull/<n> unless they set their own (a foreign reference sets another repo)
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -36,7 +37,7 @@ const flag = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 
 const flags = (name) => args.flatMap((a, i) => (a === name ? [args[i + 1]] : []));
 const entry = { args, token: process.env.GH_TOKEN ?? null };
 if (flag('--body-file') !== undefined) entry.body = fs.readFileSync(flag('--body-file'), 'utf8');
-const repoName = (flag('--repo') ?? state.main).toLowerCase();
+const repoName = (flag('--repo') ?? (args[0] === 'repo' && args[1] === 'view' ? args[2] : null) ?? state.main).toLowerCase();
 entry.repo = repoName;
 fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify(entry) + '\\n');
 const save = () => fs.writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify(state, null, 2));
@@ -75,7 +76,7 @@ if (a === 'issue' && b === 'list') {
 } else if (a === 'issue' && b === 'view') {
   const found = find(c);
   if (!found) fail('could not resolve to an issue or pull request with the number of ' + c);
-  out({ ...found, comments: (found.comments ?? []).map((cm) => ({ ...cm, viewerDidAuthor: cm.author?.login === viewer() })), closedByPullRequestsReferences: found.closedBy ?? [] });
+  out({ ...found, comments: (found.comments ?? []).map((cm) => ({ ...cm, viewerDidAuthor: cm.author?.login === viewer() })), closedByPullRequestsReferences: (found.closedBy ?? []).map((p) => ({ url: 'https://github.com/' + (key ?? repoName) + '/pull/' + p.number, ...p })) });
 } else if (a === 'issue' && b === 'create') {
   for (const l of flags('--label')) if (!(repo.labels ?? []).includes(l)) fail("could not add label: '" + l + "' not found");
   const number = Math.max(0, ...repo.issues.map((i) => i.number)) + 1;
@@ -100,7 +101,9 @@ if (a === 'issue' && b === 'list') {
 } else if (a === 'pr' && b === 'view') {
   const found = (repo.prs ?? []).find((p) => String(p.number) === String(c));
   if (!found) fail('no pull request found');
-  out(found);
+  out({ baseRefName: repo.defaultBranch ?? 'main', ...found });
+} else if (a === 'repo' && b === 'view') {
+  out({ defaultBranchRef: { name: repo.defaultBranch ?? 'main' } });
 } else fail('unexpected gh call: ' + args.join(' '));
 `, { mode: 0o755 });
   const read = () => JSON.parse(readFileSync(stateFile, 'utf8'));

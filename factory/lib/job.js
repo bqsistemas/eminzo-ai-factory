@@ -270,7 +270,11 @@ const baseFixRequested = (issue) => (issue.labels ?? []).some((l) => l?.name ===
 
 /** The script-written line about the cross-repo origin of a job (never the quoted text): verified, or why the marker was not trusted. */
 function originLine(job) {
-  if (job?.origin) return `Origin: ${job.origin.repo}#${job.origin.issue} (verified; this issue is one part of a cross-repo task)`;
+  if (job?.origin) {
+    const ignored = Array.isArray(job.origin_ignored_waits) && job.origin_ignored_waits.length
+      ? `\nWait markers ignored (not the origin or a related repository): ${job.origin_ignored_waits.join(', ')}` : '';
+    return `Origin: ${job.origin.repo}#${job.origin.issue} (verified; this issue is one part of a cross-repo task)${ignored}`;
+  }
   if (job?.origin_unverified) return `Origin marker not verified: ${job.origin_unverified}`;
   return null;
 }
@@ -1574,18 +1578,41 @@ function staleAfterMs() {
   return Number.isFinite(n) && n > 0 ? n : 3 * 24 * 60 * 60 * 1000;
 }
 
+/** True when a `closedByPullRequestsReferences` entry is a pull request of `repo` (its url or repository, in any case). */
+function prBelongsTo(p, repo) {
+  const owner = /^https?:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+\/?$/i.exec(String(p?.url ?? ''))?.[1] ?? p?.repository?.nameWithOwner;
+  return typeof owner === 'string' && sameRepo(owner, repo);
+}
+
+/** The default branch of `repo`, read once per check run (`cache`). Throws when gh cannot say. */
+function defaultBranchOf(c, repo, cache) {
+  const key = String(repo).toLowerCase();
+  if (!cache.has(key)) {
+    const name = JSON.parse(crossGh(c, repo, ['repo', 'view', repo, '--json', 'defaultBranchRef']))?.defaultBranchRef?.name;
+    if (typeof name !== 'string' || !name) throw new Error(`could not read the default branch of ${repo}`);
+    cache.set(key, name);
+  }
+  return cache.get(key);
+}
+
+/** `3 days`, or seconds for a short span. */
+const spanText = (ms) => (ms >= 24 * 60 * 60 * 1000 ? `${Math.floor(ms / (24 * 60 * 60 * 1000))} days` : `${Math.round(ms / 1000)} seconds`);
+
 const isMerged = (pr) => pr?.state === 'MERGED' || (typeof pr?.mergedAt === 'string' && pr.mergedAt !== '');
 
 /**
  * What one entry looks like on GitHub now: `{ status: 'satisfied' | 'failed' | 'waiting' | 'unreachable', reason, activity }`.
  * Issue and PR text is never read, only states and dates.
  */
-function checkWait(c, w, nowMs) {
+function checkWait(c, w, nowMs, defaults = new Map()) {
   try {
     const issue = JSON.parse(crossGh(c, w.repo, ['issue', 'view', String(w.issue), ...repoArgs(w.repo), '--json', 'state,stateReason,updatedAt,closedByPullRequestsReferences']));
-    const refs = (Array.isArray(issue.closedByPullRequestsReferences) ? issue.closedByPullRequestsReferences : []).filter((p) => Number.isSafeInteger(p?.number) && p.number > 0).slice(0, 10);
-    const prs = refs.map((p) => JSON.parse(crossGh(c, w.repo, ['pr', 'view', String(p.number), ...repoArgs(w.repo), '--json', 'state,mergedAt,updatedAt'])));
-    if (prs.some(isMerged)) return { status: 'satisfied' };
+    // Only a pull request of the repository that holds the issue counts: a reference can point at any repository on GitHub.
+    const refs = (Array.isArray(issue.closedByPullRequestsReferences) ? issue.closedByPullRequestsReferences : [])
+      .filter((p) => Number.isSafeInteger(p?.number) && p.number > 0 && prBelongsTo(p, w.repo)).slice(0, 10);
+    const prs = refs.map((p) => JSON.parse(crossGh(c, w.repo, ['pr', 'view', String(p.number), ...repoArgs(w.repo), '--json', 'state,mergedAt,updatedAt,baseRefName'])));
+    // ...and a merge only counts when it reached the default branch (a merge into a feature branch delivers nothing).
+    if (prs.some(isMerged) && prs.some((p) => isMerged(p) && p.baseRefName === defaultBranchOf(c, w.repo, defaults))) return { status: 'satisfied' };
     if (String(issue.state).toUpperCase() === 'CLOSED') {
       const why = { NOT_PLANNED: ' (closed as not planned)', DUPLICATE: ' (closed as a duplicate)' }[String(issue.stateReason).toUpperCase()] ?? '';
       return { status: 'failed', reason: `${w.repo}#${w.issue} was closed without a merged pull request${why}` };
@@ -1630,10 +1657,23 @@ function waitCommand(c, id) {
   if (DONE_STAGES.includes(job.stage)) throw new Refused(`${job.id} is ${job.stage}: nothing to wait for`);
   const nowMs = Date.now();
   const unreachable = [];
+  const defaults = new Map();
   for (const w of entries) {
     if (w.state === 'satisfied') continue;
-    const res = checkWait(c, w, nowMs);
-    if (res.status === 'unreachable') { unreachable.push(`${w.repo}#${w.issue}: ${res.reason}`); continue; }
+    const res = checkWait(c, w, nowMs, defaults);
+    if (res.status === 'unreachable') {
+      // GitHub cannot be reached: still waiting, until it has been that way for as long as a silent provider is waited for.
+      if (typeof w.unreachable_since !== 'string' || !Number.isFinite(Date.parse(w.unreachable_since))) w.unreachable_since = new Date(nowMs).toISOString();
+      const gone = nowMs - Date.parse(w.unreachable_since);
+      if (gone > staleAfterMs()) {
+        w.state = 'failed';
+        w.reason = `${w.repo}#${w.issue}: could not reach GitHub for ${spanText(gone)}`;
+      } else {
+        unreachable.push(`${w.repo}#${w.issue}: ${res.reason}`);
+      }
+      continue;
+    }
+    delete w.unreachable_since;
     if (res.activity !== undefined && res.activity !== null) w.last_activity = new Date(res.activity).toISOString();
     w.state = res.status;
     w.reason = res.reason ?? null;
@@ -2506,8 +2546,13 @@ function verifyOrigin(c, issue) {
     return no(`${related.repo}#${claim.issue} has no comment from @${login(issue.author)} that delegates this issue`);
   }
   const at = now();
-  const waits = parseWaits(issue.body).slice(0, 10).map((w) => ({ repo: w.repo, issue: w.issue, condition: w.condition, since: at, last_activity: null, state: 'waiting', reason: null }));
-  return { origin: { repo: related.repo, issue: claim.issue, verified_at: at }, waits };
+  // A wait marker is as forgeable as the origin one: only the origin repository and this repository's related ones are waited for.
+  const trusted = (repo) => sameRepo(repo, related.repo) || validRelatedRepos(c.config).some((r) => sameRepo(r.repo, repo));
+  const marked = parseWaits(issue.body).slice(0, 10);
+  const waits = marked.filter((w) => trusted(w.repo))
+    .map((w) => ({ repo: w.repo, issue: w.issue, condition: w.condition, since: at, last_activity: null, state: 'waiting', reason: null }));
+  const ignored = marked.filter((w) => !trusted(w.repo)).map((w) => `${w.repo}#${w.issue}`);
+  return { origin: { repo: related.repo, issue: claim.issue, verified_at: at }, waits, ignored };
 }
 
 function newJob(c, n, requestedProvider) {
@@ -2547,9 +2592,10 @@ function newJob(c, n, requestedProvider) {
     ...(xsRequested(issue) ? { xs_requested: true } : {}),
     ...(baseFixRequested(issue) ? { base_fix: true } : {}),
     ...(verdict?.origin ? { origin: verdict.origin } : {}),
+    ...(verdict?.ignored?.length ? { origin_ignored_waits: verdict.ignored } : {}),
     ...(verdict?.waits?.length ? { repo_wait: verdict.waits } : {}),
     ...(verdict?.unverified ? { origin_unverified: verdict.unverified } : {}),
-    decision: null, note: verdict?.unverified ? `Origin marker not verified: ${verdict.unverified}` : verdict?.waits?.length ? waitingText(verdict.waits) : '', parked_from: null, cost_usd: null,
+    decision: null, note: verdict?.unverified ? `Origin marker not verified: ${verdict.unverified}` : [verdict?.waits?.length ? waitingText(verdict.waits) : '', verdict?.ignored?.length ? `ignored wait markers (not the origin or a related repository): ${verdict.ignored.join(', ')}` : ''].filter(Boolean).join('; '), parked_from: null, cost_usd: null,
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
   writeIssue(c, job, issue);

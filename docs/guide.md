@@ -526,12 +526,21 @@ markers (valid `owner/name`, issue number above zero) become `repo_wait`. The ro
 part, the contract is in the issue. Not verified: a normal job whose `note` and `issue.md` say `Origin marker not verified: <reason>`.
 An `Origin:` line typed in the issue or its title stays inside the quoted text and means nothing.
 
+A wait marker is as forgeable as the origin marker, so only a marker that names the origin repository or one of this
+repository's `related_repos` becomes a wait. The others are ignored and listed: `job.json` `origin_ignored_waits`, `note`
+(`ignored wait markers (not the origin or a related repository): ...`) and a script-written line under `Origin:` in `issue.md`.
+
 A verified part (or any job with a `repo_wait`) is never routed to lane xs: intake forces the normal lane and says why (`lane_reason`), because xs skips the spec and the wait. `intake` to `build` also refuses with `WAITING` while a wait is pending.
 
 #### Waiting for a provider
 
 `job <id> wait` checks every entry of `repo_wait` with `gh issue view <n> --repo owner/x --json state,stateReason,updatedAt,closedByPullRequestsReferences`
-(and `gh pr view` for each referenced pull request, to see that it is merged). It prints one of:
+(and `gh pr view <n> --json state,mergedAt,updatedAt,baseRefName` for each referenced pull request, to see that it is merged). Only a
+referenced pull request that belongs to that repository counts (its url or repository is compared, in any case; a reference to
+another repository is skipped before any `gh pr view`), and a merge counts only when its base branch is the repository's default
+branch (`gh repo view owner/x --json defaultBranchRef`, read once per `wait` run). When gh cannot reach GitHub the entry gets
+`unreachable_since` (kept until the next success, then removed) and the job keeps waiting; once that is older than the same limit
+as a silent provider (3 days, `EMINZO_WAIT_STALE_MS`) the wait fails with `could not reach GitHub for 3 days`. It prints one of:
 
 - `ready`: every provider issue was closed by a merged pull request (or a referenced pull request is merged). The wait moves to
   `repo_waits` (the newest 20 are kept) and the job goes on: an approved origin job at spec-review runs `to build`.

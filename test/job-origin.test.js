@@ -181,3 +181,32 @@ describe('forged text is never an Origin line', () => {
     assert.deepEqual(job.repo_wait.map((w) => `${w.repo}#${w.issue}`), ['acme/docs#6']);
   });
 });
+
+describe('wait markers name only repositories this one trusts', () => {
+  const body = (...waits) => `Part of ${ORIGIN}#7.\n\n<!-- factory:origin ${ORIGIN}#7 -->\n${waits.map((w) => `<!-- factory:wait ${w} pr_merged -->`).join('\n')}\n`;
+
+  test('the origin repository and a related repository are accepted, in any case', () => {
+    const { job } = setup({ body: body('acme/shop#7', 'ACME/Docs#4') }).created();
+    assert.deepEqual(job.repo_wait.map((w) => `${w.repo}#${w.issue}`), ['acme/shop#7', 'ACME/Docs#4']);
+    assert.equal(job.origin_ignored_waits, undefined);
+  });
+
+  test('a repository that is neither is ignored, listed in the note and in the Origin line, and never waited for', () => {
+    const t = setup({ body: body('evil/elsewhere#9', 'acme/docs#4') });
+    const { job, issueMd } = t.created();
+    assert.deepEqual(job.repo_wait.map((w) => `${w.repo}#${w.issue}`), ['acme/docs#4']);
+    assert.deepEqual(job.origin_ignored_waits, ['evil/elsewhere#9']);
+    assert.match(job.note, /waits for acme\/docs#4/);
+    assert.match(job.note, /ignored.*evil\/elsewhere#9/i);
+    assert.match(issueMd, /^Origin: acme\/shop#7 \(verified.*\n/m);
+    assert.match(issueMd, /^Wait markers ignored \(not the origin or a related repository\): evil\/elsewhere#9$/m);
+    assert.equal(t.fake.calls().some((c) => c.repo === 'evil/elsewhere'), false, 'nothing is ever asked of an ignored repository');
+  });
+
+  test('only ignored waits: the job is a verified part that waits for nothing, with the note', () => {
+    const { job } = setup({ body: body('evil/elsewhere#9') }).created();
+    assert.equal('repo_wait' in job, false);
+    assert.match(job.note, /ignored.*evil\/elsewhere#9/i);
+    assert.equal(typeof job.origin, 'object');
+  });
+});
