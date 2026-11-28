@@ -7,9 +7,10 @@ const HEADING = /^(#{1,6})\s+(.*?)\s*#*\s*$/;
  * Lines of the markdown section whose heading starts with `title` (any level, case-insensitive,
  * a trailing `:` or text is fine) as `{ text, n }` (n is the 1-based line number), ignoring
  * headings inside code fences and fence markers. An unclosed fence must not hide the heading,
- * so when no heading is found outside fences the search repeats ignoring fences. null: no such section.
+ * so when no heading is found outside fences the search repeats ignoring fences. With `exact`, the whole heading
+ * (case-insensitive, an optional trailing `:`) must be `title`. null: no such section.
  */
-export function sectionLines(text, title) {
+export function sectionLines(text, title, { exact = false } = {}) {
   const lines = String(text ?? '').replace(/\r/g, '').split('\n');
   const want = title.toLowerCase();
   for (const honorFences of [true, false]) {
@@ -23,7 +24,7 @@ export function sectionLines(text, title) {
       if (level) {
         if (h && h[1].length <= level) break;
         if (!(honorFences && fenced) || !HEADING.test(raw)) out.push({ text: raw, n: i + 1 }); // `# ...` inside a fence is a comment, not content
-      } else if (h && h[2].toLowerCase().startsWith(want)) {
+      } else if (h && (exact ? h[2].toLowerCase().replace(/\s*:$/, '') === want : h[2].toLowerCase().startsWith(want))) {
         level = h[1].length;
       }
     }

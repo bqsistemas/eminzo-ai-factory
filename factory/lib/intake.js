@@ -24,7 +24,7 @@ const BULLET = /^\s*[-*+]\s/;
  * @returns {{ name: string, access: 'change'|'read' }[] | null} null when the section is missing
  */
 function parseRepositories(text) {
-  const lines = sectionLines(text, 'Repositories');
+  const lines = sectionLines(text, 'Repositories', { exact: true });
   if (lines === null) return null;
   const list = [];
   for (const { text: line } of lines) {
@@ -66,7 +66,7 @@ export function parseIntake(text) {
     if (!SIZES.includes(size)) throw new Error(`intake.md line 5: expected SIZE: xs|s|m|l, got ${JSON.stringify(z)}`);
     result.size = size;
   }
-  const repositories = parseRepositories(text);
+  const repositories = decision === 'ACCEPT' ? parseRepositories(text) : null;
   if (repositories !== null) result.repositories = repositories;
   return result;
 }

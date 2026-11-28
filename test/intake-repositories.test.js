@@ -63,3 +63,16 @@ test('the intake role documents the optional ## Repositories section and keeps t
   assert.doesNotMatch(text, /smoke|eminzo/i);
 });
 
+
+test('only the exact heading is the section: `## Repositories in scope` and `### Related repositories` are not', () => {
+  assert.equal(parseIntake(`${HEADER}\n## Repositories in scope\n- one bullet\n`).repositories, undefined);
+  assert.equal(parseIntake(`${HEADER}\n## Related repositories\n- api: edit\n`).repositories, undefined);
+  assert.deepEqual(parseIntake(`${HEADER}\n### repositories:\n- api: read\n`).repositories, [{ name: 'api', access: 'read' }]);
+});
+
+test('NEEDS-INFO and REJECT ignore the section', () => {
+  for (const decision of ['NEEDS-INFO', 'REJECT']) {
+    const out = parseIntake(`${decision}\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\n## Repositories\n- nonsense\n`);
+    assert.equal(out.repositories, undefined);
+  }
+});

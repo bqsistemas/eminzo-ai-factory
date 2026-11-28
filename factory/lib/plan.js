@@ -19,6 +19,7 @@ export const CONDITIONS = Object.freeze(['pr_merged']);
 
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/;
 const REPOSITORY = /^\s*\d+[.)]\s+`?([^\s:`]+)`?\s*:\s*(provides|consumes|independent)\s*;\s*(.+?)\s*;\s*built by:\s*(own factory|hosted job|this job)\s*\.?\s*$/;
+const NUMBERED = /^\d+[.)]\s/;
 const WAIT = /^\s*[-*+]\s+`?([^\s:`]+)`?\s+waits for\s+`?([^\s:`]+)`?\s*:\s*(\S+?)\s*\.?\s*$/;
 const NONE = /^\s*[-*+]\s+none\.?\s*$/i;
 
@@ -29,24 +30,26 @@ const NONE = /^\s*[-*+]\s+none\.?\s*$/i;
  *   waits: { consumer: string, provider: string, condition: string }[], problems: string[] } | null}
  */
 export function parsePlan(specText) {
-  const section = sectionLines(specText ?? '', 'Repositories');
-  if (section === null) return null;
+  const section = sectionLines(specText ?? '', 'Repositories', { exact: true });
+  // Prose only (no numbered line) is not a plan: the section is a heading someone wrote for another purpose.
+  if (section === null || !section.some(({ text }) => NUMBERED.test(text))) return null;
   const problems = [];
   const repositories = [];
   for (const { text } of section) {
+    if (/^\s/.test(text)) continue; // an indented detail under a repository line
     if (!LIST_LINE.test(text)) continue;
     const m = REPOSITORY.exec(text);
     if (!m) { problems.push(`## Repositories: expected "<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job", got ${JSON.stringify(text.trim())}`); continue; }
     repositories.push({ name: m[1], role: m[2], changes: m[3], builtBy: BUILT_BY[m[4]] });
   }
   const waits = [];
-  for (const { text } of sectionLines(specText, 'Wait') ?? []) {
+  for (const { text } of sectionLines(specText, 'Wait', { exact: true }) ?? []) {
     if (!LIST_LINE.test(text) || NONE.test(text)) continue;
     const m = WAIT.exec(text);
     if (!m) { problems.push(`## Wait: expected "- <consumer> waits for <provider>: pr_merged", got ${JSON.stringify(text.trim())}`); continue; }
     waits.push({ consumer: m[1], provider: m[2], condition: m[3] });
   }
-  const contractText = (sectionLines(specText, 'Contract') ?? []).map((l) => l.text.trim()).join('\n').trim();
+  const contractText = (sectionLines(specText, 'Contract', { exact: true }) ?? []).map((l) => l.text.trim()).join('\n').trim();
   return { repositories, contract: contractText || null, waits, problems };
 }
 
@@ -72,14 +75,32 @@ function findCycle(waits) {
 }
 
 /**
+ * The plan with every repository name written as the product writes it (names match in any case). A name the product
+ * does not know stays as written, so `validatePlan` can report it.
+ */
+export function normalizePlan(plan, { main, related }) {
+  const canonical = new Map([...related.map((r) => r.name), main].filter(Boolean).map((name) => [name.toLowerCase(), name]));
+  const fix = (name) => canonical.get(name.toLowerCase()) ?? name;
+  return {
+    ...plan,
+    repositories: plan.repositories.map((r) => ({ ...r, name: fix(r.name) })),
+    waits: plan.waits.map((w) => ({ ...w, consumer: fix(w.consumer), provider: fix(w.provider) })),
+  };
+}
+
+/**
  * Why a plan cannot be used, as readable lines (`[]` when it can).
  * @param plan the result of parsePlan (not null)
  * @param {{ main: string | null, related: { name: string, factory?: 'installed' | 'not-installed' }[] }} product
  *   `main`: the name of the main repository; `related`: each related repository's name and, when its checkout is
  *   known, whether it has a factory (a missing `factory` is not checked).
  */
-export function validatePlan(plan, { main, related }) {
+export function validatePlan(raw, { main, related }) {
+  const plan = normalizePlan(raw, { main, related });
   const problems = [...plan.problems];
+  if (main && related.some((r) => r.name.toLowerCase() === main.toLowerCase())) {
+    problems.push(`a related repository is named ${main}, like the main repository, so the name is ambiguous`);
+  }
   if (!main) problems.push('the main repository has no name (repo in factory/config.json is not a GitHub repository), so the plan cannot be checked');
   const known = new Map(related.map((r) => [r.name, r]));
   const listed = new Set();

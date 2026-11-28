@@ -177,3 +177,36 @@ test('built by own factory needs a factory in the local checkout', () => {
   writeFileSync(join(folder, 'factory/config.json'), '{}');
   assert.equal(ok(t.job(ID, 'to', 'spec-review')), `${ID} spec-review`);
 });
+
+test('a related repository named like the main repository cannot evade the forced approval', () => {
+  const team = { spec_review: false, related_repos: [{ repo: `other/${MAIN}`, description: 'A namesake.' }] };
+  // The namesake is only reachable by its slug, so the short name is the main repository.
+  const evade = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x; built by: this job\n2. other/${MAIN}: independent; y; built by: hosted job\n` });
+  refused(evade.job(ID, 'to', 'build'), /another repository \(other\/eminzo-ai-factory\).*approve/s);
+  const main = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x; built by: this job\n` });
+  assert.equal(ok(main.job(ID, 'to', 'build')), `${ID} build`);
+});
+
+test('prose under a look-alike heading never refuses the spec', () => {
+  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories in scope\n- only this one\n\n## Waiting\n- nothing\n` });
+  assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+});
+
+test('the guard still refuses a prose-only section when intake marked a repository change', () => {
+  const intake = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\nx\n\n## Repositories\n- api: change\n';
+  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories\nOnly this repository.\n`, intake, intakeRepositories: [{ name: 'api', access: 'change' }] });
+  refused(t.job(ID, 'to', 'build'), /intake marked api to change/);
+});
+
+test('names are case-insensitive: the plan is stored with the canonical names', () => {
+  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace('1. api:', '1. API:').replace('waits for api', 'waits for Api') });
+  ok(t.job(ID, 'to', 'spec-review'));
+  assert.deepEqual(t.json().plan.repositories.map((r) => r.name), ['api', MAIN]);
+  assert.equal(t.json().plan.waits[0].provider, 'api');
+});
+
+test('intake names match related repositories case-insensitively', () => {
+  const intake = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\nx\n\n## Repositories\n- API: change\n- nope: read\n';
+  const t = setup({ stage: 'intake', spec: null, intake });
+  refused(t.job(ID, 'to', 'spec'), /nope/);
+});
