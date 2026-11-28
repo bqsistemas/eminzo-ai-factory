@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@eminzo/factory"><img src="https://img.shields.io/npm/v/@eminzo/factory?color=00c8c1&label=npm" alt="npm version"></a>
-  <img src="https://img.shields.io/badge/node-%3E%3D20-1e6bff" alt="Node 20 or newer">
+  <img src="https://img.shields.io/badge/node-%3E%3D22.13-1e6bff" alt="Node 22.13 or newer">
   <img src="https://img.shields.io/badge/works%20with-Claude%20Code%20%C2%B7%20Codex-8b5cf6" alt="Works with Claude Code and Codex">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-22c55e" alt="MIT license"></a>
 </p>
@@ -106,7 +106,7 @@ Every role is a plain file you can read with `eminzo show roles/<role>.md`, and 
 
 ## Quick start
 
-**You need** Node.js 20 or newer, git, the GitHub CLI signed in (`gh auth status`), Claude Code or Codex, and a GitHub repository you can push to.
+**You need** Node.js 22.13 or newer, git, the GitHub CLI signed in (`gh auth status`), Claude Code or Codex, and a GitHub repository you can push to.
 
 **1. Once per machine** (every developer):
 
@@ -300,7 +300,7 @@ The Metrics page shows the [delivery metrics](#delivery-metrics) of the reposito
 
 The macOS builds are signed and notarized, and they update themselves when a new version is out. When the Windows and Linux builds ship, the Windows and AppImage builds will update themselves too; the `.deb` is updated by installing the new `.deb`.
 
-**Requirements:** the Eminzo CLI (`npm i -g @eminzo/factory`, then `eminzo install`), Node.js 20 or newer, git and the GitHub CLI signed in. The app shows and runs the jobs of a repository that already has the factory enabled.
+**Requirements:** the Eminzo CLI (`npm i -g @eminzo/factory`, then `eminzo install`), Node.js 22.13 or newer, git and the GitHub CLI signed in. The app shows and runs the jobs of a repository that already has the factory enabled.
 
 More at [eminzo.dev](https://eminzo.dev) and in the [user guide](docs/guide.md).
 

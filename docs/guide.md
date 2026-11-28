@@ -13,7 +13,7 @@ engine code.
 
 | You need | Check it with | Why |
 |---|---|---|
-| Node.js 20 or newer | `node -v` | the engine and the CLI run on Node |
+| Node.js 22.13 or newer | `node -v` | the engine and the CLI run on Node |
 | git | `git --version` | worktrees, branches and commits for every job |
 | GitHub CLI, signed in | `gh auth status` (sign in with `gh auth login`) | issues, labels, pull requests and merges |
 | Claude Code or Codex | `claude --version` or `codex --version` | the session that runs the factory |
@@ -96,7 +96,7 @@ In Claude Code, inside the repository:
 
 (Codex: `$eminzo-factory enable`. In a plain terminal: `eminzo enable`, and `eminzo enable --dry-run`
 lists the files first.) It checks the repository (clean tree, default branch, GitHub origin, gh signed
-in, Node 20+) and opens a pull request from the branch `chore/enable-factory` with:
+in, Node 22.13+) and opens a pull request from the branch `chore/enable-factory` with:
 
 ```
 factory/config.json      "engine" (the engine version every developer runs, e.g. "0.1.x"), repo, base and settings

@@ -2,6 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { nodeSupported } from './semver.js';
 import { CliError, VERSION, distDir, engineFolder, homeDir } from './paths.js';
 
 const HELP = `eminzo ${VERSION}: the Eminzo software factory engine
@@ -60,8 +61,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd() } = {}
       process.stdout.write(`${VERSION}\n`);
       return 0;
     }
-    const major = Number(process.versions.node.split('.')[0]);
-    if (major < 20) throw new CliError(`eminzo needs Node.js 20 or newer (found ${process.versions.node})`);
+    if (!nodeSupported(process.versions.node)) throw new CliError(`eminzo needs Node.js 22.13 or newer (found ${process.versions.node})`);
 
     const home = homeDir(env);
     switch (command) {

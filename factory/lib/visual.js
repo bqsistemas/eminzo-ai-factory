@@ -3,7 +3,7 @@
 // on the job's port, drives headless system Chrome (puppeteer-core) through the matrix and
 // writes round-N/visual.md. The first line is VISUAL: PASS|FAIL|SKIPPED. Exit 0 on PASS and
 // SKIPPED, 1 on FAIL. It knows nothing about the app; the adapter says how to apply each
-// dimension. Node 20 ESM.
+// dimension. Node 22.13 ESM.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

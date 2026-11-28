@@ -5,7 +5,7 @@
   "description": "The Eminzo AI software factory: GitHub issues become reviewed, gated pull requests through Claude Code or Codex.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13.0"
   },
   "scripts": {
     "test": "node --test test/*.test.js",

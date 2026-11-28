@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkEngineRange } from './engine.js';
+import { nodeSupported } from './semver.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
 
 // The engine's pure helpers for related repositories: this repo's source first, the packaged engine after.
@@ -19,7 +20,6 @@ async function engineModule(name) {
 const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
 
-const MIN_NODE = 20;
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 function onPath(name, env) {
@@ -62,8 +62,8 @@ export function checks({ version, home, env = process.env, cwd = process.cwd() }
   const add = (id, level, name, detail) => out.push({ id, level, name, detail });
   const done = (repository = null) => ({ results: out, repository });
 
-  const major = Number(process.versions.node.split('.')[0]);
-  add('node', major >= MIN_NODE ? 'ok' : 'fail', 'node', major >= MIN_NODE ? process.versions.node : `${process.versions.node}; the factory needs Node.js ${MIN_NODE} or newer`);
+  const nodeOk = nodeSupported(process.versions.node);
+  add('node', nodeOk ? 'ok' : 'fail', 'node', nodeOk ? process.versions.node : `${process.versions.node}; the factory needs Node.js 22.13 or newer`);
 
   const git = spawnSync('git', ['--version'], { env, encoding: 'utf8' });
   add('git', git.status === 0 ? 'ok' : 'fail', 'git', git.status === 0 ? git.stdout.trim() : 'not found; install git');
