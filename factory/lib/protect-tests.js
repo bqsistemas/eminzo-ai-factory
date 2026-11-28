@@ -5,6 +5,9 @@
 //      (the builder works in its worktree; the main checkout's config, engine and checks stay out of reach).
 // It refuses by exiting 2 with the reason on stderr (the documented "block" form of a hook: Claude gets
 // stderr as the reason and the call does not run).
+//   3. write inside the CHECKOUT of a related repository of this project (`related_repos` of the project's
+//      factory/config.json, folders in factory/config.local.json `related_checkouts`), with or without a factory
+//      there: related repositories are read-only context. Another worktree of that repository is not its checkout.
 //
 // The target path is resolved like the kernel does: symlinks first (the leaf included), then `..`, and
 // relative to the hook's cwd. It is then taken relative to the git work tree that holds it, so the same
@@ -21,10 +24,12 @@
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import { relatedNames, validRelatedRepos } from './related-repos.js';
 import { JOB_ID, isMain, run } from './util.js';
 
 export const REASON = 'protected test; the gate fails the round';
 export const MAIN_REASON = "the main checkout is read-only for the builder except this job's build.md and plan.md";
+export const RELATED_REASON = 'related repositories are read-only for factory jobs';
 const FILE_KEYS = ['file_path', 'notebook_path'];
 const JOB_FILE = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/(?:build|plan)\.md$/;
 
@@ -87,6 +92,32 @@ function jobIdAt(cwd, main) {
   return JOB_ID.test(basename(repo.top)) ? basename(repo.top) : null;
 }
 
+const readJson = (file) => {
+  try {
+    const value = JSON.parse(readFileSync(file, 'utf8'));
+    return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The related checkout (`{ name, repo }`) whose top-level folder is `top`, for the project whose main checkout is at `main`; null if none. Never throws. */
+function relatedCheckoutAt(top, main) {
+  const team = readJson(join(main, 'factory/config.json'));
+  const checkouts = readJson(join(main, 'factory/config.local.json'))?.related_checkouts;
+  if (!team || !checkouts || typeof checkouts !== 'object' || Array.isArray(checkouts)) return null;
+  const entries = validRelatedRepos(team);
+  const names = relatedNames(entries.map((e) => e.repo));
+  for (const [i, { repo }] of entries.entries()) {
+    const key = Object.keys(checkouts).find((k) => k.toLowerCase() === repo.toLowerCase());
+    const path = key === undefined ? undefined : checkouts[key]?.path;
+    if (typeof path !== 'string' || !isAbsolute(path) || !isDir(path)) continue;
+    const there = repoOf(path);
+    if (there && !there.error && there.top === top) return { name: names[i], repo };
+  }
+  return null;
+}
+
 /**
  * The verdict for one tool call: `{ deny: reason }` or `{ allow: true, note? }` (a note says why the hook could not decide).
  * Never throws.
@@ -99,6 +130,11 @@ export function decide(input) {
   const repo = repoOf(existingDir(file));
   if (!repo) return { allow: true }; // not in a repository: nothing to protect
   if (repo.error) return { allow: true, note: repo.error };
+  const project = isDir(cwd) ? repoOf(cwd) : null;
+  if (project && !project.error && project.top !== repo.top) {
+    const related = relatedCheckoutAt(repo.top, project.main);
+    if (related) return { deny: `${RELATED_REASON}: ${related.name} is a checkout of ${related.repo}; read it, never write there` };
+  }
   let config;
   try {
     config = JSON.parse(readFileSync(join(repo.main, 'factory/config.json'), 'utf8'));
