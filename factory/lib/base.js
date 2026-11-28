@@ -37,6 +37,7 @@ import { join } from 'node:path';
 import { checksInputs } from './check-stamp.js';
 import { runChecks } from './gate.js';
 import { BASE_FIX_LABEL } from './labels.js';
+import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { takeFileLock } from './lock.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
 import { prepareCommand, span } from './stacks.js';
@@ -418,10 +419,22 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
     }
   }
 
-  const started = Date.now();
   const limit = checksTimeoutMinutes(config);
-  const checks = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
-  const spanMs = Date.now() - started;
+  // The machine-wide checks slot (one full checks run at a time across every repository), taken after this repository's own lock
+  // (which the caller holds): that order everywhere, and the gate takes only the slot.
+  let checks;
+  try {
+    checks = withChecksSlot(slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000) }), () => {
+      const began = Date.now(); // the wait for the slot is not part of the run
+      const result = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
+      return { result, began };
+    });
+  } catch (err) {
+    if (!(err instanceof ChecksBusy)) throw err;
+    return stop(`the checks slot is held by ${holderSentence(err.holder)}`, { prepareRun });
+  }
+  const spanMs = Date.now() - checks.began;
+  checks = checks.result;
   const log = withoutTrace(checks.output);
   const base_ = { span_ms: spanMs };
   if (checks.timedOut) return finish(record({ ...base_, status: 'UNKNOWN', reason: `factory/checks.sh did not finish in ${limit} minutes and was stopped` }), { log, prepareRun });
