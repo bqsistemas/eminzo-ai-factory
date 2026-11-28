@@ -17,6 +17,8 @@ function waiting(opts = {}) {
   return t;
 }
 const provider = (t, patch) => t.fake.setState((s) => { Object.assign(s.repos['acme/api'].issues[0], patch); });
+/** The wait started a while ago: a silent provider is judged from then on, not from now. */
+const started = (t, ms) => t.patch((job) => { for (const w of job.repo_wait) w.since = ago(ms); });
 const addPr = (t, pr) => t.fake.setState((s) => { s.repos['acme/api'].prs.push(pr); });
 
 describe('job wait: satisfied', () => {
@@ -127,6 +129,7 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
 
   test('three days without activity on the issue and its PRs fail the wait', () => {
     const t = waiting();
+    started(t, 6 * DAY);
     provider(t, { updatedAt: ago(4 * DAY), closedBy: [{ number: 9 }] });
     addPr(t, { number: 9, state: 'OPEN', mergedAt: null, updatedAt: ago(5 * DAY) });
     const out = ok(t.job(ID, 'wait'));
@@ -136,7 +139,31 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
 
   test('the silence threshold can be overridden for tests', () => {
     const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '2000' } });
+    started(t, 60_000);
     provider(t, { updatedAt: ago(60_000) });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+  });
+
+  test('a wait is never stale before the limit has passed since it started, even when the issue is older', () => {
+    const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '3000' } });
+    provider(t, { updatedAt: ago(10 * DAY) });
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    started(t, 60_000);
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+  });
+
+  test('a silent open issue that failed, was redone and re-recorded gets a full window from the new wait', () => {
+    const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '3000' } });
+    started(t, 60_000);
+    provider(t, { updatedAt: ago(10 * DAY) });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+    ok(t.job(ID, 'to', 'spec'));
+    ok(t.job(ID, 'to', 'spec-review'));
+    ok(t.job(ID, 'approve-spec'));
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
+    assert.equal(t.fake.creates().length, 1, 'only the first delegation created it');
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    started(t, 60_000);
     assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
   });
 
@@ -184,6 +211,7 @@ describe('job wait: failed, the only way forward is redoing the plan', () => {
 
   test('a wait that fails by silence marks its delegation failed too', () => {
     const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '2000' } });
+    started(t, 60_000);
     provider(t, { updatedAt: ago(60_000) });
     assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
     assert.equal(t.json().delegations[0].failed, true);

@@ -1643,9 +1643,12 @@ function checkWait(c, w, nowMs, defaults = new Map()) {
     const times = [issue.updatedAt, ...prs.map((p) => p.updatedAt)].map((t) => Date.parse(t ?? '')).filter(Number.isFinite);
     const activity = times.length ? Math.max(...times) : null;
     const limit = staleAfterMs();
-    if (activity !== null && nowMs - activity > limit) {
-      const days = Math.floor((nowMs - activity) / (24 * 60 * 60 * 1000));
-      return { status: 'failed', reason: `${w.repo}#${w.issue} had no activity for ${days >= 1 ? `${days} days` : `${Math.round((nowMs - activity) / 1000)} seconds`}, so it is no longer waited for`, activity };
+    // A wait is never stale before the limit has passed since it started: a silent issue re-recorded by a redone plan gets a full window.
+    const since = Date.parse(w.since ?? '');
+    const last = activity === null ? null : Math.max(activity, Number.isFinite(since) ? since : activity);
+    if (last !== null && nowMs - last > limit) {
+      const days = Math.floor((nowMs - last) / (24 * 60 * 60 * 1000));
+      return { status: 'failed', reason: `${w.repo}#${w.issue} had no activity for ${days >= 1 ? `${days} days` : `${Math.round((nowMs - last) / 1000)} seconds`}, so it is no longer waited for`, activity };
     }
     return { status: 'waiting', activity };
   } catch (err) {

@@ -556,7 +556,7 @@ as a silent provider (3 days, `EMINZO_WAIT_STALE_MS`) the wait fails with `could
 - `waiting: waits for owner/x#74`: nothing to do. `job.json` `note` says the same and the job keeps its stage (its card stays in
   its lane) and uses no concurrency slot. If gh cannot be reached the job keeps waiting and the line says it could not check.
 - `needs-human: ...`: the provider issue was closed without a merged pull request, or neither it nor its pull requests had
-  any activity for 3 days (`EMINZO_WAIT_STALE_MS` changes the limit, for tests). The job is parked in needs-human, the origin
+  any activity for 3 days, counted from the latest of their last activity and the start of the wait, so a silent issue re-recorded by a redone plan gets a full window (`EMINZO_WAIT_STALE_MS` changes the limit, for tests). The job is parked in needs-human, the origin
   issue gets the usual comment and label, and **the only way forward is redoing the plan**: `to spec` (`needs_human_options`
   is `["redo-plan"]`; `to build`, `to intake` and `to merged` are refused, `to rejected` keeps its own rule). `to spec` ends
   the waits, drops the approval and the `delegated` mark and keeps `delegations` as history: the new plan approves again and
