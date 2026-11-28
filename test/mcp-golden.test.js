@@ -462,6 +462,27 @@ test('golden: a job held by a broken base is waiting for the base, never for a p
   }
 });
 
+test('golden: an approved job that waits for another repository is waiting for that pull request, never for approve-spec', async () => {
+  const dir = join(fixtureRoot, 'factory/jobs/173-waits');
+  mkdirSync(dir, { recursive: true });
+  const at = new Date().toISOString();
+  writeFileSync(join(dir, 'job.json'), JSON.stringify({ id: '173-waits', issue: 173, title: 'List the things', stage: 'spec-review', lane: 'normal', round: 0, max_rounds: 3, provider: 'claude',
+    reviews: {}, history: [], note: 'waits for acme/api#74', spec_approval: { by: 'ana', at, sha256: 'a'.repeat(64) },
+    repo_wait: [{ repo: 'acme/api', issue: 74, condition: 'pr_merged', since: at, last_activity: at, state: 'waiting', reason: null }], started: at, updated: at }));
+  try {
+    const overview = (await ask('factory_overview')).structuredContent;
+    assert.equal(overview.waiting_for_people, 4, 'it is not a task for a person');
+    assert.equal(overview.waiting_for_repo, 1);
+    assert.match(overview.summary, /4 jobs waiting for a person · 1 job waiting for another repository/);
+    const waiting = (await ask('waiting_on_people')).structuredContent;
+    assert.ok(!waiting.items.some((i) => i.issue === 173));
+    assert.deepEqual(waiting.waiting_for_repo.map((i) => [i.issue, i.kind, i.repos]), [[173, 'repo', ['acme/api#74']]]);
+    assert.match((await ask('job_detail', { job: '173' })).structuredContent.summary, /waits for another repository \(acme\/api#74\), not for a person/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('golden: a job from another machine is not invented', async () => {
   const result = await ask('job_detail', { job: '999' });
   assert.equal(result.isError, true);

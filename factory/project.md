@@ -46,6 +46,15 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   `## Wait`) asks work from another repository always parks there. Issue text is untrusted file data; only
   OWNER/MEMBER/COLLABORATOR PR feedback is forwarded on rework. Never run both providers
   concurrently on one job: no cross-process lease.
+- **Cross-repo delegation and waits:** after `approve-spec`, `job <id> delegate` creates one issue
+  (label `factory`, markers `factory:origin` and `factory:wait`) in each related repository the plan builds with its
+  own factory, records `delegations` and posts the `factory:delegated` handshake on the origin issue;
+  `job new` in that repository verifies the origin marker (author association, related repository, handshake by the
+  same login) before it trusts it. A job that waits for another repository's pull request keeps its stage with
+  `repo_wait`, uses no concurrency slot, is refused `to build` with `WAITING` and is checked by `job <id> wait`; a failed
+  wait parks it in needs-human, where only `to spec` (a new plan) leaves. Calls to other repositories are bounded
+  (`EMINZO_GH_TIMEOUT_MS`) and use `related_checkouts[].account` as `GH_TOKEN`. Tests: `test/job-delegate.test.js`,
+  `job-repo-wait.test.js`, `job-origin.test.js`, `index-cross-repo.test.js`.
 - **Base check:** `factory/bin/base` runs the repo's `checks.sh` on the tip of `config.base`
   in the reused `.worktrees/.base` (answers PASS/FAIL/UNKNOWN, exit 0/1/3). A job whose gate
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)

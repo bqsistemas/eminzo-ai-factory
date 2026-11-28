@@ -29,15 +29,17 @@ export function overview(root, { now = Date.now() } = {}) {
   const byStage = {};
   for (const v of views) if (v.stage) byStage[v.stage] = (byStage[v.stage] ?? 0) + 1;
   const running = views.filter((v) => v.group === 'active' && !v.waiting).sort(newestFirst).map(brief);
-  // A job held by a broken base waits for the base to be fixed, not for a person: it is counted apart.
+  // A job held by a broken base waits for the base to be fixed, and one that waits for another repository waits for that
+  // repository's pull request: neither waits for a person, so each is counted apart.
   const onBase = views.filter((v) => v.waiting?.kind === 'fix-base').length;
-  const waiting = views.filter((v) => v.waiting).length - onBase;
+  const onRepo = views.filter((v) => v.waiting?.kind === 'repo').length;
+  const waiting = views.filter((v) => v.waiting).length - onBase - onRepo;
   const finished = views.filter((v) => v.finished).sort((a, b) => (at(b.finished) ?? 0) - (at(a.finished) ?? 0));
   const last = finished[0] ? { ...brief(finished[0]), finished: finished[0].finished } : null;
   const summary = views.length
-    ? `${plural(running.length, 'job')} running, ${plural(waiting, 'job')} waiting for a person${onBase ? ` · ${plural(onBase, 'job')} waiting for the base branch to be fixed` : ''}, ${plural(counts.terminal, 'job')} finished (${plural(views.length, 'job')} on this machine).`
+    ? `${plural(running.length, 'job')} running, ${plural(waiting, 'job')} waiting for a person${onBase ? ` · ${plural(onBase, 'job')} waiting for the base branch to be fixed` : ''}${onRepo ? ` · ${plural(onRepo, 'job')} waiting for another repository` : ''}, ${plural(counts.terminal, 'job')} finished (${plural(views.length, 'job')} on this machine).`
     : 'No jobs on this machine yet.';
-  return { summary, jobs: views.length, counts, by_stage: byStage, running, waiting_for_people: waiting, ...(onBase ? { waiting_for_base: onBase } : {}), last_finished: last };
+  return { summary, jobs: views.length, counts, by_stage: byStage, running, waiting_for_people: waiting, ...(onBase ? { waiting_for_base: onBase } : {}), ...(onRepo ? { waiting_for_repo: onRepo } : {}), last_finished: last };
 }
 
 /** Jobs matching every given filter, most recently updated first, at most `limit`. */
@@ -61,16 +63,18 @@ export function waitingOnPeople(root, { now = Date.now() } = {}) {
     kind: v.waiting.kind,
     reason: v.waiting.reason,
     ...(v.waiting.kind === 'fix-base' ? { fix_issue: v.waiting.fix_issue ?? null } : {}),
+    ...(v.waiting.kind === 'repo' ? { repos: v.waiting.repos } : {}),
     since: v.waiting.since,
     hours: v.waiting.since && at(v.waiting.since) !== null ? Math.round(((now - at(v.waiting.since)) / 3_600_000) * 10) / 10 : null,
   })).sort((a, b) => (at(a.since) ?? 0) - (at(b.since) ?? 0));
-  const items = all.filter((i) => i.kind !== 'fix-base');
+  const items = all.filter((i) => i.kind !== 'fix-base' && i.kind !== 'repo');
   const onBase = all.filter((i) => i.kind === 'fix-base');
+  const onRepo = all.filter((i) => i.kind === 'repo'); // waiting for a pull request of another repository
   const kinds = {};
   for (const item of items) kinds[item.kind] = (kinds[item.kind] ?? 0) + 1;
   const people = items.length ? `${plural(items.length, 'job')} wait for a person: ${Object.entries(kinds).map(([k, n]) => `${n} to ${k}`).join(', ')}` : 'Nothing waits for a person';
-  const summary = `${people}${onBase.length ? ` · ${plural(onBase.length, 'job')} waiting for the base branch to be fixed` : ''}.`;
-  return { summary, total: items.length, by_kind: kinds, items, ...(onBase.length ? { waiting_for_base: onBase } : {}) };
+  const summary = `${people}${onBase.length ? ` · ${plural(onBase.length, 'job')} waiting for the base branch to be fixed` : ''}${onRepo.length ? ` · ${plural(onRepo.length, 'job')} waiting for another repository` : ''}.`;
+  return { summary, total: items.length, by_kind: kinds, items, ...(onBase.length ? { waiting_for_base: onBase } : {}), ...(onRepo.length ? { waiting_for_repo: onRepo } : {}) };
 }
 
 /**
@@ -82,8 +86,9 @@ export function changesSince(root, { since, now = Date.now() } = {}) {
   const views = readJobs(root).map((j) => jobView(j, now));
   const finished = views.filter((v) => within(v.finished, from, Infinity)).map((v) => ({ ...brief(v), finished: v.finished, decision: v.decision }));
   const waitingAll = views.filter((v) => v.waiting && within(v.updated, from, Infinity)).map((v) => ({ ...brief(v), kind: v.waiting.kind, reason: v.waiting.reason }));
-  const waiting = waitingAll.filter((v) => v.kind !== 'fix-base');
+  const waiting = waitingAll.filter((v) => v.kind !== 'fix-base' && v.kind !== 'repo');
   const onBase = waitingAll.filter((v) => v.kind === 'fix-base'); // waiting for the base branch, not for a person
+  const onRepo = waitingAll.filter((v) => v.kind === 'repo'); // waiting for another repository, not for a person
   const done = new Set([...finished, ...waitingAll].map((v) => v.id));
   const started = views.filter((v) => !done.has(v.id) && within(v.started, from, Infinity)).map((v) => ({ ...brief(v), started: v.started }));
   const seen = new Set([...finished, ...waitingAll, ...started].map((v) => v.id));
@@ -92,11 +97,12 @@ export function changesSince(root, { since, now = Date.now() } = {}) {
     finished.length && `${plural(finished.length, 'job')} finished`,
     waiting.length && `${plural(waiting.length, 'job')} started waiting for a person`,
     onBase.length && `${plural(onBase.length, 'job')} started waiting for the base branch to be fixed`,
+    onRepo.length && `${plural(onRepo.length, 'job')} started waiting for another repository`,
     started.length && `${plural(started.length, 'job')} started`,
     moved.length && `${plural(moved.length, 'job')} moved`,
   ].filter(Boolean);
   const summary = parts.length ? `Since ${iso(from)}: ${parts.join(', ')}.` : `Nothing changed since ${iso(from)}.`;
-  return { summary, since: iso(from), finished, waiting, ...(onBase.length ? { waiting_for_base: onBase } : {}), started, moved };
+  return { summary, since: iso(from), finished, waiting, ...(onBase.length ? { waiting_for_base: onBase } : {}), ...(onRepo.length ? { waiting_for_repo: onRepo } : {}), started, moved };
 }
 
 /** How a period went (default: the 7 days before `now`): jobs started and finished, rounds, escalations and cost. */
@@ -143,7 +149,7 @@ export function jobByRef(root, ref, { now = Date.now() } = {}) {
   const job = findJob(readJobs(root), ref);
   if (!job) return null;
   const detail = jobDetail(root, job, now);
-  const where = detail.waiting?.kind === 'fix-base' ? `waits for the base branch to be fixed${detail.waiting.fix_issue ? ` (issue #${detail.waiting.fix_issue})` : ''}` : detail.waiting ? `waits for a person to ${detail.waiting.kind}` : detail.group === 'terminal' ? `finished as ${detail.stage}` : `is in ${detail.stage}`;
+  const where = detail.waiting?.kind === 'repo' ? `waits for another repository (${detail.waiting.repos.join(', ')}), not for a person` : detail.waiting?.kind === 'fix-base' ? `waits for the base branch to be fixed${detail.waiting.fix_issue ? ` (issue #${detail.waiting.fix_issue})` : ''}` : detail.waiting ? `waits for a person to ${detail.waiting.kind}` : detail.group === 'terminal' ? `finished as ${detail.stage}` : `is in ${detail.stage}`;
   const issue = detail.issue === null ? '' : ` (issue #${detail.issue})`;
   return { summary: `Job ${detail.id}${issue} ${where}, round ${detail.round}${detail.max_rounds ? ` of ${detail.max_rounds}` : ''}.`, job: detail };
 }

@@ -54,6 +54,15 @@ export function waitingFor(job) {
   if (job.stage === 'gate' && isObject(job.base_wait)) {
     return { kind: 'fix-base', reason: textOrNull(job.note), since: textOrNull(job.base_wait.since) ?? job.updated ?? null, fix_issue: intOrNull(job.base_wait.fix_issue) };
   }
+  // Waiting for an issue of another repository (a delegated part, or the provider of this one): nobody has to act, so it is not
+  // `approve-spec` even when the job is parked at spec-review. A failed wait is a job in needs-human and is `decide` as usual.
+  if (job.stage !== 'needs-human' && STAGE_GROUPS[job.stage] !== 'terminal') {
+    const waits = (Array.isArray(job.repo_wait) ? job.repo_wait : []).filter((w) => isObject(w) && typeof w.repo === 'string' && Number.isInteger(w.issue) && w.state !== 'satisfied' && w.state !== 'failed');
+    if (waits.length) {
+      const since = waits.map((w) => time(w.since)).filter((ms) => ms !== null);
+      return { kind: 'repo', reason: textOrNull(job.note), since: since.length ? new Date(Math.min(...since)).toISOString() : job.updated ?? null, repos: waits.map((w) => `${w.repo}#${w.issue}`) };
+    }
+  }
   const kind = WAITING_KINDS[job.stage];
   if (!kind) return null;
   return { kind, reason: textOrNull(job.note), since: job.updated ?? null };

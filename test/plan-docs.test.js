@@ -56,3 +56,8 @@ for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/em
     assert.match(text, /ordinary job and says so in `note`/);
   });
 }
+
+test('docs/mcp.md documents the repo waiting kind', () => {
+  const text = read('docs/mcp.md').replace(/\s+/g, ' ');
+  for (const word of ['waiting_for_repo', 'kind `repo`', '`repos`']) assert.ok(text.includes(word), word);
+});

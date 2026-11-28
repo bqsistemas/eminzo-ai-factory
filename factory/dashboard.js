@@ -63,6 +63,8 @@ function card(job, opts = {}) {
   const rows = roundsOf(job).map((r, i) =>
     `<div class="round"><span class="n">R${i + 1}</span>${roundChipsHtml(r)}</div>`).join('');
   const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
+  // An approved origin job waits at spec-review for a pull request of another repository: nobody has to approve anything (its note says what it waits for).
+  const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied');
   return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
     <div class="card-top">
       <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>
@@ -77,7 +79,7 @@ function card(job, opts = {}) {
     ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
     ${alert ? `<span class="hint">${job.pr ? T.hintNeedsHumanPr : T.hintNeedsHumanNoPr}</span>
       ${issue ? `<code class="cmd">/eminzo-factory rework ${esc(issue)}</code>` : ''}` : ''}
-    ${job.stage === 'spec-review' ? `<span class="hint">${T.hintSpecReview}</span>
+    ${job.stage === 'spec-review' && !repoWaiting ? `<span class="hint">${T.hintSpecReview}</span>
       ${issue ? `<code class="cmd">/eminzo-factory approve-spec ${esc(issue)}</code>
       <code class="cmd">/eminzo-factory revise-spec ${esc(issue)} &lt;notes&gt;</code>` : ''}` : ''}
     ${job.stage === 'awaiting-merge' ? `<span class="hint">${T.hintAwaitingMerge}</span>` : ''}

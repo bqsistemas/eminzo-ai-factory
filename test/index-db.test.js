@@ -218,6 +218,9 @@ describe('writing', () => {
     for (const stage of ['merged', 'rejected']) assert.equal(jobState({ stage }), 'done', stage);
     for (const stage of ['needs-info', 'spec-review', 'awaiting-merge', 'needs-human']) assert.equal(jobState({ stage }), 'waiting', stage);
     assert.equal(jobState({ stage: 'gate', base_wait: { since: 'x' } }), 'waiting');
+    assert.equal(jobState({ stage: 'spec-review', repo_wait: [{ repo: 'acme/api', issue: 1, state: 'waiting' }] }), 'waiting');
+    assert.equal(jobState({ stage: 'spec', repo_wait: [{ repo: 'acme/api', issue: 1, state: 'waiting' }] }), 'waiting');
+    assert.equal(jobState({ stage: 'spec', repo_wait: [{ repo: 'acme/api', issue: 1, state: 'satisfied' }] }), 'active');
     for (const stage of ['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging']) assert.equal(jobState({ stage }), 'active', stage);
   });
 
@@ -276,19 +279,19 @@ describe('writing', () => {
     assert.equal(changeCounter(path), before + 1);
   });
 
-  test('a rebuild keeps what later phases hang on a job that still exists (waits, task link) and drops only vanished jobs', () => {
+  test('a rebuild keeps what is not derived from job.json (agent runs, the link of a job with no cross-repo data) and drops only vanished jobs', () => {
     const path = join(temp(), 'index.sqlite');
-    indexJob(ctx, baseJob(), { path });
-    indexJob(ctx, baseJob({ id: '001-gone', issue: 1 }), { path });
+    const waiting = (extra = {}) => baseJob({ repo_wait: [{ repo: 'acme/api', issue: 9, condition: 'pr_merged', since: 'x', state: 'waiting' }], ...extra });
+    indexJob(ctx, waiting(), { path });
+    indexJob(ctx, waiting({ id: '001-gone', issue: 1 }), { path });
     const raw = new DatabaseSync(path);
     raw.exec('PRAGMA foreign_keys = ON');
     raw.exec(`INSERT INTO cross_repo_task (id, product_id, title) VALUES (1, '${slugId}', 't');
       UPDATE job SET cross_repo_task_id = 1 WHERE job_key = '007-dark-mode';
-      INSERT INTO job_wait (job_id, waits_for_issue) VALUES ('${slugId}:007-dark-mode', 9), ('${slugId}:001-gone', 9);
       INSERT INTO agent_run (job_id, role) VALUES ('${slugId}:007-dark-mode', 'builder')`);
     raw.close();
-    assert.equal(rebuildJobs(ctx, [{ job: baseJob(), sourceMtime: 1 }], { path }), 1);
-    assert.deepEqual(query(path, 'SELECT job_id FROM job_wait'), [{ job_id: `${slugId}:007-dark-mode` }]);
+    assert.equal(rebuildJobs(ctx, [{ job: waiting(), sourceMtime: 1 }], { path }), 1);
+    assert.deepEqual(query(path, 'SELECT job_id FROM job_wait'), [{ job_id: `${slugId}:007-dark-mode` }], 'waits follow job.json: the vanished job loses them');
     assert.equal(query(path, 'SELECT COUNT(*) AS n FROM agent_run')[0].n, 1);
     assert.deepEqual(query(path, 'SELECT job_key, cross_repo_task_id FROM job'), [{ job_key: '007-dark-mode', cross_repo_task_id: 1 }]);
   });
