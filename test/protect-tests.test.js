@@ -234,3 +234,32 @@ test('the related lock says on stderr when it could not be checked, and stays si
   assert.equal(edit(quiet, join(quiet.other, 'src/a.js')).stderr.includes('related lock'), false);
   assert.equal(edit(quiet, join(quiet.worktree, 'src/app.js')).stderr, '');
 });
+
+// A hosted job builds in `<project>/.worktrees/hosted/<name>/<id>`, a worktree of a related checkout.
+test('a hosted worktree of a related repository is writable, its checkout and the main checkout are not, and no config note is printed', () => {
+  const t = relatedSetup();
+  const hosted = join(t.root, '.worktrees', 'hosted', 'api', '009-hosted-api');
+  git(t.api, 'worktree', 'add', '-q', hosted, '-b', 'factory/009-hosted-api', 'HEAD');
+  const env = { CLAUDE_PROJECT_DIR: t.root };
+  const asBuilder = (file_path, tool_name = 'Edit') => t.call({ tool_name, tool_input: { file_path }, cwd: hosted }, hosted, env);
+  for (const tool_name of ['Edit', 'Write', 'MultiEdit']) {
+    const allowed = asBuilder(join(hosted, 'src/a.js'), tool_name);
+    assert.equal(allowed.status, 0, tool_name);
+    assert.equal(allowed.stderr, '', 'the related repository has no factory/config.json and the hook says nothing about it');
+  }
+  assert.equal(asBuilder(join(hosted, 'new/dir/file.js')).status, 0, 'a new file in the hosted worktree');
+  const denied = asBuilder(join(t.api, 'src/a.js'));
+  assert.equal(denied.status, 2, 'the related checkout itself');
+  assert.match(denied.stderr, /related repositories are read-only for factory jobs: api is a checkout of acme\/api/);
+  assert.equal(asBuilder(join(t.root, 'src/app.js')).status, 2, 'the main checkout');
+  assert.equal(asBuilder(join(t.root, 'factory/jobs/009-hosted-api/build.md')).status, 0, "this job's own build.md");
+});
+
+test('a worktree of a related repository outside .worktrees/hosted still prints the missing config note', () => {
+  const t = relatedSetup();
+  const elsewhere = join(t.dir, 'api-elsewhere');
+  git(t.api, 'worktree', 'add', '-q', elsewhere, '-b', 'factory/009-elsewhere', 'HEAD');
+  const res = t.call({ tool_name: 'Edit', tool_input: { file_path: join(elsewhere, 'src/a.js') }, cwd: elsewhere }, elsewhere, { CLAUDE_PROJECT_DIR: t.root });
+  assert.equal(res.status, 0);
+  assert.match(res.stderr, /no readable factory\/config\.json/);
+});

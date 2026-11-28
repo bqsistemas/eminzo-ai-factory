@@ -222,6 +222,37 @@ describe('hosted job: issue-based lookups ignore it', () => {
   });
 });
 
+describe('hosted job: the worker prompt', () => {
+  test('names the hosted worktree, the related base and what factory/project.md does not describe', () => {
+    const { t } = hostedSetup();
+    ok(t.job(ID, 'delegate'));
+    const lines = ok(t.job(HID, 'prompt')).split('\n');
+    assert.ok(lines.includes(`Job folder: factory/jobs/${HID}/`));
+    assert.ok(lines.includes(`Branch: factory/${HID}`));
+    assert.ok(lines.includes(`Worktree: ${wtOf(t)}`));
+    assert.ok(lines.includes('Issue: #7'));
+    assert.ok(lines.includes('Base: origin/main'));
+    assert.ok(lines.includes('Base branch: main'));
+    assert.ok(lines.includes("Hosted: docs (acme/docs) \u2014 a repository without a factory; factory/project.md describes the main repository only; read this repository's README and manifest"));
+    assert.equal(lines.some((l) => /FACTORY_ROOT/.test(l)), false);
+  });
+
+  test('uses the related default branch, not the main one', () => {
+    const { t } = hostedSetup({ checkout: { base: 'trunk' }, team: { base: 'upstream/dev' } });
+    ok(t.job(ID, 'delegate'));
+    const lines = ok(t.job(HID, 'prompt')).split('\n');
+    assert.ok(lines.includes('Base: origin/trunk'));
+    assert.ok(lines.includes('Base branch: trunk'));
+  });
+
+  test('an ordinary job has no Hosted line and keeps the main base', () => {
+    const t = setup({ spec: SPEC + PLAN_API, approve: true });
+    const lines = ok(t.job(ID, 'prompt')).split('\n');
+    assert.equal(lines.some((l) => l.startsWith('Hosted:')), false);
+    assert.ok(lines.some((l) => l.startsWith('Base: origin/')));
+  });
+});
+
 describe('hosted job: the plan with only own-factory lines is unchanged', () => {
   test('delegating an own-factory plan creates no hosted job and no .worktrees', () => {
     const t = setup({ spec: SPEC + PLAN_API, approve: true });

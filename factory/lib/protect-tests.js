@@ -126,6 +126,12 @@ function relatedCheckoutAt(top, main) {
   return { related: null };
 }
 
+/** True for `<project>/.worktrees/hosted/<name>/<id>` (hosted.js): the worktree of a hosted job, a worktree of a related checkout. */
+function isHostedWorktree(top, projectMain) {
+  const rel = relative(join(projectMain, '.worktrees', 'hosted'), top);
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && rel.split(sep).length === 2;
+}
+
 /** The project the hook runs for: `CLAUDE_PROJECT_DIR` when it is an existing absolute folder, else the folder of the hook cwd. */
 function projectOf(cwd, env) {
   const dir = env?.CLAUDE_PROJECT_DIR;
@@ -161,6 +167,8 @@ function decideInner(input, env) {
     const { related, why } = relatedCheckoutAt(repo.top, project.main);
     if (related) return { deny: `${RELATED_REASON}: ${related.name} is a checkout of ${related.repo}; read it, never write there` };
     if (why) lockNote = `related lock not checked: ${why}`;
+    // A hosted job's worktree belongs to a related repository, which has no factory/config.json: nothing there to read or protect.
+    if (isHostedWorktree(repo.top, project.main)) return { allow: true, lockNote };
   }
   const rest = decideRest(input, repo, file);
   return { ...rest, lockNote };

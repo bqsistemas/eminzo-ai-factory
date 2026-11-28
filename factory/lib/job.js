@@ -2866,7 +2866,7 @@ function reviewLines(c, job) {
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
-  const { base, branch } = baseRef(c.config);
+  const { base, branch } = baseOf(c.config, job);
   return [
     `Job folder: factory/jobs/${job.id}/`,
     ...(job.round >= 1 ? [`Round folder: factory/jobs/${job.id}/round-${job.round}/`] : []),
@@ -2880,6 +2880,8 @@ function workerPrompt(c, id) {
     ...(job.port ? [`Port: ${job.port}`] : []),
     `Base: ${base}`,
     `Base branch: ${branch}`,
+    // The builder works in another repository: project.md and the main config say nothing about it.
+    ...(isHosted(job) ? [`Hosted: ${job.hosted.name} (${job.hosted.repo}) \u2014 a repository without a factory; factory/project.md describes the main repository only; read this repository's README and manifest`] : []),
     `Language: ${c.lang}`,
     ...(job.round >= 2 ? previousHeadLine(job) : []),
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
