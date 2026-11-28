@@ -92,7 +92,7 @@ import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-b
 import { claimIssue } from './claim.js';
 import { accountFor, crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { delegatedBody, delegatedTitle, handshakeComment, hasDelegated, hasOrigin, parseOrigin, parseWaits, reuseComment, safeTitle } from './delegate.js';
-import { pendingWaits, waitingText, withHistory } from './repo-wait.js';
+import { pendingWaits, sameWait, waitTarget, waitingText, waitsForJob, withHistory } from './repo-wait.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
 import { reusedReport } from './report.js';
@@ -1361,7 +1361,7 @@ function specNow(c, job) {
 function assertNotWaiting(job) {
   const pending = pendingWaits(job);
   if (pending.length) {
-    throw new Refused(`WAITING ${pending.map((w) => `${w.repo}#${w.issue}`).join(', ')}: this job builds when ${pending.length === 1 ? 'that issue is' : 'those issues are'} closed by a merged pull request; `
+    throw new Refused(`WAITING ${pending.map(waitTarget).join(', ')}: this job builds when ${pending.length === 1 ? 'that issue is' : 'those issues are'} closed by a merged pull request (a hosted job: when its pull request is merged); `
       + `run: ${engineCommand('job')} ${job.id} wait`);
   }
 }
@@ -1481,7 +1481,7 @@ function approvedPlan(c, job) {
 }
 
 /** True when an earlier wait on `repo#issue` ended satisfied (it is in the history, so it is not waited for again). */
-const satisfiedBefore = (job, w) => (Array.isArray(job.repo_waits) ? job.repo_waits : []).some((h) => h?.state === 'satisfied' && sameRepo(h.repo, w.repo) && h.issue === w.issue);
+const satisfiedBefore = (job, w) => (Array.isArray(job.repo_waits) ? job.repo_waits : []).some((h) => h?.state === 'satisfied' && sameWait(h, w));
 
 /**
  * spec-review → build is refused while the delegation is not finished: an own-factory part of the plan has no issue recorded,
@@ -1496,11 +1496,10 @@ function assertDelegated(c, job, plan) {
   const jobs = allJobs(c.root);
   const unbuilt = hostedParts(plan).filter((p) => !hostedJobOf(jobs, job, p)).map((p) => p.name);
   if (unbuilt.length) throw new Refused(`the plan asks a hosted job to build ${unbuilt.join(', ')} and no such job exists; run: ${engineCommand('job')} ${job.id} delegate first`);
-  if (!targets.length) return;
   const again = `run: ${engineCommand('job')} ${job.id} delegate again`;
-  if (!job.delegated?.handshake_at) throw new Refused(`the delegation did not finish (the handshake comment on #${job.issue} is not posted); ${again}`);
-  const lost = expectedOriginWaits(c, job, plan).filter((w) => !(job.repo_wait ?? []).some((k) => sameRepo(k.repo, w.repo) && k.issue === w.issue) && !satisfiedBefore(job, w));
-  if (lost.length) throw new Refused(`the plan makes this job wait for ${lost.map((w) => `${w.repo}#${w.issue}`).join(', ')} and that wait is not recorded; ${again}`);
+  if (targets.length && !job.delegated?.handshake_at) throw new Refused(`the delegation did not finish (the handshake comment on #${job.issue} is not posted); ${again}`);
+  const lost = expectedOriginWaits(c, job, plan).filter((w) => !(job.repo_wait ?? []).some((k) => sameWait(k, w)) && !satisfiedBefore(job, w));
+  if (lost.length) throw new Refused(`the plan makes this job wait for ${lost.map(waitTarget).join(', ')} and that wait is not recorded; ${again}`);
 }
 
 /** Why an issue of another repository could not be written, in one line a person can act on. */
@@ -1556,21 +1555,32 @@ function providerIssues(c, job, plan, target, main) {
   });
 }
 
-/** The waits the plan asks of this job on the issues it delegated (one for each plan wait whose consumer is this repository and whose provider has an issue). */
-function expectedOriginWaits(c, job, plan) {
+/**
+ * The waits the plan asks of the repository `consumer` (a plan name), one for each plan wait whose consumer it is: on the issue of a
+ * delegated own-factory provider, on the origin issue when the main repository provides, and on the hosted job of a hosted provider
+ * (`job`, no `issue`: a hosted part has no issue of its own).
+ */
+function planWaitsOf(c, job, plan, consumer) {
   const mainShort = mainName(c.config);
-  return plan.waits.filter((w) => w.consumer === mainShort).flatMap((w) => {
+  return plan.waits.filter((w) => w.consumer === consumer).flatMap((w) => {
+    if (w.provider === mainShort) return consumer === mainShort ? [] : [{ repo: mainRepoSlug(c.config), issue: job.issue, condition: w.condition }];
     const d = liveDelegations(job).find((x) => x.name === w.provider);
-    return d && !d.hosted ? [{ repo: d.repo, issue: d.issue, condition: w.condition }] : [];
+    if (!d) return [];
+    return [d.hosted ? { repo: d.repo, job: d.hosted, condition: w.condition } : { repo: d.repo, issue: d.issue, condition: w.condition }];
   });
 }
+
+/** The waits the plan asks of this job (the main repository as a consumer). */
+function expectedOriginWaits(c, job, plan) {
+  return planWaitsOf(c, job, plan, mainName(c.config));
+}
+
+const newWait = (w) => ({ ...w, since: now(), last_activity: null, state: 'waiting', reason: null });
 
 /** The entries of `repo_wait` for those waits: an existing entry is kept, one that ended satisfied is not asked again. */
 function originWaits(c, job, plan) {
   const kept = job.repo_wait ?? [];
-  return expectedOriginWaits(c, job, plan).filter((w) => !satisfiedBefore(job, w)).map((w) => (
-    kept.find((k) => sameRepo(k.repo, w.repo) && k.issue === w.issue)
-    ?? { repo: w.repo, issue: w.issue, condition: w.condition, since: now(), last_activity: null, state: 'waiting', reason: null }));
+  return expectedOriginWaits(c, job, plan).filter((w) => !satisfiedBefore(job, w)).map((w) => (kept.find((k) => sameWait(k, w)) ?? newWait(w)));
 }
 
 /** Sets `repo_wait` and the note from the plan and the delegations recorded so far (none: the job waits for nobody). */
@@ -1578,8 +1588,8 @@ function recordOriginWaits(c, job, plan) {
   const computed = originWaits(c, job, plan);
   // A delegated part that delegates in turn also waits for what its own wait markers named: the plan does not recompute those, so
   // they stay (an entry of a failed delegation does not: its issue is replaced).
-  const own = job.origin ? (job.repo_wait ?? []).filter((k) => k && !computed.some((w) => sameRepo(w.repo, k.repo) && w.issue === k.issue)
-    && !expectedOriginWaits(c, job, plan).some((w) => sameRepo(w.repo, k.repo) && w.issue === k.issue)
+  const own = job.origin ? (job.repo_wait ?? []).filter((k) => k && !computed.some((w) => sameWait(w, k))
+    && !expectedOriginWaits(c, job, plan).some((w) => sameWait(w, k))
     && !(job.delegations ?? []).some((d) => d?.failed === true && sameRepo(d.repo, k.repo) && d.issue === k.issue)) : [];
   const waits = [...own, ...computed];
   if (waits.length) {
@@ -1628,7 +1638,8 @@ function postHandshakes(c, job, main, delegations) {
 const hostedParts = (plan) => plan.repositories.filter((r) => r.builtBy === 'hosted-job');
 
 /** The hosted job of `origin` for the plan line `part`, among `jobs`, or null. */
-const hostedJobOf = (jobs, origin, part) => findHosted(jobs, origin.id, part.name);
+// A rejected hosted job is a part that failed: a redone plan gets a new one (`-2`), as a failed delegated issue gets a replacement.
+const hostedJobOf = (jobs, origin, part) => findHosted(jobs.filter((j) => j.stage !== 'rejected'), origin.id, part.name);
 
 /**
  * The hosted lines of the plan, each with the hosted job that already exists for it (`existing`) or the related checkout it
@@ -1702,6 +1713,24 @@ function createHostedJob(c, origin, part, plan, main) {
   return job;
 }
 
+/** The `repo_wait` of each hosted job of the plan: what the plan says its part waits for (a hosted job that already ended keeps its own). */
+function recordHostedWaits(c, origin, plan) {
+  for (const part of hostedParts(plan)) {
+    const built = hostedJobOf(allJobs(c.root), origin, part);
+    if (!built || DONE_STAGES.includes(built.stage)) continue;
+    const before = JSON.stringify(built);
+    const kept = built.repo_wait ?? [];
+    const waits = planWaitsOf(c, origin, plan, part.name).filter((w) => !satisfiedBefore(built, w)).map((w) => kept.find((k) => sameWait(k, w)) ?? newWait(w));
+    if (waits.length) {
+      built.repo_wait = waits;
+      built.note = waitingText(waits);
+    } else {
+      delete built.repo_wait;
+    }
+    if (JSON.stringify(built) !== before) saveJob(c, built); // a rerun leaves an unchanged job alone
+  }
+}
+
 function delegateCommand(c, id) {
   const { job } = loadJob(c, id);
   const plan = approvedPlan(c, job);
@@ -1744,9 +1773,15 @@ function delegateCommand(c, id) {
   for (const target of hosted) {
     if (delegationOf(job, target)?.hosted && hostedJobOf(allJobs(c.root), job, target)) continue;
     const built = target.existing ?? createHostedJob(c, job, target, plan, main);
-    job.delegations = job.delegations.filter((d) => d.name !== target.name);
+    job.delegations = job.delegations.filter((d) => d.name !== target.name || d.failed === true); // a failed one stays as history
     job.delegations.push({ repo: built.hosted.repo, name: target.name, hosted: built.id, at: now() });
     saveJob(c, job);
+  }
+  if (hosted.length) {
+    // The origin waits for a hosted provider by its job, and a hosted consumer waits for what its own providers deliver.
+    recordOriginWaits(c, job, plan);
+    saveJob(c, job);
+    recordHostedWaits(c, job, plan);
   }
   const mine = targets.map((t) => delegationOf(job, t));
   if (mine.length) {
@@ -1805,10 +1840,39 @@ const spanText = (ms) => (ms >= 24 * 60 * 60 * 1000 ? `${Math.floor(ms / (24 * 6
 const isMerged = (pr) => pr?.state === 'MERGED' || (typeof pr?.mergedAt === 'string' && pr.mergedAt !== '');
 
 /**
+ * A wait on a hosted job, read from its job.json (this factory runs it): merged satisfies, rejected fails, anything else waits and
+ * asks GitHub nothing. Only a hosted job parked in awaiting-merge, where it is a person's pull request, can go silent: that is
+ * measured from the pull request's updatedAt (and from the job's own last change), as for any wait. A pull request merged but not
+ * yet marked merged by `job <id> to merged` is not silent: the next run finishes it.
+ */
+function checkJobWait(c, w, nowMs) {
+  const hosted = allJobs(c.root).find((j) => j.id === w.job);
+  if (!hosted) return { status: 'failed', reason: `${waitTarget(w)} no longer exists` };
+  if (hosted.stage === 'merged') return { status: 'satisfied' };
+  if (hosted.stage === 'rejected') return { status: 'failed', reason: `${waitTarget(w)} was rejected` };
+  if (hosted.stage !== 'awaiting-merge' || !Number.isInteger(hosted.pr)) return { status: 'waiting' };
+  try {
+    const view = JSON.parse(crossGh(c, w.repo, ['pr', 'view', String(hosted.pr), ...repoArgs(w.repo), '--json', 'state,updatedAt']));
+    const times = [view.updatedAt, hosted.updated, w.since].map((t) => Date.parse(t ?? '')).filter(Number.isFinite);
+    const activity = Date.parse(view.updatedAt ?? '');
+    if (view.state !== 'OPEN') return { status: 'waiting', activity: Number.isFinite(activity) ? activity : undefined };
+    const last = times.length ? Math.max(...times) : null;
+    if (last !== null && nowMs - last > staleAfterMs()) {
+      const days = Math.floor((nowMs - last) / (24 * 60 * 60 * 1000));
+      return { status: 'failed', reason: `${waitTarget(w)} (pull request #${hosted.pr}) had no activity for ${days >= 1 ? `${days} days` : `${Math.round((nowMs - last) / 1000)} seconds`}, so it is no longer waited for`, activity: Number.isFinite(activity) ? activity : undefined };
+    }
+    return { status: 'waiting', activity: Number.isFinite(activity) ? activity : undefined };
+  } catch (err) {
+    return { status: 'unreachable', reason: cleanText(err.message) };
+  }
+}
+
+/**
  * What one entry looks like on GitHub now: `{ status: 'satisfied' | 'failed' | 'waiting' | 'unreachable', reason, activity }`.
  * Issue and PR text is never read, only states and dates.
  */
 function checkWait(c, w, nowMs, defaults = new Map()) {
+  if (waitsForJob(w)) return checkJobWait(c, w, nowMs);
   try {
     const issue = JSON.parse(crossGh(c, w.repo, ['issue', 'view', String(w.issue), ...repoArgs(w.repo), '--json', 'state,stateReason,updatedAt,closedByPullRequestsReferences']));
     // Only a pull request of the repository that holds the issue counts: a reference can point at any repository on GitHub.
@@ -1844,13 +1908,17 @@ function checkWait(c, w, nowMs, defaults = new Map()) {
  */
 function failWait(c, job, text) {
   const target = job.stage === 'intake' ? 'intake' : 'spec';
-  const note = job.origin
+  const part = job.origin || isHosted(job);
+  const note = isHosted(job)
+    ? `${text}; this part belongs to the plan of ${job.hosted.origin_job}, so the plan is redone there and a new plan creates a new hosted job; `
+      + `close this part: run ${engineCommand('job')} ${job.id} to rejected`
+    : job.origin
     ? `${text}; this part was delegated by ${job.origin.repo}#${job.origin.issue}, so the plan is redone in ${job.origin.repo}#${job.origin.issue} and a new plan creates a new delegated issue; `
       + `close this part: run ${engineCommand('job')} ${job.id} to rejected`
     : `${text}; the only way forward is redoing the plan: run ${engineCommand('job')} ${job.id} to ${target}`;
   if (job.stage === 'spec-review') removeLabel(c, job, LABEL.specReview);
   escalate(c, job, note);
-  job.needs_human_options = [job.origin ? 'origin-replans' : 'redo-plan'];
+  job.needs_human_options = [part ? 'origin-replans' : 'redo-plan'];
   return note;
 }
 
@@ -1874,9 +1942,9 @@ function waitCommand(c, id) {
       const gone = nowMs - Date.parse(w.unreachable_since);
       if (gone > staleAfterMs()) {
         w.state = 'failed';
-        w.reason = `${w.repo}#${w.issue}: could not reach GitHub for ${spanText(gone)}`;
+        w.reason = `${waitTarget(w)}: could not reach GitHub for ${spanText(gone)}`;
       } else {
-        unreachable.push(`${w.repo}#${w.issue}: ${res.reason}`);
+        unreachable.push(`${waitTarget(w)}: ${res.reason}`);
       }
       continue;
     }
@@ -1889,7 +1957,9 @@ function waitCommand(c, id) {
   if (failed) {
     // A provider issue that failed is never reused: its delegation stays as history and the redone plan gets a replacement.
     for (const w of entries.filter((k) => k.state === 'failed')) {
-      for (const d of Array.isArray(job.delegations) ? job.delegations : []) if (d && sameRepo(d.repo, w.repo) && d.issue === w.issue) d.failed = true;
+      for (const d of Array.isArray(job.delegations) ? job.delegations : []) {
+        if (d && sameRepo(d.repo, w.repo) && (waitsForJob(w) ? d.hosted === w.job : d.issue === w.issue)) d.failed = true;
+      }
     }
     const note = failWait(c, job, failed.reason);
     saveJob(c, job);
@@ -1905,7 +1975,7 @@ function waitCommand(c, id) {
   }
   job.note = waitingText(open);
   if (JSON.stringify(job) !== before) saveJob(c, job);
-  const seen = open.map((w) => `${w.repo}#${w.issue}${w.last_activity ? ` (last activity ${w.last_activity})` : ''}`).join(', ');
+  const seen = open.map((w) => `${waitTarget(w)}${w.last_activity ? ` (last activity ${w.last_activity})` : ''}`).join(', ');
   return `waiting: ${job.note}${open.some((w) => w.last_activity) ? ` [${seen}]` : ''}${unreachable.length ? `; could not check ${unreachable.join('; ')}: still waiting` : ''}`;
 }
 
@@ -2493,6 +2563,12 @@ export const TRANSITIONS = {
   'approve>rejected'(c, job) { finishIfPrClosed(c, job); },
   'needs-human>rejected'(c, job) {
     // A delegated part whose provider failed has no PR to close: the plan is redone in the origin, so this part is simply closed.
+    if (job.needs_human_options?.includes('origin-replans') && !job.pr && isHosted(job)) {
+      // A hosted part has no issue of its own (job.issue is the origin's): there is nothing to tell or close on GitHub.
+      delete job.needs_human_options;
+      finish(c, job, 'rejected', `closed: the plan is redone in ${job.hosted.origin_job}`);
+      return;
+    }
     if (job.needs_human_options?.includes('origin-replans') && !job.pr) {
       // Tell the part's issue and close it as not planned: the origin's wait on it fails at its next check instead of going stale.
       ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'part-closed', { id: job.id, origin: `${job.origin?.repo}#${job.origin?.issue}` }));
@@ -2692,7 +2768,7 @@ function toNeedsHuman(c, job, note) {
 function assertRedoPlanOnly(job, to) {
   if (job.stage === 'needs-human' && job.needs_human_options?.includes('origin-replans')) {
     if (to !== 'rejected') {
-      throw new Refused(`this part was delegated by ${job.origin?.repo}#${job.origin?.issue} and a repository it waited for failed: the plan is redone there, so the only way forward `
+      throw new Refused(`this part was ${isHosted(job) ? `planned by ${job.hosted.origin_job}` : `delegated by ${job.origin?.repo}#${job.origin?.issue}`} and a repository it waited for failed: the plan is redone there, so the only way forward `
         + `here is closing this part, run: ${engineCommand('job')} ${job.id} to rejected`);
     }
     return;

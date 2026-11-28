@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { costAvailable } from '../../activity.js';
 import { buildGraph } from '../job.js';
 import { compareJobIds } from '../lessons.js';
+import { waitTarget } from '../repo-wait.js';
 import { JOB_ID, readText } from '../util.js';
 
 /** Stage → group (active, parked, terminal), from the pipeline graph: the one table of stages. */
@@ -58,10 +59,10 @@ export function waitingFor(job) {
   // `approve-spec` once the spec is approved. An unapproved spec-review is still a person's decision, wait or not (a delegated part
   // that must be approved, a wait recomputed by `delegate`). A failed wait is a job in needs-human and is `decide` as usual.
   if (job.stage !== 'needs-human' && STAGE_GROUPS[job.stage] !== 'terminal' && (job.stage !== 'spec-review' || isObject(job.spec_approval))) {
-    const waits = (Array.isArray(job.repo_wait) ? job.repo_wait : []).filter((w) => isObject(w) && typeof w.repo === 'string' && Number.isInteger(w.issue) && w.state !== 'satisfied' && w.state !== 'failed');
+    const waits = (Array.isArray(job.repo_wait) ? job.repo_wait : []).filter((w) => isObject(w) && typeof w.repo === 'string' && (Number.isInteger(w.issue) || (typeof w.job === 'string' && w.job !== '')) && w.state !== 'satisfied' && w.state !== 'failed');
     if (waits.length) {
       const since = waits.map((w) => time(w.since)).filter((ms) => ms !== null);
-      return { kind: 'repo', reason: textOrNull(job.note), since: since.length ? new Date(Math.min(...since)).toISOString() : job.updated ?? null, repos: waits.map((w) => `${w.repo}#${w.issue}`) };
+      return { kind: 'repo', reason: textOrNull(job.note), since: since.length ? new Date(Math.min(...since)).toISOString() : job.updated ?? null, repos: waits.map(waitTarget) };
     }
   }
   const kind = WAITING_KINDS[job.stage];

@@ -575,6 +575,17 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   with the plain sentence: this repository's base check does not apply. `job lessons` skips the lessons of hosted jobs: they
   describe another repository than the `factory/project.md` they would be written into.
 
+- **Waiting for a hosted job.** A hosted part has no issue, so a plan wait on it (`shop waits for docs: pr_merged`, `docs` being
+  hosted) is a `repo_wait` entry with `job` instead of `issue`: `{ repo: 'owner/docs', job: '007-hosted-docs', condition: 'pr_merged',
+  since, state }`. `delegate` records it on the origin job (so `to build` is refused until it is satisfied, and a lost one is
+  restored by running `delegate` again), and `job <id> wait` checks it LOCALLY from the hosted job's `job.json`, with no gh call:
+  stage `merged` satisfies it, `rejected` fails it (the same needs-human path as any failed wait; the delegation is marked failed
+  and a redone plan creates a new hosted job, `<id>-2`), anything else keeps waiting. The three days of silence apply only while
+  the hosted job is parked in `awaiting-merge`, measured from the `updatedAt` of its pull request in the related repository (a
+  merged pull request whose job is not yet marked merged is not silent: the next run finishes it). A hosted consumer waits for
+  its own providers the same way (an issue of another repository as usual, or a hosted job by `job`), and a hosted part that
+  fails a wait parks in `needs-human` with `origin-replans`: the only exit is `to rejected`, which never closes the origin issue.
+
 #### The receiving side
 
 When `job new <n>` creates a job from an issue whose body has `<!-- factory:origin owner/main#N -->`, it does not trust the marker
