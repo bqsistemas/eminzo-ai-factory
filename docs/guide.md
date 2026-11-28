@@ -490,6 +490,26 @@ A plan in which this repository consumes (`<this repo> waits for <provider>`) ma
 (`{ repo, issue, condition: "pr_merged", since, last_activity, state, reason }` per provider issue) and `to build` is refused
 with a message that starts with `WAITING` and names the issue. The job keeps its stage and uses no concurrency slot.
 
+#### Waiting for a provider
+
+`job <id> wait` checks every entry of `repo_wait` with `gh issue view <n> --repo owner/x --json state,stateReason,updatedAt,closedByPullRequestsReferences`
+(and `gh pr view` for each referenced pull request, to see that it is merged). It prints one of:
+
+- `ready`: every provider issue was closed by a merged pull request (or a referenced pull request is merged). The wait moves to
+  `repo_waits` (the newest 20 are kept) and the job goes on: an approved origin job at spec-review runs `to build`.
+- `waiting: waits for owner/x#74`: nothing to do. `job.json` `note` says the same and the job keeps its stage (its card stays in
+  its lane) and uses no concurrency slot. If gh cannot be reached the job keeps waiting and the line says it could not check.
+- `needs-human: ...`: the provider issue was closed without a merged pull request, or neither it nor its pull requests had
+  any activity for 3 days (`EMINZO_WAIT_STALE_MS` changes the limit, for tests). The job is parked in needs-human, the origin
+  issue gets the usual comment and label, and **the only way forward is redoing the plan**: `to spec` (`needs_human_options`
+  is `["redo-plan"]`; `to build`, `to intake` and `to merged` are refused, `to rejected` keeps its own rule). `to spec` ends
+  the waits, drops the approval and keeps `delegations`: the new plan approves again, and `delegate` reuses the issues already
+  created instead of making new ones.
+
+An origin job waits at spec-review, so `spec-review` can now go to needs-human through this dedicated path only (it is a
+parked stage, not an escalatable one: `to needs-human --note` is still refused there), and `needs-human` goes back to `spec`
+for a job parked from spec-review.
+
 Calls to a related repository take at most 30 seconds (`EMINZO_GH_TIMEOUT_MS`). If you work with a different gh account for
 that repository, set `"account": "<gh user>"` in its `related_checkouts` entry of `factory/config.local.json`: the factory
 reads that account's token with `gh auth token --user <account>` and gives it to `gh` as `GH_TOKEN` for those calls only. It

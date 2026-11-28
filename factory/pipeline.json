@@ -177,7 +177,7 @@
       "from": "needs-human",
       "to": "spec",
       "kind": "resume",
-      "label": "resumed by a human"
+      "label": "resumed by a human, or the plan redone after a failed wait"
     },
     {
       "from": "needs-human",
@@ -268,6 +268,12 @@
       "to": "needs-human",
       "kind": "escalate",
       "label": "approver ESCALATE"
+    },
+    {
+      "from": "spec-review",
+      "to": "needs-human",
+      "kind": "escalate",
+      "label": "a repository this job waits for failed (only redoing the plan leaves it)"
     },
     {
       "from": "build",

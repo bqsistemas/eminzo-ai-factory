@@ -75,7 +75,7 @@ if (a === 'issue' && b === 'list') {
 } else if (a === 'issue' && b === 'view') {
   const found = find(c);
   if (!found) fail('could not resolve to an issue or pull request with the number of ' + c);
-  out(found);
+  out({ ...found, closedByPullRequestsReferences: found.closedBy ?? [] });
 } else if (a === 'issue' && b === 'create') {
   for (const l of flags('--label')) if (!(repo.labels ?? []).includes(l)) fail("could not add label: '" + l + "' not found");
   const number = Math.max(0, ...repo.issues.map((i) => i.number)) + 1;

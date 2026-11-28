@@ -257,14 +257,17 @@ the next `/eminzo-factory run` moves the job to `merged`.
    `to merged`: on every `run`, after the PR checks, run `factory/bin/job <id> base` for each such job (it
    re-runs the checks only when `<base>` has a new commit; otherwise it prints `wait:` at once), act on its
    first word as above, and run it again after any job of this run merges. This runs before
-   any agent is spawned. Repeat the check right before spawning any agent for a job
+   any agent is spawned. For every job whose `job.json` has `repo_wait` (it waits for an issue of another repository, see **Cross-repo plan**), run
+   `factory/bin/job <id> wait` and act on its first word: `ready` (the wait is over: continue the job; at `spec-review` an approved job goes on with `to build`),
+   `waiting` (leave the job as it is, tell the person what it waits for, never an error) or `needs-human` (a repository it waited for failed: report the note
+   and wait for the person, who redoes the plan with `to spec`; never run it yourself). Repeat the check right before spawning any agent for a job
    with a `pr`, or before moving that job, and skip a job that ends up `merged` or
    `rejected`. Ignore output from agents still running for such a job.
 3. Advance up to `concurrency` active jobs (stages `intake` to `merging`), oldest id
    first. Read `concurrency` with `factory/bin/job config concurrency` (the last field of
    its line), never from `factory/config.json` directly: `factory/config.local.json` may lower it. A job resumes from its `stage` in `job.json` (see **Stages**). When one
    finishes or parks, start the next. `awaiting-merge` is parked: it uses no
-   `concurrency` slot, and neither do `spec-review` and a job held at `gate` by a broken `<base>`. `run` never approves or revises a spec: it
+   `concurrency` slot, and neither do `spec-review`, a job held at `gate` by a broken `<base>` and a job that waits for another repository (`repo_wait`). `run` never approves or revises a spec: it
    reports each job in `spec-review` as waiting for the developer (`approve-spec <n>` or
    `revise-spec <n> <notes>`) and moves on.
 <!-- rule: sync-after-worker -->

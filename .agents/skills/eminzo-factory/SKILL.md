@@ -109,7 +109,8 @@ Use the scripts for every transition. The stage contract is:
    `factory/bin/job new <n> --provider codex` idempotently for each; a refusal (not open or labeled, assigned to someone else, or `factory/<id>` already on the remote) skips that issue. With `own`, take no new issue. In both modes: reconcile PRs and resume unfinished local jobs in `factory/jobs/` up to
    `concurrency`, read with `factory/bin/job config concurrency` (the last field of its line), never from
    `factory/config.json` directly: the gitignored `factory/config.local.json` may lower it.
-   `spec-review` is parked like `awaiting-merge`, and so is a job held at `gate` by a broken `<base>` (`base_wait` in its `job.json`, see **red-base**): none uses a `concurrency` slot. On every `run`, for each job whose `job.json` has `base_wait`, run
+   `spec-review` is parked like `awaiting-merge`, and so is a job held at `gate` by a broken `<base>` (`base_wait` in its `job.json`, see **red-base**) and a job that waits for another repository (`repo_wait`): none uses a `concurrency` slot. For every job whose `job.json` has `repo_wait` (an issue of another repository, see **Cross-repo plan**) run
+   `factory/bin/job <id> wait` and act on its first word: `ready` (continue the job; at `spec-review` an approved job goes on with `to build`), `waiting` (leave it, tell the person what it waits for, never an error) or `needs-human` (a repository it waited for failed: report the note; the person redoes the plan with `to spec`, never run it yourself). On every `run`, for each job whose `job.json` has `base_wait`, run
    `factory/bin/job <id> base` (it re-runs the checks only when `<base>` has a new commit; otherwise it prints `wait:`
    at once), act on its first word as above, and run it again after any job of this run merges. `run` never
    approves or revises a spec: it reports each job in `spec-review` as waiting for the developer

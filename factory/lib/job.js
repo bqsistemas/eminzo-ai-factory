@@ -25,6 +25,10 @@
 //                                      `(reuse #N)` names), records it in job.json `delegations` at once and posts one handshake
 //                                      comment on the origin issue; prints `delegated owner/x#74, owner/y#12` or `nothing to delegate`.
 //                                      Idempotent: an issue an earlier run created is found by its origin marker, never created twice
+//   job <id> wait                      for a job with job.json `repo_wait` (it waits for issues of other repositories): checks each with gh
+//                                      (bounded) and prints `ready` (all closed by a merged PR: the wait is cleared), `waiting: waits for
+//                                      owner/x#74` (also when gh cannot be reached) or `needs-human: <why>` (an issue closed without a
+//                                      merge, or silent for 3 days: the job is parked and only `to spec` redoes the plan)
 //   job <id> revise-spec --notes-file <path>
 //                                      at spec-review: back to spec with the developer's notes, quoted into
 //                                      spec-review-notes.md (the prompt then names them for the spec writer)
@@ -87,7 +91,7 @@ import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-b
 import { claimIssue } from './claim.js';
 import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { delegatedBody, delegatedTitle, handshakeComment, hasDelegated, hasOrigin, reuseComment, safeTitle } from './delegate.js';
-import { pendingWaits, waitingText } from './repo-wait.js';
+import { pendingWaits, waitingText, withHistory } from './repo-wait.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
 import { reusedReport } from './report.js';
@@ -107,6 +111,7 @@ export { parseIntake, sectionLines };
 export const STAGES = Object.freeze(STAGE_COLUMNS.map(([stage]) => stage));
 const LABEL = { needsInfo: 'factory:needs-info', needsHuman: 'factory:needs-human', specReview: 'factory:spec-review' };
 // Stages a job can be escalated from with --note.
+const DONE_STAGES = ['merged', 'rejected'];
 const ESCALATABLE = ['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging', 'awaiting-merge'];
 
 // --- context, files, board --------------------------------------------------
@@ -1484,6 +1489,102 @@ function delegateCommand(c, id) {
   return `delegated ${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}`;
 }
 
+// --- waiting for another repository ---------------------------------------------------
+// `job.repo_wait` ([{ repo, issue, condition: 'pr_merged', since, last_activity, state, reason }], see repo-wait.js) keeps a job at its
+// stage without building until the issue it waits for is closed by a merged pull request. `job <id> wait` is the only thing that
+// moves an entry: satisfied, failed (closed without a merge, or no activity for 3 days) or still waiting. A failed wait parks the job in
+// needs-human through a dedicated path (spec-review is a parked stage, not an escalatable one), and the only way out is redoing the plan.
+
+/** How long an issue and its pull requests may stay silent before the wait fails (3 days; EMINZO_WAIT_STALE_MS overrides it for tests). */
+function staleAfterMs() {
+  const n = Number(process.env.EMINZO_WAIT_STALE_MS);
+  return Number.isFinite(n) && n > 0 ? n : 3 * 24 * 60 * 60 * 1000;
+}
+
+const isMerged = (pr) => pr?.state === 'MERGED' || (typeof pr?.mergedAt === 'string' && pr.mergedAt !== '');
+
+/**
+ * What one entry looks like on GitHub now: `{ status: 'satisfied' | 'failed' | 'waiting' | 'unreachable', reason, activity }`.
+ * Issue and PR text is never read, only states and dates.
+ */
+function checkWait(c, w, nowMs) {
+  try {
+    const issue = JSON.parse(crossGh(c, w.repo, ['issue', 'view', String(w.issue), ...repoArgs(w.repo), '--json', 'state,stateReason,updatedAt,closedByPullRequestsReferences']));
+    const refs = (Array.isArray(issue.closedByPullRequestsReferences) ? issue.closedByPullRequestsReferences : []).filter((p) => Number.isSafeInteger(p?.number) && p.number > 0).slice(0, 10);
+    const prs = refs.map((p) => JSON.parse(crossGh(c, w.repo, ['pr', 'view', String(p.number), ...repoArgs(w.repo), '--json', 'state,mergedAt,updatedAt'])));
+    if (prs.some(isMerged)) return { status: 'satisfied' };
+    if (String(issue.state).toUpperCase() === 'CLOSED') {
+      const why = { NOT_PLANNED: ' (closed as not planned)', DUPLICATE: ' (closed as a duplicate)' }[String(issue.stateReason).toUpperCase()] ?? '';
+      return { status: 'failed', reason: `${w.repo}#${w.issue} was closed without a merged pull request${why}` };
+    }
+    const times = [issue.updatedAt, ...prs.map((p) => p.updatedAt)].map((t) => Date.parse(t ?? '')).filter(Number.isFinite);
+    const activity = times.length ? Math.max(...times) : null;
+    const limit = staleAfterMs();
+    if (activity !== null && nowMs - activity > limit) {
+      const days = Math.floor((nowMs - activity) / (24 * 60 * 60 * 1000));
+      return { status: 'failed', reason: `${w.repo}#${w.issue} had no activity for ${days >= 1 ? `${days} days` : `${Math.round((nowMs - activity) / 1000)} seconds`}, so it is no longer waited for`, activity };
+    }
+    return { status: 'waiting', activity };
+  } catch (err) {
+    return { status: 'unreachable', reason: cleanText(err.message) };
+  }
+}
+
+/** Parks the job in needs-human for a failed wait. Only redoing the plan (or rejecting) leaves that state. */
+function failWait(c, job, text) {
+  const target = job.stage === 'intake' ? 'intake' : 'spec';
+  const note = `${text}; the only way forward is redoing the plan: run ${engineCommand('job')} ${job.id} to ${target}`;
+  if (job.stage === 'spec-review') removeLabel(c, job, LABEL.specReview);
+  escalate(c, job, note);
+  job.needs_human_options = ['redo-plan'];
+  return note;
+}
+
+/** `job <id> wait`: see the header. Prints `ready`, `waiting: ...` or `needs-human: ...`; exit 0 for each. */
+function waitCommand(c, id) {
+  const { job } = loadJob(c, id);
+  const before = JSON.stringify(job);
+  const entries = Array.isArray(job.repo_wait) ? job.repo_wait : [];
+  if (job.stage === 'needs-human' && entries.some((w) => w?.state === 'failed')) return `needs-human: ${job.note}`;
+  if (!entries.length) return 'ready';
+  if (DONE_STAGES.includes(job.stage)) throw new Refused(`${job.id} is ${job.stage}: nothing to wait for`);
+  const nowMs = Date.now();
+  const unreachable = [];
+  for (const w of entries) {
+    if (w.state === 'satisfied') continue;
+    const res = checkWait(c, w, nowMs);
+    if (res.status === 'unreachable') { unreachable.push(`${w.repo}#${w.issue}: ${res.reason}`); continue; }
+    if (res.activity !== undefined && res.activity !== null) w.last_activity = new Date(res.activity).toISOString();
+    w.state = res.status;
+    w.reason = res.reason ?? null;
+  }
+  const failed = entries.find((w) => w.state === 'failed');
+  if (failed) {
+    const note = failWait(c, job, failed.reason);
+    saveJob(c, job);
+    return `needs-human: ${note}`;
+  }
+  const open = entries.filter((w) => w.state !== 'satisfied');
+  if (!open.length) {
+    job.repo_waits = withHistory(job, entries, now());
+    delete job.repo_wait;
+    job.note = '';
+    saveJob(c, job);
+    return 'ready';
+  }
+  job.note = waitingText(open);
+  if (JSON.stringify(job) !== before) saveJob(c, job);
+  const seen = open.map((w) => `${w.repo}#${w.issue}${w.last_activity ? ` (last activity ${w.last_activity})` : ''}`).join(', ');
+  return `waiting: ${job.note}${open.some((w) => w.last_activity) ? ` [${seen}]` : ''}${unreachable.length ? `; could not check ${unreachable.join('; ')}: still waiting` : ''}`;
+}
+
+/** After the plan is redone: the waits end (the failed ones stay in the history), the delegations stay so a new plan can reuse them. */
+function endRepoWaits(job) {
+  if (Array.isArray(job.repo_wait) && job.repo_wait.length) job.repo_waits = withHistory(job, job.repo_wait, now());
+  delete job.repo_wait;
+  delete job.needs_human_options;
+}
+
 /** `xs`, or `normal: <reason>`: the lane intake.md and the factory:xs request lead to. Writes nothing. */
 function laneOf(c, id) {
   const { job } = loadJob(c, id);
@@ -1904,6 +2005,8 @@ export const TRANSITIONS = {
       quote(c.specNotes), '',
     ].join('\n'));
     delete job.spec_approval;
+    // What an origin job waits for comes from its plan, and a revised spec may plan something else: `delegate` sets it again.
+    if (!job.origin) endRepoWaits(job);
     removeLabel(c, job, LABEL.specReview);
     job.spec_notes = SPEC_NOTES;
     job.note = 'spec revision requested';
@@ -1994,10 +2097,20 @@ export const TRANSITIONS = {
     if (!job.pr) throw new Refused('the job has no PR');
     return merge(c, job);
   },
-  'needs-human>intake'(c, job) { resume(c, job, 'intake'); },
+  'needs-human>intake'(c, job) {
+    resume(c, job, 'intake');
+    endRepoWaits(job);
+  },
   'needs-human>spec'(c, job) {
     if (job.lane === 'xs') throw new Refused(`lane xs has no spec stage; resume at ${job.parked_from ?? 'build'}, or promote it once it is running`);
+    // A job parked at spec-review by a failed wait redoes the plan: the spec stage is where it stopped, as far as resume is concerned.
+    const redo = job.needs_human_options?.includes('redo-plan') === true;
+    if (redo && job.parked_from === 'spec-review') job.parked_from = 'spec';
     resume(c, job, 'spec');
+    if (redo) {
+      endRepoWaits(job);
+      delete job.spec_approval; // the new plan is approved again
+    }
   },
   'needs-human>build'(c, job) {
     if (!job.pr) return resume(c, job, 'build');
@@ -2061,7 +2174,7 @@ const EDGE_META = {
   'review>approve': { kind: 'happy', label: 'reviews passed' },
   'approve>merging': { kind: 'happy', label: 'APPROVE' },
   'needs-human>intake': { kind: 'resume', label: 'resumed by a human' },
-  'needs-human>spec': { kind: 'resume', label: 'resumed by a human' },
+  'needs-human>spec': { kind: 'resume', label: 'resumed by a human, or the plan redone after a failed wait' },
   'needs-human>build': { kind: 'resume', label: 'resumed by a human, or rework requested' },
   'needs-human>merged': MERGED_OUTSIDE,
   'build>merged': MERGED_OUTSIDE,
@@ -2081,6 +2194,7 @@ const EDGE_META = {
 export const EXTRA_TRANSITIONS = Object.freeze([
   { from: '*', to: 'needs-human', kind: 'escalate', label: 'blocked or escalated' },
   { from: 'approve', to: 'needs-human', kind: 'escalate', label: 'approver ESCALATE' },
+  { from: 'spec-review', to: 'needs-human', kind: 'escalate', label: 'a repository this job waits for failed (only redoing the plan leaves it)' },
   ...PROMOTABLE.map((from) => ({ from, to: 'spec', kind: 'lane', label: 'promote: any failure in lane xs' })),
   { from: 'merging', to: 'merged', kind: 'happy', label: 'PR merged' },
   { from: 'merging', to: 'awaiting-merge', kind: 'human', label: 'auto_merge off: a reviewer merges' },
@@ -2214,10 +2328,20 @@ function toNeedsHuman(c, job, note) {
   escalate(c, job, note.trim());
 }
 
+/** A job parked by a failed wait leaves needs-human only by redoing the plan (or being rejected). */
+function assertRedoPlanOnly(job, to) {
+  if (job.stage !== 'needs-human' || !job.needs_human_options?.includes('redo-plan')) return;
+  const target = job.parked_from === 'intake' ? 'intake' : 'spec';
+  if (to !== target && to !== 'rejected') {
+    throw new Refused(`a repository this job waited for failed: the only way forward is redoing the plan, run: ${engineCommand('job')} ${job.id} to ${target}`);
+  }
+}
+
 function transition(c, id, to, note) {
   const { job } = loadJob(c, id);
   if (!STAGES.includes(to)) throw new Refused(`unknown stage ${JSON.stringify(to)}; stages: ${STAGES.join(', ')}`);
   const from = job.stage;
+  assertRedoPlanOnly(job, to);
   if (to === 'needs-human') {
     toNeedsHuman(c, job, note);
   } else {
@@ -2354,7 +2478,7 @@ function summary(c, withOrchestrator = false) {
   const jobs = allJobs(c.root);
   const money = (n) => `$${(Number.isFinite(n) ? n : 0).toFixed(2)}`;
   const duration = (j) => formatDuration((Date.parse(j.finished ?? '') || Date.now()) - Date.parse(j.started));
-  const rows = jobs.map((j) => [j.id, `#${j.issue}`, j.stage === 'gate' && j.base_wait ? `gate (waits for ${baseBranch(c)}${Number.isInteger(j.base_wait.fix_issue) ? `, #${j.base_wait.fix_issue}` : ''})` : j.stage, costAvailable(j) ? money(j.cost_usd) : 'Cost unavailable', duration(j)]);
+  const rows = jobs.map((j) => [j.id, `#${j.issue}`, j.stage === 'gate' && j.base_wait ? `gate (waits for ${baseBranch(c)}${Number.isInteger(j.base_wait.fix_issue) ? `, #${j.base_wait.fix_issue}` : ''})` : pendingWaits(j).length && !DONE_STAGES.includes(j.stage) && j.stage !== 'needs-human' ? `${j.stage} (${waitingText(pendingWaits(j))})` : j.stage, costAvailable(j) ? money(j.cost_usd) : 'Cost unavailable', duration(j)]);
   const widths = [0, 1, 2, 3].map((i) => Math.max(0, ...rows.map((r) => r[i].length)));
   const lines = rows.map((r) => r.map((cell, i) => (i < 4 ? cell.padEnd(widths[i]) : cell)).join('  '));
   const total = jobs.reduce((sum, j) => sum + (costAvailable(j) ? j.cost_usd : 0), 0);
@@ -2446,7 +2570,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> delegate | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> delegate | job <id> wait | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -2509,6 +2633,8 @@ function main(args) {
     out = promote(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'approve-spec' && args.length === 2) {
     out = approveSpec(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'wait' && args.length === 2) {
+    out = waitCommand(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'delegate' && args.length === 2) {
     out = delegateCommand(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'revise-spec' && args.length === 4 && third === '--notes-file') {

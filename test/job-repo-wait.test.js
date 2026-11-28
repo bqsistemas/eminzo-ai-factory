@@ -1,0 +1,212 @@
+// Related repositories phase 5: a job that waits for an issue of another repository (job.json repo_wait). `job <id> wait`
+// checks it; a closed-without-merge or a silent provider sends the job to needs-human, where the only way forward is
+// redoing the plan. A fake gh that knows several repositories: no network.
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { ID, MAIN, PLAN_API, SPEC, ok, refused, setup } from './helpers/delegation-harness.js';
+
+const DAY = 24 * 60 * 60 * 1000;
+const ago = (ms) => new Date(Date.now() - ms).toISOString();
+
+/** A job parked at spec-review, delegated to acme/api#1 and waiting for it. */
+function waiting(opts = {}) {
+  const t = setup({ approve: true, ...opts });
+  ok(t.job(ID, 'delegate'));
+  assert.equal(t.json().repo_wait[0].issue, 1);
+  return t;
+}
+const provider = (t, patch) => t.fake.setState((s) => { Object.assign(s.repos['acme/api'].issues[0], patch); });
+const addPr = (t, pr) => t.fake.setState((s) => { s.repos['acme/api'].prs.push(pr); });
+
+describe('job wait: satisfied', () => {
+  test('an issue closed by a merged PR is ready, the wait moves to the history and the job can build', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', stateReason: 'COMPLETED', closedBy: [{ number: 9 }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500) });
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+    const job = t.json();
+    assert.equal('repo_wait' in job, false);
+    assert.equal(job.note, '');
+    assert.equal(job.repo_waits.length, 1);
+    assert.equal(job.repo_waits[0].state, 'satisfied');
+    assert.ok(Number.isFinite(Date.parse(job.repo_waits[0].until)));
+    const calls = t.fake.calls().filter((c) => c.repo === 'acme/api');
+    assert.ok(calls.some((c) => c.args[0] === 'issue' && c.args[1] === 'view' && c.args.includes('state,stateReason,updatedAt,closedByPullRequestsReferences')));
+    assert.ok(calls.some((c) => c.args[0] === 'pr' && c.args[1] === 'view' && c.args.includes('9') && c.args.includes('state,mergedAt,updatedAt')), 'the referenced PR is verified as merged');
+    assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+  });
+
+  test('a referenced PR that is merged satisfies the wait even when the issue stayed open', () => {
+    const t = waiting();
+    provider(t, { closedBy: [{ number: 9 }], updatedAt: ago(1000) });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(500), updatedAt: ago(500) });
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+  });
+
+  test('a job with no wait is ready', () => {
+    const t = setup({ spec: SPEC });
+    assert.equal(ok(t.job(ID, 'wait')), 'ready');
+  });
+
+  test('the history keeps the newest 20 waits', () => {
+    const t = waiting();
+    t.patch((job) => { job.repo_waits = Array.from({ length: 20 }, (_, i) => ({ repo: 'acme/old', issue: i + 1, state: 'satisfied', until: ago(DAY) })); });
+    provider(t, { state: 'CLOSED', closedBy: [{ number: 9 }] });
+    addPr(t, { number: 9, state: 'MERGED', mergedAt: ago(1), updatedAt: ago(1) });
+    ok(t.job(ID, 'wait'));
+    const history = t.json().repo_waits;
+    assert.equal(history.length, 20);
+    assert.equal(history[0].issue, 2, 'the oldest entry was dropped');
+    assert.deepEqual([history[19].repo, history[19].issue], ['acme/api', 1]);
+  });
+});
+
+describe('job wait: still waiting', () => {
+  test('an open issue with recent activity keeps the job waiting, in its stage, with the note', () => {
+    const t = waiting();
+    const when = ago(DAY);
+    provider(t, { updatedAt: when });
+    const out = ok(t.job(ID, 'wait'));
+    assert.match(out, /^waiting: waits for acme\/api#1/);
+    const job = t.json();
+    assert.equal(job.stage, 'spec-review');
+    assert.equal(job.note, 'waits for acme/api#1');
+    assert.equal(job.repo_wait[0].state, 'waiting');
+    assert.equal(Date.parse(job.repo_wait[0].last_activity), Date.parse(when));
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#1/);
+  });
+
+  test('recent activity on the issue pull request counts even when the issue itself is old', () => {
+    const t = waiting();
+    provider(t, { updatedAt: ago(10 * DAY), closedBy: [{ number: 9 }] });
+    addPr(t, { number: 9, state: 'OPEN', mergedAt: null, updatedAt: ago(1000) });
+    assert.match(ok(t.job(ID, 'wait')), /^waiting/);
+    assert.equal(t.json().stage, 'spec-review');
+  });
+
+  test('gh unreachable keeps the job waiting, says so and changes no state', () => {
+    const t = waiting();
+    t.fake.setState((s) => { s.unreachable = true; });
+    const before = t.json();
+    const out = ok(t.job(ID, 'wait'));
+    assert.match(out, /^waiting: waits for acme\/api#1/);
+    assert.match(out, /could not check.*error connecting/s);
+    const after = t.json();
+    assert.equal(after.stage, 'spec-review');
+    assert.deepEqual(after.repo_wait, before.repo_wait);
+  });
+});
+
+describe('job wait: failed, the only way forward is redoing the plan', () => {
+  test('an issue closed without a merged PR sends an origin job at spec-review to needs-human', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', stateReason: 'NOT_PLANNED', closedBy: [] });
+    const out = ok(t.job(ID, 'wait'));
+    assert.match(out, /^needs-human: acme\/api#1 was closed without a merged pull request/);
+    const job = t.json();
+    assert.equal(job.stage, 'needs-human');
+    assert.equal(job.parked_from, 'spec-review');
+    assert.deepEqual(job.needs_human_options, ['redo-plan']);
+    assert.match(job.note, /acme\/api#1/);
+    assert.match(job.note, /to spec/);
+    assert.equal(job.repo_wait[0].state, 'failed');
+    assert.match(job.repo_wait[0].reason, /closed without a merged pull request/);
+    assert.ok(t.mainIssue().labels.some((l) => l.name === 'factory:needs-human'));
+    assert.ok(t.mainIssue().comments.some((cm) => cm.body.includes('acme/api#1')), 'the person is told on the origin issue');
+  });
+
+  test('a closed issue whose PR was closed unmerged fails too', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', closedBy: [{ number: 9 }] });
+    addPr(t, { number: 9, state: 'CLOSED', mergedAt: null, updatedAt: ago(1000) });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+  });
+
+  test('three days without activity on the issue and its PRs fail the wait', () => {
+    const t = waiting();
+    provider(t, { updatedAt: ago(4 * DAY), closedBy: [{ number: 9 }] });
+    addPr(t, { number: 9, state: 'OPEN', mergedAt: null, updatedAt: ago(5 * DAY) });
+    const out = ok(t.job(ID, 'wait'));
+    assert.match(out, /^needs-human: acme\/api#1 had no activity for 4 days/);
+    assert.equal(t.json().stage, 'needs-human');
+  });
+
+  test('the silence threshold can be overridden for tests', () => {
+    const t = waiting({ env: { EMINZO_WAIT_STALE_MS: '2000' } });
+    provider(t, { updatedAt: ago(60_000) });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+  });
+
+  test('from needs-human the only exits are redoing the plan (to spec) and rejecting', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', closedBy: [] });
+    ok(t.job(ID, 'wait'));
+    const before = t.raw();
+    for (const to of ['build', 'intake', 'merged']) {
+      refused(t.job(ID, 'to', to), /only way forward is redoing the plan.*to spec/s);
+      assert.equal(t.raw(), before);
+    }
+    const rejected = t.job(ID, 'to', 'rejected');
+    assert.equal(rejected.status, 1);
+    assert.doesNotMatch(rejected.stderr, /redoing the plan/, 'rejected keeps its own rule (the PR was closed)');
+    assert.equal(t.raw(), before);
+  });
+
+  test('to spec redoes the plan: the wait and the approval go, the delegations stay for the new plan', () => {
+    const t = waiting();
+    provider(t, { state: 'CLOSED', closedBy: [] });
+    ok(t.job(ID, 'wait'));
+    assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
+    const job = t.json();
+    assert.equal(job.stage, 'spec');
+    assert.equal('repo_wait' in job, false);
+    assert.equal('needs_human_options' in job, false);
+    assert.equal('spec_approval' in job, false);
+    assert.deepEqual(job.delegations.map((d) => `${d.repo}#${d.issue}`), ['acme/api#1']);
+    assert.equal(job.repo_waits.at(-1).state, 'failed');
+    assert.equal(t.mainIssue().labels.some((l) => l.name === 'factory:needs-human'), false);
+    // a new plan reuses the issue that was delegated: nothing is created again
+    ok(t.job(ID, 'to', 'spec-review'));
+    ok(t.job(ID, 'approve-spec'));
+    t.fake.resetLog();
+    assert.equal(ok(t.job(ID, 'delegate')), 'delegated acme/api#1');
+    assert.equal(t.fake.creates().length, 0);
+    assert.equal(t.json().repo_wait[0].state, 'waiting');
+  });
+
+  test('a job that waits at spec (a delegated job) is parked there and resumes with to spec', () => {
+    const t = setup({ stage: 'spec', spec: SPEC, job: { origin: { repo: MAIN, issue: 3, verified_at: new Date().toISOString() },
+      repo_wait: [{ repo: 'acme/api', issue: 1, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null }] } });
+    t.fake.setState((s) => { s.repos['acme/api'].issues.push({ number: 1, title: 'Provider', body: '', author: { login: 'alice' }, state: 'CLOSED', stateReason: 'NOT_PLANNED', labels: [{ name: 'factory' }], comments: [], updatedAt: ago(1000), closedBy: [] }); });
+    assert.match(ok(t.job(ID, 'wait')), /^needs-human/);
+    assert.equal(t.json().parked_from, 'spec');
+    refused(t.job(ID, 'to', 'build'), /redoing the plan/);
+    assert.equal(ok(t.job(ID, 'to', 'spec')), `${ID} spec`);
+    assert.equal('repo_wait' in t.json(), false);
+  });
+});
+
+describe('waits block only to build', () => {
+  test('a waiting job at spec cannot go to build or spec-review the usual way, and the refusal names the issue', () => {
+    const t = setup({ stage: 'spec', spec: SPEC, job: { repo_wait: [{ repo: 'acme/api', issue: 4, condition: 'pr_merged', since: ago(DAY), last_activity: null, state: 'waiting', reason: null }] } });
+    const before = t.raw();
+    refused(t.job(ID, 'to', 'build'), /^refused: WAITING acme\/api#4/);
+    assert.equal(t.raw(), before);
+  });
+
+  test('a revision of the spec never needs the provider: revise-spec still works while waiting', () => {
+    const t = waiting();
+    t.write('notes.md', 'Please change the endpoint name.');
+    assert.equal(ok(t.job(ID, 'revise-spec', '--notes-file', `${t.dir}/root/factory/jobs/${ID}/notes.md`)), `${ID} spec`);
+  });
+
+  test('the plan wait of the origin job is dropped by a spec revision, a delegated job keeps its wait', () => {
+    const t = waiting();
+    t.write('notes.md', 'Change it.');
+    ok(t.job(ID, 'revise-spec', '--notes-file', `${t.dir}/root/factory/jobs/${ID}/notes.md`));
+    assert.equal('repo_wait' in t.json(), false, 'the new plan decides what this job waits for');
+    assert.equal(PLAN_API.includes('waits for api'), true);
+  });
+});

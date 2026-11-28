@@ -27,3 +27,19 @@ test('the guide documents the plan sections and the mandatory approval', () => {
   assert.match(text.replace(/\s+/g, ' '), /spec_review[^.]*off[^.]*approve|approv[^.]*even when `spec_review` is off/i);
   assert.match(text, /xs/);
 });
+
+for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
+  test(`${path}: run checks every waiting job with job wait and a waiting job uses no concurrency slot`, () => {
+    const text = read(path).replace(/\s+/g, ' ');
+    assert.match(text, /job <id> wait/);
+    assert.match(text, /`repo_wait`/);
+    assert.match(text, /`ready`.*`waiting`.*`needs-human`/);
+    assert.match(text, /waits for another repository \(`repo_wait`\): none uses a `concurrency` slot|waits for another repository \(`repo_wait`\)\. `run` never approves/);
+    assert.match(text, /redoes the plan with `to spec`/);
+  });
+}
+
+test('the guide documents the wait, its failure and the only way forward', () => {
+  const text = read('docs/guide.md').replace(/\s+/g, ' ');
+  for (const word of ['job <id> wait', 'repo_wait', 'repo_waits', 'redoing the plan', '3 days', 'closedByPullRequestsReferences', 'EMINZO_WAIT_STALE_MS', 'redo-plan']) assert.ok(text.includes(word), word);
+});
