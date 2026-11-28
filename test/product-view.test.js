@@ -152,3 +152,26 @@ describe('machineActivity', () => {
     assert.equal(result.checks.state, 'free');
   });
 });
+
+describe('the MCP tools', () => {
+  test('product_jobs and machine_activity read the index and the slot of the env they are given', async () => {
+    const { factoryTools } = await import('../factory/lib/mcp/tools.js');
+    const path = indexFile();
+    put(web, path, job('001-a', 'build'), 'x');
+    put(api, path, job('003-c', 'spec'), 'x');
+    const root = mainRoot({ related: [entry('acme/api')] });
+    const tools = factoryTools({ root, env: { EMINZO_INDEX_PATH: path, EMINZO_CHECKS_LOCK: 'off' } });
+    const byName = Object.fromEntries(tools.map((t) => [t.name, t]));
+    const jobs = byName.product_jobs.run({});
+    assert.equal(jobs.source, 'local');
+    assert.deepEqual(jobs.jobs.map((j) => `${j.repository}:${j.id}`), ['acme/web:001-a', 'acme/api:003-c']);
+    assert.match(jobs.summary, /2 jobs across 2 repositories/);
+    const activity = byName.machine_activity.run({});
+    assert.equal(activity.agents_total, 2);
+    assert.match(activity.summary, /2 agents/);
+    for (const name of ['product_jobs', 'machine_activity']) {
+      assert.equal(byName[name].annotations.readOnlyHint, true);
+      assert.equal(byName[name].annotations.openWorldHint, false);
+    }
+  });
+});
