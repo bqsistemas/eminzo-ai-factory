@@ -386,6 +386,16 @@ and only the user's `approve-spec <n>` (then `to build`) or `revise-spec <n> <no
 A job already parked there stays parked when the developer turns `spec_review` off. Lane xs
 never has it.
 
+<!-- rule: repo-plan -->
+**Cross-repo plan.** When `intake.md` has a `## Repositories` section with a related repository marked `change`, the spec writer
+adds the plan to `spec.md` (`## Repositories`, `## Contract`, `## Wait`; the grammar is in its role). `job <id> to build` and
+`job <id> to spec-review` read it and refuse an invalid plan with every problem: respawn the spec writer once with those problems. When
+the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
+allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
+`approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
+`job.json` (`plan`). Delegation itself comes later: no issues are created yet in the other repositories and this job builds only this
+repository.
+
 <!-- rule: lane-xs -->
 **Lane xs.** A trivial change (text, style or configuration in 1 or 2 existing files) skips
 the spec-writer and the extra reviewers: intake (`SIZE: xs`, its `## Scope` is the

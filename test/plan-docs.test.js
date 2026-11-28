@@ -1,0 +1,27 @@
+// Related repositories phase 4: the skills and the guide describe the plan sections and the mandatory
+// spec approval. The parsed grammar itself is pinned in plan.test.js and intake-repositories.test.js.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+
+for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
+  test(`${path}: a plan that names other repositories goes to spec review and the person approves`, () => {
+    const text = read(path).replace(/\s+/g, ' ');
+    assert.match(text, /rule: repo-plan/);
+    assert.match(text, /## Repositories/);
+    assert.match(text, /even when `spec_review` is off/);
+    assert.match(text, /asks work from other repositories/);
+    assert.match(text, /approve-spec` stays a person's command/);
+    assert.match(text, /no issues are created yet/i);
+  });
+}
+
+test('the guide documents the plan sections and the mandatory approval', () => {
+  const text = read('docs/guide.md');
+  assert.match(text, /### Cross-repository tasks/);
+  for (const word of ['## Repositories', '## Contract', '## Wait', 'pr_merged', 'additive', 'own factory', 'hosted job']) assert.ok(text.includes(word), word);
+  assert.match(text.replace(/\s+/g, ' '), /spec_review[^.]*off[^.]*approve|approv[^.]*even when `spec_review` is off/i);
+  assert.match(text, /xs/);
+});
