@@ -13,7 +13,8 @@
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const SCHEMA_VERSION = 1;
 export const TABLES = Object.freeze([
@@ -127,29 +128,48 @@ function transaction(db, fn) {
   }
 }
 
-function ensureSchema(db) {
-  const current = () => {
-    try { return one(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value ?? null; } catch { return null; }
-  };
-  if (current() === String(SCHEMA_VERSION)) return;
-  db.exec('PRAGMA foreign_keys = OFF'); // dropping tables in any order; a no-op inside a transaction, so set it first
-  try {
-    recreate(db, current);
-  } finally {
-    db.exec('PRAGMA foreign_keys = ON');
-  }
-}
+let warnedNewer = false;
 
-function recreate(db, current) {
-  transaction(db, () => {
-    if (current() === String(SCHEMA_VERSION)) return; // another factory migrated first
-    for (const { name } of rows(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")) {
-      db.exec(`DROP TABLE IF EXISTS "${name}"`);
+/**
+ * Makes sure the file has this engine's schema. True when it is usable. A file with no `meta` table, or an older
+ * schema_version, is recreated (only the tables this module owns are dropped). A NEWER version (written by a newer
+ * engine) is left untouched and the index is unavailable for this process. A read error propagates: never a drop.
+ */
+function ensureSchema(db) {
+  const stored = () => {
+    const hasMeta = one(db, "SELECT 1 AS found FROM sqlite_master WHERE type = 'table' AND name = 'meta'");
+    if (!hasMeta) return null;
+    const value = one(db, "SELECT value FROM meta WHERE key = 'schema_version'")?.value;
+    const version = Number(value);
+    return Number.isInteger(version) ? version : null;
+  };
+  const check = () => {
+    const version = stored();
+    if (version === SCHEMA_VERSION) return 'ok';
+    return version !== null && version > SCHEMA_VERSION ? 'newer' : 'recreate';
+  };
+  let state = check();
+  if (state === 'recreate') {
+    db.exec('PRAGMA foreign_keys = OFF'); // dropping tables in any order; a no-op inside a transaction, so set it first
+    try {
+      state = transaction(db, () => {
+        const again = check(); // another factory may have migrated while we waited for the lock
+        if (again !== 'recreate') return again;
+        for (const name of TABLES) db.exec(`DROP TABLE IF EXISTS "${name}"`); // never a table of someone else
+        for (const statement of SCHEMA) db.exec(statement);
+        db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION));
+        db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('change_counter', '0');
+        return 'ok';
+      });
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
     }
-    for (const statement of SCHEMA) db.exec(statement);
-    db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('schema_version', String(SCHEMA_VERSION));
-    db.prepare('INSERT INTO meta (key, value) VALUES (?, ?)').run('change_counter', '0');
-  });
+  }
+  if (state === 'newer' && !warnedNewer) {
+    warnedNewer = true;
+    warn('the job index was written by a newer engine; leaving it untouched (update eminzo to use it)');
+  }
+  return state === 'ok';
 }
 
 /**
@@ -167,7 +187,7 @@ export function openIndex(path = indexPath()) {
     db.exec('PRAGMA busy_timeout = 5000');
     db.exec('PRAGMA journal_mode = WAL');
     db.exec('PRAGMA foreign_keys = ON');
-    ensureSchema(db);
+    if (!ensureSchema(db)) { db.close(); return null; }
     return { db, path };
   } catch (err) {
     warn(err);
@@ -208,10 +228,15 @@ export function jobState(job) {
   return 'active';
 }
 
-/** The repository id of a checkout: the lowercased `owner/name` of config.repo, else its folder name. */
+/**
+ * The repository id of a checkout: the lowercased `owner/name` of config.repo, else its folder name plus a short hash of
+ * its absolute path (two checkouts called `app` must not collide).
+ */
 export function repositorySlug(config, root) {
   const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(String(config?.repo ?? ''));
-  return (match ? match[1] : basename(root)).toLowerCase();
+  if (match) return match[1].toLowerCase();
+  const hash = createHash('sha256').update(resolve(String(root))).digest('hex').slice(0, 8);
+  return `${basename(String(root))}-${hash}`.toLowerCase();
 }
 
 /**
@@ -220,7 +245,8 @@ export function repositorySlug(config, root) {
  * Mutates and returns the job's log.
  */
 export function appendStageLog(job, from, at) {
-  if (!Array.isArray(job.stage_log)) job.stage_log = [];
+  // A hand-edited log may hold anything: keep only well-formed entries (stageLogOf does the same). Never throws.
+  job.stage_log = (Array.isArray(job.stage_log) ? job.stage_log : []).filter((e) => e && typeof e === 'object' && typeof e.stage === 'string');
   const log = job.stage_log;
   if (log.length === 0) {
     const first = typeof from === 'string' && from !== job.stage ? from : job.stage;
@@ -299,14 +325,18 @@ export function indexJob(ctx, job, { sourceMtime = null, at = new Date().toISOSt
 }
 
 /**
- * Replaces every row of this checkout's repository with the given jobs (read by the caller from the job folders).
- * Returns how many jobs it indexed, or null when it could not. Never throws.
+ * Brings this checkout's repository in line with the given jobs (read by the caller from the job folders): each job is
+ * upserted (so waits, agent runs and a cross-repo task link survive) and only the rows whose job no longer exists on
+ * disk are deleted. Returns how many jobs it indexed, or null when it could not. Never throws.
  */
 export function rebuildJobs(ctx, jobs, { at = new Date().toISOString(), path } = {}) {
   return withIndex((db) => transaction(db, () => {
     const repoId = ensureRepository(db, ctx, at);
-    db.prepare('DELETE FROM job WHERE repository_id = ?').run(repoId); // child rows cascade
     for (const { job, sourceMtime } of jobs) writeJob(db, repoId, job, sourceMtime ?? null);
+    const keep = new Set(jobs.map(({ job }) => String(job.id)));
+    for (const { job_key: key } of rows(db, 'SELECT job_key FROM job WHERE repository_id = ?', repoId)) {
+      if (!keep.has(key)) db.prepare('DELETE FROM job WHERE repository_id = ? AND job_key = ?').run(repoId, key); // children cascade
+    }
     bump(db);
     return jobs.length;
   }), path);
