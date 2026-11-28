@@ -76,3 +76,23 @@ describe('readIndex', () => {
     assert.deepEqual(found, { available: false, reason: 'no-sqlite' });
   });
 });
+
+describe('readIndex does not wait on a busy index', () => {
+  test('a write-locked index reports busy quickly instead of waiting five seconds', () => {
+    const path = join(temp(), 'index.sqlite');
+    indexJob(ctx, job, { path });
+    const raw = new DatabaseSync(path);
+    raw.exec('PRAGMA journal_mode = DELETE'); // a rollback-journal writer blocks readers while it holds the lock
+    raw.exec('BEGIN EXCLUSIVE');
+    const started = Date.now();
+    try {
+      const found = readIndex(path, (db) => db.prepare('SELECT COUNT(*) AS n FROM job').get().n);
+      assert.equal(found.available, false);
+      assert.equal(found.reason, 'busy');
+    } finally {
+      raw.exec('ROLLBACK');
+      raw.close();
+    }
+    assert.ok(Date.now() - started < 2000, 'bounded');
+  });
+});

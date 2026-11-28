@@ -106,3 +106,25 @@ describe('factory/bin/related', () => {
     assert.match(help.stdout, /\brelated\b/);
   });
 });
+
+describe('git calls are bounded', () => {
+  test('a git that hangs makes the checkout missing after the timeout instead of blocking', async () => {
+    const { chmodSync } = await import('node:fs');
+    const { checkoutState } = await import('../factory/lib/related.js');
+    const dir = mkdtempSync(join(tmpdir(), 'related-hang-'));
+    writeFileSync(join(dir, 'git'), '#!/bin/sh\nexec sleep 5\n');
+    chmodSync(join(dir, 'git'), 0o755);
+    const checkout = mkdtempSync(join(tmpdir(), 'related-hang-co-'));
+    const saved = { PATH: process.env.PATH, ms: process.env.EMINZO_GIT_TIMEOUT_MS };
+    process.env.PATH = `${dir}:${saved.PATH}`;
+    process.env.EMINZO_GIT_TIMEOUT_MS = '200';
+    const started = Date.now();
+    try {
+      assert.deepEqual(checkoutState('acme/api', { 'acme/api': { path: checkout } }), { state: 'missing', path: null });
+    } finally {
+      process.env.PATH = saved.PATH;
+      if (saved.ms === undefined) delete process.env.EMINZO_GIT_TIMEOUT_MS; else process.env.EMINZO_GIT_TIMEOUT_MS = saved.ms;
+    }
+    assert.ok(Date.now() - started < 3000, 'returned well before the 5 s sleep');
+  });
+});

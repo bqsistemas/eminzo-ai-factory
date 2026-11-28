@@ -18,11 +18,18 @@ function gitEnv() {
   return env;
 }
 
-const git = (path, args) => run('git', ['-C', path, ...args], { env: gitEnv() });
+// Bounded: the desktop runs this in its main process, and a checkout on a stalled mount or a hung git must not block it.
+const DEFAULT_GIT_TIMEOUT_MS = 3000;
+const gitTimeout = () => {
+  const n = Number(process.env.EMINZO_GIT_TIMEOUT_MS);
+  return Number.isFinite(n) && n > 0 ? n : DEFAULT_GIT_TIMEOUT_MS;
+};
+const git = (path, args) => run('git', ['-C', path, ...args], { env: gitEnv(), timeout: gitTimeout(), killSignal: 'SIGKILL' });
 
 /**
  * `ok`: a git checkout whose origin is `repo`; `mismatch`: a checkout with another origin or none; `missing`: no
- * checkout, a path that is not a folder, or a folder that is not a git work tree. `path` is null unless `ok`.
+ * checkout, a path that is not a folder, a folder that is not a git work tree, or a git call that takes longer than
+ * 3 seconds (EMINZO_GIT_TIMEOUT_MS). `path` is null unless `ok`.
  * @returns {{ state: 'ok' | 'mismatch' | 'missing', path: string | null }}
  */
 export function checkoutState(repo, checkouts) {
