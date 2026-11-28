@@ -114,6 +114,17 @@ describe('remoteSlug and the valid entries', () => {
     for (const url of ['', 'not a remote', 'https://github.com/acme', 'https://github.com/acme/x/y', 42, null]) assert.equal(remoteSlug(url), null, String(url));
   });
 
+  test('relatedNames never hands out the name of the main repository: it uses the slug, any case', () => {
+    assert.deepEqual(relatedNames(['other/web', 'acme/api'], 'web'), ['other/web', 'api']);
+    assert.deepEqual(relatedNames(['other/Web'], 'WEB'), ['other/Web']);
+    assert.deepEqual(relatedNames(['acme/api']), ['api']);
+  });
+
+  test('knownRepoNames gives a related repository that shares the main name its slug', () => {
+    const names = knownRepoNames({ repo: 'https://github.com/me/web', related_repos: [{ repo: 'other/web', description: 'd' }] });
+    assert.deepEqual(names, [{ name: 'other/web', repo: 'other/web' }, { name: 'web', repo: null }]);
+  });
+
   test('AC-3: validRelatedRepos keeps the valid entries in file order and relatedNames shortens unique names', () => {
     const team = { repo: 'acme/main', related_repos: [entry('acme/api'), entry('ACME/API'), entry('acme/main'), entry('other/Api'), entry('acme/web')] };
     assert.deepEqual(validRelatedRepos(team).map((e) => e.repo), ['acme/api', 'other/Api', 'acme/web']);
