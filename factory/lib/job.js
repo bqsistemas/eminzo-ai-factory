@@ -1394,7 +1394,7 @@ function resumeFromBase(c, job, { base, remote, sha, own, record, stay }) {
   // The slot first: a busy one leaves the job held and untouched, because merging and pushing without gating would send it
   // to the builder on the next pass (the base would then already be in its branch).
   const slot = takeChecksSlot(slotOptions({ root: c.root, config: c.config, job: job.id, kind: 'gate' }));
-  if (!slot.ok) return stay();
+  if (!slot.ok) return slotLine(slot.holder);
   try {
     let res = run('git', ['merge', '--no-edit', sha], wt);
     if (res.status !== 0) {
@@ -1417,6 +1417,9 @@ function resumeFromBase(c, job, { base, remote, sha, own, record, stay }) {
     slot.release();
   }
 }
+
+/** What `job <id> base` prints when the machine-wide checks slot is busy: not a verdict, the job is untouched. */
+const slotLine = (holder) => `slot: waiting for the checks slot held by ${holderSentence(holder)}; nothing changed, run it again on the next pass`;
 
 /** `job <id> base [--fresh]`: see the header. Exit 0 for every answer. */
 function baseCommand(c, id, fresh = false) {
@@ -1463,6 +1466,8 @@ function baseCommand(c, id, fresh = false) {
     result = ask(true);
     if (result.status === 'FAIL') markConfirmed(c.root, result.key, c.config); // the next job that meets this failure does not run it a third time
   }
+  // A busy checks slot says nothing about the base: nothing is recorded and the job stays as it is, to be asked again later.
+  if (result.status === 'WAITING') return slotLine(result.holder);
   if (result.status === 'PASS') {
     // Only a job that was held is merged with the base and gated again; any other failure is the job's own and goes to the builder.
     if (held) {

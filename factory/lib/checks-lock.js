@@ -23,6 +23,7 @@ import { lockStaleness, takeFileLock } from './lock.js';
 
 export const DEFAULT_WAIT_MS = 5 * 60 * 1000;
 export const DEFAULT_POLL_MS = 2000;
+export const MIN_POLL_MS = 50; // never a busy loop
 // A full checks run has no timeout in the gate, so a live holder's lock is only judged a reused pid after this long.
 export const DEFAULT_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 
@@ -53,16 +54,17 @@ export function checksSlotWaitMs(config, env = process.env, fallbackMs = DEFAULT
 
 /**
  * What `takeChecksSlot` needs for a run of `root`: who it is, how long to wait (EMINZO_CHECKS_WAIT_MS, `checks.slot_wait_minutes`,
- * else `fallbackWaitMs`) and how often to look (EMINZO_CHECKS_POLL_MS, two seconds).
+ * else `fallbackWaitMs`), how often to look (EMINZO_CHECKS_POLL_MS, two seconds, never under 50 ms) and how old a live holder's lock may
+ * be (EMINZO_CHECKS_LOCK_MAX_AGE_MS, else `maxAgeMs`: four hours for the gate, the base check passes its own bound).
  */
-export function slotOptions({ root, config, job, kind, env = process.env, fallbackWaitMs = DEFAULT_WAIT_MS }) {
+export function slotOptions({ root, config, job, kind, env = process.env, fallbackWaitMs = DEFAULT_WAIT_MS, maxAgeMs = DEFAULT_MAX_AGE_MS }) {
   return {
     repository: repositorySlug(config, root),
     job,
     kind,
     waitMs: checksSlotWaitMs(config, env, fallbackWaitMs),
-    pollMs: number(env.EMINZO_CHECKS_POLL_MS) ?? DEFAULT_POLL_MS,
-    maxAgeMs: number(env.EMINZO_CHECKS_LOCK_MAX_AGE_MS) ?? DEFAULT_MAX_AGE_MS,
+    pollMs: Math.max(MIN_POLL_MS, number(env.EMINZO_CHECKS_POLL_MS) ?? DEFAULT_POLL_MS),
+    maxAgeMs: number(env.EMINZO_CHECKS_LOCK_MAX_AGE_MS) ?? maxAgeMs,
   };
 }
 
