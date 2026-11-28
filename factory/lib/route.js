@@ -80,6 +80,7 @@ export function laneRule(config, lane) {
  */
 export function decideLane(config, intake, provider = config?.default_provider ?? DEFAULT_PROVIDER, { requested = false } = {}) {
   const normal = (reason) => ({ lane: 'normal', reason: requested || intake?.size === 'xs' ? reason : null });
+  if ((intake?.repositories ?? []).some((r) => r.access === 'change')) return normal('xs never applies when another repository has to change');
   if (intake?.size !== 'xs') return normal(`intake sized the change ${intake?.size ?? 'unspecified'}, not xs`);
   if (intake.risk !== 'low') return normal(`xs needs risk low, got ${intake.risk}`);
   if ((intake.surfaces ?? []).some((s) => s !== 'ui')) return normal(`xs allows surfaces none or ui, got ${intake.surfaces.join(', ')}`);
