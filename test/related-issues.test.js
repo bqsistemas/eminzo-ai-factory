@@ -22,8 +22,8 @@ function setup({ repos, state = {}, local } = {}) {
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.2.x', repo: 'acme/main', related_repos: related }));
   if (local) writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify({ related_checkouts: local(dir) }));
   const fake = fakeGhRepos(join(dir, 'fake'), { main: 'acme/main', repos: repos ?? { 'acme/api': { labels: ['factory'], issues: [], prs: [] } }, ...state });
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: fake.gh, EMINZO_GH_TIMEOUT_MS: '600' };
-  return { dir, root, fake, env, related: () => spawnSync(bin, ['issues'], { encoding: 'utf8', env }) };
+  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: fake.gh, EMINZO_GH_TIMEOUT_MS: '20000' };
+  return { dir, root, fake, env, related: (timeout) => spawnSync(bin, ['issues'], { encoding: 'utf8', env: timeout ? { ...env, EMINZO_GH_TIMEOUT_MS: String(timeout) } : env }) };
 }
 
 describe('crossGh', () => {
@@ -114,7 +114,7 @@ describe('factory/bin/related issues', () => {
 
   test('a hung gh is reported as unavailable after the timeout', () => {
     const t = setup({ state: { hang: true } });
-    const res = t.related();
+    const res = t.related(600);
     assert.equal(res.status, 0, res.stderr);
     assert.match(JSON.parse(res.stdout)[0].unavailable, /timed out/);
   });

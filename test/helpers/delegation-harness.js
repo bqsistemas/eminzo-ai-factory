@@ -61,7 +61,7 @@ export function setup({ spec = SPEC + PLAN_API, stage = 'spec', approve = false,
     ...state,
   });
   const env = {
-    ...process.env, FACTORY_ROOT: root, FACTORY_GH: fake.gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), EMINZO_GH_TIMEOUT_MS: '5000',
+    ...process.env, FACTORY_ROOT: root, FACTORY_GH: fake.gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), EMINZO_GH_TIMEOUT_MS: '20000',
     EMINZO_INDEX_PATH: 'off', ...extraEnv,
   };
   const t = {

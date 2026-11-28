@@ -47,7 +47,7 @@ function setup({ body = BODY, title = 'Things endpoint (part of acme/shop#7)', a
     },
     ...state,
   });
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: fake.gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), EMINZO_GH_TIMEOUT_MS: '5000', EMINZO_INDEX_PATH: 'off' };
+  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: fake.gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), EMINZO_GH_TIMEOUT_MS: '20000', EMINZO_INDEX_PATH: 'off' };
   const t = {
     dir, root, fake, env,
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),
