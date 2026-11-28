@@ -118,7 +118,8 @@ test('spec to spec-review is allowed even when spec_review is off, and the plan 
 });
 
 test('after approve-spec the job builds, with spec_review off', () => {
-  const t = setup({ team: { spec_review: false } });
+  // The other repository is a hosted job: an own-factory part must be delegated first (test/job-delegate.test.js).
+  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace('built by: own factory', 'built by: hosted job').replace(`- ${MAIN} waits for api: pr_merged`, '- none') });
   ok(t.job(ID, 'to', 'spec-review'));
   refused(t.job(ID, 'to', 'build'), /not approved/);
   ok(t.job(ID, 'approve-spec'));

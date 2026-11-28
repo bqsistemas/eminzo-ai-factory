@@ -457,8 +457,43 @@ It stores the plan in `job.json` (`plan`).
 
 A person must approve the spec of every plan that asks work from another repository, even when `spec_review` is off in
 `config.json` or `config.local.json`: `to build` is refused until `approve-spec` is recorded, and `to spec-review` is allowed
-whatever `spec_review` says. This phase only makes the plan explicit and approved: no issues are created in the other
-repositories and no job runs there yet.
+whatever `spec_review` says.
+
+#### Delegation
+
+After `approve-spec`, `job <id> delegate` hands each `built by: own factory` part to that repository's own factory. For each
+such line, in plan order (providers first), it creates one issue in that repository with `gh issue create --repo owner/name`
+and only the `factory` label (it adds no label of its own: if the repository has no `factory` label, run setup there). The
+issue is titled `<origin title> (part of owner/main#N)` and its body says which issue it is part of, what changes there (the
+plan line), the `## Contract` text (re-read from `spec.md`) and the waits for that part, plus these markers:
+
+```
+<!-- factory:origin owner/main#7 -->
+<!-- factory:wait owner/api#74 pr_merged -->
+```
+
+One `factory:wait` marker per provider the part waits for: another delegated issue created earlier in the same run, or the
+origin issue itself when this repository is the provider. A `(reuse #N)` line comments on that issue instead (the origin
+marker, what changes and the contract) and never creates one.
+
+Each issue is saved in `job.json` (`delegations`: `{ repo, name, issue, reused, at }`) right after it is created, so a crash
+never loses it. The command is idempotent: before creating it lists the open `factory` issues the viewer created in that
+repository, with their bodies, and matches the origin marker (GitHub search does not index HTML comments), so a rerun after
+a crash finds the issue it already made. When all issues exist it posts one comment on the origin issue,
+`<!-- factory:delegated owner/rel#74 -->` for each, once (an identical comment by the viewer is not repeated). It prints
+`delegated owner/api#74, owner/docs#12`, or `nothing to delegate` when no line is `own factory`. It is refused before approval,
+when `spec.md` changed after the approval, when gh fails (the message names the repository; issues already created stay
+recorded and a rerun finishes the job) and when the `factory` label is missing in that repository (`run setup in owner/x`).
+`to build` from spec-review is refused ("run job <id> delegate first") while an own-factory part has no delegation recorded.
+
+A plan in which this repository consumes (`<this repo> waits for <provider>`) makes the job wait: `job.json` gets `repo_wait`
+(`{ repo, issue, condition: "pr_merged", since, last_activity, state, reason }` per provider issue) and `to build` is refused
+with a message that starts with `WAITING` and names the issue. The job keeps its stage and uses no concurrency slot.
+
+Calls to a related repository take at most 30 seconds (`EMINZO_GH_TIMEOUT_MS`). If you work with a different gh account for
+that repository, set `"account": "<gh user>"` in its `related_checkouts` entry of `factory/config.local.json`: the factory
+reads that account's token with `gh auth token --user <account>` and gives it to `gh` as `GH_TOKEN` for those calls only. It
+never stores, prints or logs the token.
 
 ### Run mode and issue claims
 

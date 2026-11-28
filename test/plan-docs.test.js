@@ -14,7 +14,9 @@ for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/em
     assert.match(text, /even when `spec_review` is off/);
     assert.match(text, /asks work from other repositories/);
     assert.match(text, /approve-spec` stays a person's command/);
-    assert.match(text, /no issues are created yet/i);
+    assert.match(text, /`job <id> delegate`|job <id> delegate/);
+    assert.match(text, /`delegations`/);
+    assert.match(text, /starts with `WAITING`/);
   });
 }
 

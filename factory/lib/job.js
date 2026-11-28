@@ -20,6 +20,11 @@
 //   job <id> promote                   xs lane only: lane becomes normal, stage spec, the XS round counts as round 1
 //   job <id> approve-spec              at spec-review: records the gh user's approval of the posted spec.md (its SHA-256);
 //                                      the stage does not change: run `job <id> to build` next
+//   job <id> delegate                  at spec-review, after approve-spec: for each `built by: own factory` repository of the plan, in
+//                                      plan order (providers first), creates the issue in that repository (or comments on the one a
+//                                      `(reuse #N)` names), records it in job.json `delegations` at once and posts one handshake
+//                                      comment on the origin issue; prints `delegated owner/x#74, owner/y#12` or `nothing to delegate`.
+//                                      Idempotent: an issue an earlier run created is found by its origin marker, never created twice
 //   job <id> revise-spec --notes-file <path>
 //                                      at spec-review: back to spec with the developer's notes, quoted into
 //                                      spec-review-notes.md (the prompt then names them for the spec writer)
@@ -74,13 +79,15 @@ import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
 import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
-import { knownRepoNames, mainRepoSlug } from './related-repos.js';
+import { isRepoSlug, knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
-import { safeTitle } from './delegate.js';
+import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
+import { delegatedBody, delegatedTitle, handshakeComment, hasDelegated, hasOrigin, reuseComment, safeTitle } from './delegate.js';
+import { pendingWaits, waitingText } from './repo-wait.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
 import { reusedReport } from './report.js';
@@ -1245,6 +1252,15 @@ function specNow(c, job) {
   return { text, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
 
+/** `to build` is refused while this job waits for another repository (job.json `repo_wait`); the job keeps its stage. */
+function assertNotWaiting(job) {
+  const pending = pendingWaits(job);
+  if (pending.length) {
+    throw new Refused(`WAITING ${pending.map((w) => `${w.repo}#${w.issue}`).join(', ')}: this job builds when ${pending.length === 1 ? 'that issue is' : 'those issues are'} closed by a merged pull request; `
+      + `run: ${engineCommand('job')} ${job.id} wait`);
+  }
+}
+
 /** The name of the main repository as written in `repo` of factory/config.json, or null. */
 function mainName(config) {
   return mainRepoSlug(config) ? String(config.repo).replace(/\/+$/, '').replace(/\.git$/, '').split('/').pop() : null;
@@ -1325,6 +1341,147 @@ function reviseSpec(c, id, notesPath) {
   }
   if (!notes.trim()) throw new Refused('the notes file is empty; write what the spec writer should change');
   return transition({ ...c, specNotes: notes.trim() }, id, 'spec');
+}
+
+// --- delegation ---------------------------------------------------------------------
+// A plan line `built by: own factory` asks the factory of that related repository to build its part: `job <id> delegate`
+// creates one issue there (label factory, an origin marker, the contract), records it in job.json `delegations`
+// ([{ repo, name, issue, reused, at }]) after EACH issue, and finally tells the origin issue about all of them (the
+// handshake the receiving factory verifies). Every call to a related repository goes through crossGh: `--repo`, a timeout
+// and the account the person configured for it.
+
+const sameRepo = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
+const delegationOf = (job, target) => (job.delegations ?? []).find((d) => d.name === target.name || sameRepo(d.repo, target.slug));
+
+/** The own-factory lines of the plan with the `owner/name` each one resolves to (a related repository of the config). */
+function ownFactoryTargets(c, plan) {
+  const slugs = new Map(relatedRepos(c.config).map((r) => [r.name, r.repo]));
+  return plan.repositories.filter((r) => r.builtBy === 'own-factory').map((r) => ({ ...r, slug: slugs.get(r.name) })).map((target) => {
+    if (!isRepoSlug(target.slug)) throw new Refused(`${target.name} is not a related repository of this checkout; nothing was delegated`);
+    return target;
+  });
+}
+
+/** The spec of an approved spec-review: its plan, or Refused. The approval must still hold for the file on disk. */
+function approvedPlan(c, job) {
+  if (job.stage !== 'spec-review') throw new Refused(`${job.id} is at ${job.stage}, not spec-review; delegate runs after approve-spec`);
+  if (!job.spec_approval) throw new Refused(`the spec is not approved yet; the developer runs: ${engineCommand('job')} ${job.id} approve-spec`);
+  const { text, sha256 } = specNow(c, job);
+  if (sha256 !== job.spec_approval.sha256) {
+    throw new Refused(`spec.md changed after it was approved (${job.spec_approval.sha256}, now ${sha256}); run: ${engineCommand('job')} ${job.id} revise-spec --notes-file <path>`);
+  }
+  return specPlan(c, text, job)?.plan ?? null;
+}
+
+/** spec-review → build is refused while an own-factory part of the plan has no issue recorded. */
+function assertDelegated(c, job, plan) {
+  if (!plan) return;
+  const missing = ownFactoryTargets(c, plan).filter((t) => !delegationOf(job, t)).map((t) => t.name);
+  if (missing.length) throw new Refused(`the plan asks the own factory of ${missing.join(', ')} to build its part and nothing was delegated; run: ${engineCommand('job')} ${job.id} delegate first`);
+}
+
+/** Why an issue of another repository could not be written, in one line a person can act on. */
+function delegationFailure(err, slug) {
+  if (/label/i.test(err.message) && /not found|could not|does not exist|doesn't exist/i.test(err.message)) {
+    return new Refused(`the label factory does not exist in ${slug}: run setup in ${slug} (/eminzo-factory setup there), then run delegate again (${err.message})`);
+  }
+  return new Error(`${err.message} (repository ${slug}); issues already created stay recorded, run delegate again`);
+}
+
+/** The issue an earlier run created in `slug` for this origin: open, labeled factory, created by the viewer, carrying the marker. */
+function findDelegated(c, job, slug, main) {
+  const list = JSON.parse(crossGh(c, slug, ['issue', 'list', ...repoArgs(slug), '--label', 'factory', '--author', '@me', '--state', 'open',
+    '--json', 'number,title,body', '--limit', '100']));
+  return (Array.isArray(list) ? list : []).find((i) => Number.isInteger(i?.number) && hasOrigin(i.body, main, job.issue))?.number ?? null;
+}
+
+/** Links an existing open issue of `slug` to this origin with a comment (once: an earlier link comment by the viewer is enough). */
+function linkReused(c, job, target, main, plan) {
+  let view;
+  try {
+    view = JSON.parse(crossGh(c, target.slug, ['issue', 'view', String(target.reuse), ...repoArgs(target.slug), '--json', 'state,comments']));
+  } catch (err) {
+    throw new Refused(`${target.slug}#${target.reuse} cannot be reused: ${err.message}`);
+  }
+  if (String(view.state).toUpperCase() !== 'OPEN') throw new Refused(`${target.slug}#${target.reuse} is not open, so it cannot be reused: plan a new issue (built by: own factory) or reuse another`);
+  if ((view.comments ?? []).some((cm) => cm?.viewerDidAuthor === true && hasOrigin(cm.body, main, job.issue))) return;
+  crossGhWithBody(c, target.slug, ['issue', 'comment', String(target.reuse), ...repoArgs(target.slug)],
+    reuseComment({ main, issue: job.issue, title: job.title, changes: target.changes, contract: plan.contract }));
+}
+
+/** The provider issues a part waits for: the origin issue when this repository is the provider, else a recorded delegation. */
+function providerIssues(c, job, plan, target, main) {
+  const mainShort = mainName(c.config);
+  return plan.waits.filter((w) => w.consumer === target.name).flatMap((w) => {
+    if (w.provider === mainShort) return [{ repo: main, issue: job.issue }];
+    const d = (job.delegations ?? []).find((x) => x.name === w.provider);
+    return d ? [{ repo: d.repo, issue: d.issue }] : [];
+  });
+}
+
+/** The waits of this job on the issues it delegated: one for each plan wait whose consumer is this repository. */
+function originWaits(c, job, plan) {
+  const mainShort = mainName(c.config);
+  const kept = job.repo_wait ?? [];
+  return plan.waits.filter((w) => w.consumer === mainShort).flatMap((w) => {
+    const d = (job.delegations ?? []).find((x) => x.name === w.provider);
+    if (!d) return [];
+    const existing = kept.find((k) => sameRepo(k.repo, d.repo) && k.issue === d.issue);
+    return [existing ?? { repo: d.repo, issue: d.issue, condition: w.condition, since: now(), last_activity: null, state: 'waiting', reason: null }];
+  });
+}
+
+function delegateCommand(c, id) {
+  const { job } = loadJob(c, id);
+  const plan = approvedPlan(c, job);
+  const targets = plan ? ownFactoryTargets(c, plan) : [];
+  if (!targets.length) return 'nothing to delegate';
+  const main = mainRepoSlug(c.config);
+  if (!main) throw new Refused('the main repository is not a GitHub repository (repo in factory/config.json), so nothing can be delegated');
+  job.delegations = Array.isArray(job.delegations) ? job.delegations : [];
+  for (const target of targets) {
+    if (delegationOf(job, target)) continue;
+    let number;
+    let reused = false;
+    try {
+      if (target.reuse !== undefined) {
+        linkReused(c, job, target, main, plan);
+        number = target.reuse;
+        reused = true;
+      } else {
+        number = findDelegated(c, job, target.slug, main);
+        if (number === null) {
+          const body = delegatedBody({ main, issue: job.issue, title: job.title, changes: target.changes, contract: plan.contract, waits: providerIssues(c, job, plan, target, main) });
+          const out = crossGhWithBody(c, target.slug, ['issue', 'create', ...repoArgs(target.slug), '--title', delegatedTitle(job.title, main, job.issue), '--label', 'factory'], body);
+          number = Number(/\/issues\/(\d+)\s*$/m.exec(out)?.[1]);
+          if (!Number.isInteger(number) || number < 1) throw new Error(`gh did not print the new issue's URL (${cleanText(out)})`);
+        }
+      }
+    } catch (err) {
+      throw err instanceof Refused ? err : delegationFailure(err, target.slug);
+    }
+    job.delegations.push({ repo: target.slug, name: target.name, issue: number, reused, at: now() });
+    saveJob(c, job); // at once: a crash after the next issue must not forget this one
+  }
+  const mine = targets.map((t) => delegationOf(job, t));
+  // The handshake: the receiving factory only trusts an origin marker that this issue confirms, with the same author.
+  try {
+    const comments = JSON.parse(gh(c, ['issue', 'view', String(job.issue), '--json', 'comments'])).comments ?? [];
+    const said = (d) => comments.some((cm) => cm?.viewerDidAuthor === true && hasDelegated(cm.body, d.repo, d.issue));
+    const missing = mine.filter((d) => !said(d));
+    if (missing.length) ghWithBody(c, ['issue', 'comment', String(job.issue)], handshakeComment(missing));
+  } catch (err) {
+    throw new Error(`the issues exist (${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}) but the handshake comment on #${job.issue} failed (${err.message}); run delegate again`);
+  }
+  const waits = originWaits(c, job, plan);
+  if (waits.length) {
+    job.repo_wait = waits;
+    job.note = waitingText(waits);
+  } else {
+    delete job.repo_wait;
+  }
+  saveJob(c, job);
+  return `delegated ${mine.map((d) => `${d.repo}#${d.issue}`).join(', ')}`;
 }
 
 /** `xs`, or `normal: <reason>`: the lane intake.md and the factory:xs request lead to. Writes nothing. */
@@ -1692,6 +1849,7 @@ export const TRANSITIONS = {
     }
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
+    assertNotWaiting(job);
     if (specReviewFor(c.config, job.intake?.risk)) {
       throw new Refused(`spec_review asks for a spec review of ${job.intake?.risk ?? 'this'}-risk jobs before the build; `
         + `run: ${engineCommand('job')} ${job.id} to spec-review`);
@@ -1725,11 +1883,13 @@ export const TRANSITIONS = {
   },
   'spec-review>build'(c, job) {
     if (!job.spec_approval) throw new Refused(`the spec is not approved yet; the developer runs: ${engineCommand('job')} ${job.id} approve-spec`);
-    const { sha256 } = specNow(c, job);
+    const { text, sha256 } = specNow(c, job);
     if (sha256 !== job.spec_approval.sha256) {
       throw new Refused(`spec.md changed after it was approved (${job.spec_approval.sha256}, now ${sha256}); `
         + `run: ${engineCommand('job')} ${job.id} revise-spec --notes-file <path>`);
     }
+    assertDelegated(c, job, specPlan(c, text, job)?.plan ?? null);
+    assertNotWaiting(job);
     enterBuildFromSpec(c, job);
     removeLabel(c, job, LABEL.specReview);
   },
@@ -2286,7 +2446,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> delegate | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -2349,6 +2509,8 @@ function main(args) {
     out = promote(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'approve-spec' && args.length === 2) {
     out = approveSpec(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'delegate' && args.length === 2) {
+    out = delegateCommand(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'revise-spec' && args.length === 4 && third === '--notes-file') {
     out = reviseSpec(context(), first, rest[0]);
   } else if (JOB_ID.test(first ?? '') && second === 'provider' && args.length === 3) {
