@@ -179,10 +179,11 @@ export function linkLabel(target, T = LINK_TEXT_EN) {
  * @param {unknown} job a board.json job
  * @param {unknown} repo board.json `repo`, e.g. https://github.com/owner/name
  * @param {object} [T] the dictionary for the labels
+ * @param {{ named?: boolean, origin?: boolean }} [options] see linkTargets
  * @returns {string}
  */
-export function linksHtml(job, repo, T) {
-  const links = linkTargets(job, repo).map((t) => `<a class="link" href="${esc(t.href)}" target="_blank" rel="noopener">${esc(linkLabel(t, T))}</a>`);
+export function linksHtml(job, repo, T, options) {
+  const links = linkTargets(job, repo, options).map((t) => `<a class="link" href="${esc(t.href)}" target="_blank" rel="noopener">${esc(linkLabel(t, T))}</a>`);
   return links.length ? `<span class="links">${links.join('')}</span>` : '';
 }
 

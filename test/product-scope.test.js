@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { STAGE_COLUMNS } from '../factory/activity.js';
 import {
-  SCOPE_KEY, canOpenJob, effectiveScope, emptyLanes, hasProduct, productBoardHtml, productRows, repoNote, scopedJobs, unavailableText,
+  SCOPE_KEY, canOpenJob, effectiveScope, emptyLanes, hasProduct, jobSource, productBoardHtml, productRows, repoNote, scopedJobs, unavailableText,
 } from '../factory/product-scope.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
@@ -40,10 +40,26 @@ describe('scope', () => {
     assert.equal(typeof SCOPE_KEY, 'string');
   });
 
-  test('only the jobs of the open repository open the drawer', () => {
+  test('the drawer opens for the open repository, for the parts it hosts and for a related repository it can read', () => {
     assert.equal(canOpenJob(job('acme/web', '001-a', 'build'), view()), true);
-    assert.equal(canOpenJob(job('acme/api', '001-a', 'build'), view()), false);
+    assert.equal(jobSource(job('acme/web', '001-a', 'build'), view()), 'own');
+    // a hosted part is indexed under the related repository it changes, and its files are in this repository's factory
+    const hosted = job('acme/docs', '312-hosted-docs', 'awaiting-merge', { executed_by: 'acme/web', hosted: { repo: 'acme/docs', name: 'docs' } });
+    assert.equal(jobSource(hosted, view()), 'hosted');
+    assert.equal(canOpenJob(hosted, view()), true);
+    // a related repository with its own factory and a checkout that is ok: read only
+    assert.equal(jobSource(job('acme/api', '001-a', 'build'), view()), 'related');
+    assert.equal(canOpenJob(job('acme/api', '001-a', 'build'), view()), true);
+  });
+
+  test('...and for nothing else: no factory, no checkout, a foreign executor, a missing job', () => {
+    assert.equal(canOpenJob(job('acme/docs', '001-a', 'build'), view()), false, 'no factory, not hosted');
+    assert.equal(canOpenJob(job('acme/infra', '001-a', 'build'), view()), false, 'no checkout on this computer');
+    assert.equal(canOpenJob(job('acme/stranger', '001-a', 'build'), view()), false, 'not in the product');
+    assert.equal(canOpenJob(job('acme/docs', '1-h', 'build', { executed_by: 'acme/api', hosted: { repo: 'acme/docs', name: 'docs' } }), view()), false, 'hosted by another repository');
+    assert.equal(canOpenJob(job('acme/docs', '1-h', 'build', { executed_by: 'acme/web' }), view()), false, 'executed_by without a hosted part');
     assert.equal(canOpenJob(null, view()), false);
+    assert.equal(jobSource(job('acme/api', '001-a', 'build'), { product: { main: 'acme/web', repositories: [repo('web', { role: 'main' }), repo('api', { checkout: 'mismatch' })] } }), null);
   });
 
   test('a repository note: not on this computer (no usable checkout), no factory, or none', () => {
@@ -78,7 +94,7 @@ describe('rows and lanes', () => {
 });
 
 describe('product board markup', () => {
-  const card = (j, { openable }) => `<article class="card" data-id="${j.id}" data-openable="${openable}">${j.id}</article>`;
+  const card = (j, { openable, source, offline }) => `<article class="card" data-id="${j.id}" data-openable="${openable}" data-source="${source}" data-offline="${offline}">${j.id}</article>`;
   const html = productBoardHtml({ view: view(), columns: STAGE_COLUMNS, T, card });
 
   test('a row per repository with its name and its note; all 13 lanes in each row', () => {
@@ -89,13 +105,22 @@ describe('product board markup', () => {
     assert.match(html, /not on this computer/);
   });
 
-  test('cards of the open repository can open the drawer; the others cannot and say to open that repository', () => {
+  test('each card says whether it opens and from where: own, related (read only) or hosted; a repository with no checkout is offline', () => {
+    const hosted = job('acme/docs', '312-hosted-docs', 'awaiting-merge', { executed_by: 'acme/web', hosted: { repo: 'acme/docs', name: 'docs' } });
+    const out = productBoardHtml({ view: view({ jobs: [...view().jobs, hosted, job('acme/infra', '009-z', 'build'), job('acme/docs', '008-y', 'build')] }), columns: STAGE_COLUMNS, T, card });
+    const [web, api, docs, infra] = out.split('<section class="prow"').slice(1);
+    assert.match(web, /data-id="001-a" data-openable="true" data-source="own"/);
+    assert.match(api, /data-id="001-a" data-openable="true" data-source="related" data-offline="false"/);
+    assert.match(docs, /data-id="312-hosted-docs" data-openable="true" data-source="hosted"/);
+    assert.match(docs, /data-id="008-y" data-openable="false" data-source="null" data-offline="false"/, 'a docs job that is not hosted has no files here');
+    assert.match(infra, /data-id="009-z" data-openable="false" data-source="null" data-offline="true"/);
+  });
+
+  test('a row says to open the repository only when none of its cards can open', () => {
     const rows = html.split('<section class="prow"').slice(1);
-    assert.match(rows[0], /data-openable="true"/);
-    assert.doesNotMatch(rows[0], /data-openable="false"/);
-    assert.match(rows[1], /data-openable="false"/);
     assert.match(rows[0], /class="prow-lanes"(?![^>]*title=)/);
-    assert.match(rows[1], new RegExp(`class="prow-lanes"[^>]*title="${T.productOpenRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+    assert.match(rows[1], /class="prow-lanes"(?![^>]*title=)/, 'a readable related repository needs no hint');
+    assert.match(rows[2], new RegExp(`class="prow-lanes"[^>]*title="${T.productOpenRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
   });
 
   test('every value is escaped', () => {
@@ -115,10 +140,20 @@ describe('scoped jobs for the pipeline, the office and the stats', () => {
     const own = list.find((j) => j.id === '001-a');
     assert.equal(own.repository, 'acme/web');
     assert.equal(own.title, 'web · T 001-a');
+    assert.ok(list.every((j) => typeof j.raw_id === 'string'), 'the raw id stays, whatever the id says');
     const foreign = list.find((j) => j.repository === 'acme/api' && j.stage === 'spec');
     assert.equal(foreign.id, 'api~001-a');
+    assert.equal(foreign.raw_id, '001-a');
     assert.equal(foreign.title, 'api · T 001-a');
     assert.equal(foreign.issue, null, 'the office label then shows repository and job, not a bare #issue');
+  });
+
+  test('a part hosted by the open repository keeps its id and issue: its files are in this factory folder', () => {
+    const hosted = job('acme/docs', '312-hosted-docs', 'build', { issue: 312, executed_by: 'acme/web', hosted: { repo: 'acme/docs', name: 'docs' } });
+    const [one] = scopedJobs(view({ jobs: [hosted] }));
+    assert.equal(one.id, '312-hosted-docs');
+    assert.equal(one.raw_id, '312-hosted-docs');
+    assert.equal(one.issue, 312);
   });
 
   test('without a view there is nothing', () => {
