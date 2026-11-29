@@ -15,7 +15,8 @@ describe('roles and a hosted job', () => {
       assert.match(text, /git -C <worktree> diff <base>\.\.\.factory\/<job-id>/);
       assert.match(text, /`Worktree:` line/);
       assert.match(text, /`Hosted:`/);
-      assert.match(text, /factory\/project\.md` and `factory\/review\.md` describe the main repository only/);
+      if (name === 'approver') assert.match(text, /factory\/project\.md` describes the main repository only/);
+      else assert.match(text, /factory\/project\.md` and `factory\/review\.md` describe the main repository only/);
       assert.match(text, /README and manifest/);
     });
   }
