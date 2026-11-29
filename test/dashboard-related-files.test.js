@@ -4,7 +4,7 @@
 // is a plain 404 that says nothing about this machine.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,6 +128,32 @@ describe('what is never served', () => {
     await NOT_FOUND(root, url('plan.md'), 'a file link');
     await NOT_FOUND(root, url('spec.md', { id: '075-linked' }), 'a job folder link');
     assert.equal((await get(root, url('spec.md'))).status, 200, 'the regular files of the job still work');
+  });
+
+  test('factory/jobs, or factory/ itself, is a link that leaves the checkout', async () => {
+    for (const linked of ['jobs', 'factory']) {
+      const { root, pagos } = fixture();
+      const outside = temp('outside');
+      mkdirSync(join(outside, 'jobs', JOB), { recursive: true });
+      writeFileSync(join(outside, 'jobs', JOB, 'spec.md'), 'secret\n');
+      writeFileSync(join(outside, 'config.json'), '{}');
+      if (linked === 'jobs') {
+        rmSync(join(pagos, 'factory/jobs'), { recursive: true });
+        symlinkSync(join(outside, 'jobs'), join(pagos, 'factory/jobs'));
+      } else {
+        rmSync(join(pagos, 'factory'), { recursive: true });
+        symlinkSync(outside, join(pagos, 'factory'));
+      }
+      await NOT_FOUND(root, url('spec.md'), `${linked} is a link`);
+    }
+  });
+
+  test('a file over 2 MB is not served, one at the cap is', async () => {
+    const { root, pagos } = fixture();
+    writeFileSync(join(pagos, 'factory/jobs', JOB, 'big.md'), Buffer.alloc(2 * 1024 * 1024 + 1, 97));
+    writeFileSync(join(pagos, 'factory/jobs', JOB, 'cap.md'), Buffer.alloc(2 * 1024 * 1024, 97));
+    await NOT_FOUND(root, url('big.md'), 'one byte over');
+    assert.equal((await get(root, url('cap.md'))).status, 200);
   });
 
   test('a symlink to another file of the same job folder is a file like any other', async () => {
