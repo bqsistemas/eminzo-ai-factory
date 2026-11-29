@@ -9,7 +9,7 @@
 // names a stack, a file or a command of any one repo.
 import { join } from 'node:path';
 
-import { diffEntries, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
+import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
 import { baseOf, isHosted } from './hosted.js';
 import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
 import { Refused, Usage, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
@@ -99,10 +99,14 @@ export function inspect(root, id) {
   if (facts.deviatedACs.length) flags.push(`spec deviation touches ${facts.deviatedACs.join(', ')}`);
   for (const f of files ?? []) {
     if (SENSITIVE.test(f)) flags.push(`sensitive path: ${f}`);
-    // The protected tests, manifests and denied paths are this repository's; a hosted job changes another one.
-    if (hosted) continue;
-    if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
     if (isManifest(f)) flags.push(`dependency manifest changed: ${f}`);
+    // The protected tests and the engine and denied paths are this repository's; a hosted job changes another one, whose CI
+    // configuration still needs a person.
+    if (hosted) {
+      if (isCiFile(f)) flags.push(`CI configuration changed: ${f}`);
+      continue;
+    }
+    if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
     if (isDenied(f, config)) flags.push(`engine, CI or denied path: ${f}`);
   }
   check('No human-judgment areas', !flags.length, flags.join(', '));

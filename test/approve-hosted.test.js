@@ -41,14 +41,36 @@ describe('approve.js on a hosted job', () => {
     assert.equal(h.hjob().approval.head, git(h.wt, 'rev-parse', 'HEAD'));
   });
 
-  test('the protected tests, the denied paths and the manifests of this repository do not raise judgment flags', () => {
+  test('the protected tests and the engine and execution-surface paths of this repository do not raise judgment flags', () => {
     const h = atApprove({
       team: { protected_tests: ['docs/guide.md'] },
-      spec: SPEC.replace('- `docs/guide.md`: the guide', '- `docs/guide.md`: the guide\n- `package.json`: a script\n- `.github/workflows/ci.yml`: ci'),
-      commit: { 'docs/guide.md': 'guide\n', 'package.json': MANIFEST.replace('echo hi', 'echo ho'), '.github/workflows/ci.yml': 'name: ci\n' },
+      spec: SPEC.replace('- `docs/guide.md`: the guide', '- `docs/guide.md`: the guide\n- `webpack.config.js`: build\n- `factory/lib/x.js`: a file'),
+      commit: { 'docs/guide.md': 'guide\n', 'webpack.config.js': 'x\n', 'factory/lib/x.js': 'x\n' },
     });
     const res = h.approve();
     assert.equal(res.stdout.trim(), 'approve', `${res.stdout}\n${res.stderr}`);
+  });
+
+  test('a changed dependency manifest or lockfile of the related repository still needs a person', () => {
+    const h = atApprove({
+      spec: SPEC.replace('- `docs/guide.md`: the guide', '- `docs/guide.md`: the guide\n- `package.json`: a script\n- `package-lock.json`: lock'),
+      commit: { 'docs/guide.md': 'guide\n', 'package.json': MANIFEST.replace('echo hi', 'echo ho'), 'package-lock.json': '{}\n' },
+    });
+    const out = h.approve().stdout;
+    assert.match(out, /^inconclusive: /);
+    assert.match(out, /dependency manifest changed: package\.json/);
+    assert.match(out, /dependency manifest changed: package-lock\.json/);
+  });
+
+  test('a changed CI or workflow file of the related repository still needs a person', () => {
+    const h = atApprove({
+      spec: SPEC.replace('- `docs/guide.md`: the guide', '- `docs/guide.md`: the guide\n- `.github/workflows/ci.yml`: ci\n- `Jenkinsfile`: ci'),
+      commit: { 'docs/guide.md': 'guide\n', '.github/workflows/ci.yml': 'name: ci\n', Jenkinsfile: 'x\n' },
+    });
+    const out = h.approve().stdout;
+    assert.match(out, /^inconclusive: /);
+    assert.match(out, /CI configuration changed: \.github\/workflows\/ci\.yml/);
+    assert.match(out, /CI configuration changed: Jenkinsfile/);
   });
 
   test('a changed runtime dependency is still a hard blocker', () => {
