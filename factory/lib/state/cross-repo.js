@@ -333,7 +333,7 @@ function readBoard(db, product, root, now) {
     const mine = jobs.filter((j) => (j.executed_by_repository_id ?? j.repository_id) === repo && held(j));
     return { repo, limit: limits.get(repo), active: mine.length, hosted: mine.filter((j) => j.repository_id !== repo).length };
   });
-  const loose = jobs.filter((j) => j.cross_repo_task_id === null && shown.has(j.repository_id)).slice(0, LOOSE_JOBS)
+  const loose = jobs.filter((j) => j.cross_repo_task_id === null && shown.has(j.repository_id)).reverse().slice(0, LOOSE_JOBS).reverse()
     .map((j) => partOf(j, null, eventsOf.all(j.id), now));
   for (const { part } of loose) { part.step = null; part.steps = null; part.role = null; }
   return { capacity, loose_jobs: loose.map((l) => l.part) };

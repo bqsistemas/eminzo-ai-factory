@@ -10,7 +10,7 @@ export const VIEW_KEY = 'eminzo-dashboard-view';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const list = (value) => (Array.isArray(value) ? value : []);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-const SLUG = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const SLUG = { test: (v) => /^[\w.-]{1,100}\/[\w.-]{1,100}$/.test(v) && v.split('/').every((part) => /[^.]/.test(part)) }; // owner/name with no dots-only segment
 const text = (T, key, fallback = '') => (isObject(T) && Object.hasOwn(T, key) ? T[key] : fallback);
 /** A dictionary sentence with its `{name}` slots filled. Plain text: escape it (or build markup from escaped parts) before it reaches the page. */
 const sentence = (template, values) => String(template ?? '').replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? String(values[k]) : m));
@@ -72,7 +72,8 @@ export function trackOf(part) {
   const track = Array(7).fill('');
   if (!isObject(part)) return track;
   if (part.stage === 'merged') return track.fill('done');
-  const index = part.stage === 'needs-human' ? (STAGE_INDEX[part.parked_from] ?? 2) : STAGE_INDEX[part.stage];
+  const at = (stage) => (Object.hasOwn(STAGE_INDEX, stage) ? STAGE_INDEX[stage] : undefined);
+  const index = part.stage === 'needs-human' ? (at(part.parked_from) ?? 2) : at(part.stage);
   if (index === undefined) return track;
   track.fill('done', 0, index);
   const person = PEOPLE.has(part.stage) || (part.stage === 'spec-review' && part.approved !== true);
@@ -234,12 +235,13 @@ function inboxHtml(view, T, now) {
     let sub;
     let action;
     const repoSlug = item.repository;
+    const prRepo = SLUG.test(String(part?.pr_repo)) ? part.pr_repo : repoSlug;
     if (kind === 'merge') {
       head = Number.isInteger(part?.pr) ? fill(text(T, 'tasksItemMerge'), { pr: part.pr, title }) : esc(title);
       sub = unblocks > 0 ? fill(unblocks === 1 ? text(T, 'tasksSubMergeOne') : text(T, 'tasksSubMerge'), { n: unblocks, task: taskNo })
-        : hosted ? fill(text(T, 'tasksSubMergeHosted'), { main: shortName(view, part.executed_by ?? view?.product?.main), repo: shortName(view, part.pr_repo ?? repoSlug) })
+        : hosted ? fill(text(T, 'tasksSubMergeHosted'), { main: shortName(view, part.executed_by ?? view?.product?.main), repo: shortName(view, prRepo) })
           : fill(text(T, 'tasksSubMergeNone'), {});
-      action = Number.isInteger(part?.pr) ? { href: `${githubUrl(part.pr_repo ?? repoSlug)}/pull/${part.pr}`, label: fill(text(T, 'tasksActMerge'), { pr: part.pr }) } : null;
+      action = Number.isInteger(part?.pr) ? { href: `${githubUrl(prRepo)}/pull/${part.pr}`, label: fill(text(T, 'tasksActMerge'), { pr: part.pr }) } : null;
     } else if (kind === 'answer') {
       head = fill(text(T, 'tasksItemAnswer'), { issue, title });
       sub = fill(text(T, 'tasksSubAnswer'), { repo: shortName(view, repoSlug) });

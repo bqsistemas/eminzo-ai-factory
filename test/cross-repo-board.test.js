@@ -177,3 +177,17 @@ describe('the role of a part does not change when a wait ends', () => {
     assert.equal(part(all, 312, '312-hosted-docs').role, 'consumes');
   });
 });
+
+describe('loose jobs', () => {
+  test('when there are more than 50, the newest are the ones shown', () => {
+    const f = tiendaFixture();
+    const web = { root: '/w/Web', config: { repo: 'https://github.com/Acme/Web' } };
+    for (let n = 400; n < 460; n += 1) {
+      f.put(web, { id: `${n}-loose`, issue: n, title: `Loose ${n}`, stage: 'gate', round: 1, max_rounds: 3, reviews: {}, started: at(0), updated: at(0), cost_status: 'available', cost_usd: 0 });
+    }
+    const all = crossRepoTasks(f.root, { env: f.env, now: NOW });
+    assert.equal(all.loose_jobs.length, 50);
+    assert.ok(all.loose_jobs.some((p) => p.job === '459-loose'), 'the newest is in');
+    assert.ok(!all.loose_jobs.some((p) => p.job === '320-cart'), 'the oldest is out');
+  });
+});

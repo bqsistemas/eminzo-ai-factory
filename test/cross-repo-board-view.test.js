@@ -45,6 +45,10 @@ describe('trackOf: seven segments, done before the stage, the stage as now, wait
     assert.deepEqual(trackOf(p({ stage: 'rejected', working: false })), Array(7).fill(''));
     assert.equal(trackOf({ stage: '<x>' }).length, 7);
     assert.equal(trackOf(null).length, 7);
+    // names of Object.prototype are not stages
+    assert.deepEqual(trackOf({ stage: 'constructor' }), Array(7).fill(''));
+    assert.deepEqual(trackOf({ stage: 'needs-human', parked_from: 'constructor' }), ['done', 'done', 'you', '', '', '', ''], 'it parks at build, as for an unknown stage');
+    assert.deepEqual(trackOf({ stage: 'build', parked_from: 'toString' }), ['done', 'done', 'now', '', '', '', '']);
   });
 });
 
@@ -268,6 +272,17 @@ describe('robustness', () => {
     const out = tasksViewHtml({ view, T, live: evil });
     assert.ok(!out.includes('<img'), out.slice(out.indexOf('<img') - 50, out.indexOf('<img') + 80));
     assert.ok(!out.includes('onerror=alert(1)>'));
+  });
+  test('the merge link uses the pull request repository only when it is a valid owner/name', () => {
+    const view = real('waiting');
+    const merge = view.tasks.flatMap((t) => t.parts).find((p) => p.stage === 'awaiting-merge' && p.kind === 'hosted');
+    for (const bad of ['evil host/..', 'a/..', '../b', 'x"><img>/y']) {
+      merge.pr_repo = bad;
+      const out = tasksViewHtml({ view, T });
+      assert.ok(!out.includes(bad.replace(/"/g, '&quot;')) && !out.includes('<img') && !/github\.com\/[^"]*\.\.[^"]*\/pull/.test(out), bad);
+    }
+    merge.pr_repo = 'acme/docs';
+    assert.match(tasksViewHtml({ view, T }), new RegExp(`href="https://github.com/acme/docs/pull/${merge.pr}"`));
   });
   test('it renders in every language with no missing key or unfilled slot', () => {
     for (const lang of ['en', 'es', 'pt']) for (const scenario of ['working', 'waiting']) {
