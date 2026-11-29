@@ -192,6 +192,12 @@ test('the header counters wrap under the brand at the desktop width instead of c
   assert.match(decls(m.inner, '.top-end'), /grid-column:\s*3/);
 });
 
+test('the blocks of the tasks view keep their height and the view scrolls, so the inbox never shrinks to its title', () => {
+  // .tasks is a fixed-height scrolling flex column in the desktop; a child with overflow: hidden (the inbox) has a minimum height of 0 there.
+  assert.match(rule('.tasks'), /flex-direction:\s*column/);
+  assert.match(rule('.tasks > *'), /flex-shrink:\s*0/);
+});
+
 test('the tasks view gives the seven stage labels room: the track column is wide and the status column yields', () => {
   const grid = rule('.grid');
   const track = grid.match(/grid-template-columns:\s*([^;]+)/)[1].match(/minmax\((\d+)px,\s*1fr\)/);

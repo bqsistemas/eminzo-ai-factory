@@ -82,6 +82,7 @@
   /* It draws its own switches and live text in its title row. */
   body.view-tasks #view-switch, body.view-tasks #scope-switch, body.view-tasks #status, body.view-tasks #parked { display: none; }
   .tasks { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+  .tasks > * { flex-shrink: 0; } /* the view scrolls; a block with overflow: hidden (the inbox) would otherwise shrink to its title */
   .tasks[hidden] { display: none; }
   .tasks h2, .tasks h3 { margin: 0; }
   .tasks .muted { color: var(--muted); }
