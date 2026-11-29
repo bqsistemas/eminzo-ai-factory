@@ -176,7 +176,7 @@ describe('i18n and wiring', () => {
   });
 
   test('the module fetches product.json, remembers the scope in localStorage inside try/catch and re-renders only on a text change', () => {
-    assert.match(script, /fetch\(BASE \+ 'product\.json'/);
+    assert.match(script, /fetch\(BASE \+ PRODUCT_FILE/);
     assert.match(script, /from '\.\/product-scope\.js'/);
     assert.match(script, /try \{[^}]*localStorage\.(get|set)Item\(SCOPE_KEY/);
     assert.match(script, /text !== lastProductText/);

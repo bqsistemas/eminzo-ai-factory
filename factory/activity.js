@@ -72,6 +72,8 @@ const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
  */
 export function activeAgents(job) {
   if (!isObject(job) || typeof job.stage !== 'string') return [];
+  // A job held by a pull request of another repository (job.repo_wait) has nobody working on it.
+  if (Array.isArray(job.repo_wait) && job.repo_wait.some((w) => isObject(w) && w.state !== 'satisfied')) return [];
   if (Object.hasOwn(SINGLE, job.stage)) return [SINGLE[job.stage]];
   if (job.stage !== 'review' || !isObject(job.reviews)) return [];
   return LENSES

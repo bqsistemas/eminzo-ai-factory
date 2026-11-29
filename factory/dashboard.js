@@ -1,6 +1,6 @@
 // The dashboard's module: renders board.json into factory/dashboard.html.
 import {
-  STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
+  STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, formatDuration, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
   roundsOf, splitMerged,
 } from './activity.js';
 import { costStatParts, formatCost, headerStats } from './office.js';
@@ -8,25 +8,37 @@ import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cach
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { createOffice } from './office-renderer.js';
 import { VIEW_KEY, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
-import { SCOPE_KEY, effectiveScope, githubUrl, hasProduct, jobSource, productBoardHtml, rawIdOf, scopedJobs, unavailableText } from './product-scope.js';
-import { drawerIdLine, drawerLinksHtml, drawerStrips, drawerSummaryHtml, drawerTitle, relatedFileUrl, relatedFiles, relatedTabs, taskOf } from './job-drawer.js';
+import { GROUP_KEY, SCOPE_KEY, effectiveGroup, effectiveScope, githubUrl, hasProduct, jobSource, parkedCounts, productBoardHtml, rawIdOf, scopedJobs, unavailableText, waitingForPerson, waitsOf } from './product-scope.js';
+import { drawerIdLine, drawerLinksHtml, drawerStrips, drawerSummaryHtml, drawerTitle, partTitle, relatedFileUrl, relatedFiles, relatedTabs, taskOf } from './job-drawer.js';
 import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
 // In the demo, ?scenario=waiting shows the moment of board B2 (parts that wait for a person) instead of board B.
-const TASKS_FILE = DEMO && new URLSearchParams(location.search).get('scenario') === 'waiting' ? 'tasks-waiting.json' : 'tasks.json';
+const WAITING = DEMO && new URLSearchParams(location.search).get('scenario') === 'waiting';
+const TASKS_FILE = WAITING ? 'tasks-waiting.json' : 'tasks.json';
+// ...and board A2 (the Product board with parts that wait for a person) reads its own jobs.
+const PRODUCT_FILE = WAITING ? 'product-waiting.json' : 'product.json';
 const REVIEWERS = ['security', 'ux', 'ui', 'code'];
-const ALERT = new Set(['needs-human', 'needs-info']);
+const ALERT = new Set(['needs-human', 'needs-info', 'awaiting-merge']);
 const DONE = new Set(['merged', 'rejected']);
 
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, openRepo = null, olderOpen = false;
 let selectedJobId = null, selectedStage = 'intake';
+const openLanes = new Set(); // history lanes (merged, rejected) the person opened in the product board
 // The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
 let product = null, lastProductText = '', productTick = 0;
 let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
 const scope = () => effectiveScope(scopeChoice, product);
+// How the product board groups its rows: by repository (default) or by cross-repo task. Remembered like the scope.
+let groupChoice = (() => { try { return window.localStorage.getItem(GROUP_KEY) === 'task' ? 'task' : 'repo'; } catch { return 'repo'; } })();
+const group = () => effectiveGroup(groupChoice, tasks);
+// The clock of the ages on the product board: the demo's fixed moment (its answers say "as_of"), the real clock otherwise.
+const nowMs = () => {
+  const at = DEMO ? Date.parse(product?.as_of ?? tasks?.as_of ?? '') : NaN;
+  return Number.isFinite(at) ? at : Date.now();
+};
 // The jobs every view (pipeline, office, stats) shows: this repository's board, or the whole product.
 const viewJobs = () => (scope() === 'product' ? scopedJobs(product) : (board.jobs || []));
 const repoUrlOf = (job) => (scope() === 'product' && job?.repository ? githubUrl(job.repository) : board.repo);
@@ -50,7 +62,7 @@ function setLanguage() {
   syncToggle();
   $('scope-switch').setAttribute('aria-label', T.scopeAria);
   $('scope-repo').textContent = T.scopeRepo;
-  $('scope-product').textContent = T.scopeProduct;
+  $('scope-product').textContent = T.scopeProduct.replace('{n}', () => (productInfo()?.repositories ?? []).length);
   $('view-switch').setAttribute('aria-label', T.viewAria);
   $('view-board').textContent = T.viewBoard;
   $('view-tasks').textContent = T.viewTasks;
@@ -65,6 +77,7 @@ function syncToggle() {
   document.getElementById('theme-icon').textContent = light ? '☾' : '☀';
 }
 const $ = id => document.getElementById(id);
+const list = (value) => (Array.isArray(value) ? value : []);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -79,18 +92,32 @@ function card(job, opts = {}) {
   // An APPROVED origin job waits at spec-review for a pull request of another repository: nobody has to approve anything (its note says what it waits for).
   // An unapproved spec-review keeps its approve-spec hint, as `waitingFor` does.
   const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied') && Boolean(job.spec_approval);
-  return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}"${job.repository ? ` data-repo="${esc(job.repository)}" data-openable="${openable}"` : ''}>
+  // The product board adds what boards A and A2 show beyond the job: its task, who runs it, what it waits for, how many parts its merge unblocks.
+  const x = opts.extras ?? null;
+  const person = waitingForPerson(job);
+  const waits = x ? x.waits : waitsOf(job, null);
+  const clock = opts.now ?? Date.now();
+  const waitSince = waits.map((w) => Date.parse(w.since ?? '')).filter(Number.isFinite).sort((a, b) => a - b)[0];
+  const title = job.hosted ? partTitle(job, T) : job.title || job.id;
+  const unblocks = x?.unblocks > 0 ? (x.unblocks === 1 ? T.unblocksPart : T.unblocksParts.replace('{n}', () => x.unblocks)) : '';
+  return `<article class="card ${person ? 'alert' : ''} ${waits.length ? 'wait' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}"${job.repository ? ` data-repo="${esc(job.repository)}" data-openable="${openable}"` : ''}>
+    ${x?.task ? `<span class="req ${x.task.tone}">${esc(T.tasksWhere.replace('{task}', () => x.task.issue))}</span>` : ''}
     <div class="card-top">
       <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>
         <span class="id">${esc(job.id)}${laneChip(job) ? `<span class="lane-chip">${esc(laneChip(job))}</span>` : ''}</span>
-        <span class="title">${esc(job.title || job.id)}</span>
+        <span class="title">${esc(title)}</span>
       </button>
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
     </div>
+    ${opts.showRepo && opts.repoName ? `<span class="repo-chip">${esc(opts.repoName)}</span>` : ''}
     ${readOnly ? `<span class="ro-chip">${esc(T.readOnlyChip.replace('{name}', () => opts.repoName))}</span>` : ''}
     ${opts.offline ? `<span class="offline-note">${esc(T.notOnComputer)}</span>` : ''}
     ${linksHtml(job, opts.repoUrl ?? board.repo, T, opts.offline || readOnly ? { named: true } : undefined)}
+    ${x?.runBy ? `<span class="run-by">${esc(T.tasksRunBy.replace('{main}', () => x.runBy))}</span>` : ''}
     ${agentsHtml(job)}
+    ${x?.loose ? `<span class="note">${esc(T.cardLoose)}</span>` : ''}
+    ${waits.map((w) => `<span class="wait-note">${esc(T.tasksWait_waiting.replace('{target}', () => `${w.name} ${w.ref}`))}</span>`).join('')}
+    ${waits.length && x?.repoWaitHint ? `<span class="note">${esc(T.hintRepoWait)}</span>` : ''}
     ${rows ? `<div class="rounds">${rows}</div>` : ''}
     ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
     ${alert ? `<span class="hint">${job.pr ? T.hintNeedsHumanPr : T.hintNeedsHumanNoPr}</span>
@@ -98,10 +125,13 @@ function card(job, opts = {}) {
     ${job.stage === 'spec-review' && !repoWaiting ? `<span class="hint">${T.hintSpecReview}</span>
       ${issue ? `<code class="cmd">/eminzo-factory approve-spec ${esc(issue)}</code>
       <code class="cmd">/eminzo-factory revise-spec ${esc(issue)} &lt;notes&gt;</code>` : ''}` : ''}
-    ${job.stage === 'awaiting-merge' ? `<span class="hint">${T.hintAwaitingMerge}</span>` : ''}
+    ${job.stage === 'awaiting-merge' ? `<span class="hint">${x?.runBy && job.hosted ? esc(T.hintAwaitingMergeHosted.replace('{repo}', () => job.hosted.name)) : T.hintAwaitingMerge}</span>` : ''}
+    ${unblocks ? `<span class="chip unblocks">${esc(unblocks)}</span>` : ''}
     ${job.stage === 'needs-info' && !job.note ? `<span class="hint">${T.hintNeedsInfo}</span>` : ''}
-    <div class="meta"><span class="cost-time">${costTimeHtml(job, undefined, T)}</span>
-      <span class="when">${job.round ? `round ${esc(job.round)}/${esc(job.max_rounds ?? 3)} · ` : ''}${ago(job.updated)}</span></div>
+    <div class="meta"><span class="cost-time">${costTimeHtml(job, clock, T)}</span>
+      <span class="when">${waitSince !== undefined ? esc(T.tasksWaiting.replace('{time}', () => formatDuration(clock - waitSince)))
+        : job.stage === 'needs-info' ? esc(T.metaUnchanged.replace('{time}', () => ago(job.updated, clock).replace(/ ago$/, '')))
+        : `${job.round ? `round ${esc(job.round)}/${esc(job.max_rounds ?? 3)} · ` : ''}${ago(job.updated, clock)}`}</span></div>
   </article>`;
 }
 
@@ -120,7 +150,9 @@ function render() {
   renderMetrics();
   renderScopeSwitch();
   if (renderTasksView()) return;
+  renderGroupSwitch();
   const inProduct = scope() === 'product';
+  document.body.classList.toggle('scope-product', inProduct);
   const jobs = viewJobs();
   selectedJobId = pickJobId(jobs, selectedJobId);
   renderPipeline();
@@ -129,9 +161,9 @@ function render() {
     const ready = product.index?.available && jobs.length > 0;
     $('board').classList.toggle('empty-board', !ready);
     $('board').innerHTML = ready
-      ? productBoardHtml({ view: product, columns: STAGE_COLUMNS, T, card, olderOpen })
+      ? productBoardHtml({ view: product, columns: STAGE_COLUMNS, T, card: (job, opts) => card(job, { ...opts, now: nowMs() }), olderOpen, now: nowMs(), tasks, group: group(), expanded: openLanes })
       : `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`;
-    renderParked(jobs, '#board');
+    renderParked(jobs, '#board', true);
     return;
   }
   $('board').classList.toggle('empty-board', !jobs.length);
@@ -164,6 +196,22 @@ function renderScopeSwitch() {
   $('scope-product').setAttribute('aria-pressed', String(inProduct));
 }
 
+// "Group rows by": only the product board has rows to group, and by task only when the tasks answered.
+function renderGroupSwitch() {
+  const bar = $('board-bar');
+  bar.hidden = !(scope() === 'product' && product.index?.available);
+  $('parked-product').hidden = true;
+  if (bar.hidden) return;
+  $('group-switch').hidden = !tasks?.tasks?.length;
+  $('group-label').hidden = $('group-switch').hidden;
+  $('group-label').textContent = T.groupLabel;
+  $('group-switch').setAttribute('aria-label', T.groupAria);
+  $('group-repo').textContent = T.groupRepo;
+  $('group-task').textContent = T.groupTask;
+  $('group-repo').setAttribute('aria-pressed', String(group() === 'repo'));
+  $('group-task').setAttribute('aria-pressed', String(group() === 'task'));
+}
+
 // The second view replaces the board, the office and the pipeline; the scope switch does not apply to it. Returns true when it is shown.
 function renderTasksView() {
   const shown = view() === 'tasks';
@@ -177,19 +225,26 @@ function renderTasksView() {
   $('scope-switch').hidden = true;
   $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T, live: liveText() });
   $('parked').hidden = true;
+  $('parked-product').hidden = true;
+  $('board-bar').hidden = true;
   return true;
 }
 
 const liveText = () => T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
 
-function renderParked(jobs, href) {
-  const human = jobs.filter(j => j.stage === 'needs-human').length;
-  const info = jobs.filter(j => j.stage === 'needs-info').length;
-  const parked = $('parked');
-  parked.hidden = !(human + info);
-  parked.href = href || (human ? '#col-needs-human' : '#col-needs-info');
-  parked.textContent = [human && T.parkedHuman.replace('{n}', human).replace('{s}', human === 1 ? 's' : ''), info && T.parkedInfo.replace('{n}', info)]
-    .filter(Boolean).join(' · ');
+// The orange pill counts each kind of thing that waits for a person apart; its link goes to the first lane that has one. The
+// product board shows it in the bar above the rows (the header has no room for it beside the switches), the other views in the header.
+function renderParked(jobs, href, inBar = false) {
+  const { human, info, merge } = parkedCounts(jobs);
+  const lane = human ? 'needs-human' : info ? 'needs-info' : 'awaiting-merge';
+  const text = [human && T.parkedHuman.replace('{n}', human).replace('{s}', human === 1 ? 's' : ''), info && T.parkedInfo.replace('{n}', info),
+    merge && T.parkedMerge.replace('{n}', merge).replace('{s}', merge === 1 ? '' : 's')].filter(Boolean).join(' · ');
+  for (const [node, mine] of [[$('parked'), !inBar], [$('parked-product'), inBar]]) {
+    node.hidden = !(mine && text);
+    if (!mine) continue;
+    node.href = href || `#col-${lane}`;
+    node.textContent = text;
+  }
 }
 
 async function poll() {
@@ -234,7 +289,7 @@ async function pollProduct() {
   productTick += 1;
   if (!due) return;
   try {
-    const res = await fetch(BASE + 'product.json', { cache: 'no-store' });
+    const res = await fetch(BASE + PRODUCT_FILE, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     if (text !== lastProductText) {
@@ -529,6 +584,13 @@ function closeGuide() {
 $('view-board').addEventListener('click', () => chooseView('board'));
 $('view-tasks').addEventListener('click', () => chooseView('tasks'));
 $('scope-repo').addEventListener('click', () => chooseScope('repo'));
+function chooseGroup(next) {
+  groupChoice = next;
+  try { window.localStorage.setItem(GROUP_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
+  rerender();
+}
+$('group-repo').addEventListener('click', () => chooseGroup('repo'));
+$('group-task').addEventListener('click', () => chooseGroup('task'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
 
 // The tasks view: its own switches, and a part row or "View job" button that opens the drawer of that job.
@@ -558,8 +620,20 @@ $('tasks-view').addEventListener('keydown', (e) => {
   e.preventDefault();
   openPartDrawer(row.dataset.repo, row.dataset.job);
 });
+$('board').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const head = e.target.closest('h2[role="button"]');
+  if (head) { e.preventDefault(); head.click(); }
+});
 $('board').addEventListener('click', e => {
   if (e.target.closest('a')) return;   // issue and PR links open GitHub
+  const lane = e.target.closest('[data-expand]');
+  if (lane && !e.target.closest('.pcell')) {   // a history lane of the product board: open or shut it
+    const key = lane.dataset.expand;
+    if (openLanes.has(key)) openLanes.delete(key); else openLanes.add(key);
+    render();
+    return;
+  }
   const c = e.target.closest('.card, .row');
   if (!c || c.dataset.openable === 'false') return;   // a job whose files are not on this computer has no drawer
   if (c.dataset.repo) openPartDrawer(c.dataset.repo, c.dataset.id);   // product scope: the repository says where the files are
@@ -667,14 +741,23 @@ function md(src) {
 // setAttribute; nothing here is interpolated into markup.
 function renderStats() {
   const s = headerStats(viewJobs());
+  // In the product scope the agents are the ones running on this machine (the index answers with them): no limit, every repository. Without that answer the tile is hidden, never a zero.
+  const inProduct = scope() === 'product';
+  const machine = tasks?.machine && Number.isInteger(tasks.machine.agents_total) ? tasks.machine : null;
+  if (inProduct && machine) s.agents = machine.agents_total;
+  $('stat-agents').hidden = inProduct && !machine;
+  const waiting = inProduct ? viewJobs().filter((j) => waitsOf(j, null).length).length : 0;
+  $('stat-waiting').hidden = !waiting;
   const costParts = costStatParts(s.cost, s.cost_unavailable, T);
   const tiles = { 'stat-jobs': [s.total, T.statJobs], 'stat-running': [s.running, T.statRunning],
-    'stat-agents': [s.agents, T.statAgents], 'stat-cost': [costParts ? costParts.amount : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable), T.statCost] };
+    'stat-agents': [s.agents, T.statAgents], 'stat-waiting': [waiting, T.statWaiting], 'stat-cost': [costParts ? costParts.amount : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable), T.statCost] };
   for (const [id, [value, label]] of Object.entries(tiles)) {
     const tile = $(id);
     tile.querySelector('.v').textContent = loaded ? String(value) : '–';
     tile.querySelector('.l').textContent = label;
   }
+  const byRepo = machine ? list(machine.by_repository).map((r) => `${String(r.repository).split('/').pop()} ${list(r.agents).length}`).join(' · ') : '';
+  $('stat-agents').title = inProduct && machine ? `${T.statAgentsTitle}${byRepo ? `: ${byRepo}` : ''}` : '';
   const costTile = $('stat-cost');
   if (loaded && costParts) {
     // Keep the amount in the value and put the short suffix on the narrower label line.

@@ -77,15 +77,6 @@
   .scope-btn { font: inherit; font-size: 12px; padding: 0 10px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
   .scope-btn[aria-pressed="true"] { background: color-mix(in srgb, var(--pending) 22%, var(--panel)); color: var(--ink); }
   .scope-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-  /* Product scope: one row per repository across the same lanes. */
-  .board.product-board { flex-direction: column; align-items: stretch; gap: 14px; overflow-y: auto; }
-  .prow { display: flex; flex-direction: column; flex: none; gap: 6px; }
-  .prow-head { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 14px; font-weight: 700; color: var(--ink); }
-  .prow-note { font-size: 12px; font-weight: 500; color: var(--muted); }
-  .prow-count { margin-left: auto; font: 600 11px var(--mono); color: var(--muted); }
-  .prow-lanes { display: flex; align-items: stretch; gap: 8px; min-height: 96px; }
-  .prow-lanes .lane { max-height: 320px; }
-  .prow[data-openable="false"] .card .open { cursor: default; }
   /* Cross-repo tasks view (design boards B and B2): replaces the office, the pipeline and the board while shown. */
   body.view-tasks .panels, body.view-tasks .metrics, body.view-tasks .board { display: none; }
   /* It draws its own switches and live text in its title row. */
@@ -214,7 +205,7 @@
   .stat .ico-running { color: var(--pass); }
   .stat .ico-agents { color: var(--active); }
   .stat .ico-cost { color: var(--changes); }
-  .tag[hidden], .parked[hidden] { display: none; }
+  .tag[hidden], .parked[hidden], .stat[hidden] { display: none; }
   .stat .txt { display: flex; flex-direction: column; line-height: 13px; }
   .stat .v { font: 700 13px var(--mono); color: var(--ink); }
   .stat .l { font-size: 11px; color: var(--muted); }
@@ -342,7 +333,7 @@
     body { display: block; height: auto; overflow: visible; }
     .board { flex-direction: column; align-items: stretch; overflow-x: visible; overflow-y: visible; padding: 8px 12px 16px; }
     .col, .col.quiet { flex: none; width: auto; min-width: 0; }
-    .prow-lanes { flex-direction: column; }
+    .board.product-board { overflow-x: auto; }
     .col.quiet { flex-direction: row; padding: 8px; }
     .col.quiet h2 { writing-mode: horizontal-tb; }
     .col.quiet .count { margin-left: auto; }
@@ -576,3 +567,59 @@
     .guide, .drawer { transition: none; }
     .card:hover { transform: none; }
   }
+  /* Product scope (design boards A and A2): ONE grid, a column of row heads and every lane spanning all the rows with a cell per row. */
+  .board.product-board { display: block; overflow: auto; }
+  .pgrid { display: grid; column-gap: 8px; min-width: 1210px; }
+  .pgrid .prows { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; }
+  .pgrid .col { grid-row: 1 / -1; display: grid; grid-template-rows: subgrid; min-width: 0; padding: 0; }
+  .pgrid .col h2 { margin: 0; padding: 10px; font-size: 12px; }
+  .pgrid .col.quiet { display: flex; flex-direction: column; align-items: center; gap: 8px; width: auto; padding: 10px 0; }
+  .pgrid .col.quiet h2 { padding: 0; font-size: 12px; font-weight: 700; gap: 8px; }
+  .pgrid .col.quiet .count { writing-mode: horizontal-tb; }
+  .pgrid h2[role="button"] { cursor: pointer; }
+  /* The product board needs the height for its rows: the two panels above it are shorter, as in board A. */
+  body.scope-product .panels { height: clamp(230px, 27vh, 280px); }
+  .pgrid .col.alert { border-width: 2px; border-color: var(--accent); box-shadow: none; }
+  .pgrid .col.alert h2 { color: var(--accent); }
+  .pgrid .col.alert[data-stage="needs-info"] { --accent: var(--alert); }
+  .pgrid .col.alert[data-stage="awaiting-merge"] { --accent: var(--changes); }
+  .pcell { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 8px; border-top: 1px dashed var(--line); }
+  .prow-head { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; padding: 10px 4px 8px 0; border-top: 1px dashed var(--line); }
+  .prow-name { font: 600 11.5px var(--mono); overflow-wrap: anywhere; }
+  .prow-note { font-size: 11px; font-weight: 500; color: var(--muted); }
+  .prow-head .chip { display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border: 0; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 1; white-space: nowrap; }
+  .prow-head .t-ok { color: var(--tk-ok); background: var(--tk-ok-bg); }
+  .prow-head .t-info { color: var(--tk-info); background: var(--tk-info-bg); }
+  .prow-head .t-warn { color: var(--tk-wait); background: var(--tk-wait-bg); }
+  .prow-head .t-alert { color: var(--tk-you); background: var(--tk-you-bg); }
+  .pgrid .card { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 9px 10px 9px 13px; }
+  .pgrid .card:hover { transform: none; }
+  .pgrid .card::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  .pgrid .card.alert { border-color: var(--line); }
+  .pgrid .card.alert::before { background: var(--alert); }
+  .pgrid .card.wait { border-color: var(--tk-wait-ring); }
+  .pgrid .card.wait::before { background: var(--tk-wait); }
+  .pgrid .card .title { margin: 0; font-size: 12.5px; line-height: 1.35; }
+  .pgrid .card .meta { margin-top: 5px; padding-top: 6px; border-top: 1px dashed var(--line); font-family: var(--mono); font-size: 11px; }
+  .pgrid .card .cost-time { font-size: 11px; }
+  .pgrid .card .agents { display: flex; }
+  .pgrid .card .agent { align-self: flex-start; }
+  .pgrid .card .note { margin: 0; }
+  .pgrid .card .hint { margin: 0; }
+  .pgrid .card .cmd { align-self: flex-start; margin: 0; border-radius: 8px; }
+  .pgrid .card .rounds { margin: 0; }
+  .pgrid .card .links { align-self: flex-start; }
+  /* What a card says in the product board: its task, who runs it, what it waits for, what its merge unblocks, its repository. */
+  .card .req { display: block; width: fit-content; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 16px; white-space: nowrap; margin-bottom: 2px; }
+  .card .req.a { background: var(--tk-teal-bg); color: var(--tk-teal); border: 1px solid var(--tk-teal); }
+  .card .req.b { background: var(--ink); color: var(--bg); border: 1px solid var(--ink); }
+  .card .run-by, .card .unblocks, .card .repo-chip { display: block; width: fit-content; height: 18px; padding: 0 7px; border: 0; border-radius: 6px; font-size: 11px; font-weight: 600; line-height: 18px; white-space: nowrap; }
+  .card .run-by { color: var(--tk-info); background: var(--tk-info-bg); margin-top: 4px; }
+  .card .unblocks { color: var(--tk-you); background: var(--tk-you-bg); margin-top: 4px; }
+  .card .repo-chip { color: var(--muted); background: var(--col); font-family: var(--mono); margin-top: 2px; }
+  .card .wait-note { display: block; margin-top: 4px; font-size: 12px; color: var(--tk-wait); }
+  .board-bar { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 16px 2px; }
+  .board-bar .parked { margin-right: auto; }
+  body.scope-product #stat-cost { display: none; }
+  .board-bar[hidden] { display: none; }
+  .board-bar-label { font-size: 12px; color: var(--muted); }

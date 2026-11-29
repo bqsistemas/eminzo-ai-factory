@@ -8,6 +8,7 @@ export const GROUP_KEY = 'eminzo-dashboard-group';
 const ALERT = new Set(['needs-human', 'needs-info', 'awaiting-merge']);
 const PERSON = new Set(['needs-human', 'needs-info', 'awaiting-merge']);
 const FINAL = new Set(['merged', 'rejected']);
+const COLLAPSIBLE = FINAL;
 const SEPARATOR = '~'; // not part of a job id, so a foreign job id can never equal one of the open repository
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -136,7 +137,10 @@ export function unblocksOf(tasks, job) {
 /** The extras of a card: its task label, its waits, who runs it (hosted), whether a person has to act, and (awaiting merge) how many parts its merge unblocks. */
 export function cardExtras(job, view, tasks) {
   const runBy = job?.hosted && typeof job.executed_by === 'string' ? nameOf(view, job.executed_by) : null;
-  return { task: taskLabelOf(tasks, job), waits: waitsOf(job, view), runBy, person: waitingForPerson(job), unblocks: job?.stage === 'awaiting-merge' ? unblocksOf(tasks, job) : 0 };
+  const task = taskLabelOf(tasks, job);
+  // "Loose": a job in progress that belongs to no cross-repo task (only said when the tasks answered, so a missing answer stays silent).
+  const loose = tasksOf(tasks).length > 0 && task === null && !FINAL.has(job?.stage);
+  return { task, waits: waitsOf(job, view), runBy, person: waitingForPerson(job), unblocks: job?.stage === 'awaiting-merge' ? unblocksOf(tasks, job) : 0, loose };
 }
 
 /** The jobs of the product the user sees waiting, by kind, for the orange pill. */
@@ -221,7 +225,7 @@ function headHtml(row, jobs, view, tasks, T, openable, hint) {
  * from (see jobSource), `offline` is true when its repository has no usable checkout on this computer, `extras` is `cardExtras`.
  * `tasks` is the answer of /tasks.json (or null); `group` is `repo` or `task`.
  */
-export function productBoardHtml({ view, columns, T, card, olderOpen = false, now = Date.now(), tasks = null, group = 'repo' }) {
+export function productBoardHtml({ view, columns, T, card, olderOpen = false, now = Date.now(), tasks = null, group = 'repo', expanded = new Set() }) {
   const rows = groupedRows(view, columns, tasks, effectiveGroup(group, tasks));
   const quiet = emptyLanes(rows, columns);
   const all = jobsOf(view);
@@ -231,15 +235,20 @@ export function productBoardHtml({ view, columns, T, card, olderOpen = false, no
     const openable = !row.entry || row.openable || all.some((j) => j.repository === row.entry.repo && canOpenJob(j, view));
     return headHtml(row, all, view, tasks, T, openable, openable ? '' : ` title="${esc(T.productOpenRepo)}"`);
   }).join('');
+  // The history lanes stay thin with their count (as in the boards) until the person opens them.
+  const shut = (key, total) => quiet.has(key) || (COLLAPSIBLE.has(key) && !expanded.has(key) && total > 0);
+  const totalOf = (key) => rows.reduce((n, r) => n + r.lanes[key].length, 0);
   const lanes = columns.map(([key, label]) => {
-    const total = rows.reduce((n, r) => n + r.lanes[key].length, 0);
+    const total = totalOf(key);
+    const thin = shut(key, total);
+    const toggle = COLLAPSIBLE.has(key) && total > 0 ? ` data-expand="${esc(key)}" aria-expanded="${!thin}"` : '';
     const tone = laneTone(key);
     const open = (j, row) => {
       const source = jobSource(j, view);
       const entry = row.entry ?? entriesOf(view).find((e) => e.repo === j.repository);
       return card(j, { openable: source !== null, source, repoUrl: githubUrl(j.repository), repoName: entry?.name ?? nameOf(view, j.repository), offline: entry ? entry.checkout !== 'ok' : false, extras: { ...cardExtras(j, view, tasks), repoWaitHint: anyPerson }, showRepo: byTask });
     };
-    const cells = quiet.has(key) ? '' : rows.map((row) => {
+    const cells = thin ? '' : rows.map((row) => {
       const jobs = row.lanes[key];
       let body = jobs.map((j) => open(j, row)).join('');
       if (key === 'merged') {
@@ -248,10 +257,10 @@ export function productBoardHtml({ view, columns, T, card, olderOpen = false, no
       }
       return `<div class="pcell">${body}</div>`;
     }).join('');
-    return `<section class="col tone-${tone} ${ALERT.has(key) && total ? 'alert' : ''} ${quiet.has(key) ? 'quiet' : ''}" data-stage="${esc(key)}" aria-label="${esc(label)}">
-      <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${total}</span></h2>${cells}</section>`;
+    return `<section class="col tone-${tone} ${ALERT.has(key) && total ? 'alert' : ''} ${thin ? 'quiet' : ''}${thin && toggle ? ' collapsed' : ''}" data-stage="${esc(key)}"${toggle} aria-label="${esc(label)}">
+      <h2${toggle ? ' role="button" tabindex="0"' : ''}><span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${total}</span></h2>${cells}</section>`;
   }).join('');
-  const template = columns.map(([key]) => (quiet.has(key) ? '30px' : 'minmax(180px, 1fr)')).join(' ');
+  const template = columns.map(([key]) => (shut(key, totalOf(key)) ? '30px' : 'minmax(180px, 1fr)')).join(' ');
   return `<div class="pgrid" style="grid-template-columns: 132px ${template}; grid-template-rows: auto repeat(${rows.length}, minmax(150px, auto))">
     <div class="prows">${'<div></div>'}${heads}</div>${lanes}</div>`;
 }

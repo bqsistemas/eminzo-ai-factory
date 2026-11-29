@@ -198,7 +198,7 @@ function headHtml(view, T, live) {
   const related = reposOf(view).filter((r) => r.role === 'related' && r.checkout === 'ok').length;
   const sub = fill(related === 1 ? text(T, 'tasksSubtitleOne') : text(T, 'tasksSubtitle'), { main: shortName(view, main), n: related });
   return `<div class="tasks-head"><div class="tasks-title"><div class="tasks-name">${esc(shortName(view, main))}</div><div class="muted">${sub}</div></div>
-    ${seg(text(T, 'scopeAria'), [['data-scope="repo"', text(T, 'scopeRepo'), 'false'], ['data-scope="product"', text(T, 'scopeProduct'), 'true']])}
+    ${seg(text(T, 'scopeAria'), [['data-scope="repo"', text(T, 'scopeRepo'), 'false'], ['data-scope="product"', sentence(text(T, 'scopeProduct'), { n: reposOf(view).length }), 'true']])}
     ${seg(text(T, 'viewAria'), [['data-view="board"', text(T, 'viewBoard'), 'false'], ['data-view="tasks"', text(T, 'viewTasks'), 'true']])}
     <span class="muted tasks-live"><span class="live-dot" aria-hidden="true">●</span> <span id="tasks-live-text">${esc(live || '')}</span></span></div>`;
 }

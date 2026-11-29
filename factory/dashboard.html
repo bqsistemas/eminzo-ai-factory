@@ -39,6 +39,7 @@
     <span class="stat" data-visual-check id="stat-jobs"><span class="ico ico-jobs" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.8v2.7c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
     <span class="stat" data-visual-check id="stat-running"><span class="ico ico-running" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
     <span class="stat" data-visual-check id="stat-agents"><span class="ico ico-agents" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 13c-3 0-6 1.5-6 4v2h12v-2c0-2.5-3-4-6-4zm7 0c-.4 0-.8 0-1.2.1 1.2.9 2.2 2.2 2.2 3.9v2h5v-2c0-2.2-2.8-4-6-4z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
+    <span class="stat" data-visual-check id="stat-waiting" hidden><span class="ico ico-waiting" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.5 5v5.2l4 2.4-.8 1.3-4.7-2.8V7h1.5z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
     <span class="stat" data-visual-check id="stat-cost"><span class="ico ico-cost" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15.5V19h-2v-1.5c-1.4-.2-2.5-1-2.8-2.3l1.8-.5c.2.8.9 1.3 1.9 1.3 1 0 1.6-.4 1.6-1.1 0-.7-.5-1-1.9-1.4-1.8-.5-3.2-1.1-3.2-2.9 0-1.3 1-2.2 2.6-2.5V6h2v1.5c1.2.2 2.1.9 2.5 2l-1.7.6c-.3-.7-.8-1-1.6-1-.9 0-1.4.4-1.4 1 0 .6.5.9 1.8 1.3 1.9.5 3.3 1.2 3.3 3 0 1.4-1 2.3-2.8 2.6z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
   </span>
   <span class="top-end">
@@ -87,6 +88,14 @@
   <summary id="metrics-title">Factory metrics</summary>
   <table class="metrics-table" id="metrics-table"></table>
 </details>
+<div class="board-bar" id="board-bar" hidden>
+  <a class="parked" id="parked-product" href="#board" hidden></a>
+  <span class="board-bar-label" id="group-label">Group rows by</span>
+  <span class="scope-switch" id="group-switch" role="group" aria-label="Group rows">
+    <button type="button" id="group-repo" class="scope-btn" aria-pressed="true">Repository</button>
+    <button type="button" id="group-task" class="scope-btn" aria-pressed="false">Cross-repo task</button>
+  </span>
+</div>
 <main class="board" id="board"></main>
 <main class="tasks" id="tasks-view" aria-label="Cross-repo tasks" hidden></main>
 
@@ -272,6 +281,7 @@
     "groupLoose": "Single-repo jobs",
     "groupRepos": "{n} repositories",
     "statWaiting": "Waiting",
+    "cardLoose": "single job, no cross-repo task",
     "metaUnchanged": "no change {time}",
     "statAgentsTitle": "Agents running on this machine, all repositories, no limit",
     "parkedMerge": "{n} PR{s} to merge",
@@ -521,6 +531,7 @@
     "groupLoose": "Jobs sueltos",
     "groupRepos": "{n} repositorios",
     "statWaiting": "En espera",
+    "cardLoose": "job suelto, sin tarea multi-repo",
     "metaUnchanged": "sin cambios {time}",
     "statAgentsTitle": "Agentes corriendo en esta máquina, sumando todos los repositorios, sin tope",
     "parkedMerge": "PR por mergear: {n}",
@@ -770,6 +781,7 @@
     "groupLoose": "Jobs avulsos",
     "groupRepos": "{n} repositórios",
     "statWaiting": "Em espera",
+    "cardLoose": "job avulso, sem tarefa multi-repo",
     "metaUnchanged": "sem mudança {time}",
     "statAgentsTitle": "Agentes rodando nesta máquina, somando todos os repositórios, sem limite",
     "parkedMerge": "PR para merge: {n}",

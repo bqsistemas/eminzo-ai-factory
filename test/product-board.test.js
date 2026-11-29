@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { STAGE_COLUMNS } from '../factory/activity.js';
+import { STAGE_COLUMNS, activeAgents } from '../factory/activity.js';
 import {
   GROUP_KEY, cardExtras, effectiveGroup, groupedRows, parkedCounts, productBoardHtml, rowHead, taskLabelOf, unblocksOf, waitsOf, waitingForPerson,
 } from '../factory/product-scope.js';
@@ -212,6 +212,27 @@ describe('the grid markup', () => {
     assert.equal(run([waiting, job('tienda/pagos-api', 'b', 'build')])['312-hosted-docs'].repoWaitHint, false);
   });
 
+  test('the history lanes (merged, rejected) are thin with their count until opened, as in the boards', () => {
+    const list = [job('tienda/tienda-web', '001-a', 'merged'), job('tienda/tienda-web', '002-a', 'merged'), job('tienda/pagos-api', '003-a', 'rejected'), ...jobs];
+    const shut = productBoardHtml({ view: view(list), columns: STAGE_COLUMNS, T, card, tasks });
+    assert.match(shut, /data-stage="merged"[^>]*data-expand="merged"[^>]*aria-expanded="false"/);
+    assert.match(shut, /data-stage="merged"[^>]*>\s*<h2[^>]*>[^]*?<span class="count">2<\/span>/);
+    assert.doesNotMatch(shut, /data-id="001-a"/, 'no card while it is shut');
+    assert.match(shut, /<section class="col tone-done  quiet collapsed"/);
+    const open = productBoardHtml({ view: view(list), columns: STAGE_COLUMNS, T, card, tasks, expanded: new Set(['merged']) });
+    assert.match(open, /data-id="001-a"/);
+    assert.match(open, /data-stage="merged"[^>]*aria-expanded="true"/);
+    assert.match(open, /data-stage="rejected"[^>]*aria-expanded="false"/);
+  });
+
+  test('a job with no cross-repo task says so, while the tasks answered and it is still in progress', () => {
+    const v = view([]);
+    assert.equal(cardExtras(job('tienda/tienda-web', '320-a', 'gate'), v, tasks).loose, true);
+    assert.equal(cardExtras(job('tienda/tienda-web', '320-a', 'gate'), v, null).loose, false, 'no answer: nothing to say');
+    assert.equal(cardExtras(job('tienda/tienda-web', '320-a', 'merged'), v, tasks).loose, false);
+    assert.equal(cardExtras(job('tienda/tienda-web', '312-a', 'spec'), v, tasks).loose, false);
+  });
+
   test('by task, the head is the task and each card still says its repository', () => {
     const out = productBoardHtml({ view: view([...jobs, job('tienda/tienda-web', '320-a', 'gate')]), columns: STAGE_COLUMNS, T, card, tasks, group: 'task' });
     assert.match(out, /class="prow-head" data-task="312"/);
@@ -230,7 +251,7 @@ describe('the grid markup', () => {
 describe('texts', () => {
   const KEYS = ['rowMain', 'rowFactory', 'rowSlots', 'rowSlotsHosted', 'rowParts', 'rowPartsOne', 'hintRepoWait', 'hintAwaitingMergeHosted', 'unblocksParts', 'unblocksPart',
     'groupAria', 'groupLabel', 'groupRepo', 'groupTask', 'groupLoose', 'groupRepos', 'statWaiting', 'statAgentsTitle', 'parkedMerge', 'readOnlyChip',
-    'metaUnchanged', 'pipelineCrossTitle', 'pipelineCrossTask', 'pipelineCrossRepos', 'pipelineCrossTotal', 'pipelineCrossActive', 'officeRepo'];
+    'metaUnchanged', 'cardLoose', 'pipelineCrossTitle', 'pipelineCrossTask', 'pipelineCrossRepos', 'pipelineCrossTotal', 'pipelineCrossActive', 'officeRepo'];
   test('en, es and pt have every new key', () => {
     for (const lang of ['en', 'es', 'pt']) for (const key of KEYS) assert.ok(typeof i18n[lang][key] === 'string' && i18n[lang][key].length > 0, `${lang}.${key}`);
   });
@@ -244,5 +265,13 @@ describe('texts', () => {
     assert.equal(i18n.es.groupLabel, 'Agrupar por');
     assert.equal(i18n.es.tasksWhere, 'Tarea #{task}');
     assert.match(i18n.es.scopeProduct, /Producto · \{n\} repositorios/);
+  });
+});
+
+describe('a job held by another repository has no agent working on it', () => {
+  test('the spec writer is not shown at work while the spec waits for a pull request of another repository', () => {
+    assert.deepEqual(activeAgents(job('a/b', 'x', 'spec')), ['spec-writer']);
+    assert.deepEqual(activeAgents(job('a/b', 'x', 'spec', { repo_wait: [wait()] })), []);
+    assert.deepEqual(activeAgents(job('a/b', 'x', 'spec', { repo_wait: [wait({ state: 'satisfied' })] })), ['spec-writer']);
   });
 });

@@ -56,11 +56,16 @@ describe('the demo shows both drawers', () => {
     assert.equal(product.index.available, true);
   });
 
-  test('the hosted docs part awaits its merge with PR #41 in docs, and the pagos-api part has its own factory', () => {
+  test('the pagos-api part has its own factory; the hosted docs part is run by tienda-web (board A shows it at spec)', () => {
     assert.equal(jobSource(job('312-hosted-docs'), product), 'hosted');
-    assert.equal(job('312-hosted-docs').stage, 'awaiting-merge');
-    assert.equal(job('312-hosted-docs').pr, 41);
+    assert.equal(job('312-hosted-docs').stage, 'spec');
     assert.equal(jobSource(job('074-detalle-de-pago'), product), 'related');
+  });
+
+  test('the hosted part awaits its merge with PR #41 in docs in board.json, which is where its drawer reads it from (board D2)', () => {
+    const hosted = demo('board.json').jobs.find((j) => j.id === '312-hosted-docs');
+    assert.equal(hosted.stage, 'awaiting-merge');
+    assert.equal(hosted.pr, 41);
   });
 
   test('the hosted part is also in board.json (this factory runs it) with its files under demo/jobs', () => {
