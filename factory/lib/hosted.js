@@ -3,8 +3,8 @@
 // worktree of the related checkout (`<main>/.worktrees/hosted/<name>/<id>`, branch `factory/<id>`), and everything that depends on
 // "the base" or "the repository's checks" asks here instead of the main repository's config. This module only knows jobs and git;
 // it never talks to GitHub and never imports job.js.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { acPattern, checksFor } from './stacks.js';
 import { Refused, baseRef, run, writeAtomic } from './util.js';
@@ -94,14 +94,37 @@ export function createHostedWorktree({ checkout, worktree, id }) {
   return recorded;
 }
 
+/** realpath of `path`, or, when it does not exist (yet), of its deepest existing folder with the rest appended. */
+function realOr(path) {
+  const full = resolve(path);
+  try { return realpathSync(full); } catch { /* not there: resolve the part that is */ }
+  const parent = dirname(full);
+  return parent === full ? full : join(realOr(parent), basename(full));
+}
+
+/**
+ * True when `path` is `<root>/.worktrees/hosted/<name>/<id>` exactly: two folders below the hosted folder, after `..` and symlinks
+ * are resolved (job.json is editable, so its worktree path is never trusted before something is deleted).
+ */
+export function isUnderHostedRoot(root, path) {
+  if (!string(root) || !string(path) || !isAbsolute(path)) return false;
+  const rel = relative(join(realOr(root), '.worktrees', 'hosted'), realOr(path));
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel) && rel.split(sep).length === 2;
+}
+
 /**
  * Removes a hosted job's worktree: `git worktree remove --force` in the related checkout, and when that cannot be done (the
- * checkout moved or was deleted) the folder is deleted and the checkout's worktree list pruned. A warning, never a throw.
+ * checkout moved or was deleted) the folder is deleted and the checkout's worktree list pruned. A warning, never a throw. Only a
+ * path that really is a hosted worktree of `root` (the main checkout) is touched; anything else is a warning and nothing is deleted.
  */
-export function removeHostedWorktree(job, warn = (text) => process.stderr.write(`${text}\n`)) {
+export function removeHostedWorktree(job, warn = (text) => process.stderr.write(`${text}\n`), root = undefined) {
   const { worktree } = job;
   const checkout = job.hosted?.checkout;
   if (!string(worktree)) return;
+  if (!isUnderHostedRoot(root, worktree)) {
+    warn(`warning: ${JSON.stringify(worktree)} is not a hosted worktree of this checkout (expected ${root ? join(root, '.worktrees/hosted/<name>/<id>') : '<main>/.worktrees/hosted/<name>/<id>'}); nothing was deleted`);
+    return;
+  }
   const checkoutThere = string(checkout) && existsSync(checkout);
   if (existsSync(worktree) && checkoutThere && git(checkout, ['worktree', 'remove', '--force', worktree]).status === 0) return;
   if (!existsSync(worktree) && !checkoutThere) return;

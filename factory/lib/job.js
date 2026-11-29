@@ -415,7 +415,7 @@ function ensureWorktree(c, job) {
 
 function removeWorktree(c, job) {
   if (isHosted(job)) {
-    removeHostedWorktree(job);
+    removeHostedWorktree(job, undefined, c.root);
     return;
   }
   if (!existsSync(job.worktree)) return;
@@ -1684,6 +1684,7 @@ function createHostedJob(c, origin, part, plan, main) {
   const jobs = allJobs(c.root);
   const id = freeId(hostedBaseId(origin.issue, part.name), (candidate) => jobs.some((j) => j.id === candidate) || existsSync(join(dir, candidate)));
   const worktree = hostedWorktree(c.root, part.name, id);
+  const worktreeThere = existsSync(worktree); // a folder that was there before this run is not this run's to delete
   const { base, base_branch: baseBranch } = createHostedWorktree({ checkout: part.related.path, worktree, id });
   const provider = origin.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   const intake = { decision: 'ACCEPT', rescoped: false, risk: origin.intake?.risk ?? 'medium', surfaces: [...(origin.intake?.surfaces ?? [])] };
@@ -1697,8 +1698,9 @@ function createHostedJob(c, origin, part, plan, main) {
     decision: null, note: '', parked_from: null, cost_usd: null,
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
+  let madeFolder = false;
   try {
-    mkdirSync(join(dir, id), { recursive: true });
+    madeFolder = mkdirSync(join(dir, id), { recursive: true }) !== undefined;
     writeAtomic(join(dir, id, 'issue.md'), hostedIssueMarkdown(origin, readText(file(c, origin, 'issue.md')), { name: part.name, repo: part.related.repo, main, changes: part.changes, contract: plan.contract }));
     writeAtomic(join(dir, id, 'intake.md'), [
       'ACCEPT', `RISK: ${intake.risk}`, `SURFACES: ${intake.surfaces.length ? intake.surfaces.join(',') : 'none'}`, 'RESCOPED: no', '',
@@ -1706,8 +1708,8 @@ function createHostedJob(c, origin, part, plan, main) {
     ].join('\n'));
     saveJob(c, job);
   } catch (err) {
-    removeHostedWorktree(job);
-    rmSync(join(dir, id), { recursive: true, force: true });
+    if (!worktreeThere) removeHostedWorktree(job, undefined, c.root);
+    if (madeFolder) rmSync(join(dir, id), { recursive: true, force: true });
     throw err;
   }
   return job;

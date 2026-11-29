@@ -215,7 +215,7 @@ describe('hosted job: the worktree', () => {
   test('removing it goes through the related checkout and leaves no registered worktree behind', () => {
     const h = delegated();
     const job = h.hjob();
-    removeHostedWorktree(job);
+    removeHostedWorktree(job, undefined, h.t.root);
     assert.equal(existsSync(h.wt), false);
     assert.equal(git(h.docs.path, 'worktree', 'list', '--porcelain').includes(h.wt), false);
   });
@@ -226,19 +226,19 @@ describe('hosted job: the worktree', () => {
     const moved = `${h.docs.path}-moved`;
     spawnSync('mv', [h.docs.path, moved]);
     const warnings = [];
-    assert.doesNotThrow(() => removeHostedWorktree(job, (text) => warnings.push(text)));
+    assert.doesNotThrow(() => removeHostedWorktree(job, (text) => warnings.push(text), h.t.root));
     assert.equal(existsSync(h.wt), false);
     assert.equal(warnings.length, 1);
     assert.match(warnings[0], /warning:.*checkout/);
     // a worktree that is already gone is not an error either
-    assert.doesNotThrow(() => removeHostedWorktree(job, () => {}));
+    assert.doesNotThrow(() => removeHostedWorktree(job, () => {}, h.t.root));
   });
 
   test('a worktree folder deleted by hand is pruned from the checkout', () => {
     const h = delegated();
     const job = h.hjob();
     spawnSync('rm', ['-rf', h.wt]);
-    removeHostedWorktree(job, () => {});
+    removeHostedWorktree(job, () => {}, h.t.root);
     assert.equal(git(h.docs.path, 'worktree', 'list', '--porcelain').includes(h.wt), false);
   });
 

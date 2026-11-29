@@ -535,7 +535,9 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   `git -C <checkout> fetch origin`, then `git worktree add` from `origin/<default branch>`. The default branch is what
   `origin/HEAD` of the checkout says, else `git remote show origin`; neither answering refuses. An existing branch of that name
   is reused. When the job ends the worktree is removed with `git worktree remove --force` in the checkout, or, if the checkout
-  is gone, by deleting the folder and pruning (a warning, never an error).
+  is gone, by deleting the folder and pruning (a warning, never an error). Nothing is deleted unless the path in `job.json` really is `<main>/.worktrees/hosted/<name>/<id>` (after `..` and symlinks are
+  resolved); anything else is a warning. A failed creation removes only what that run created: a worktree or job folder that was there
+  before stays.
 - **Idempotent.** A rerun finds the job by its origin job and name; a lost `delegations` record is written again and nothing is
   created twice. `delegations` gets `{ repo, name, hosted: <job id>, at }`, and `to build` of the origin job is refused until
   every hosted part exists.
