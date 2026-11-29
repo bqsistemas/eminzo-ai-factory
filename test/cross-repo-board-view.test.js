@@ -166,6 +166,18 @@ describe('tasksViewHtml, board B', () => {
     assert.match(out, /href="https:\/\/github\.com\/acme\/api\/issues\/74"/);
     assert.match(out, /href="https:\/\/github\.com\/acme\/web\/pull\/319"/);
   });
+  test('a part of a repository with no checkout on this computer is not a button: the issue link and "Not on this computer"', () => {
+    const view = real();
+    const offline = { ...view, product: { ...view.product, repositories: view.product.repositories.map((r) => (r.repo === 'acme/api' ? { ...r, checkout: 'missing', factory: null } : r)) } };
+    const out = tasksViewHtml({ view: offline, T: i18n.en });
+    const api = out.split('class="grid part').slice(1).find((r) => /^[^>]*data-repo="acme\/api"/.test(r));
+    assert.match(api, /data-openable="false"/);
+    assert.doesNotMatch(api, /role="button"|tabindex/);
+    assert.match(api, /Not on this computer/);
+    assert.match(api, /href="https:\/\/github\.com\/acme\/api\/issues\/74"/);
+    assert.match(out, /<div class="grid part"[^>]*role="button"[^>]*data-repo="acme\/web"/, 'the rest still open');
+    assert.doesNotMatch(out.split('class="grid part').slice(1).find((r) => /^[^>]*data-repo="acme\/docs"/.test(r)), /data-openable="false"/, 'a hosted part reads from this factory folder');
+  });
   test('loose jobs: a section with the same grid, no order circle, the issue and its title', () => {
     const out = html();
     const loose = out.slice(out.lastIndexOf('<section class="req"'));

@@ -101,7 +101,8 @@ function agentLine(job, T, now) {
   const started = Date.parse(job.started);
   const ms = now - started;
   const minutes = Math.floor(ms / 60000);
-  const time = !Number.isFinite(ms) || ms < 0 ? '' : minutes < 60 ? `${minutes} min` : formatDuration(ms);
+  // Over a day is not "how long it works now" (a stale clock, a demo): say nothing rather than a number of days.
+  const time = !Number.isFinite(ms) || ms < 0 || ms > 86_400_000 ? '' : minutes < 60 ? `${minutes} min` : formatDuration(ms);
   const agent = roles.map((role) => AGENTS[role]?.label ?? role).join(', ');
   return sentence(text(T, 'drawerAgentWorking'), { agent, time }).replace(/ · $/, '');
 }

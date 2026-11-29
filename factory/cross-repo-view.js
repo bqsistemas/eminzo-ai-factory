@@ -275,6 +275,13 @@ function repoLine(view, part, T) {
   return bits.join(' · ');
 }
 
+/** False for a part whose files are on no disk of this computer: a repository with no usable checkout (a hosted part is read from this factory's folder). */
+const readable = (view, part) => {
+  if (part.hosted === true) return true;
+  const entry = reposOf(view).find((r) => r.repo === part.repository);
+  return !entry || entry.checkout === 'ok';
+};
+
 function rowHtml(view, part, ctx, T, { ordinal }) {
   const { task } = ctx;
   const status = statusOf(part, { ...ctx, view, T });
@@ -285,6 +292,13 @@ function rowHtml(view, part, ctx, T, { ordinal }) {
   const line = loose
     ? [Number.isInteger(part.issue) ? repoLink(part.repository, `/issues/${part.issue}`, sentence(text(T, 'tasksIssue'), { n: part.issue })) : '', part.title ? esc(part.title) : ''].filter(Boolean).join(' · ')
     : repoLine(view, part, T);
+  if (!readable(view, part)) {
+    return `<div class="grid part offline" data-openable="false" data-repo="${esc(part.repository)}" data-job="${esc(part.job)}" data-kind="${esc(part.kind)}" data-stage="${esc(part.stage)}">
+    ${ordinal ? `<span class="ord">${esc(part.step ?? '')}</span>` : '<span></span>'}
+    <div class="rn"><b>${esc(shortName(view, part.repository))}</b><small>${[line, esc(text(T, 'notOnComputer'))].filter(Boolean).join(' · ')}</small></div>
+    <div class="trk">${track}</div>
+    <div class="stt"><b${status.tone ? ` class="${status.tone}"` : ''}>${esc(status.title)}</b>${status.sub ? `<small>${esc(status.sub)}</small>` : ''}</div>${cost}</div>`;
+  }
   return `<div class="grid part" role="button" tabindex="0" data-repo="${esc(part.repository)}" data-job="${esc(part.job)}" data-kind="${esc(part.kind)}" data-stage="${esc(part.stage)}"${part.hosted === true ? ' data-hosted="true"' : ''} aria-label="${esc(sentence(text(T, 'tasksOpenJob'), { job: part.job }))}">
     ${ordinal ? `<span class="ord">${esc(part.step ?? '')}</span>` : '<span></span>'}
     <div class="rn"><b>${esc(shortName(view, part.repository))}</b><small>${line}</small></div>
