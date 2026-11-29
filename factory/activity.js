@@ -64,6 +64,12 @@ const esc = (s) =>
 
 const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** Whether the job waits for another repository's pull request (a pending repo_wait) or for the base branch: nobody works on it. */
+export function heldByWait(job) {
+  if (!isObject(job)) return false;
+  return isObject(job.base_wait) || (Array.isArray(job.repo_wait) && job.repo_wait.some((w) => isObject(w) && w.state === 'waiting'));
+}
+
 /**
  * Agent names the job's board state implies are running. Never throws; any
  * missing or malformed field yields [].
@@ -72,8 +78,8 @@ const isObject = (v) => typeof v === 'object' && v !== null && !Array.isArray(v)
  */
 export function activeAgents(job) {
   if (!isObject(job) || typeof job.stage !== 'string') return [];
-  // A job held by a pull request of another repository (job.repo_wait) has nobody working on it.
-  if (Array.isArray(job.repo_wait) && job.repo_wait.some((w) => isObject(w) && w.state !== 'satisfied')) return [];
+  // A job held by a pull request of another repository (job.repo_wait) or by the base branch has nobody working on it.
+  if (heldByWait(job)) return [];
   if (Object.hasOwn(SINGLE, job.stage)) return [SINGLE[job.stage]];
   if (job.stage !== 'review' || !isObject(job.reviews)) return [];
   return LENSES

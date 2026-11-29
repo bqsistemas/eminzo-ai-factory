@@ -1,5 +1,5 @@
 // Pure projection of the existing board jobs. No independent lifecycle or persistence.
-import { AGENTS, STAGE_COLUMNS, activeAgents, laneTone, costAvailable, unknownCost, COST_TEXT_EN } from './activity.js';
+import { AGENTS, STAGE_COLUMNS, activeAgents, heldByWait, laneTone, costAvailable, unknownCost, COST_TEXT_EN } from './activity.js';
 import { AREAS, MAP, WAYPOINTS, SEATS, LOUNGE_SPOTS, MEETING_SEATS, SHORT } from './office-map.js';
 export { AREAS, MAP, WAYPOINTS, SEATS, LOUNGE_SPOTS, MEETING_SEATS, FURNITURE, WALL_H, PARTITION, DOOR_W, layoutOffice, officeBackdrop } from './office-map.js';
 export { SPRITES, CHARACTER_FOR } from './sprite-atlas.js';
@@ -18,12 +18,12 @@ export function areaForStage(stage){return AREA_OF_STAGE.get(stage)||'research';
 export function areaTone(id){const a=AREA_BY_ID.get(id);return a?.stages.length?laneTone(a.stages[0]):'neutral';}
 const finiteCost = (j) => costAvailable(j) ? j.cost_usd : 0;
 
-/** Header tiles: total jobs, running (intake through merging), active agents, total cost. */
+/** Header tiles: total jobs, running (intake through merging, and not held by a wait), active agents, total cost. */
 export function headerStats(jobs) {
   if (!Array.isArray(jobs)) return { total: 0, running: 0, agents: 0, cost: 0 };
   let running = 0, agents = 0, cost = 0;
   for (const job of jobs) {
-    if (isObject(job) && (!KNOWN_STAGES.has(job.stage) || RUNNING_STAGES.has(job.stage))) running++;
+    if (isObject(job) && !heldByWait(job) && (!KNOWN_STAGES.has(job.stage) || RUNNING_STAGES.has(job.stage))) running++;
     agents += activeAgents(job).length;
     cost += finiteCost(job);
   }

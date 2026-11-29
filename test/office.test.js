@@ -152,3 +152,19 @@ test('duplicate or malformed board jobs cannot create duplicate clickable office
   assert.equal(hitTargets(state, jobs).filter((hit) => hit.kind === 'token').length, 1);
   assert.doesNotThrow(() => officeState([null, undefined, [], { id: '', stage: 'needs-human' }]));
 });
+
+test('headerStats does not count a job held by a wait as running or as an agent', () => {
+  const wait = (state) => ({ repo: 'acme/api', issue: 74, state });
+  const jobs = [
+    job('j1', 'spec', { repo_wait: [wait('waiting')] }),
+    job('j2', 'build', { base_wait: { since: '2026-01-01T00:00:00Z', fix_issue: 9 } }),
+    job('j3', 'build', { repo_wait: [wait('satisfied')] }),
+    job('j4', 'build'),
+  ];
+  const s = headerStats(jobs);
+  assert.equal(s.total, 4);
+  assert.equal(s.running, 2, 'only the satisfied one and the free one run');
+  assert.equal(s.agents, 2);
+  assert.deepEqual(activeAgents(job('j5', 'build', { base_wait: { since: 'x' } })), []);
+  assert.deepEqual(activeAgents(job('j6', 'build', { repo_wait: [wait('failed')] })), ['builder'], 'only a pending wait holds a job');
+});
