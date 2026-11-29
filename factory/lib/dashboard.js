@@ -8,6 +8,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
 
 import { productJobs } from './product-view.js';
+import { crossRepoTasks } from './state/cross-repo.js';
 import { Usage, factoryRoot, installedEngine, isMain, runCli } from './util.js';
 
 const TYPES = {
@@ -82,11 +83,18 @@ function folderFor(root, data, rawPath) {
   return DATA.has(path.split('/').filter(Boolean)[0]) ? data : root;
 }
 
+/** The views computed from the local index, per request, when the server knows the repository: `/product.json` and `/tasks.json`. */
+const LOCAL_VIEWS = Object.freeze({
+  '/product.json': productJobs,
+  '/tasks.json': crossRepoTasks,
+});
+
 /**
  * An unstarted http.Server that serves `root`. With `data`, board.json and jobs/ come from
  * `data` instead (and are never served from `root`). With `repoRoot` (the repository's checkout),
  * GET /product.json answers the product view (the jobs of this repository and its related ones, from
- * the local index), computed on every request; `env` picks the index (tests).
+ * the local index) and GET /tasks.json the cross-repository tasks of that product, both computed on every request;
+ * `env` picks the index (tests).
  */
 export function createDashboardServer(root, { data, repoRoot, env = process.env } = {}) {
   return createServer(async (req, res) => {
@@ -96,11 +104,12 @@ export function createDashboardServer(root, { data, repoRoot, env = process.env 
     };
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'method not allowed');
     if (!hostAllowed(req.headers.host, req.socket.localPort)) return send(403, 'forbidden host');
-    if (repoRoot && (req.url ?? '').split('?')[0] === '/product.json') {
+    const route = repoRoot ? LOCAL_VIEWS[(req.url ?? '').split('?')[0]] : undefined;
+    if (route) {
       let status = 200;
       let body;
       try {
-        body = JSON.stringify(productJobs(repoRoot, { env }));
+        body = JSON.stringify(route(repoRoot, { env }));
       } catch (err) {
         status = 500;
         body = JSON.stringify({ error: String(err?.message ?? err).split('\n')[0] });
