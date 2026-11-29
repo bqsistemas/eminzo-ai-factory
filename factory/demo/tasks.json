@@ -1,29 +1,29 @@
 {
   "schema": 1,
   "product": {
-    "main": "acme/web",
+    "main": "tienda/tienda-web",
     "repositories": [
       {
-        "repo": "acme/web",
-        "name": "web",
+        "repo": "tienda/tienda-web",
+        "name": "tienda-web",
         "role": "main",
         "description": null,
         "checkout": "ok",
         "factory": "installed"
       },
       {
-        "repo": "acme/api",
-        "name": "api",
+        "repo": "tienda/pagos-api",
+        "name": "pagos-api",
         "role": "related",
-        "description": "API",
+        "description": "Pagos",
         "checkout": "ok",
         "factory": "installed"
       },
       {
-        "repo": "acme/docs",
+        "repo": "tienda/docs",
         "name": "docs",
         "role": "related",
-        "description": "Docs",
+        "description": "Documentación",
         "checkout": "ok",
         "factory": "not-installed"
       }
@@ -32,293 +32,311 @@
   "index": {
     "available": true
   },
+  "as_of": "2026-11-28T12:00:00.000Z",
   "tasks": [
     {
       "origin": {
-        "repo": "acme/web",
-        "issue": 3,
-        "title": "Product reviews"
+        "repo": "tienda/tienda-web",
+        "issue": 312,
+        "title": "Mostrar el detalle del pago en el historial"
       },
       "status": "open",
       "parts": [
         {
-          "repository": "acme/web",
-          "job": "004-mixed",
-          "title": "Reviews plan and storefront",
+          "repository": "tienda/pagos-api",
+          "job": "074-detalle-de-pago",
+          "title": "Exponer el detalle de cada pago",
           "stage": "build",
-          "kind": "main",
-          "waits": [],
-          "cost_usd": 0,
-          "cost_status": "available"
-        },
-        {
-          "repository": "acme/api",
-          "job": "009-api-part",
-          "title": "Reviews endpoint",
-          "stage": "spec-review",
           "kind": "delegated",
+          "issue": 74,
+          "hosted": false,
           "waits": [],
-          "cost_usd": 0,
-          "cost_status": "available"
-        },
-        {
-          "repository": "acme/docs",
-          "job": "004-docs-part",
-          "title": "Reviews moderation guide",
-          "stage": "needs-human",
-          "kind": "delegated",
-          "waits": [],
-          "cost_usd": null,
-          "cost_status": "pending"
-        },
-        {
-          "repository": "acme/docs",
-          "job": "005-hosted-gone",
-          "title": "Review guidelines page",
-          "stage": "rejected",
-          "kind": "hosted",
-          "executed_by": "acme/web",
-          "waits": [],
-          "cost_usd": 0,
-          "cost_status": "available"
-        }
-      ],
-      "parts_hidden": 0,
-      "inbox": [
-        {
-          "kind": "approve-spec",
-          "repository": "acme/api",
-          "job": "009-api-part",
-          "text": "Approve the spec of acme/api/009-api-part."
-        },
-        {
-          "kind": "origin-unverified",
-          "repository": "acme/api",
-          "job": "009-api-part",
-          "text": "The origin of acme/api/009-api-part could not be verified: check the issue."
-        },
-        {
-          "kind": "decide",
-          "repository": "acme/docs",
-          "job": "004-docs-part",
-          "text": "Decide what happens with acme/docs/004-docs-part."
-        }
-      ],
-      "minutes": {
-        "elapsed": {
-          "work": 180,
-          "wait": 0
-        },
-        "effort": {
-          "work": 230,
-          "wait": 360
-        }
-      },
-      "cost_by_repository": [
-        {
-          "repository": "acme/web",
-          "cost_usd": 0
-        },
-        {
-          "repository": "acme/api",
-          "cost_usd": 0
-        },
-        {
-          "repository": "acme/docs",
-          "cost_usd": 0
-        }
-      ],
-      "failures": [
-        {
-          "repository": "acme/docs",
-          "job": "005-hosted-gone",
-          "reason": "rejected",
-          "cross_repo": true
-        }
-      ],
-      "from_this_computer": true
-    },
-    {
-      "origin": {
-        "repo": "acme/web",
-        "issue": 2,
-        "title": "Order tracking page"
-      },
-      "status": "open",
-      "parts": [
-        {
-          "repository": "acme/web",
-          "job": "003-replan",
-          "title": "Order tracking plan",
-          "stage": "needs-human",
-          "kind": "main",
-          "waits": [],
-          "cost_usd": 0,
-          "cost_status": "available"
-        },
-        {
-          "repository": "acme/api",
-          "job": "008-api-part",
-          "title": "Order status endpoint",
-          "stage": "needs-human",
-          "kind": "delegated",
-          "waits": [
-            {
-              "repo": "acme/api",
-              "issue": 99,
-              "state": "failed",
-              "since": "2026-02-01T09:10:00.000Z"
-            }
+          "cost_usd": 0.64,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": true,
+          "agents": [
+            "builder"
           ],
-          "cost_usd": 0.25,
-          "cost_status": "available"
-        }
-      ],
-      "parts_hidden": 0,
-      "inbox": [
-        {
-          "kind": "redo-plan",
-          "repository": "acme/web",
-          "job": "003-replan",
-          "text": "Redo the plan of acme/web/003-replan: a wait failed."
+          "stage_since": "2026-11-28T11:29:00.000Z",
+          "minutes": {
+            "work": 52,
+            "wait": 0
+          },
+          "approved": false,
+          "step": 1,
+          "steps": 2,
+          "role": "provides"
         },
         {
-          "kind": "close-part",
-          "repository": "acme/api",
-          "job": "008-api-part",
-          "text": "Close acme/api/008-api-part: its plan is redone in the origin issue."
-        }
-      ],
-      "minutes": {
-        "elapsed": {
-          "work": 100,
-          "wait": 80
-        },
-        "effort": {
-          "work": 110,
-          "wait": 250
-        }
-      },
-      "cost_by_repository": [
-        {
-          "repository": "acme/web",
-          "cost_usd": 0
-        },
-        {
-          "repository": "acme/api",
-          "cost_usd": 0.25
-        }
-      ],
-      "failures": [
-        {
-          "repository": "acme/api",
-          "job": "008-api-part",
-          "reason": "a wait failed",
-          "cross_repo": true
-        }
-      ],
-      "from_this_computer": true
-    },
-    {
-      "origin": {
-        "repo": "acme/web",
-        "issue": 1,
-        "title": "Gift cards at checkout"
-      },
-      "status": "open",
-      "parts": [
-        {
-          "repository": "acme/web",
-          "job": "001-origin",
-          "title": "Plan and storefront changes",
-          "stage": "build",
+          "repository": "tienda/tienda-web",
+          "job": "312-detalle-pago-historial",
+          "title": "Mostrar el detalle del pago en el historial",
+          "stage": "spec",
           "kind": "main",
-          "waits": [],
-          "cost_usd": 2,
-          "cost_status": "available"
-        },
-        {
-          "repository": "acme/api",
-          "job": "007-api-part",
-          "title": "Gift card balance endpoint",
-          "stage": "awaiting-merge",
-          "kind": "delegated",
-          "pr": 12,
-          "pr_repo": "acme/api",
+          "issue": 312,
+          "hosted": false,
           "waits": [
             {
-              "repo": "acme/docs",
-              "job": "002-hosted-docs",
-              "state": "satisfied",
-              "since": "2026-02-01T09:05:00.000Z"
-            }
-          ],
-          "cost_usd": 1.5,
-          "cost_status": "available"
-        },
-        {
-          "repository": "acme/docs",
-          "job": "002-hosted-docs",
-          "title": "Document gift card payments",
-          "stage": "awaiting-merge",
-          "kind": "hosted",
-          "executed_by": "acme/web",
-          "pr": 3,
-          "pr_repo": "acme/docs",
-          "waits": [
-            {
-              "repo": "acme/api",
-              "issue": 7,
+              "repo": "tienda/pagos-api",
+              "issue": 74,
               "state": "waiting",
-              "since": "2026-02-01T09:10:00.000Z"
+              "since": "2026-11-28T11:20:00.000Z"
             }
           ],
-          "cost_usd": 0.5,
-          "cost_status": "available"
+          "cost_usd": 0.21,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T11:20:00.000Z",
+          "minutes": {
+            "work": 12,
+            "wait": 40
+          },
+          "approved": true,
+          "step": 2,
+          "steps": 2,
+          "role": "main"
+        },
+        {
+          "repository": "tienda/docs",
+          "job": "312-hosted-docs",
+          "title": "Mostrar el detalle del pago (parte docs)",
+          "stage": "spec",
+          "kind": "hosted",
+          "issue": null,
+          "hosted": true,
+          "executed_by": "tienda/tienda-web",
+          "waits": [
+            {
+              "repo": "tienda/pagos-api",
+              "issue": 74,
+              "state": "waiting",
+              "since": "2026-11-28T11:22:00.000Z"
+            }
+          ],
+          "cost_usd": 0.08,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T11:22:00.000Z",
+          "minutes": {
+            "work": 10,
+            "wait": 38
+          },
+          "approved": false,
+          "step": 2,
+          "steps": 2,
+          "role": "consumes"
         }
       ],
       "parts_hidden": 0,
-      "inbox": [
-        {
-          "kind": "merge",
-          "repository": "acme/api",
-          "job": "007-api-part",
-          "text": "Merge the pull request of acme/api/007-api-part."
-        },
-        {
-          "kind": "merge",
-          "repository": "acme/docs",
-          "job": "002-hosted-docs",
-          "text": "Merge the pull request of acme/docs/002-hosted-docs in acme/docs; acme/web built it."
-        }
-      ],
+      "inbox": [],
       "minutes": {
         "elapsed": {
-          "work": 180,
-          "wait": 0
+          "work": 12,
+          "wait": 40
         },
         "effort": {
-          "work": 307,
-          "wait": 233
+          "work": 74,
+          "wait": 78
         }
       },
       "cost_by_repository": [
         {
-          "repository": "acme/web",
-          "cost_usd": 2
+          "repository": "tienda/pagos-api",
+          "cost_usd": 0.64
         },
         {
-          "repository": "acme/api",
-          "cost_usd": 1.5
+          "repository": "tienda/tienda-web",
+          "cost_usd": 0.21
         },
         {
-          "repository": "acme/docs",
-          "cost_usd": 0.5,
-          "note": "built by a hosted job of acme/web"
+          "repository": "tienda/docs",
+          "cost_usd": 0.08,
+          "note": "built by a hosted job of tienda/tienda-web"
         }
       ],
       "failures": [],
       "from_this_computer": true
+    },
+    {
+      "origin": {
+        "repo": "tienda/tienda-web",
+        "issue": 318,
+        "title": "Enviar el comprobante de pago por email"
+      },
+      "status": "open",
+      "parts": [
+        {
+          "repository": "tienda/tienda-web",
+          "job": "318-comprobante-email",
+          "title": "Enviar el comprobante de pago por email",
+          "stage": "review",
+          "kind": "main",
+          "issue": 318,
+          "hosted": false,
+          "pr": 319,
+          "pr_repo": "tienda/tienda-web",
+          "waits": [],
+          "cost_usd": 1.12,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": true,
+          "agents": [
+            "review-code"
+          ],
+          "stage_since": "2026-11-28T11:57:00.000Z",
+          "minutes": {
+            "work": 44,
+            "wait": 0
+          },
+          "approved": false,
+          "reviews": {
+            "code": "pending"
+          },
+          "step": 1,
+          "steps": 1,
+          "role": "main"
+        },
+        {
+          "repository": "tienda/docs",
+          "job": "318-hosted-docs",
+          "title": "Documentar el comprobante por email",
+          "stage": "build",
+          "kind": "hosted",
+          "issue": null,
+          "hosted": true,
+          "executed_by": "tienda/tienda-web",
+          "waits": [],
+          "cost_usd": 0.37,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": true,
+          "agents": [
+            "builder"
+          ],
+          "stage_since": "2026-11-28T11:42:00.000Z",
+          "minutes": {
+            "work": 18,
+            "wait": 0
+          },
+          "approved": false,
+          "step": 1,
+          "steps": 1,
+          "role": "independent"
+        }
+      ],
+      "parts_hidden": 0,
+      "inbox": [],
+      "minutes": {
+        "elapsed": {
+          "work": 44,
+          "wait": 0
+        },
+        "effort": {
+          "work": 62,
+          "wait": 0
+        }
+      },
+      "cost_by_repository": [
+        {
+          "repository": "tienda/tienda-web",
+          "cost_usd": 1.12
+        },
+        {
+          "repository": "tienda/docs",
+          "cost_usd": 0.37,
+          "note": "built by a hosted job of tienda/tienda-web"
+        }
+      ],
+      "failures": [],
+      "from_this_computer": true
+    }
+  ],
+  "capacity": [
+    {
+      "repo": "tienda/tienda-web",
+      "limit": 3,
+      "active": 3,
+      "hosted": 1
+    },
+    {
+      "repo": "tienda/pagos-api",
+      "limit": 3,
+      "active": 1,
+      "hosted": 0
+    }
+  ],
+  "machine": {
+    "agents_total": 3,
+    "by_repository": [
+      {
+        "repository": "tienda/pagos-api",
+        "agents": [
+          {
+            "role": "builder",
+            "job": "074-detalle-de-pago"
+          }
+        ]
+      },
+      {
+        "repository": "tienda/tienda-web",
+        "agents": [
+          {
+            "role": "builder",
+            "job": "318-hosted-docs",
+            "hosted": "tienda/docs"
+          },
+          {
+            "role": "review-code",
+            "job": "318-comprobante-email"
+          }
+        ]
+      }
+    ],
+    "checks": {
+      "state": "busy",
+      "holder": {
+        "repository": "tienda/tienda-web",
+        "job": "320-boton-carrito",
+        "kind": "gate",
+        "started": "2026-11-28T11:59:00.000Z"
+      }
+    }
+  },
+  "loose_jobs": [
+    {
+      "repository": "tienda/tienda-web",
+      "job": "320-boton-carrito",
+      "title": "Corregir el botón del carrito",
+      "stage": "gate",
+      "kind": "loose",
+      "issue": 320,
+      "hosted": false,
+      "waits": [],
+      "cost_usd": 0.29,
+      "cost_status": "available",
+      "round": 1,
+      "max_rounds": 3,
+      "working": true,
+      "agents": [],
+      "stage_since": "2026-11-28T11:59:00.000Z",
+      "minutes": {
+        "work": 12,
+        "wait": 0
+      },
+      "approved": false,
+      "step": null,
+      "steps": null,
+      "role": null
     }
   ]
 }

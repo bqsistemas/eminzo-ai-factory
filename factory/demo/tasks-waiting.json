@@ -1,0 +1,349 @@
+{
+  "schema": 1,
+  "product": {
+    "main": "tienda/tienda-web",
+    "repositories": [
+      {
+        "repo": "tienda/tienda-web",
+        "name": "tienda-web",
+        "role": "main",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "tienda/pagos-api",
+        "name": "pagos-api",
+        "role": "related",
+        "description": "Pagos",
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "tienda/docs",
+        "name": "docs",
+        "role": "related",
+        "description": "Documentación",
+        "checkout": "ok",
+        "factory": "not-installed"
+      }
+    ]
+  },
+  "index": {
+    "available": true
+  },
+  "as_of": "2026-11-28T12:00:00.000Z",
+  "tasks": [
+    {
+      "origin": {
+        "repo": "tienda/tienda-web",
+        "issue": 312,
+        "title": "Mostrar el detalle del pago en el historial"
+      },
+      "status": "open",
+      "parts": [
+        {
+          "repository": "tienda/pagos-api",
+          "job": "074-detalle-de-pago",
+          "title": "Exponer el detalle de cada pago",
+          "stage": "awaiting-merge",
+          "kind": "delegated",
+          "issue": 74,
+          "hosted": false,
+          "pr": 76,
+          "pr_repo": "tienda/pagos-api",
+          "waits": [],
+          "cost_usd": 1.1,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T09:00:00.000Z",
+          "minutes": {
+            "work": 50,
+            "wait": 180
+          },
+          "approved": false,
+          "step": 1,
+          "steps": 2,
+          "role": "provides"
+        },
+        {
+          "repository": "tienda/tienda-web",
+          "job": "312-detalle-pago-historial",
+          "title": "Mostrar el detalle del pago en el historial",
+          "stage": "spec",
+          "kind": "main",
+          "issue": 312,
+          "hosted": false,
+          "waits": [
+            {
+              "repo": "tienda/pagos-api",
+              "issue": 74,
+              "state": "waiting",
+              "since": "2026-11-28T09:00:00.000Z"
+            }
+          ],
+          "cost_usd": 0.21,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T09:00:00.000Z",
+          "minutes": {
+            "work": 0,
+            "wait": 180
+          },
+          "approved": true,
+          "step": 2,
+          "steps": 2,
+          "role": "main"
+        },
+        {
+          "repository": "tienda/docs",
+          "job": "312-hosted-docs",
+          "title": "Mostrar el detalle del pago (parte docs)",
+          "stage": "spec",
+          "kind": "hosted",
+          "issue": null,
+          "hosted": true,
+          "executed_by": "tienda/tienda-web",
+          "waits": [
+            {
+              "repo": "tienda/pagos-api",
+              "issue": 74,
+              "state": "waiting",
+              "since": "2026-11-28T09:00:00.000Z"
+            }
+          ],
+          "cost_usd": 0.08,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T09:00:00.000Z",
+          "minutes": {
+            "work": 0,
+            "wait": 180
+          },
+          "approved": false,
+          "step": 2,
+          "steps": 2,
+          "role": "consumes"
+        }
+      ],
+      "parts_hidden": 0,
+      "inbox": [
+        {
+          "kind": "merge",
+          "repository": "tienda/pagos-api",
+          "job": "074-detalle-de-pago",
+          "since": "2026-11-28T09:00:00.000Z",
+          "unblocks": 2,
+          "text": "Merge the pull request of tienda/pagos-api/074-detalle-de-pago."
+        }
+      ],
+      "minutes": {
+        "elapsed": {
+          "work": 50,
+          "wait": 180
+        },
+        "effort": {
+          "work": 62,
+          "wait": 540
+        }
+      },
+      "cost_by_repository": [
+        {
+          "repository": "tienda/pagos-api",
+          "cost_usd": 1.1
+        },
+        {
+          "repository": "tienda/tienda-web",
+          "cost_usd": 0.21
+        },
+        {
+          "repository": "tienda/docs",
+          "cost_usd": 0.08,
+          "note": "built by a hosted job of tienda/tienda-web"
+        }
+      ],
+      "failures": [],
+      "from_this_computer": true
+    },
+    {
+      "origin": {
+        "repo": "tienda/tienda-web",
+        "issue": 318,
+        "title": "Enviar el comprobante de pago por email"
+      },
+      "status": "open",
+      "parts": [
+        {
+          "repository": "tienda/tienda-web",
+          "job": "318-comprobante-email",
+          "title": "Enviar el comprobante de pago por email",
+          "stage": "needs-human",
+          "kind": "main",
+          "issue": 318,
+          "hosted": false,
+          "pr": 319,
+          "pr_repo": "tienda/tienda-web",
+          "waits": [],
+          "cost_usd": 4.8,
+          "cost_status": "available",
+          "round": 3,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T11:40:00.000Z",
+          "parked_from": "review",
+          "minutes": {
+            "work": 130,
+            "wait": 20
+          },
+          "approved": false,
+          "reviews": {
+            "code": "CHANGES",
+            "security": "PASS"
+          },
+          "step": 1,
+          "steps": 1,
+          "role": "main"
+        },
+        {
+          "repository": "tienda/pagos-api",
+          "job": "080-email-comprobante",
+          "title": "Guardar el email del comprobante",
+          "stage": "needs-info",
+          "kind": "delegated",
+          "issue": 80,
+          "hosted": false,
+          "waits": [],
+          "cost_usd": 0.08,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T10:00:00.000Z",
+          "minutes": {
+            "work": 5,
+            "wait": 120
+          },
+          "approved": false,
+          "step": 1,
+          "steps": 1,
+          "role": "independent"
+        },
+        {
+          "repository": "tienda/docs",
+          "job": "318-hosted-docs",
+          "title": "Documentar el comprobante por email",
+          "stage": "awaiting-merge",
+          "kind": "hosted",
+          "issue": null,
+          "hosted": true,
+          "executed_by": "tienda/tienda-web",
+          "pr": 23,
+          "pr_repo": "tienda/docs",
+          "waits": [],
+          "cost_usd": 0.92,
+          "cost_status": "available",
+          "round": 1,
+          "max_rounds": 3,
+          "working": false,
+          "agents": [],
+          "stage_since": "2026-11-28T11:00:00.000Z",
+          "minutes": {
+            "work": 70,
+            "wait": 60
+          },
+          "approved": false,
+          "step": 1,
+          "steps": 1,
+          "role": "independent"
+        }
+      ],
+      "parts_hidden": 0,
+      "inbox": [
+        {
+          "kind": "answer",
+          "repository": "tienda/pagos-api",
+          "job": "080-email-comprobante",
+          "since": "2026-11-28T10:00:00.000Z",
+          "unblocks": 0,
+          "text": "Answer the question."
+        },
+        {
+          "kind": "decide",
+          "repository": "tienda/tienda-web",
+          "job": "318-comprobante-email",
+          "since": "2026-11-28T11:40:00.000Z",
+          "unblocks": 0,
+          "text": "Decide."
+        },
+        {
+          "kind": "merge",
+          "repository": "tienda/docs",
+          "job": "318-hosted-docs",
+          "since": "2026-11-28T11:00:00.000Z",
+          "unblocks": 0,
+          "text": "Merge the pull request."
+        }
+      ],
+      "minutes": {
+        "elapsed": {
+          "work": 130,
+          "wait": 0
+        },
+        "effort": {
+          "work": 205,
+          "wait": 200
+        }
+      },
+      "cost_by_repository": [
+        {
+          "repository": "tienda/tienda-web",
+          "cost_usd": 4.8
+        },
+        {
+          "repository": "tienda/pagos-api",
+          "cost_usd": 0.08
+        },
+        {
+          "repository": "tienda/docs",
+          "cost_usd": 0.92,
+          "note": "built by a hosted job of tienda/tienda-web"
+        }
+      ],
+      "failures": [],
+      "from_this_computer": true
+    }
+  ],
+  "capacity": [
+    {
+      "repo": "tienda/tienda-web",
+      "limit": 3,
+      "active": 0,
+      "hosted": 0
+    },
+    {
+      "repo": "tienda/pagos-api",
+      "limit": 3,
+      "active": 0,
+      "hosted": 0
+    }
+  ],
+  "machine": {
+    "agents_total": 0,
+    "by_repository": [],
+    "checks": {
+      "state": "free"
+    }
+  },
+  "loose_jobs": []
+}

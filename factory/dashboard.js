@@ -13,6 +13,8 @@ import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, deriveP
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
+// In the demo, ?scenario=waiting shows the moment of board B2 (parts that wait for a person) instead of board B.
+const TASKS_FILE = DEMO && new URLSearchParams(location.search).get('scenario') === 'waiting' ? 'tasks-waiting.json' : 'tasks.json';
 const REVIEWERS = ['security', 'ux', 'ui', 'code'];
 const ALERT = new Set(['needs-human', 'needs-info']);
 const DONE = new Set(['merged', 'rejected']);
@@ -161,17 +163,20 @@ function renderScopeSwitch() {
 // The second view replaces the board, the office and the pipeline; the scope switch does not apply to it. Returns true when it is shown.
 function renderTasksView() {
   const shown = view() === 'tasks';
-  $('view-switch').hidden = !hasTasksView(tasks);
+  // The tasks view draws its own two switches in its title row, so the header ones step aside while it is shown.
+  $('view-switch').hidden = !hasTasksView(tasks) || shown;
   $('view-board').setAttribute('aria-pressed', String(!shown));
   $('view-tasks').setAttribute('aria-pressed', String(shown));
   document.body.classList.toggle('view-tasks', shown);
   $('tasks-view').hidden = !shown;
   if (!shown) return false;
   $('scope-switch').hidden = true;
-  $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T });
+  $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T, live: liveText() });
   $('parked').hidden = true;
   return true;
 }
+
+const liveText = () => T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
 
 function renderParked(jobs, href) {
   const human = jobs.filter(j => j.stage === 'needs-human').length;
@@ -201,7 +206,9 @@ async function poll() {
       cache.clear(); // hits are dropped on every board change, whichever view reads them
       if (openJob) openDrawer(openJob, openFile);
     }
-    status.textContent = T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+    status.textContent = liveText();
+    const live = document.getElementById('tasks-live-text');
+    if (live) live.textContent = status.textContent;
     retryMissing().catch(() => {});
     pollProduct().catch(() => {});
     pollTasks().catch(() => {});
@@ -240,11 +247,11 @@ async function pollProduct() {
 // The tasks are read every poll while the view is shown, and now and then otherwise (to know whether the toggle applies). In the demo
 // they come from demo/tasks.json. An engine or desktop without the route answers 404: the toggle stays hidden.
 async function pollTasks() {
-  const due = viewChoice === 'tasks' || tasksTick % 15 === 0;
+  const due = viewChoice === 'tasks' || scopeChoice === 'product' || tasksTick % 15 === 0;
   tasksTick += 1;
   if (!due) return;
   try {
-    const res = await fetch(BASE + 'tasks.json', { cache: 'no-store' });
+    const res = await fetch(BASE + TASKS_FILE, { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     if (text !== lastTasksText) {
@@ -464,6 +471,34 @@ $('view-board').addEventListener('click', () => chooseView('board'));
 $('view-tasks').addEventListener('click', () => chooseView('tasks'));
 $('scope-repo').addEventListener('click', () => chooseScope('repo'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
+
+// The tasks view: its own switches, and a part row or "View job" button that opens the drawer of that job.
+// Contract for the drawer: `openPartDrawer(repository, job)` receives the repository the part changes and the RAW job id (never the
+// `repo~id` form of the product board). A job this factory runs (the main repository's own and the hosted parts it builds for a related
+// repository) opens from board.json; another repository's job does not open yet.
+function openPartDrawer(repository, job) {
+  const main = tasks?.product?.main;
+  const mine = (board.jobs || []).find((j) => j.id === job && (j.hosted ? j.hosted.repo === repository : repository === main));
+  if (mine) openDrawer(mine.id);
+}
+$('tasks-view').addEventListener('click', (e) => {
+  const choice = e.target.closest('[data-view], [data-scope]');
+  if (choice) {
+    if (choice.dataset.view === 'board') chooseView('board');
+    else if (choice.dataset.scope === 'repo') { chooseScope('repo'); chooseView('board'); }
+    return;
+  }
+  if (e.target.closest('a')) return;   // PR, issue and banner links
+  const open = e.target.closest('[data-open-job], .grid.part[data-job]');
+  if (open) openPartDrawer(open.dataset.repo, open.dataset.job);
+});
+$('tasks-view').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const row = e.target.closest('.grid.part[data-job]');
+  if (!row || e.target !== row) return;
+  e.preventDefault();
+  openPartDrawer(row.dataset.repo, row.dataset.job);
+});
 $('board').addEventListener('click', e => {
   if (e.target.closest('a')) return;   // issue and PR links open GitHub
   const prow = e.target.closest('.prow');
