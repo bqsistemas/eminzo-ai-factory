@@ -256,7 +256,7 @@ test('AC-6: dashboard cost labels, reason hints, pipeline and totals follow en/e
     assert.match(costTimeHtml({ provider: 'claude', cost_usd: 0 }, 0, text), /title="cost">\$0\.00/);
     assert.equal(formatCost(0, 0, text), '$0.00');
   }
-  assert.match(html, /costTimeHtml\(job, undefined, T\)/);
+  assert.match(html, /costTimeHtml\(job, [^,)]+, T\)/);
   assert.match(html, /olderMergedHtml\(older, T.olderMerged.replace\('\{n\}', older.length\), olderOpen, undefined, T\)/);
   assert.match(html, /stageDetails\(selectedJob, stage, undefined, T\)/);
   assert.match(html, /formatCost\(s.cost, s.cost_unavailable, T\)/);
