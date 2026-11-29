@@ -119,6 +119,13 @@ describe('capacity, machine and loose jobs of board B', () => {
     assert.deepEqual(answer('waiting').all.loose_jobs, []);
   });
 
+  test('as_of is the minute the answer was computed for, so the view can say "31 min" without a clock of its own', () => {
+    const { root, env } = tiendaFixture();
+    const a = crossRepoTasks(root, { env, now: NOW + 5_000 });
+    assert.equal(a.as_of, new Date(NOW).toISOString());
+    assert.equal(crossRepoTasks(root, { env, now: NOW + 55_000 }).as_of, a.as_of);
+  });
+
   test('without an index the blocks are missing, never zero', () => {
     const { root } = tiendaFixture();
     const off = crossRepoTasks(root, { env: { EMINZO_INDEX_PATH: join(mkdtempSync(join(tmpdir(), 'x-')), 'none.sqlite') }, now: NOW });

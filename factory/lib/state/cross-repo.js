@@ -296,7 +296,7 @@ export function crossRepoTasks(root, { env = process.env, now = Date.now } = {})
   const found = readIndex(indexPath(env), (db) => ({ tasks: readTasks(db, product, at), ...readBoard(db, product, root, at) }));
   if (!found.available) return EMPTY(product, { available: false, reason: found.reason });
   const { tasks, capacity, loose_jobs: looseJobs } = found.value;
-  return { schema: 1, product, index: { available: true }, tasks, capacity, machine: machineOf(product, env), loose_jobs: looseJobs };
+  return { schema: 1, product, index: { available: true }, as_of: new Date(at).toISOString(), tasks, capacity, machine: machineOf(product, env), loose_jobs: looseJobs };
 }
 
 /** One task by its origin repository and issue, or `{ task: null }` when this computer has none. */
