@@ -220,6 +220,8 @@ const byImpact = (a, b) => b.unblocks - a.unblocks || (ms(a.since) ?? Infinity) 
  */
 function planOf(built) {
   const providers = new Map(built.map((b) => [b.part, built.filter((o) => o !== b && b.part.waits.some((w) => (w.issue !== undefined ? w.issue === o.part.issue : w.job === o.part.job) && w.repo === o.part.repository)).map((o) => o.part)]));
+  // provides: some part has (or had) a wait on it, whatever the state of that wait, so the role survives the merge.
+  const provided = new Set([...providers.values()].flat());
   const level = new Map();
   let cyclic = false;
   const visit = (part, path) => {
@@ -234,7 +236,7 @@ function planOf(built) {
   for (const { part } of built) {
     part.step = cyclic ? 1 : level.get(part);
     part.steps = steps;
-    part.role = part.kind === 'main' ? 'main' : providers.get(part).length ? 'consumes' : dependents(part, built).length ? 'provides' : 'independent';
+    part.role = part.kind === 'main' ? 'main' : providers.get(part).length ? 'consumes' : provided.has(part) ? 'provides' : 'independent';
   }
 }
 

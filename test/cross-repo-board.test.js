@@ -159,3 +159,21 @@ describe('the inbox of board B2', () => {
     assert.ok(items(all).length === 4);
   });
 });
+
+describe('the role of a part does not change when a wait ends', () => {
+  test('the provider stays "provides" and the consumers "consumes" after the wait is satisfied', () => {
+    const f = tiendaFixture();
+    const satisfied = { repo: 'acme/api', issue: 74, condition: 'pr_merged', since: at(0), state: 'satisfied' };
+    const web = { root: '/w/Web', config: { repo: 'https://github.com/Acme/Web' } };
+    const api = { root: '/w/Api', config: { repo: 'https://github.com/Acme/Api' } };
+    const job = (id, issue, stage, extra) => ({ id, issue, title: id, stage, round: 1, max_rounds: 3, reviews: {}, started: at(0), updated: at(0), cost_status: 'available', cost_usd: 0, ...extra });
+    f.put(web, job('312-origin', 312, 'build', { delegations: [{ repo: 'acme/api', issue: 74 }], spec_approval: { by: 'x' }, repo_wait: [satisfied] }));
+    f.put(api, job('074-payment-detail', 74, 'merged', { origin: { repo: 'acme/web', issue: 312 }, pr: 76 }));
+    f.put(web, job('312-hosted-docs', 312, 'build', { hosted: { repo: 'acme/docs', name: 'docs', origin_job: '312-origin' }, executed_by: 'acme/web', repo_wait: [satisfied] }));
+    const all = crossRepoTasks(f.root, { env: f.env, now: NOW });
+    const one = task(all, 312).parts.find((p) => p.job === '312-origin');
+    assert.equal(part(all, 312, '074-payment-detail').role, 'provides');
+    assert.equal(one.role, 'main');
+    assert.equal(part(all, 312, '312-hosted-docs').role, 'consumes');
+  });
+});
