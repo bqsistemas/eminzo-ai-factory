@@ -186,5 +186,13 @@ export function writeHostedChecks(jobFolder, worktree) {
   return { ...checks, path };
 }
 
+/**
+ * The script-written `Checks:` line of a hosted job's issue.md, from its generated checks (hostedChecks): what the gate can verify.
+ * A repository whose files show no way to run tests has no automatic verification.
+ */
+export const checksLine = ({ name, stack, verification }) => (verification === 'none'
+  ? `Checks: no tests detected in ${name}, so there is no automatic verification`
+  : `Checks: ${name} has ${stack} tests, which the gate runs`);
+
 /** The text a hosted job's issue.md gets before the quoted issue: the script-written `Hosted:` line. */
 export const hostedLine = ({ name, repo, main, issue }) => `Hosted: this job builds the ${name} part (${repo}) of ${main}#${issue}; the repository has no factory`;
