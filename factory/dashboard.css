@@ -75,6 +75,41 @@
   .prow-lanes { display: flex; align-items: stretch; gap: 8px; min-height: 96px; }
   .prow-lanes .lane { max-height: 320px; }
   .prow[data-openable="false"] .card .open { cursor: default; }
+  /* Cross-repo tasks view: replaces the office, the pipeline and the board while shown. */
+  body.view-tasks .panels, body.view-tasks .metrics, body.view-tasks .board { display: none; }
+  .tasks { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+  .tasks[hidden] { display: none; }
+  .tasks h2, .tasks h3, .tasks h4 { margin: 0; }
+  .tasks h2 { display: flex; align-items: baseline; gap: 8px; font-size: 14px; }
+  .tasks h4 { font-size: 12px; color: var(--muted); }
+  .tasks ul, .tasks ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .tasks .muted { color: var(--muted); }
+  .tasks-inbox, .task { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+  .tasks-inbox { border-color: color-mix(in srgb, var(--changes) 40%, var(--line)); }
+  .tinbox-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; }
+  .tinbox-label { font-weight: 700; color: var(--ink); }
+  .tinbox-task { margin-left: auto; font: 600 11px var(--mono); color: var(--muted); }
+  .tasks-list { display: flex; flex-direction: column; gap: 10px; }
+  .task-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+  .task-head h3 { font-size: 14px; }
+  .task-title { font-weight: 500; color: var(--muted); }
+  .task-status { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .task[data-status="open"] .task-status { color: var(--ink); border-color: color-mix(in srgb, var(--pending) 50%, var(--line)); }
+  .task-minutes { margin-left: auto; display: inline-flex; gap: 10px; font: 600 11px var(--mono); color: var(--muted); }
+  .tpart { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 8px; border-radius: 8px; font-size: 12px;
+           background: color-mix(in srgb, var(--pending) 6%, var(--panel)); }
+  .tpart[data-kind="hosted"] { border-left: 3px solid var(--active); }
+  .tpart[data-kind="delegated"] { border-left: 3px solid var(--pending); }
+  .tpart[data-kind="main"] { border-left: 3px solid var(--pass); }
+  .tpart-kind { font-size: 11px; color: var(--muted); }
+  .tpart-stage { font: 600 11px var(--mono); }
+  .tpart-run, .twait { font-size: 11px; color: var(--muted); }
+  .twait[data-state="failed"] { color: var(--changes); }
+  .tpart-cost { margin-left: auto; font: 600 11px var(--mono); }
+  .task-cost, .task-failures { margin-top: 8px; font-size: 12px; }
+  .task-failures li { color: var(--changes); }
+  .tasks .chip { font-size: 11px; padding: 0 6px; border-radius: 999px; border: 1px solid currentColor; }
+  .tasks-note { margin: 0; font-size: 11px; }
   .col { --accent: var(--pending); display: flex; flex-direction: column; flex: 1 1 0; min-width: 180px; min-height: 0;
          padding: 8px 8px 8px; border-radius: 14px;
          border: 1px solid var(--line);

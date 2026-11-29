@@ -7,6 +7,7 @@ import { costStatParts, formatCost, headerStats } from './office.js';
 import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { createOffice } from './office-renderer.js';
+import { VIEW_KEY, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
 import { SCOPE_KEY, canOpenJob, effectiveScope, githubUrl, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
 import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
 
@@ -26,6 +27,11 @@ const scope = () => effectiveScope(scopeChoice, product);
 // The jobs every view (pipeline, office, stats) shows: this repository's board, or the whole product.
 const viewJobs = () => (scope() === 'product' ? scopedJobs(product) : (board.jobs || []));
 const repoUrlOf = (job) => (scope() === 'product' && job?.repository ? githubUrl(job.repository) : board.repo);
+// The Cross-repo tasks view: /tasks.json (the local index) next to the board. Shown only when it answers, the index is readable and
+// the product has related repositories; the choice is remembered per browser when storage works.
+let tasks = null, lastTasksText = '', tasksTick = 0;
+let viewChoice = (() => { try { return window.localStorage.getItem(VIEW_KEY) === 'tasks' ? 'tasks' : 'board'; } catch { return 'board'; } })();
+const view = () => effectiveView(viewChoice, tasks);
 const cache = createArtifactCache((url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null)));
 // Board data only selects a dictionary key; it is never interpolated as markup.
 let T = I18N.en;
@@ -42,6 +48,9 @@ function setLanguage() {
   $('scope-switch').setAttribute('aria-label', T.scopeAria);
   $('scope-repo').textContent = T.scopeRepo;
   $('scope-product').textContent = T.scopeProduct;
+  $('view-switch').setAttribute('aria-label', T.viewAria);
+  $('view-board').textContent = T.viewBoard;
+  $('view-tasks').textContent = T.viewTasks;
 }
 // Label names the action; the icon shows the theme you would switch to.
 function syncToggle() {
@@ -104,6 +113,7 @@ function render() {
   setLanguage();
   renderMetrics();
   renderScopeSwitch();
+  if (renderTasksView()) return;
   const inProduct = scope() === 'product';
   const jobs = viewJobs();
   selectedJobId = pickJobId(jobs, selectedJobId);
@@ -148,6 +158,21 @@ function renderScopeSwitch() {
   $('scope-product').setAttribute('aria-pressed', String(inProduct));
 }
 
+// The second view replaces the board, the office and the pipeline; the scope switch does not apply to it. Returns true when it is shown.
+function renderTasksView() {
+  const shown = view() === 'tasks';
+  $('view-switch').hidden = !hasTasksView(tasks);
+  $('view-board').setAttribute('aria-pressed', String(!shown));
+  $('view-tasks').setAttribute('aria-pressed', String(shown));
+  document.body.classList.toggle('view-tasks', shown);
+  $('tasks-view').hidden = !shown;
+  if (!shown) return false;
+  $('scope-switch').hidden = true;
+  $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T });
+  $('parked').hidden = true;
+  return true;
+}
+
 function renderParked(jobs, href) {
   const human = jobs.filter(j => j.stage === 'needs-human').length;
   const info = jobs.filter(j => j.stage === 'needs-info').length;
@@ -179,6 +204,7 @@ async function poll() {
     status.textContent = T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
     retryMissing().catch(() => {});
     pollProduct().catch(() => {});
+    pollTasks().catch(() => {});
   } catch (err) {
     if (err instanceof SyntaxError && lastText) return;   // mid-write; try again next poll
     const status = $('status');
@@ -211,6 +237,26 @@ async function pollProduct() {
   }
 }
 
+// The tasks are read every poll while the view is shown, and now and then otherwise (to know whether the toggle applies). In the demo
+// they come from demo/tasks.json. An engine or desktop without the route answers 404: the toggle stays hidden.
+async function pollTasks() {
+  const due = viewChoice === 'tasks' || tasksTick % 15 === 0;
+  tasksTick += 1;
+  if (!due) return;
+  try {
+    const res = await fetch(BASE + 'tasks.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text !== lastTasksText) {
+      tasks = JSON.parse(text);
+      lastTasksText = text;
+      rerender();
+    }
+  } catch {
+    if (tasks) { tasks = null; lastTasksText = ''; rerender(); }
+  }
+}
+
 function rerender() {
   render();
   renderStats();
@@ -221,6 +267,13 @@ function chooseScope(next) {
   scopeChoice = next;
   try { window.localStorage.setItem(SCOPE_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
   rerender();
+}
+
+function chooseView(next) {
+  viewChoice = next;
+  try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
+  rerender();
+  pollTasks().catch(() => {});
 }
 
 // --- drawer -----------------------------------------------------------------
@@ -407,6 +460,8 @@ function closeGuide() {
   guideReturnFocus = null;
 }
 
+$('view-board').addEventListener('click', () => chooseView('board'));
+$('view-tasks').addEventListener('click', () => chooseView('tasks'));
 $('scope-repo').addEventListener('click', () => chooseScope('repo'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
 $('board').addEventListener('click', e => {

@@ -42,6 +42,10 @@
     <span class="stat" data-visual-check id="stat-cost"><span class="ico ico-cost" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15.5V19h-2v-1.5c-1.4-.2-2.5-1-2.8-2.3l1.8-.5c.2.8.9 1.3 1.9 1.3 1 0 1.6-.4 1.6-1.1 0-.7-.5-1-1.9-1.4-1.8-.5-3.2-1.1-3.2-2.9 0-1.3 1-2.2 2.6-2.5V6h2v1.5c1.2.2 2.1.9 2.5 2l-1.7.6c-.3-.7-.8-1-1.6-1-.9 0-1.4.4-1.4 1 0 .6.5.9 1.8 1.3 1.9.5 3.3 1.2 3.3 3 0 1.4-1 2.3-2.8 2.6z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
   </span>
   <span class="top-end">
+    <span class="scope-switch" id="view-switch" role="group" aria-label="Dashboard view" hidden>
+      <button type="button" id="view-board" class="scope-btn" aria-pressed="true">Board</button>
+      <button type="button" id="view-tasks" class="scope-btn" aria-pressed="false">Cross-repo tasks</button>
+    </span>
     <span class="scope-switch" id="scope-switch" role="group" aria-label="Dashboard scope" hidden>
       <button type="button" id="scope-repo" class="scope-btn" aria-pressed="true">This repository</button>
       <button type="button" id="scope-product" class="scope-btn" aria-pressed="false">Product</button>
@@ -84,6 +88,7 @@
   <table class="metrics-table" id="metrics-table"></table>
 </details>
 <main class="board" id="board"></main>
+<main class="tasks" id="tasks-view" aria-label="Cross-repo tasks" hidden></main>
 
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-hidden="true">
@@ -253,6 +258,41 @@
     "productOpenRepo": "Open this repository in Eminzo to see the details of its jobs.",
     "productNeedsIndex": "The product view needs the local job index. Run eminzo job index rebuild in each repository of the product (it needs Node.js 22.13 or newer).",
     "productNoJobs": "No jobs in the product yet.",
+    "viewAria": "Dashboard view",
+    "viewBoard": "Board",
+    "viewTasks": "Cross-repo tasks",
+    "tasksInboxTitle": "Waiting on a person",
+    "tasksInboxEmpty": "Nothing waits on a person.",
+    "tasksInbox_approve-spec": "Approve the spec",
+    "tasksInbox_merge": "Merge the pull request",
+    "tasksInbox_merge_hosted": "Merge the pull request in {repo} (built by {main})",
+    "tasksInbox_redo-plan": "Redo the plan",
+    "tasksInbox_close-part": "Close this part",
+    "tasksInbox_origin-unverified": "Check the origin",
+    "tasksInbox_decide": "Decide",
+    "tasksKind_main": "Main",
+    "tasksKind_delegated": "Delegated",
+    "tasksKind_hosted": "Hosted",
+    "tasksStatus_open": "Open",
+    "tasksStatus_done": "Done",
+    "tasksStatus_stopped": "Stopped",
+    "tasksRunBy": "Run by {main}",
+    "tasksWait_waiting": "waits for {target}",
+    "tasksWait_satisfied": "waited for {target}",
+    "tasksWait_failed": "wait failed: {target}",
+    "tasksCost": "Cost by repository",
+    "tasksCostUnknown": "cost unavailable",
+    "tasksHostedNote": "built by a hosted job of {main}",
+    "tasksFailures": "Failures",
+    "tasksCrossRepo": "cross-repo",
+    "tasksReasonRejected": "rejected",
+    "tasksReasonWait": "a wait failed",
+    "tasksReasonPerson": "needs a person",
+    "tasksWork": "{time} of work",
+    "tasksWaiting": "{time} waiting",
+    "tasksEmpty": "No cross-repo tasks on this computer yet.",
+    "tasksFromComputer": "From this computer: only the factories that run here are counted.",
+    "tasksHow": "Work is the time in active stages; waiting is the time parked for a person plus the time a part waited for another repository. The parts of a task are added up.",
     "statCost": "Cost"
   },
   "es": {
@@ -303,6 +343,41 @@
     "productOpenRepo": "Abrí este repositorio en Eminzo para ver el detalle de sus jobs.",
     "productNeedsIndex": "La vista de producto necesita el índice local de jobs. Corré eminzo job index rebuild en cada repositorio del producto (requiere Node.js 22.13 o superior).",
     "productNoJobs": "Todavía no hay jobs en el producto.",
+    "viewAria": "Vista del dashboard",
+    "viewBoard": "Tablero",
+    "viewTasks": "Tareas entre repos",
+    "tasksInboxTitle": "Esperan a una persona",
+    "tasksInboxEmpty": "Nada espera a una persona.",
+    "tasksInbox_approve-spec": "Aprobar la spec",
+    "tasksInbox_merge": "Hacer merge del pull request",
+    "tasksInbox_merge_hosted": "Hacer merge del pull request en {repo} (lo construyó {main})",
+    "tasksInbox_redo-plan": "Rehacer el plan",
+    "tasksInbox_close-part": "Cerrar esta parte",
+    "tasksInbox_origin-unverified": "Revisar el origen",
+    "tasksInbox_decide": "Decidir",
+    "tasksKind_main": "Principal",
+    "tasksKind_delegated": "Delegada",
+    "tasksKind_hosted": "Alojada",
+    "tasksStatus_open": "Abierta",
+    "tasksStatus_done": "Terminada",
+    "tasksStatus_stopped": "Detenida",
+    "tasksRunBy": "La corre {main}",
+    "tasksWait_waiting": "espera a {target}",
+    "tasksWait_satisfied": "esperó a {target}",
+    "tasksWait_failed": "la espera falló: {target}",
+    "tasksCost": "Costo por repositorio",
+    "tasksCostUnknown": "costo no disponible",
+    "tasksHostedNote": "construido por un job alojado de {main}",
+    "tasksFailures": "Fallas",
+    "tasksCrossRepo": "entre repos",
+    "tasksReasonRejected": "rechazada",
+    "tasksReasonWait": "falló una espera",
+    "tasksReasonPerson": "necesita a una persona",
+    "tasksWork": "{time} de trabajo",
+    "tasksWaiting": "{time} de espera",
+    "tasksEmpty": "Todavía no hay tareas entre repos en esta computadora.",
+    "tasksFromComputer": "Desde esta computadora: solo cuentan las factories que corren acá.",
+    "tasksHow": "El trabajo es el tiempo en etapas activas; la espera es el tiempo estacionado para una persona más el que una parte esperó a otro repositorio. Las partes de una tarea se suman.",
     "statCost": "Costo"
   },
   "pt": {
@@ -353,6 +428,41 @@
     "productOpenRepo": "Abra este repositório no Eminzo para ver os detalhes dos seus jobs.",
     "productNeedsIndex": "A visão de produto precisa do índice local de jobs. Rode eminzo job index rebuild em cada repositório do produto (requer Node.js 22.13 ou superior).",
     "productNoJobs": "Ainda não há jobs no produto.",
+    "viewAria": "Visão do dashboard",
+    "viewBoard": "Quadro",
+    "viewTasks": "Tarefas entre repos",
+    "tasksInboxTitle": "Aguardando uma pessoa",
+    "tasksInboxEmpty": "Nada aguarda uma pessoa.",
+    "tasksInbox_approve-spec": "Aprovar a spec",
+    "tasksInbox_merge": "Fazer merge do pull request",
+    "tasksInbox_merge_hosted": "Fazer merge do pull request em {repo} (construído por {main})",
+    "tasksInbox_redo-plan": "Refazer o plano",
+    "tasksInbox_close-part": "Fechar esta parte",
+    "tasksInbox_origin-unverified": "Verificar a origem",
+    "tasksInbox_decide": "Decidir",
+    "tasksKind_main": "Principal",
+    "tasksKind_delegated": "Delegada",
+    "tasksKind_hosted": "Hospedada",
+    "tasksStatus_open": "Aberta",
+    "tasksStatus_done": "Concluída",
+    "tasksStatus_stopped": "Parada",
+    "tasksRunBy": "Executada por {main}",
+    "tasksWait_waiting": "aguarda {target}",
+    "tasksWait_satisfied": "aguardou {target}",
+    "tasksWait_failed": "a espera falhou: {target}",
+    "tasksCost": "Custo por repositório",
+    "tasksCostUnknown": "custo indisponível",
+    "tasksHostedNote": "construído por um job hospedado de {main}",
+    "tasksFailures": "Falhas",
+    "tasksCrossRepo": "entre repos",
+    "tasksReasonRejected": "rejeitada",
+    "tasksReasonWait": "uma espera falhou",
+    "tasksReasonPerson": "precisa de uma pessoa",
+    "tasksWork": "{time} de trabalho",
+    "tasksWaiting": "{time} de espera",
+    "tasksEmpty": "Ainda não há tarefas entre repos neste computador.",
+    "tasksFromComputer": "Deste computador: só contam as factories que rodam aqui.",
+    "tasksHow": "O trabalho é o tempo em etapas ativas; a espera é o tempo parado para uma pessoa mais o que uma parte esperou por outro repositório. As partes de uma tarefa são somadas.",
     "statCost": "Custo"
   }
 }
