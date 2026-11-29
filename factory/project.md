@@ -231,6 +231,10 @@ Dashboard and office (plain browser ESM, no build):
   parts" mark, the slots of a row and the group-by-task rows. `demo/product.json` is board A, `demo/product-waiting.json` board A2
   (`?demo&scenario=waiting`).
 - `factory/cross-pipeline.js`: the "Pipeline for cross-repo task" panel of the Product scope (one row of seven stages per repository).
+- `factory/job-drawer.js`: pure helpers of the job drawer for the three kinds of job (own, hosted part, read-only job of a related
+  repository): the strips under the header (`data-open-repo` link), the summary and the tabs.
+- `factory/lib/related-files.js`: serves `GET /related/<owner>/<name>/jobs/<id>/<file>`, the `.md` files of a related repository's own
+  factory read from its checkout (read only, contained, every refusal a plain 404).
 - `factory/cross-repo-view.js`: the dashboard's Cross-repo tasks view (pure helpers: inbox, one track per task, when the view
   toggle applies) over `/tasks.json`, served by `lib/dashboard.js` from `lib/state/cross-repo.js` and the local index.
   `demo/tasks.json` is the fixture `?demo` reads.

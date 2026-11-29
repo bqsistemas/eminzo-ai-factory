@@ -63,3 +63,14 @@ test('roles and both orchestrator skills carry the related repositories read-onl
   }
   for (const f of ['.claude/agents/eminzo-builder.md', '.codex/agents/eminzo-builder.toml']) assert.match(text(f), /related repository's checkout/, f);
 });
+
+test('the guide documents the drawer of hosted and related jobs, its route, the open-repo link, the Checks line and the demo', () => {
+  const guide = readFileSync(new URL('../docs/guide.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(guide, /opens only for jobs of the open repository/);
+  for (const part of ['/related/<owner>/<name>/jobs/<id>/<file>', 'data-open-repo', 'Checks: <name> has <stack> tests', '?demo&scenario=waiting']) assert.ok(guide.includes(part), part);
+});
+
+test('project.md lists the modules of the drawer and of the related files', () => {
+  const project = readFileSync(new URL('../factory/project.md', import.meta.url), 'utf8');
+  for (const file of ['factory/job-drawer.js', 'factory/lib/related-files.js', 'factory/cross-pipeline.js']) assert.ok(project.includes(`\`${file}\``), file);
+});
