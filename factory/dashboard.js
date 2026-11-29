@@ -92,7 +92,7 @@ function card(job, opts = {}) {
   const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
   // An APPROVED origin job waits at spec-review for a pull request of another repository: nobody has to approve anything (its note says what it waits for).
   // An unapproved spec-review keeps its approve-spec hint, as `waitingFor` does.
-  const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied') && Boolean(job.spec_approval);
+  const repoWaiting = Array.isArray(job.repo_wait) && job.repo_wait.some((w) => w && w.state !== 'satisfied') && Boolean(job.spec_approval || job.spec_approved);
   // The product board adds what boards A and A2 show beyond the job: its task, who runs it, what it waits for, how many parts its merge unblocks.
   const x = opts.extras ?? null;
   const person = waitingForPerson(job);

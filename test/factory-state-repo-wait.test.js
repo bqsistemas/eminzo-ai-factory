@@ -98,6 +98,7 @@ test('the dashboard card hides the approve-spec hint only for an approved spec-r
   const source = readFileSync(new URL('../factory/dashboard.js', import.meta.url), 'utf8');
   const rule = source.match(/const repoWaiting = ([^\n]+)/)?.[1] ?? '';
   assert.match(rule, /repo_wait/);
+  assert.match(rule, /spec_approved/, 'a product.json job carries spec_approved');
   assert.match(rule, /spec_approval/, 'an unapproved spec-review still shows approve-spec and revise-spec');
   assert.match(source, /job\.stage === 'spec-review' && !repoWaiting/);
 });
