@@ -132,6 +132,14 @@ export function validatePlan(raw, { main, related }) {
     if (!CONDITIONS.includes(wait.condition)) { problems.push(`## Wait: condition ${JSON.stringify(wait.condition)} is not valid for "${line}" (the only condition is ${CONDITIONS.join(', ')})`); good = false; }
     if (good) goodWaits.push(wait);
   }
+  // A wait is enforced by the factory that builds the consumer. An own-factory consumer lives in another factory, which cannot read
+  // the job.json of a hosted job of this one, so nothing would hold it back.
+  const builtBy = new Map(plan.repositories.map((r) => [r.name, r.builtBy]));
+  for (const { consumer, provider } of goodWaits) {
+    if (builtBy.get(consumer) === 'own-factory' && builtBy.get(provider) === 'hosted-job') {
+      problems.push(`${consumer} is built by its own factory and cannot wait for ${provider}, which a hosted job builds: that wait lives in another factory and would not be enforced. Use hosted job for ${consumer} or drop the wait.`);
+    }
+  }
   const cycle = findCycle(goodWaits);
   if (cycle) problems.push(`## Wait has a cycle: ${cycle.join(' -> ')}`);
   else {

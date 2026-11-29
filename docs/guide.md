@@ -575,6 +575,9 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   with the plain sentence: this repository's base check does not apply. `job lessons` skips the lessons of hosted jobs: they
   describe another repository than the `factory/project.md` they would be written into.
 
+- **Plan rule.** An `own factory` part cannot wait for a `hosted job` part: its factory cannot read this one's hosted job, so the wait
+  would not be enforced, and `to build` / `to spec-review` refuse the plan ("api is built by its own factory and cannot wait for
+  docs, which a hosted job builds ... Use hosted job for api or drop the wait"). The spec writer's role says the same.
 - **Waiting for a hosted job.** A hosted part has no issue, so a plan wait on it (`shop waits for docs: pr_merged`, `docs` being
   hosted) is a `repo_wait` entry with `job` instead of `issue`: `{ repo: 'owner/docs', job: '007-hosted-docs', condition: 'pr_merged',
   since, state }`. `delegate` records it on the origin job (so `to build` is refused until it is satisfied, and a lost one is

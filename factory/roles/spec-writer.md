@@ -43,6 +43,7 @@ these sections. Rules for the plan:
   related list in your prompt; a repository you cannot see there is not planned).
 - Each repository is one line of `## Repositories`; details may follow as indented sub-bullets, which are ignored.
 - The only wait condition is `pr_merged` (the provider's pull request is merged).
+- A repository built by `own factory` never waits for one built by a `hosted job`: its factory cannot see this one's hosted job, so the wait would not hold. Make it `hosted job` too, or drop the wait.
 - When your prompt lists `Open delegated issues in related repositories` (number, title and the issue each one is part of),
   an open issue there that already does the work a plan line asks for is reused instead of asking for a new one: write
   `built by: own factory (reuse #<number>)` on that line (the same line otherwise: `<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory (reuse #<number>)`). Reuse only when the issue's title says the same work; when in
