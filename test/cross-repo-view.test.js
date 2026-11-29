@@ -18,15 +18,18 @@ const real = () => {
 };
 const part = (extra = {}) => ({ repository: 'acme/api', job: '007-x', title: 't', stage: 'build', kind: 'delegated', waits: [], cost_usd: 1, cost_status: 'available', ...extra });
 const task = (extra = {}) => ({
-  origin: { repo: 'acme/web', issue: 1, title: 'T' }, status: 'open', parts: [part()], inbox: [], minutes: { work: 5, wait: 70 }, cost_by_repository: [], failures: [], from_this_computer: true, ...extra,
+  origin: { repo: 'acme/web', issue: 1, title: 'T' }, status: 'open', parts: [part()], inbox: [], minutes: { elapsed: { work: 5, wait: 70 }, effort: { work: 9, wait: 99 } }, cost_by_repository: [], failures: [], from_this_computer: true, ...extra,
 });
-const withTasks = (...tasks) => ({ schema: 1, product: { main: 'acme/web', repositories: [{ repo: 'acme/web' }, { repo: 'acme/api' }] }, index: { available: true }, tasks });
+const repos = (...r) => r.map(([repo, role, checkout]) => ({ repo, role, checkout }));
+const withTasks = (...tasks) => ({ schema: 1, product: { main: 'acme/web', repositories: repos(['acme/web', 'main', 'ok'], ['acme/api', 'related', 'ok']) }, index: { available: true }, tasks });
 
 describe('when the view applies', () => {
   test('only with a readable index and a product with related repositories', () => {
     assert.equal(hasTasksView(withTasks()), true);
     assert.equal(hasTasksView({ ...withTasks(), index: { available: false, reason: 'missing' } }), false);
-    assert.equal(hasTasksView({ ...withTasks(), product: { repositories: [{ repo: 'acme/web' }] } }), false);
+    assert.equal(hasTasksView({ ...withTasks(), product: { repositories: repos(['acme/web', 'main', 'ok']) } }), false);
+    // related repositories without a checkout here (missing, mismatch) do not count: there is nothing of them to cross
+    assert.equal(hasTasksView({ ...withTasks(), product: { repositories: repos(['acme/web', 'main', 'ok'], ['acme/api', 'related', 'missing'], ['acme/x', 'related', 'mismatch']) } }), false);
     assert.equal(hasTasksView(null), false);
     assert.equal(hasTasksView({}), false);
   });
@@ -68,7 +71,9 @@ describe('tasksViewHtml', () => {
   test('cost by repository with the hosted note, minutes, waits and the cross-repo failure flag', () => {
     const html = tasksViewHtml({ view: real(), T });
     assert.match(html, /built by a hosted job of acme\/web/);
-    assert.match(html, /5 h 7 min of work/, '307 minutes');
+    assert.match(html, /3 h of work/, 'elapsed: 180 minutes');
+    assert.match(html, /5 h 7 min of work/, 'effort: 307 minutes');
+    assert.match(html, /parts added together/);
     assert.match(html, /waits for acme\/api#7/);
     assert.match(html, /waited for acme\/docs · 002-hosted-docs/);
     assert.match(html, /wait failed: acme\/api#99/);

@@ -657,6 +657,9 @@ test('golden: cross_repo_tasks over a fixture index lists a task with a delegate
     const detail = (await call('cross_repo_task', { repo: 'acme/web', issue: 1 })).structuredContent;
     assert.deepEqual(detail.task.parts.map((p) => p.kind), ['main', 'delegated', 'hosted']);
     assert.equal(detail.task.parts[2].executed_by, 'acme/web');
+    assert.deepEqual(Object.keys(detail.task.minutes), ['elapsed', 'effort']);
+    assert.ok(detail.task.minutes.elapsed.work >= 180 && detail.task.minutes.effort.work >= detail.task.minutes.elapsed.work, 'open stages run to the real now');
+    assert.equal(detail.task.parts_hidden, 0);
     assert.equal(detail.task.cost_by_repository.at(-1).note, 'built by a hosted job of acme/web');
     assert.match(detail.summary, /acme\/web#1/);
     const missing = await call('cross_repo_task', { repo: 'acme/web', issue: 99 });

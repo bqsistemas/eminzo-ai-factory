@@ -83,6 +83,7 @@
           "cost_status": "available"
         }
       ],
+      "parts_hidden": 0,
       "inbox": [
         {
           "kind": "approve-spec",
@@ -104,8 +105,14 @@
         }
       ],
       "minutes": {
-        "work": 230,
-        "wait": 360
+        "elapsed": {
+          "work": 180,
+          "wait": 0
+        },
+        "effort": {
+          "work": 230,
+          "wait": 360
+        }
       },
       "cost_by_repository": [
         {
@@ -167,6 +174,7 @@
           "cost_status": "available"
         }
       ],
+      "parts_hidden": 0,
       "inbox": [
         {
           "kind": "redo-plan",
@@ -182,8 +190,14 @@
         }
       ],
       "minutes": {
-        "work": 110,
-        "wait": 250
+        "elapsed": {
+          "work": 100,
+          "wait": 80
+        },
+        "effort": {
+          "work": 110,
+          "wait": 250
+        }
       },
       "cost_by_repository": [
         {
@@ -263,6 +277,7 @@
           "cost_status": "available"
         }
       ],
+      "parts_hidden": 0,
       "inbox": [
         {
           "kind": "merge",
@@ -278,8 +293,14 @@
         }
       ],
       "minutes": {
-        "work": 307,
-        "wait": 233
+        "elapsed": {
+          "work": 180,
+          "wait": 0
+        },
+        "effort": {
+          "work": 307,
+          "wait": 233
+        }
       },
       "cost_by_repository": [
         {

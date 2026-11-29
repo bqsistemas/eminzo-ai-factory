@@ -96,6 +96,7 @@
   .task-status { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
   .task[data-status="open"] .task-status { color: var(--ink); border-color: color-mix(in srgb, var(--pending) 50%, var(--line)); }
   .task-minutes { margin-left: auto; display: inline-flex; gap: 10px; font: 600 11px var(--mono); color: var(--muted); }
+  .task-effort { flex-basis: 100%; font-size: 11px; }
   .tpart { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; padding: 4px 8px; border-radius: 8px; font-size: 12px;
            background: color-mix(in srgb, var(--pending) 6%, var(--panel)); }
   .tpart[data-kind="hosted"] { border-left: 3px solid var(--active); }

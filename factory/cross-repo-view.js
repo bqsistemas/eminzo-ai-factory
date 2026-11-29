@@ -14,8 +14,9 @@ const text = (T, key, fallback = '') => (Object.hasOwn(T, key) ? T[key] : fallba
 const fill = (template, values) => String(template).replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? esc(values[k]) : m));
 const tasksOf = (view) => list(view?.tasks).filter((t) => t && typeof t === 'object' && t.origin && typeof t.origin.repo === 'string');
 
-/** True when the view applies: the index answers and the product has related repositories (otherwise there is nothing to cross). */
-export const hasTasksView = (view) => view?.index?.available === true && list(view?.product?.repositories).length > 1;
+/** True when the view applies: the index answers and the product has a related repository with a checkout on this computer (only those contribute; otherwise there is nothing to cross). */
+export const hasTasksView = (view) => view?.index?.available === true
+  && list(view?.product?.repositories).filter((r) => r?.role === 'main' || r?.checkout === 'ok').length > 1;
 
 /** The view to show: "tasks" only when it was asked for and the view applies; anything else is the board. */
 export const effectiveView = (stored, view) => (stored === 'tasks' && hasTasksView(view) ? 'tasks' : 'board');
@@ -69,7 +70,8 @@ function taskHtml(task, T) {
   return `<article class="task" data-repo="${esc(repo)}" data-issue="${esc(issue)}" data-status="${status}">
     <header class="task-head"><h3>${repoLink(repo, `/issues/${Number(issue)}`, `${repo}#${issue}`)}${title ? ` <span class="task-title">${esc(title)}</span>` : ''}</h3>
       <span class="task-status">${esc(T[`tasksStatus_${status}`])}</span>
-      <span class="task-minutes"><span>${fill(T.tasksWork, { time: formatMinutes(task.minutes?.work) })}</span> <span>${fill(T.tasksWaiting, { time: formatMinutes(task.minutes?.wait) })}</span></span></header>
+      <span class="task-minutes" title="${fill(T.tasksEffort, { work: formatMinutes(task.minutes?.effort?.work), wait: formatMinutes(task.minutes?.effort?.wait) })}"><span>${fill(T.tasksWork, { time: formatMinutes(task.minutes?.elapsed?.work) })}</span> <span>${fill(T.tasksWaiting, { time: formatMinutes(task.minutes?.elapsed?.wait) })}</span></span>
+      <span class="task-effort muted">${fill(T.tasksEffort, { work: formatMinutes(task.minutes?.effort?.work), wait: formatMinutes(task.minutes?.effort?.wait) })}</span></header>
     <ol class="task-parts">${list(task.parts).map((p) => partHtml(p, T)).join('')}</ol>
     ${costs ? `<div class="task-cost"><h4>${esc(T.tasksCost)}</h4><ul>${costs}</ul></div>` : ''}
     ${failures.length ? `<div class="task-failures"><h4>${esc(T.tasksFailures)}</h4><ul>${failures.map(failure).join('')}</ul></div>` : ''}
