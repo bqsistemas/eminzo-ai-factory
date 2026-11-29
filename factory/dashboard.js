@@ -110,7 +110,7 @@ function card(job, opts = {}) {
       </button>
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
     </div>
-    ${opts.showRepo && opts.repoName ? `<span class="repo-chip">${esc(opts.repoName)}</span>` : ''}
+    ${opts.showRepo && opts.repoName && !readOnly ? `<span class="repo-chip">${esc(opts.repoName)}</span>` : ''}
     ${readOnly ? `<span class="ro-chip">${esc(T.readOnlyChip.replace('{name}', () => opts.repoName))}</span>` : ''}
     ${opts.offline ? `<span class="offline-note">${esc(T.notOnComputer)}</span>` : ''}
     ${linksHtml(job, opts.repoUrl ?? board.repo, T, opts.offline || readOnly ? { named: true } : undefined)}

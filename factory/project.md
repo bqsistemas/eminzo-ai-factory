@@ -227,6 +227,10 @@ Dashboard and office (plain browser ESM, no build):
   hits are dropped on every board change.
 - `factory/product-scope.js`: the dashboard's Product scope (pure helpers: rows per repository, scoped job list, board
   markup) over `/product.json`, served by `lib/dashboard.js` from `lib/product-view.js` and the local index.
+  The board is one grid (a column of row heads, every lane spanning all rows); `/tasks.json` adds the task label, the "unblocks N
+  parts" mark, the slots of a row and the group-by-task rows. `demo/product.json` is board A, `demo/product-waiting.json` board A2
+  (`?demo&scenario=waiting`).
+- `factory/cross-pipeline.js`: the "Pipeline for cross-repo task" panel of the Product scope (one row of seven stages per repository).
 - `factory/cross-repo-view.js`: the dashboard's Cross-repo tasks view (pure helpers: inbox, one track per task, when the view
   toggle applies) over `/tasks.json`, served by `lib/dashboard.js` from `lib/state/cross-repo.js` and the local index.
   `demo/tasks.json` is the fixture `?demo` reads.
