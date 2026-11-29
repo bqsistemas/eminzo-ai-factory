@@ -10,6 +10,7 @@ import { createOffice } from './office-renderer.js';
 import { VIEW_KEY, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
 import { GROUP_KEY, SCOPE_KEY, effectiveGroup, effectiveScope, githubUrl, hasProduct, jobSource, parkedCounts, productBoardHtml, rawIdOf, scopedJobs, unavailableText, waitingForPerson, waitsOf } from './product-scope.js';
 import { drawerIdLine, drawerLinksHtml, drawerStrips, drawerSummaryHtml, drawerTitle, partTitle, relatedFileUrl, relatedFiles, relatedTabs, taskOf } from './job-drawer.js';
+import { crossChoices, crossPipelineHtml } from './cross-pipeline.js';
 import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
@@ -154,7 +155,7 @@ function render() {
   const inProduct = scope() === 'product';
   document.body.classList.toggle('scope-product', inProduct);
   const jobs = viewJobs();
-  selectedJobId = pickJobId(jobs, selectedJobId);
+  selectedJobId = pipelineSelection(jobs);
   renderPipeline();
   $('board').classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
   if (inProduct) {
@@ -353,16 +354,47 @@ function escapeHTML(value) {
   return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
+// The select of the pipeline offers the cross-repo tasks first in the Product scope (one row of stages per repository); a single job
+// (a part or a loose job) stays as it was: its own seven stages. The value of a task is `task:<issue>`, never a job id.
+const pipelineChoices = () => (scope() === 'product' ? crossChoices(tasks) : []);
+let pipelineTouched = false; // the person picked something in the select: stop defaulting to the first cross-repo task
+function pipelineSelection(jobs) {
+  const choices = pipelineChoices();
+  if (!pipelineTouched && choices.length) return choices[0].value;
+  if (choices.some((c) => c.value === selectedJobId) || jobs.some((j) => j.id === selectedJobId)) return selectedJobId;
+  return choices[0]?.value ?? pickJobId(jobs, selectedJobId);
+}
+
 function renderPipeline() {
   const jobs = viewJobs();
   const selectedJob = jobs.find((job) => job.id === selectedJobId);
-  $('pipeline-job-label').textContent = T.pipelineJob;
-  $('pipeline-job').setAttribute('aria-label', T.pipelineJob);
+  const choices = pipelineChoices();
+  const cross = choices.some((c) => c.value === selectedJobId) ? crossPipelineHtml({ tasks, value: selectedJobId, T }) : null;
+  const heading = $('pipeline').querySelector('h2');
+  heading.dataset.base ??= heading.textContent;
+  heading.textContent = cross ? T.pipelineCrossTitle : heading.dataset.base;
+  $('pipeline-job-label').textContent = cross ? T.pipelineCrossTask : T.pipelineJob;
+  $('pipeline-job').setAttribute('aria-label', cross ? T.pipelineCrossTask : T.pipelineJob);
   $('pipeline-canvas').setAttribute('aria-label', T.pipelineStages);
   const jobSelect = $('pipeline-job');
-  jobSelect.innerHTML = jobsNewestFirst(jobs).map((job) => `<option value="${escapeHTML(job.id)}">${escapeHTML(job.title || job.id || 'Job')}</option>`).join('');
-  jobSelect.disabled = jobs.length === 0;
-  if (selectedJob) jobSelect.value = selectedJob.id;
+  const jobOptions = jobsNewestFirst(jobs).map((job) => `<option value="${escapeHTML(job.id)}">${escapeHTML(job.title || job.id || 'Job')}</option>`).join('');
+  jobSelect.innerHTML = choices.length
+    ? `<optgroup label="${escapeHTML(T.pipelineCrossTask)}">${choices.map((c) => `<option value="${escapeHTML(c.value)}">${escapeHTML(c.label)}</option>`).join('')}</optgroup><optgroup label="${escapeHTML(T.pipelineJob)}">${jobOptions}</optgroup>`
+    : jobOptions;
+  jobSelect.disabled = jobs.length === 0 && !choices.length;
+  if (selectedJob || cross) jobSelect.value = cross ? selectedJobId : selectedJob.id;
+  $('pipeline').classList.toggle('is-cross', Boolean(cross));
+  $('pipeline-canvas').classList.toggle('xp', Boolean(cross));
+  $('pipeline-task-header').classList.toggle('xp-head', Boolean(cross));
+  $('pipeline-inspector').hidden = Boolean(cross);
+  if (cross) {
+    $('pipeline').classList.remove('is-empty');
+    $('pipeline-task-header').hidden = false;
+    $('pipeline-task-header').innerHTML = cross.header;
+    $('pipeline-canvas').hidden = false;
+    $('pipeline-canvas').innerHTML = cross.rows;
+    return;
+  }
   const stageLabel = (stage) => T[`stage${stage.key[0].toUpperCase()}${stage.key.slice(1)}`] || stage.label;
   const stateLabel = (state) => T[`pipeline${state[0].toUpperCase()}${state.slice(1)}`] || state;
   const taskHeader = $('pipeline-task-header');
@@ -419,7 +451,7 @@ async function updatePipelineArtifacts(job, files) {
 bindPipelineControls({
   jobSelect: $('pipeline-job'), canvas: $('pipeline-canvas'),
   getSelection: () => ({ jobId: selectedJobId, stage: selectedStage }),
-  setSelection: ({ jobId, stage }) => { selectedJobId = jobId; selectedStage = stage; },
+  setSelection: ({ jobId, stage }) => { if (jobId !== selectedJobId) pipelineTouched = true; selectedJobId = jobId; selectedStage = stage; },
   render: renderPipeline,
 });
 $('pipeline-inspector').addEventListener('click', (event) => {

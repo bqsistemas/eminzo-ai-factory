@@ -578,7 +578,7 @@
   .pgrid .col.quiet .count { writing-mode: horizontal-tb; }
   .pgrid h2[role="button"] { cursor: pointer; }
   /* The product board needs the height for its rows: the two panels above it are shorter, as in board A. */
-  body.scope-product .panels { height: clamp(230px, 27vh, 280px); }
+  body.scope-product .panels { height: clamp(250px, 33vh, 340px); }
   .pgrid .col.alert { border-width: 2px; border-color: var(--accent); box-shadow: none; }
   .pgrid .col.alert h2 { color: var(--accent); }
   .pgrid .col.alert[data-stage="needs-info"] { --accent: var(--alert); }
@@ -623,3 +623,26 @@
   body.scope-product #stat-cost { display: none; }
   .board-bar[hidden] { display: none; }
   .board-bar-label { font-size: 12px; color: var(--muted); }
+  /* Pipeline for cross-repo task (design board A): a row of seven stages per repository. */
+  .pipeline-canvas.xp { flex-direction: column; align-items: stretch; gap: 6px; overflow-x: auto; overflow-y: auto; }
+  .pipeline-task-header.xp-head { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 10px; }
+  .xp-title { font-size: 14px; font-weight: 700; }
+  .xp-num { color: var(--tk-num); }
+  .xp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .xp-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .xp-name { flex: 0 0 128px; font: 11px var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .xp-chev { --stage: var(--stage-intake); flex: 1 1 0; min-width: 0; height: 34px; padding: 0 6px 0 14px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; overflow: hidden;
+             font-size: 11px; line-height: 13px; color: var(--muted); background: color-mix(in srgb, var(--stage) 14%, var(--panel));
+             clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 50%, calc(100% - 9px) 100%, 0 100%, 9px 50%); }
+  .xp-chev small { font-size: 11px; color: inherit; opacity: .85; }
+  .xp-chev[data-stage="intake"] { --stage: var(--stage-intake); }
+  .xp-chev[data-stage="spec"] { --stage: var(--stage-spec); }
+  .xp-chev[data-stage="build"] { --stage: var(--stage-build); }
+  .xp-chev[data-stage="gate"] { --stage: var(--stage-gate); }
+  .xp-chev[data-stage="review"] { --stage: var(--stage-review); }
+  .xp-chev[data-stage="approve"] { --stage: var(--stage-approve); }
+  .xp-chev[data-stage="merge"] { --stage: var(--stage-merge); }
+  .xp-chev[data-state="done"] { background: color-mix(in srgb, var(--stage) 50%, var(--panel)); color: var(--ink); }
+  .xp-chev[data-state="now"] { background: var(--stage-build); color: #1a1005; }
+  .xp-chev[data-state="wait"] { background: var(--tk-wait-ring); color: var(--tk-wait-ink); }
+  .xp-chev[data-state="you"] { background: var(--tk-you); color: var(--tk-on-you); }

@@ -58,9 +58,11 @@ export function bubbleText(agent, work) {
   const label = SHORT[agent];
   const list = Array.isArray(work) ? work.filter(isObject) : [];
   if (!list.length) return label;
-  if (list.length > 1) return `${label} · ×${list.length} · ${VERBS[agent]}`;
+  // In the product scope each item says the repository it works in (an agent with several shows them all).
+  const repos = [...new Set(list.map((w) => w.repo).filter((r) => typeof r === 'string' && r))];
+  if (list.length > 1) return [label, `×${list.length}`, ...repos, VERBS[agent]].join(' · ');
   const { issue, round } = list[0];
-  const parts = [label];
+  const parts = [label, ...repos];
   if (positiveInt(issue)) parts.push(`#${issue}`);
   if (positiveInt(round)) parts.push(`R${round}`);
   parts.push(VERBS[agent]);
@@ -87,6 +89,7 @@ function prepare(jobs) {
       stage: KNOWN_STAGES.has(job.stage) ? job.stage : 'intake',
       issue: positiveInt(job.issue) ? job.issue : null,
       round: positiveInt(job.round) ? job.round : null,
+      repo: typeof job.repository === 'string' && job.repository ? job.repository.split('/').pop() : null,
       started: time(job.started),
     }))
     .sort((a, b) => (a.started !== b.started ? (a.started < b.started ? -1 : 1) : a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : a.i - b.i));
@@ -101,7 +104,7 @@ export function officeState(jobs) {
   let meeting = null;
   for (const p of prepared) {
     const active = activeAgents(p.job);
-    for (const a of active) work[a].push({ jobId: p.jobId, issue: p.issue, round: p.round });
+    for (const a of active) work[a].push({ jobId: p.jobId, issue: p.issue, round: p.round, ...(p.repo ? { repo: p.repo } : {}) });
     if (!meeting && active.length >= 2 && active.every((a) => REVIEWERS.includes(a))) {
       meeting = { jobId: p.jobId, issue: p.issue, members: active };
     }
@@ -187,7 +190,7 @@ export function describeOffice(state) {
     if (!s) continue;
     const area = AREA_BY_ID.get(s.area)?.label ?? 'Lounge';
     const w = Array.isArray(s.work) ? s.work : [];
-    const items = w.map((x) => [positiveInt(x.issue) && `#${x.issue}`, positiveInt(x.round) && `R${x.round}`].filter(Boolean).join(' ')).filter(Boolean);
+    const items = w.map((x) => [typeof x.repo === 'string' && x.repo, positiveInt(x.issue) && `#${x.issue}`, positiveInt(x.round) && `R${x.round}`].filter(Boolean).join(' ')).filter(Boolean);
     lines.push(`${AGENTS[a].label} in ${area}: ${w.length ? `${items.join(', ')} ${VERBS[a]}`.trim() : 'idle'}`);
   }
   if (state.meeting) {

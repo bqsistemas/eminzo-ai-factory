@@ -7,6 +7,7 @@ import { STAGE_COLUMNS, activeAgents } from '../factory/activity.js';
 import {
   GROUP_KEY, cardExtras, effectiveGroup, groupedRows, parkedCounts, productBoardHtml, rowHead, taskLabelOf, unblocksOf, waitsOf, waitingForPerson,
 } from '../factory/product-scope.js';
+import { bubbleText, describeOffice, officeState } from '../factory/office.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
 const source = dashboardSource();
@@ -273,5 +274,26 @@ describe('a job held by another repository has no agent working on it', () => {
     assert.deepEqual(activeAgents(job('a/b', 'x', 'spec')), ['spec-writer']);
     assert.deepEqual(activeAgents(job('a/b', 'x', 'spec', { repo_wait: [wait()] })), []);
     assert.deepEqual(activeAgents(job('a/b', 'x', 'spec', { repo_wait: [wait({ state: 'satisfied' })] })), ['spec-writer']);
+  });
+});
+
+describe('the office says in which repository each agent works (board A)', () => {
+  const jobs = [job('tienda/pagos-api', '074-a', 'build', { issue: 74, started: '2026-01-01T00:00:00Z' }), hosted('318-hosted-docs', 'build', { issue: 318, started: '2026-01-01T00:01:00Z' }),
+    job('tienda/tienda-web', '318-a', 'review', { issue: 318, reviews: { code: 'pending' }, started: '2026-01-01T00:02:00Z' })];
+  test('the bubble names the repository of one job, or all of them when an agent has several', () => {
+    assert.equal(bubbleText('builder', [{ issue: 74, round: 1, repo: 'pagos-api' }]), 'Build · pagos-api · #74 · R1 · implementing');
+    assert.equal(bubbleText('builder', [{ repo: 'pagos-api' }, { repo: 'docs' }]), 'Build · ×2 · pagos-api · docs · implementing');
+    assert.equal(bubbleText('builder', [{ issue: 74, round: 1 }]), 'Build · #74 · R1 · implementing', 'a repository board has no repository to say');
+  });
+  test('the state of the office carries it, and the screen reader hears it', () => {
+    const state = officeState(jobs);
+    assert.deepEqual(state.agents.builder.work.map((w) => w.repo), ['pagos-api', 'docs']);
+    assert.equal(state.agents.builder.bubble, 'Build · ×2 · pagos-api · docs · implementing');
+    assert.equal(state.agents['review-code'].bubble, 'Code · tienda-web · #318 · R1 · reviewing');
+    assert.ok(describeOffice(state).some((l) => /Builder[^:]*: pagos-api #74 R1, docs #318 R1 implementing/.test(l)), describeOffice(state).join('\n'));
+  });
+  test('without a repository nothing changes', () => {
+    const plain = officeState([{ id: '1-a', issue: 1, stage: 'build', round: 1 }]);
+    assert.equal(plain.agents.builder.bubble, 'Build · #1 · R1 · implementing');
   });
 });
