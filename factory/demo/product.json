@@ -1,0 +1,213 @@
+{
+  "schema": 1,
+  "product": {
+    "main": "tienda/tienda-web",
+    "repositories": [
+      {
+        "repo": "tienda/tienda-web",
+        "name": "tienda-web",
+        "role": "main",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "tienda/pagos-api",
+        "name": "pagos-api",
+        "role": "related",
+        "description": "Pagos",
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "tienda/docs",
+        "name": "docs",
+        "role": "related",
+        "description": "Documentación",
+        "checkout": "ok",
+        "factory": "not-installed"
+      }
+    ]
+  },
+  "index": {
+    "available": true,
+    "change_counter": 1
+  },
+  "jobs": [
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "312-detalle-pago-historial",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial",
+      "pr": null,
+      "branch": "factory/312-detalle-pago-historial",
+      "stage": "spec",
+      "cost_usd": 0.21,
+      "started": "2026-11-28T08:10:00Z",
+      "spec_approved": true,
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "repository": "tienda/tienda-web"
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {
+        "code": "pending",
+        "security": "PASS"
+      },
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "318-comprobante-email",
+      "issue": 318,
+      "title": "Enviar el comprobante de pago por email",
+      "pr": 319,
+      "branch": "factory/318-comprobante-email",
+      "stage": "review",
+      "cost_usd": 4.8,
+      "started": "2026-11-28T06:10:00Z",
+      "gate": "PASS",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku",
+          "security": "sonnet"
+        }
+      },
+      "history": [],
+      "repository": "tienda/tienda-web"
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "074-detalle-de-pago",
+      "issue": 74,
+      "title": "Exponer el detalle de cada pago",
+      "pr": null,
+      "branch": "factory/074-detalle-de-pago",
+      "stage": "build",
+      "cost_usd": 0.64,
+      "started": "2026-11-28T11:29:00Z",
+      "origin": {
+        "repo": "tienda/tienda-web",
+        "issue": 312
+      },
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "repository": "tienda/pagos-api"
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "312-hosted-docs",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial (docs part)",
+      "pr": 41,
+      "branch": "factory/312-hosted-docs",
+      "stage": "awaiting-merge",
+      "gate": "PASS",
+      "decision": "APPROVE",
+      "note": "",
+      "cost_usd": 0.31,
+      "started": "2026-11-28T09:20:00Z",
+      "finished": null,
+      "executed_by": "tienda/tienda-web",
+      "hosted": {
+        "repo": "tienda/docs",
+        "name": "docs"
+      },
+      "gate_verification": "none",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "repository": "tienda/docs"
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "318-hosted-docs",
+      "issue": 312,
+      "title": "Documentar el comprobante por email (docs part)",
+      "pr": null,
+      "branch": "factory/312-hosted-docs",
+      "stage": "build",
+      "gate": null,
+      "decision": null,
+      "note": "",
+      "cost_usd": 0.37,
+      "started": "2026-11-28T09:20:00Z",
+      "finished": null,
+      "executed_by": "tienda/tienda-web",
+      "hosted": {
+        "repo": "tienda/docs",
+        "name": "docs"
+      },
+      "gate_verification": "none",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "repository": "tienda/docs"
+    }
+  ]
+}

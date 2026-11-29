@@ -592,6 +592,77 @@
       "started": "2026-10-27T13:40:00Z",
       "finished": null,
       "updated": "2026-10-27T15:42:00Z"
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "312-detalle-pago-historial",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial",
+      "pr": null,
+      "branch": "factory/312-detalle-pago-historial",
+      "stage": "spec",
+      "cost_usd": 0.21,
+      "started": "2026-11-28T08:10:00Z",
+      "spec_approved": true,
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "worktree": "/home/demo/app/.worktrees/312-detalle-pago-historial",
+      "port": 3100
+    },
+    {
+      "round": 1,
+      "max_rounds": 3,
+      "reviews": {},
+      "cost_status": "available",
+      "updated": "2026-11-28T11:55:00Z",
+      "id": "312-hosted-docs",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial (docs part)",
+      "pr": 41,
+      "branch": "factory/312-hosted-docs",
+      "stage": "awaiting-merge",
+      "gate": "PASS",
+      "decision": "APPROVE",
+      "note": "",
+      "cost_usd": 0.31,
+      "started": "2026-11-28T09:20:00Z",
+      "finished": null,
+      "executed_by": "tienda/tienda-web",
+      "hosted": {
+        "repo": "tienda/docs",
+        "name": "docs"
+      },
+      "gate_verification": "none",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "haiku"
+        }
+      },
+      "history": [],
+      "worktree": "/home/demo/app/.worktrees/312-hosted-docs",
+      "port": 3100
     }
   ]
 }
