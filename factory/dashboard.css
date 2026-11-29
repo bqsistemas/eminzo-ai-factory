@@ -138,8 +138,8 @@
   .rh .num { color: var(--tk-num); font-family: var(--mono); text-decoration: none; }
   .rh .meta { margin-left: auto; display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .scroll { overflow-x: auto; }
-  .inner { min-width: 780px; }
-  .grid { display: grid; grid-template-columns: 28px minmax(150px, 190px) minmax(280px, 1fr) minmax(210px, 250px) 76px; align-items: center; gap: 0 12px; padding: 0 14px; }
+  .inner { min-width: 880px; }
+  .grid { display: grid; grid-template-columns: 28px minmax(120px, 190px) minmax(440px, 1fr) minmax(150px, 250px) 76px; align-items: center; gap: 0 12px; padding: 0 14px; }
   .grid.hd { padding-top: 6px; padding-bottom: 6px; border-top: 1px solid var(--line); background: var(--col); font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   .grid.hd .r { text-align: right; }
   .grid.part { min-height: 48px; border-top: 1px solid var(--line); cursor: pointer; }
@@ -151,6 +151,7 @@
   .rn small { display: block; font-size: 11px; color: var(--muted); }
   .rn small a { color: inherit; }
   .trk { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; align-items: center; }
+  .grid.hd .trk span { letter-spacing: .02em; }
   .trk span { text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .trk i { display: block; height: 6px; border-radius: 3px; background: var(--line); }
   .trk i.done { background: var(--tk-done); }
@@ -311,6 +312,12 @@
     .pipeline-task-header { flex-wrap: wrap; }
     .pipeline-task-title { flex: 1 1 160px; }
     .pipeline-task-meta { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; }
+  }
+  /* The header counters wrap under the brand instead of clipping when the view switches and the status take the row. */
+  @media (max-width: 1280px) {
+    .top { grid-template-columns: 32px 1fr auto; grid-template-rows: 18px 14px auto; row-gap: 0; }
+    .top-end { grid-column: 3; }
+    .stats { grid-column: 1 / -1; grid-row: 3; margin-top: 6px; flex-wrap: wrap; overflow: visible; }
   }
   @media (max-width: 900px) {
     .top { grid-template-columns: 32px 1fr auto; grid-template-rows: 18px 14px auto; row-gap: 0; }

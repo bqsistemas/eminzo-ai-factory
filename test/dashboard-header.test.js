@@ -182,3 +182,19 @@ test('AC-3 (blue) active: --active and .stat .ico-agents are unchanged', () => {
   assert.equal(prop(themeBlocks.navy, '--active'), '#1e6bff');
   assert.match(rule('.stat .ico-agents'), /color:\s*var\(--active\)/);
 });
+
+test('the header counters wrap under the brand at the desktop width instead of clipping', () => {
+  const m = media.find((x) => /max-width:\s*1280px/.test(x.head));
+  assert.ok(m, 'a 1280px rule exists');
+  const stats = decls(m.inner, '.stats');
+  assert.match(stats, /grid-column:\s*1\s*\/\s*-1/);
+  assert.match(stats, /flex-wrap:\s*wrap/);
+  assert.match(decls(m.inner, '.top-end'), /grid-column:\s*3/);
+});
+
+test('the tasks view gives the seven stage labels room: the track column is wide and the status column yields', () => {
+  const grid = rule('.grid');
+  const track = grid.match(/grid-template-columns:\s*([^;]+)/)[1].match(/minmax\((\d+)px,\s*1fr\)/);
+  assert.ok(track && Number(track[1]) >= 440, 'the track column keeps at least 440px: 7 labels of up to 7 letters at 11px');
+  assert.match(grid, /minmax\(150px,\s*250px\)/, 'the status column can shrink to 150px');
+});
