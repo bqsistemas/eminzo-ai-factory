@@ -231,6 +231,17 @@ A product is the open repository plus its `related_repos`. Each repository's fac
 - **Ask.** Two read-only tools of `eminzo mcp`: `product_jobs` (the same data as the dashboard: `product.repositories`, `index` and `jobs`, each job with its `repository`) and `machine_activity` (the agents running on this computer, over every repository of the index and not only this product, and the state of the checks slot). They read the machine-wide index, so an answer can include other repositories on this computer.
 - **A repository fills in by itself** the next time its factory saves a job. To fill in one that has not run since the upgrade, run `eminzo job index rebuild` in it. When the index is missing, was written by another schema version or this Node has no `node:sqlite`, the Product scope says so and asks for that command (Node.js 22.13 or newer).
 
+### Cross-repo tasks
+
+A task that was split across repositories (see "Cross-repository tasks" below) is one thing for a person, not one card per repository. The **Cross-repo tasks** view puts them together. It reads the same local index as the product view and is a second view of the dashboard: a toggle next to the "This repository" / "Product" switch (remembered in your browser) that only appears when the product has related repositories and the index can be read. `GET /tasks.json` serves it (computed per request, `ETag`, never cached) and `eminzo mcp` offers the same data as the read-only tools `cross_repo_tasks` and `cross_repo_task`.
+
+- **Inbox.** What waits on a person, first: `approve-spec` (a part in spec review that has no approval), `merge` (a part waits for its PR to be merged; for a hosted part it says the PR is in the related repository and which repository built it), `redo-plan` (the origin job's plan cannot go on), `close-part` (a delegated or hosted part whose plan is redone in the origin issue), `origin-unverified` (the origin marker was not verified) and `decide` (any other needs-human).
+- **One track per task.** The origin issue, its parts (repository, job, stage, kind `main`, `delegated` or `hosted`, "Run by <main>" for a hosted part, the PR in the repository it changes) and what each waits for in other repositories.
+- **Minutes.** Work is the time a part spent in active stages; wait is the time in parked stages (`needs-info`, `spec-review`, `needs-human`, `awaiting-merge`) plus the time it waited for another repository inside an active stage. They come from each part's stage log, the open last stage runs to now, `merged` and `rejected` take no time, and the parts of a task are added up, so two parts that run at the same time count twice.
+- **Cost per repository.** Each part's cost counted under the repository it changes, so a related repository shows what its own changes cost. A repository built only by hosted jobs says so ("built by a hosted job of <main>"). A part whose cost is unknown adds nothing.
+- **Failures.** A delegated or hosted part whose wait failed, that needs a person with options, or that was rejected counts under its own repository, flagged as cross-repository. The origin job's own problems are in the inbox, not here.
+- **From this computer.** Everything comes from the local index: only factories that run on this computer wrote into it, so a part another person runs elsewhere is not counted. The view says so, and shows nothing (with the reason) when the index cannot be read. Only tasks of the open product are listed: every open one and the latest 30 finished ones.
+
 ### Troubleshooting
 
 | You see | Do this |

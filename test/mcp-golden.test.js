@@ -12,15 +12,16 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
 import { MODERN_VERSIONS } from '../factory/lib/mcp/protocol.js';
+import { crossRepoFixture } from './helpers/cross-repo-fixture.js';
 import { stateFixture } from './helpers/factory-state-fixture.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ids = (list) => list.map((j) => j.id);
 
 /** A stdio MCP client for one server process: `call(method, params)` resolves the response. */
-function connect({ root, gh }) {
+function connect({ root, gh, env = {} }) {
   // HOME is the fixture: no plugin or config of the machine running the tests is seen.
-  const child = spawn('sh', [join(repo, 'factory/bin/mcp')], { cwd: root, env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, HOME: root, CLAUDE_CONFIG_DIR: '', CODEX_HOME: '' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn('sh', [join(repo, 'factory/bin/mcp')], { cwd: root, env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, HOME: root, CLAUDE_CONFIG_DIR: '', CODEX_HOME: '', ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   const pending = new Map();
   const stray = [];
   let stderr = '';
@@ -599,7 +600,7 @@ test('golden: product_map with an oversize file says why it is missing', async (
 test('golden: tools/list offers exactly the read-only tools', async () => {
   const res = await client.call('tools/list', {});
   const tools = res.result.tools;
-  assert.deepEqual(tools.map((t) => t.name), ['factory_overview', 'list_jobs', 'job_detail', 'waiting_on_people', 'changes_since', 'period_summary', 'factory_diagnosis', 'delivery_metrics', 'estimate_work', 'discovery_methods', 'check_brief', 'brief_template', 'import_egm_brief', 'brief_review_prompts', 'merge_brief_review', 'brief_status', 'approve_brief', 'product_map', 'setup_status', 'handoff_drafts', 'initiative', 'initiative_report', 'factory_config', 'factory_queue', 'product_jobs', 'machine_activity']);
+  assert.deepEqual(tools.map((t) => t.name), ['factory_overview', 'list_jobs', 'job_detail', 'waiting_on_people', 'changes_since', 'period_summary', 'factory_diagnosis', 'delivery_metrics', 'estimate_work', 'discovery_methods', 'check_brief', 'brief_template', 'import_egm_brief', 'brief_review_prompts', 'merge_brief_review', 'brief_status', 'approve_brief', 'product_map', 'setup_status', 'handoff_drafts', 'initiative', 'initiative_report', 'factory_config', 'factory_queue', 'product_jobs', 'machine_activity', 'cross_repo_tasks', 'cross_repo_task']);
   for (const t of tools) {
     assert.equal(t.annotations.readOnlyHint, true, `${t.name} is read-only`);
     assert.equal(t.annotations.destructiveHint, false);
@@ -623,6 +624,48 @@ test('golden: product_jobs and machine_activity answer, read-only and local, wit
   assert.equal(activity.structuredContent.index.available, false);
   assert.match(activity.structuredContent.summary, /index/);
   assert.equal((await ask('product_jobs', { x: 1 })).isError, true, 'no arguments');
+});
+
+test('golden: cross_repo_tasks and cross_repo_task answer with no index, and validate their arguments', async () => {
+  const list = await ask('cross_repo_tasks');
+  assert.notEqual(list.isError, true);
+  assert.equal(list.structuredContent.source, 'local');
+  assert.equal(list.structuredContent.schema, 1);
+  assert.equal(list.structuredContent.index.available, false);
+  assert.deepEqual(list.structuredContent.tasks, []);
+  assert.match(list.structuredContent.summary, /index/);
+  const one = await ask('cross_repo_task', { repo: 'acme/web', issue: 1 });
+  assert.notEqual(one.isError, true);
+  assert.equal(one.structuredContent.task, null);
+  assert.equal(one.structuredContent.index.available, false);
+  assert.equal((await ask('cross_repo_tasks', { x: 1 })).isError, true, 'no arguments');
+  for (const args of [{}, { repo: 'acme/web' }, { issue: 1 }, { repo: 'not a repo', issue: 1 }, { repo: '../../etc', issue: 1 }, { repo: 'acme/web', issue: 0 }, { repo: 'acme/web', issue: '1' }, { repo: 'acme/web', issue: 1, extra: true }]) {
+    assert.equal((await ask('cross_repo_task', args)).isError, true, JSON.stringify(args));
+  }
+});
+
+test('golden: cross_repo_tasks over a fixture index lists a task with a delegated and a hosted part', async () => {
+  const fixture = crossRepoFixture();
+  const mine = connect({ root: fixture.root, gh: 'gh', env: fixture.env });
+  try {
+    const call = async (name, args = {}) => (await mine.call('tools/call', { name, arguments: args, _meta: { 'io.modelcontextprotocol/protocolVersion': MODERN_VERSIONS[0] } })).result;
+    await mine.call('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'golden', version: '1' } });
+    const list = (await call('cross_repo_tasks')).structuredContent;
+    assert.equal(list.index.available, true);
+    assert.deepEqual(list.tasks.map((t) => t.origin.issue), [3, 2, 1]);
+    assert.match(list.summary, /3 cross-repository tasks/);
+    const detail = (await call('cross_repo_task', { repo: 'acme/web', issue: 1 })).structuredContent;
+    assert.deepEqual(detail.task.parts.map((p) => p.kind), ['main', 'delegated', 'hosted']);
+    assert.equal(detail.task.parts[2].executed_by, 'acme/web');
+    assert.equal(detail.task.cost_by_repository.at(-1).note, 'built by a hosted job of acme/web');
+    assert.match(detail.summary, /acme\/web#1/);
+    const missing = await call('cross_repo_task', { repo: 'acme/web', issue: 99 });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /no cross-repository task/);
+    assert.ok(!JSON.stringify(list).includes('/Users/'), 'no local path');
+  } finally {
+    await mine.close();
+  }
 });
 
 test('AC-8: delivery_metrics refuses days together with from, and answers a plain call with schema 1', async () => {
