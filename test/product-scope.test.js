@@ -97,10 +97,10 @@ describe('product board markup', () => {
   const card = (j, { openable, source, offline }) => `<article class="card" data-id="${j.id}" data-openable="${openable}" data-source="${source}" data-offline="${offline}">${j.id}</article>`;
   const html = productBoardHtml({ view: view(), columns: STAGE_COLUMNS, T, card });
 
-  test('a row per repository with its name and its note; all 13 lanes in each row', () => {
-    assert.equal((html.match(/<section class="prow"/g) ?? []).length, 4);
-    assert.equal((html.match(/class="col /g) ?? []).length, 4 * STAGE_COLUMNS.length);
-    assert.match(html, /<h2 class="prow-head">[^]*?web[^]*?<\/h2>/);
+  test('a head per repository in one grid; every lane spans all the rows', () => {
+    assert.equal((html.match(/class="prow-head"/g) ?? []).length, 4);
+    assert.equal((html.match(/<section class="col /g) ?? []).length, STAGE_COLUMNS.length);
+    assert.match(html, /<b class="prow-name">web<\/b>/);
     assert.match(html, /no factory/);
     assert.match(html, /not on this computer/);
   });
@@ -108,19 +108,18 @@ describe('product board markup', () => {
   test('each card says whether it opens and from where: own, related (read only) or hosted; a repository with no checkout is offline', () => {
     const hosted = job('acme/docs', '312-hosted-docs', 'awaiting-merge', { executed_by: 'acme/web', hosted: { repo: 'acme/docs', name: 'docs' } });
     const out = productBoardHtml({ view: view({ jobs: [...view().jobs, hosted, job('acme/infra', '009-z', 'build'), job('acme/docs', '008-y', 'build')] }), columns: STAGE_COLUMNS, T, card });
-    const [web, api, docs, infra] = out.split('<section class="prow"').slice(1);
-    assert.match(web, /data-id="001-a" data-openable="true" data-source="own"/);
-    assert.match(api, /data-id="001-a" data-openable="true" data-source="related" data-offline="false"/);
-    assert.match(docs, /data-id="312-hosted-docs" data-openable="true" data-source="hosted"/);
-    assert.match(docs, /data-id="008-y" data-openable="false" data-source="null" data-offline="false"/, 'a docs job that is not hosted has no files here');
-    assert.match(infra, /data-id="009-z" data-openable="false" data-source="null" data-offline="true"/);
+    assert.match(out, /data-id="001-a" data-openable="true" data-source="own"/);
+    assert.match(out, /data-id="001-a" data-openable="true" data-source="related" data-offline="false"/);
+    assert.match(out, /data-id="312-hosted-docs" data-openable="true" data-source="hosted"/);
+    assert.match(out, /data-id="008-y" data-openable="false" data-source="null" data-offline="false"/, 'a docs job that is not hosted has no files here');
+    assert.match(out, /data-id="009-z" data-openable="false" data-source="null" data-offline="true"/);
   });
 
-  test('a row says to open the repository only when none of its cards can open', () => {
-    const rows = html.split('<section class="prow"').slice(1);
-    assert.match(rows[0], /class="prow-lanes"(?![^>]*title=)/);
-    assert.match(rows[1], /class="prow-lanes"(?![^>]*title=)/, 'a readable related repository needs no hint');
-    assert.match(rows[2], new RegExp(`class="prow-lanes"[^>]*title="${T.productOpenRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  test('a row head says to open the repository only when none of its cards can open', () => {
+    const heads = html.split('class="prow-head"').slice(1).map((h) => h.slice(0, h.indexOf('>')));
+    assert.doesNotMatch(heads[0], /title=/);
+    assert.doesNotMatch(heads[1], /title=/, 'a readable related repository needs no hint');
+    assert.match(heads[2], new RegExp(`title="${T.productOpenRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
   });
 
   test('every value is escaped', () => {

@@ -4,7 +4,10 @@
 import { laneTone, olderMergedHtml, splitMerged } from './activity.js';
 
 export const SCOPE_KEY = 'eminzo-dashboard-scope';
-const ALERT = new Set(['needs-human', 'needs-info']);
+export const GROUP_KEY = 'eminzo-dashboard-group';
+const ALERT = new Set(['needs-human', 'needs-info', 'awaiting-merge']);
+const PERSON = new Set(['needs-human', 'needs-info', 'awaiting-merge']);
+const FINAL = new Set(['merged', 'rejected']);
 const SEPARATOR = '~'; // not part of a job id, so a foreign job id can never equal one of the open repository
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -77,39 +80,178 @@ export function productRows(view, columns) {
   });
 }
 
+
 /** The stages no row has a job in: their lane stays narrow. */
 export const emptyLanes = (rows, columns) => new Set(columns.map(([key]) => key).filter((key) => rows.every((r) => r.lanes[key].length === 0)));
 
 export const unavailableText = (T) => T.productNeedsIndex;
 
+// --- what a card and a row head say beyond the job itself (design boards A and A2) ----------------------------------------------
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const tasksOf = (tasks) => list(tasks?.tasks).filter((t) => isObject(t) && isObject(t.origin));
+const partsOf = (task) => list(task?.parts).filter(isObject);
+const rawOf = (job) => (typeof job?.raw_id === 'string' ? job.raw_id : job?.id);
+const isWait = (w) => isObject(w) && typeof w.repo === 'string' && w.state !== 'satisfied';
+
+/** The cross-repo task a job is a part of (by repository and raw job id): `{ issue, tone, title, repos }` or null for a loose job. `tone` is `a` or `b` by the order of the tasks. */
+function taskFound(tasks, job) {
+  const all = tasksOf(tasks);
+  for (let i = 0; i < all.length; i++) {
+    if (partsOf(all[i]).some((p) => p.repository === job?.repository && p.job === rawOf(job))) {
+      return { issue: all[i].origin.issue, tone: i % 2 === 0 ? 'a' : 'b', title: all[i].origin.title, repos: new Set(partsOf(all[i]).map((p) => p.repository)).size };
+    }
+  }
+  return null;
+}
+
+/** The label of a card: the number of its cross-repo task and a tone (two alternate, so neighbouring tasks differ). Null for a loose job. */
+export function taskLabelOf(tasks, job) {
+  const found = taskFound(tasks, job);
+  return found && Number.isInteger(found.issue) ? { issue: found.issue, tone: found.tone } : null;
+}
+
+/** What the job still waits for in other repositories: `[{ name, ref, since }]` with the repository's short name, `#issue` (or the job id) and since when (or null). */
+export function waitsOf(job, view) {
+  return list(job?.repo_wait).filter(isWait).map((w) => ({ name: nameOf(view, w.repo), ref: Number.isInteger(w.issue) ? `#${w.issue}` : String(w.job ?? ''), since: typeof w.since === 'string' ? w.since : null }));
+}
+
+/** True when a person has to act on the job: it is in needs-info, awaiting-merge or needs-human, or in a spec review nobody approved yet (and that waits for no repository). */
+export function waitingForPerson(job) {
+  if (!isObject(job)) return false;
+  if (PERSON.has(job.stage)) return true;
+  return job.stage === 'spec-review' && !job.spec_approved && !list(job.repo_wait).some(isWait);
+}
+
+/** How many parts of other repositories wait for this job (its pull request being merged). A hosted part has nobody waiting for it. */
+export function unblocksOf(tasks, job) {
+  if (!isObject(job) || job.hosted) return 0;
+  const id = rawOf(job);
+  const item = tasksOf(tasks).flatMap((t) => list(t.inbox)).find((i) => isObject(i) && i.repository === job.repository && i.job === id && Number.isInteger(i.unblocks));
+  if (item) return item.unblocks;
+  return tasksOf(tasks).flatMap(partsOf).filter((p) => p.repository !== job.repository
+    && list(p.waits).some((w) => isObject(w) && w.state === 'waiting' && w.repo === job.repository && (w.issue !== undefined ? w.issue === job.issue : w.job === id))).length;
+}
+
+/** The extras of a card: its task label, its waits, who runs it (hosted), whether a person has to act, and (awaiting merge) how many parts its merge unblocks. */
+export function cardExtras(job, view, tasks) {
+  const runBy = job?.hosted && typeof job.executed_by === 'string' ? nameOf(view, job.executed_by) : null;
+  return { task: taskLabelOf(tasks, job), waits: waitsOf(job, view), runBy, person: waitingForPerson(job), unblocks: job?.stage === 'awaiting-merge' ? unblocksOf(tasks, job) : 0 };
+}
+
+/** The jobs of the product the user sees waiting, by kind, for the orange pill. */
+export function parkedCounts(jobs) {
+  const stage = (s) => list(jobs).filter((j) => j?.stage === s).length;
+  return { human: stage('needs-human'), info: stage('needs-info'), merge: stage('awaiting-merge') };
+}
+
+/** `main`, `factory` (related, with its own factory), `none` (related, no factory) or `unknown`. */
+const roleOf = (entry) => (entry?.role === 'main' ? 'main' : entry?.factory === 'installed' ? 'factory' : entry?.factory === 'not-installed' ? 'none' : 'unknown');
+
 /**
- * The board of the Product scope: a row per repository across the same lanes as the repository board.
- * `card(job, { openable, source, repoUrl, repoName, offline })` renders one card: `source` is where its drawer reads from (see jobSource), `offline`
- * is true when its repository has no usable checkout on this computer.
+ * What a row head says about a repository: its role chip, how many of its jobs wait for a person, and its capacity. `slots` is the
+ * jobs holding a slot out of its limit (and how many are hosted parts, with the names of the repositories they change); `parts`,
+ * for a repository without a factory, is how many of its parts are being run for it and by whom. Null when the answer has no data.
  */
-export function productBoardHtml({ view, columns, T, card, olderOpen = false, now = Date.now() }) {
-  const rows = productRows(view, columns);
+export function rowHead(entry, jobs, view, tasks) {
+  const own = list(jobs).filter((j) => j?.repository === entry?.repo);
+  const role = roleOf(entry);
+  const person = own.filter(waitingForPerson).length;
+  const cap = list(tasks?.capacity).find((c) => isObject(c) && c.repo === entry?.repo);
+  let slots = null;
+  if (cap && Number.isInteger(cap.active) && cap.active > 0 && Number.isInteger(cap.limit)) {
+    const names = [...new Set(list(jobs).filter((j) => j?.hosted && j.executed_by === entry.repo && !FINAL.has(j.stage) && !PERSON.has(j.stage)).map((j) => String(j.hosted.name ?? '')).filter(Boolean))];
+    const hostedCount = Number.isInteger(cap.hosted) ? cap.hosted : 0;
+    slots = { active: cap.active, limit: cap.limit, hosted: hostedCount, names: hostedCount > 0 ? names : [] };
+  }
+  let parts = null;
+  if (role === 'none') {
+    const running = own.filter((j) => j.hosted && typeof j.executed_by === 'string' && !FINAL.has(j.stage) && !PERSON.has(j.stage));
+    if (running.length) parts = { n: running.length, main: nameOf(view, running[0].executed_by) };
+  }
+  return { role, person, slots, parts };
+}
+
+/** The stored grouping applies only when the tasks answered; anything else groups by repository. */
+export const effectiveGroup = (stored, tasks) => (stored === 'task' && tasksOf(tasks).length > 0 ? 'task' : 'repo');
+
+/**
+ * The rows of the board. By repository (default): one per repository of the product, as `productRows`, with a `key`. By task: one per
+ * cross-repo task that has a job here, then the loose jobs (`key: 'loose'`), each `{ key, task, lanes, total }` (`task` is null for the loose row).
+ */
+export function groupedRows(view, columns, tasks, group = 'repo') {
+  if (group !== 'task' || !tasksOf(tasks).length) return productRows(view, columns).map((row) => ({ ...row, key: row.entry.repo, task: null }));
+  const known = new Set(columns.map(([key]) => key));
+  const make = (key, task) => ({ key, entry: null, note: null, openable: true, task, lanes: Object.fromEntries(columns.map(([k]) => [k, []])), total: 0 });
+  const rows = new Map(tasksOf(tasks).map((t) => [`task:${t.origin.issue}`, make(`task:${t.origin.issue}`, { issue: t.origin.issue, title: t.origin.title ?? '', repos: new Set(partsOf(t).map((p) => p.repository)).size })]));
+  const loose = make('loose', null);
+  for (const job of jobsOf(view)) {
+    const found = taskFound(tasks, job);
+    const row = found ? rows.get(`task:${found.issue}`) ?? loose : loose;
+    row.lanes[known.has(job.stage) ? job.stage : columns[0][0]].push(job);
+    row.total += 1;
+  }
+  return [...rows.values(), loose].filter((r) => r.total > 0);
+}
+
+const fillText = (template, values) => String(template ?? '').replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? String(values[k]) : m));
+const chip = (tone, label) => `<span class="chip t-${tone}">${esc(label)}</span>`;
+
+function headHtml(row, jobs, view, tasks, T, openable, hint) {
+  if (!row.entry) {
+    const body = row.task
+      ? `<b class="prow-name">${esc(fillText(T.tasksWhere, { task: row.task.issue }))}</b><span class="prow-note">${esc(row.task.title)}</span>${chip('info', fillText(T.groupRepos, { n: row.task.repos }))}`
+      : `<b class="prow-name">${esc(T.groupLoose)}</b>`;
+    return `<div class="prow-head"${row.task ? ` data-task="${esc(row.task.issue)}"` : ' data-task=""'}>${body}</div>`;
+  }
+  const info = rowHead(row.entry, jobs, view, tasks);
+  const role = info.role === 'main' ? chip('info', T.rowMain) : info.role === 'factory' ? chip('ok', T.rowFactory) : info.role === 'none' ? chip('warn', T.productNoFactory) : '';
+  const person = info.person ? chip('alert', fillText(info.person === 1 ? T.tasksChipPersonOne : T.tasksChipPerson, { n: info.person })) : '';
+  const note = row.note && row.note !== 'productNoFactory' ? `<span class="prow-note">${esc(T[row.note])}</span>` : '';
+  let capacity = '';
+  if (info.slots) capacity = fillText(info.slots.hosted > 0 && info.slots.names.length ? T.rowSlotsHosted : T.rowSlots, { ...info.slots, names: info.slots.names.join(', ') });
+  else if (info.parts) capacity = fillText(info.parts.n === 1 ? T.rowPartsOne : T.rowParts, info.parts);
+  return `<div class="prow-head" data-repo="${esc(row.entry.repo)}" data-openable="${openable}"${hint}><b class="prow-name">${esc(row.entry.name)}</b>${role}${person}${note}${capacity ? `<span class="prow-note">${esc(capacity)}</span>` : ''}</div>`;
+}
+
+/**
+ * The board of the Product scope, as design boards A and A2 draw it: ONE grid with a column of row heads and the same lanes as the
+ * repository board, each lane spanning every row with a cell per row. A lane no row has a job in stays thin (no cells).
+ * `card(job, { openable, source, repoUrl, repoName, offline, extras, showRepo })` renders one card: `source` is where its drawer reads
+ * from (see jobSource), `offline` is true when its repository has no usable checkout on this computer, `extras` is `cardExtras`.
+ * `tasks` is the answer of /tasks.json (or null); `group` is `repo` or `task`.
+ */
+export function productBoardHtml({ view, columns, T, card, olderOpen = false, now = Date.now(), tasks = null, group = 'repo' }) {
+  const rows = groupedRows(view, columns, tasks, effectiveGroup(group, tasks));
   const quiet = emptyLanes(rows, columns);
-  return rows.map((row) => {
-    const note = row.note ? `<span class="prow-note">${esc(T[row.note])}</span>` : '';
-    const cols = columns.map(([key, label]) => {
+  const all = jobsOf(view);
+  const byTask = rows.some((r) => !r.entry);
+  const anyPerson = all.some(waitingForPerson); // the board then says which cards do NOT wait for a person
+  const heads = rows.map((row) => {
+    const openable = !row.entry || row.openable || all.some((j) => j.repository === row.entry.repo && canOpenJob(j, view));
+    return headHtml(row, all, view, tasks, T, openable, openable ? '' : ` title="${esc(T.productOpenRepo)}"`);
+  }).join('');
+  const lanes = columns.map(([key, label]) => {
+    const total = rows.reduce((n, r) => n + r.lanes[key].length, 0);
+    const tone = laneTone(key);
+    const open = (j, row) => {
+      const source = jobSource(j, view);
+      const entry = row.entry ?? entriesOf(view).find((e) => e.repo === j.repository);
+      return card(j, { openable: source !== null, source, repoUrl: githubUrl(j.repository), repoName: entry?.name ?? nameOf(view, j.repository), offline: entry ? entry.checkout !== 'ok' : false, extras: { ...cardExtras(j, view, tasks), repoWaitHint: anyPerson }, showRepo: byTask });
+    };
+    const cells = quiet.has(key) ? '' : rows.map((row) => {
       const jobs = row.lanes[key];
-      const cardOf = (job) => {
-        const source = jobSource(job, view);
-        return card(job, { openable: source !== null, source, repoUrl: githubUrl(job.repository), repoName: row.entry.name, offline: row.entry.checkout !== 'ok' });
-      };
-      let body = jobs.map(cardOf).join('');
+      let body = jobs.map((j) => open(j, row)).join('');
       if (key === 'merged') {
         const { recent, older } = splitMerged(jobs);
-        body = recent.map(cardOf).join('') + olderMergedHtml(older, T.olderMerged.replace('{n}', older.length), olderOpen, now, T);
+        body = recent.map((j) => open(j, row)).join('') + olderMergedHtml(older, T.olderMerged.replace('{n}', older.length), olderOpen, now, T);
       }
-      return `<section class="col tone-${laneTone(key)} ${ALERT.has(key) && jobs.length ? 'alert' : ''} ${quiet.has(key) ? 'quiet' : ''}" data-stage="${esc(key)}" aria-label="${esc(label)}">
-        <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${jobs.length}</span></h2>
-        ${jobs.length ? `<div class="lane">${body}</div>` : ''}</section>`;
+      return `<div class="pcell">${body}</div>`;
     }).join('');
-    const hint = row.openable || jobsOf(view).some((j) => j.repository === row.entry.repo && canOpenJob(j, view)) ? '' : ` title="${esc(T.productOpenRepo)}"`;
-    return `<section class="prow" data-repo="${esc(row.entry.repo)}" data-openable="${row.openable}" aria-label="${esc(row.entry.name)}">
-      <h2 class="prow-head"><span class="prow-name">${esc(row.entry.name)}</span>${note}<span class="prow-count">${row.total}</span></h2>
-      <div class="prow-lanes"${hint}>${cols}</div></section>`;
+    return `<section class="col tone-${tone} ${ALERT.has(key) && total ? 'alert' : ''} ${quiet.has(key) ? 'quiet' : ''}" data-stage="${esc(key)}" aria-label="${esc(label)}">
+      <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${total}</span></h2>${cells}</section>`;
   }).join('');
+  const template = columns.map(([key]) => (quiet.has(key) ? '30px' : 'minmax(180px, 1fr)')).join(' ');
+  return `<div class="pgrid" style="grid-template-columns: 132px ${template}; grid-template-rows: auto repeat(${rows.length}, minmax(150px, auto))">
+    <div class="prows">${'<div></div>'}${heads}</div>${lanes}</div>`;
 }
