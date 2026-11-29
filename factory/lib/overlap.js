@@ -12,6 +12,9 @@ const AHEAD = new Set(['gate', 'review', 'approve', 'merging', 'awaiting-merge']
 /** The job's number (the digits before the first `-` of its id): ids widen past 999, so never compare them as text. */
 const jobNumber = (job) => Number(String(job.id).match(/^(\d+)-/)?.[1] ?? Infinity);
 
+/** The repository a job changes: the one it is hosted in, else the main one (null). Paths are only comparable inside one. */
+const repositoryOf = (job) => (job?.hosted && typeof job.hosted === 'object' && typeof job.hosted.repo === 'string' ? job.hosted.repo.toLowerCase() : null);
+
 /** The exact file paths a job says it will change: its spec's Design, or intake's Scope in lane xs. */
 export function jobScope(root, job) {
   const dir = jobDir(root, job.id);
@@ -32,6 +35,7 @@ export function overlaps(root, job, jobs) {
   const found = [];
   for (const other of jobs) {
     if (other.id === job.id) continue;
+    if (repositoryOf(other) !== repositoryOf(job)) continue; // the same path in another repository is another file
     if (other.base_wait) continue; // held by a broken base: it waits for the job that fixes the base, which must not wait for it
     const ahead = AHEAD.has(other.stage) || (other.stage === 'build' && jobNumber(other) < jobNumber(job));
     if (!ahead) continue;

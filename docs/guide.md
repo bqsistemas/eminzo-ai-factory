@@ -570,6 +570,13 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   workflow file (`.github/`, `.gitlab-ci.yml`, `Jenkinsfile` ...) still need a person (a changed runtime dependency still escalates,
   and the scope of the spec still decides). The builder of a hosted job only pushes: its role says never to run `gh pr create`. The spec
   writer writes a single-repository spec from the `Hosted:` line, the plan line and the contract.
+- **Smaller rules.** The comment posted on the origin issue when a hosted PR is closed without merging names the PR as
+  `owner/docs#N`. `factory:needs-human` on the origin issue is shared by the origin job and its hosted parts: it is removed only
+  when none of them is still in `needs-human`. `job <id> overlap` compares the files of the `## Design` only between jobs of the
+  same repository (the main one, or the same hosted repository). Git's messages about a hosted operation lose their control
+  characters. The checks of a hosted job run without `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `ANTHROPIC_API_KEY`,
+  `OPENAI_API_KEY`, the Discord webhook or any `FACTORY_*` variable but `FACTORY_ROOT`, as the base check does: they run another
+  repository's code.
 - **Merge.** A hosted job is never auto-merged, whatever `auto_merge` says. `approve > merging` syncs in the hosted worktree
   (`git fetch origin`, merge of the related default branch, push of `factory/<id>`), reuses the round's gate when the sync
   brought nothing or runs the gate again, marks the PR ready, comments on it (`awaiting-merge-hosted`) and parks the job at

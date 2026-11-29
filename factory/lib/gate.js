@@ -55,6 +55,10 @@ export function runVisualCheck(root, config, job, checksFile) {
 
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
+// Secrets of the machine that neither the prepare step nor checks.sh of the base check, nor the checks of a hosted job, may inherit.
+// Registry tokens such as NPM_TOKEN stay: an install may need them.
+export const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL'];
+
 /**
  * Runs <root>/factory/checks.sh with `cwd` as the working folder; stdout and stderr interleaved.
  * With `pidFile`, the shell writes its PID there first (the same process then runs checks.sh), so a
@@ -142,7 +146,9 @@ export function gate(root, job, outFile, options = {}) {
   const checksBase = job.base_fix ? null : mergeBase(job.worktree, base);
   const runIt = () => {
     const started = Date.now(); // the wait for the slot is not part of the run
-    const result = runChecks(root, job.worktree, { script: hosted?.path, scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
+    // A hosted job's checks run another repository's code: no secrets of this machine and no factory environment in them.
+    const sandbox = hosted ? { dropEnv: SECRET_ENV, dropFactoryEnv: true } : {};
+    const result = runChecks(root, job.worktree, { script: hosted?.path, ...sandbox, scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
     return { checks: result, spanMs: Date.now() - started };
   };
   const { checks, spanMs } = options.slot ? runIt() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runIt);

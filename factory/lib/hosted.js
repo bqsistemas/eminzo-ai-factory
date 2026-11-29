@@ -58,7 +58,8 @@ function git(cwd, args, options = {}) {
   return run('git', ['-C', cwd, ...args], { env, ...options });
 }
 
-const why = (res) => (res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n').slice(-1)[0];
+// git's stderr goes into messages people and agents read: no control characters (escape sequences included), and short.
+const why = (res) => (res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n').slice(-1)[0].replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
 
 /**
  * The default branch of the related repository: what `origin/HEAD` of the checkout points at, else what `git remote show origin`

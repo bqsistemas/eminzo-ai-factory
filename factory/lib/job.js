@@ -341,6 +341,16 @@ function addLabel(c, job, label) {
   gh(c, ['issue', 'edit', String(job.issue), '--add-label', label]);
 }
 
+/**
+ * Takes factory:needs-human off the issue of `job`. A hosted job shares its issue (the origin's) with the origin job and the other
+ * hosted parts of it: the label stays while one of them still needs a person.
+ */
+function releaseNeedsHuman(c, job) {
+  const others = allJobs(c.root).filter((j) => j.id !== job.id && j.issue === job.issue && j.stage === 'needs-human');
+  if (others.length) return;
+  removeLabel(c, job, LABEL.needsHuman);
+}
+
 function removeLabel(c, job, label) {
   const res = run(c.gh, ['issue', 'edit', String(job.issue), '--remove-label', label], { cwd: c.root });
   if (res.status !== 0) process.stderr.write(`warning: could not remove ${label} from #${job.issue}\n`);
@@ -589,6 +599,9 @@ const decisionBody = (lang) => ({ id, decision }) => {
   return `${marker('decision', id)}\n${DECISION_TEXT[lang][word]}\n\n${decision}`;
 };
 
+/** `#4`, or `owner/docs#4` when the pull request is in a related repository (a hosted job's comment lands on the origin issue). */
+const prRef = (pr, repo) => (repo ? `${repo}#${pr}` : `#${pr}`);
+
 const TEMPLATES = Object.freeze({
   en: Object.freeze({
     intake: intakeBody('en'),
@@ -602,7 +615,7 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nThe factory approved PR #${pr}. A factory never merges the pull request of a hosted job: `
       + `a person reviews it and merges it in ${repo}; the next \`/eminzo-factory run\` then marks job \`${id}\` merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nThe factory closed this part: the plan is redone in ${origin}, which creates a new delegated issue, so job \`${id}\` stops here.\n`,
-    'pr-closed': ({ id, pr }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`.\n`,
+    'pr-closed': ({ id, pr, repo }) => `${marker('note', id)}\nPR ${prRef(pr, repo)} was closed without merging, so the factory stopped job \`${id}\`.\n`,
   }),
   es: Object.freeze({
     intake: intakeBody('es'),
@@ -616,7 +629,7 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}. Una factory nunca mergea el pull request de un job hosted: `
       + `una persona lo revisa y lo mergea en ${repo}; el próximo \`/eminzo-factory run\` marca el job \`${id}\` como merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nLa factory cerró esta parte: el plan se rehace en ${origin}, que crea una nueva issue delegada, así que el job \`${id}\` se detiene acá.\n`,
-    'pr-closed': ({ id, pr }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
+    'pr-closed': ({ id, pr, repo }) => `${marker('note', id)}\nEl PR ${prRef(pr, repo)} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
   }),
   pt: Object.freeze({
     intake: intakeBody('pt'),
@@ -630,7 +643,7 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge-hosted': ({ id, pr, repo }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}. Uma factory nunca faz o merge do pull request de um job hosted: `
       + `uma pessoa o revisa e faz o merge em ${repo}; o próximo \`/eminzo-factory run\` marca o job \`${id}\` como merged.\n`,
     'part-closed': ({ id, origin }) => `${marker('note', id)}\nA factory encerrou esta parte: o plano é refeito em ${origin}, que cria uma nova issue delegada, então o job \`${id}\` para aqui.\n`,
-    'pr-closed': ({ id, pr }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
+    'pr-closed': ({ id, pr, repo }) => `${marker('note', id)}\nO PR ${prRef(pr, repo)} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
   }),
 });
 
@@ -1183,7 +1196,7 @@ function finishIfPrClosed(c, job) {
   if (state === 'MERGED') throw new Refused(`PR #${job.pr} is MERGED; run: ${engineCommand('job')} ${job.id} to merged`);
   if (state !== 'CLOSED') throw new Refused(`PR #${job.pr} is ${state}, not CLOSED`);
   ghWithBody(c, ['issue', 'comment', String(job.issue)],
-    githubBody(c.lang, 'pr-closed', { id: job.id, pr: job.pr }));
+    githubBody(c.lang, 'pr-closed', { id: job.id, pr: job.pr, repo: prRepo(job) ?? undefined }));
   finish(c, job, 'rejected', `PR #${job.pr} closed without merging`);
 }
 
@@ -1233,7 +1246,7 @@ function resume(c, job, to) {
   const from = job.parked_from ?? 'intake';
   if (to !== from) throw new Refused(`no PR yet; the job stopped at ${from}, so run: ${engineCommand('job')} ${job.id} to ${from}`);
   job.note = 'resumed by a human';
-  removeLabel(c, job, LABEL.needsHuman);
+  releaseNeedsHuman(c, job);
 }
 
 /**
@@ -2542,7 +2555,7 @@ export const TRANSITIONS = {
     nextRound(c, job);
     job.decision = null;
     job.note = 'rework requested';
-    removeLabel(c, job, LABEL.needsHuman);
+    releaseNeedsHuman(c, job);
   },
   'needs-human>merged'(c, job) {
     if (!job.pr) throw new Refused(`no PR yet; to continue, run: ${engineCommand('job')} ${job.id} to ${job.parked_from ?? 'intake'}`);
@@ -2575,7 +2588,7 @@ export const TRANSITIONS = {
       // Tell the part's issue and close it as not planned: the origin's wait on it fails at its next check instead of going stale.
       ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'part-closed', { id: job.id, origin: `${job.origin?.repo}#${job.origin?.issue}` }));
       gh(c, ['issue', 'close', String(job.issue), '--reason', 'not planned']);
-      removeLabel(c, job, LABEL.needsHuman);
+      releaseNeedsHuman(c, job);
       delete job.needs_human_options;
       finish(c, job, 'rejected', `closed: the plan is redone in ${job.origin?.repo}#${job.origin?.issue}`);
       return;
