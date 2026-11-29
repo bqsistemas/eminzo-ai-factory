@@ -49,6 +49,32 @@ describe('a hosted job links to its pull request in the related repository and t
   });
 });
 
+describe('a hosted job never falls back to the links of the repository it is shown under', () => {
+  test('no runner: only the pull request in the related repository, never a main pull request or issue', () => {
+    for (const repo of [MAIN, DOCS]) {
+      for (const runner of [null, undefined, 'x/../y']) {
+        const html = linksHtml({ ...hosted, executed_by: runner }, repo);
+        assert.deepEqual(hrefs(html), [`${DOCS}/pull/41`], String(runner));
+      }
+    }
+  });
+
+  test('no valid hosted repository and no runner: no link at all', () => {
+    for (const bad of ['a/..', '../b', './.', 'nonsense', null]) {
+      assert.deepEqual(linkTargets({ ...hosted, executed_by: null, hosted: { repo: bad } }, MAIN), [], String(bad));
+    }
+  });
+
+  test('a hosted repository that is not valid gives no pull request, the task stays', () => {
+    assert.deepEqual(hrefs(linksHtml({ ...hosted, hosted: { repo: 'a/..' } }, MAIN)), [`${MAIN}/issues/312`]);
+  });
+
+  test('a slug with a segment made only of dots is refused', () => {
+    for (const bad of ['a/..', '../a', 'a/.', './a', '.../a']) assert.deepEqual(linkTargets({ issue: 1, executed_by: bad, hosted: { repo: 'acme/docs' } }, MAIN).filter((t) => t.kind === 'task'), [], bad);
+    assert.equal(linkTargets({ issue: 1, hosted: { repo: 'acme/docs.v2' }, pr: 3, executed_by: 'acme/web' }, MAIN)[0].href, 'https://github.com/acme/docs.v2/pull/3');
+  });
+});
+
 describe('an ordinary job keeps its links', () => {
   test('issue and pull request of the given repository, labelled as before', () => {
     const html = linksHtml({ issue: 12, pr: 31 }, MAIN);

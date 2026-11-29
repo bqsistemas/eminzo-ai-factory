@@ -137,7 +137,9 @@ export function roundChipsHtml(round) {
 
 const positiveInt = (n) => Number.isInteger(n) && n > 0;
 
-const SLUG = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const SLUG_SHAPE = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+// owner/name, and no segment made only of dots (`..`, `.`)
+const SLUG = { test: (v) => SLUG_SHAPE.test(v) && v.split('/').every((part) => /[^.]/.test(part)) };
 const GITHUB = 'https://github.com/';
 const nameOfSlug = (slug) => slug.slice(slug.indexOf('/') + 1);
 
@@ -159,9 +161,11 @@ export function linkTargets(job, repo, { named = false, origin = false, loosePr 
   const links = [];
   const hostedRepo = isObject(job.hosted) && typeof job.hosted.repo === 'string' && SLUG.test(job.hosted.repo) ? job.hosted.repo : null;
   const runner = typeof job.executed_by === 'string' && SLUG.test(job.executed_by) ? job.executed_by : null;
-  if (hostedRepo && runner) {
-    if (positiveInt(job.pr)) links.push({ kind: 'pr', n: job.pr, repo: nameOfSlug(hostedRepo), href: `${GITHUB}${hostedRepo}/pull/${job.pr}`, named: true });
-    if (positiveInt(job.issue)) links.push({ kind: 'task', n: job.issue, repo: nameOfSlug(runner), href: `${GITHUB}${runner}/issues/${job.issue}`, named: true });
+  // A hosted job never falls through to the links of `repo`: its issue is the task of the runner and its pull request is in the related
+  // repository, and a missing half is left out.
+  if (isObject(job.hosted)) {
+    if (hostedRepo && positiveInt(job.pr)) links.push({ kind: 'pr', n: job.pr, repo: nameOfSlug(hostedRepo), href: `${GITHUB}${hostedRepo}/pull/${job.pr}`, named: true });
+    if (runner && positiveInt(job.issue)) links.push({ kind: 'task', n: job.issue, repo: nameOfSlug(runner), href: `${GITHUB}${runner}/issues/${job.issue}`, named: true });
     return links;
   }
   if (typeof repo !== 'string' || !REPO.test(repo)) return [];
