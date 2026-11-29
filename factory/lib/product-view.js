@@ -64,6 +64,21 @@ export function scrub(value, depth = 0) {
   return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => { const c = scrub(v, depth + 1); return c === undefined ? [] : [[k, c]]; }));
 }
 
+const SLUG = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const WORD = /^[a-z][a-z-]{0,39}$/;
+const WAIT_STATES = new Set(['waiting', 'satisfied', 'failed']);
+
+/** The waits of a job on other repositories, for the card chips: `{ repo, issue | job, state, since }`, valid entries only, at most 20. */
+function repoWaitOf(job) {
+  if (!Array.isArray(job.repo_wait)) return [];
+  return job.repo_wait.flatMap((w) => {
+    if (!w || typeof w !== 'object' || typeof w.repo !== 'string' || !SLUG.test(w.repo) || !WAIT_STATES.has(w.state)) return [];
+    const target = Number.isSafeInteger(w.issue) && w.issue > 0 ? { issue: w.issue }
+      : typeof w.job === 'string' && /^[\w.-]{1,120}$/.test(w.job) && w.issue === undefined ? { job: w.job } : null;
+    return target ? [{ repo: w.repo.toLowerCase(), ...target, state: w.state, since: typeof w.since === 'string' && !LOCAL_PATH.test(w.since) ? w.since : null }] : [];
+  }).slice(0, 20);
+}
+
 /** The fields of a job the dashboard, the office and Ask use; never the worktree, ports, bodies or any path. */
 function publicJob(job) {
   const out = {};
@@ -73,6 +88,17 @@ function publicJob(job) {
   }
   // A hosted job says which repository it builds, by name: never its checkout or worktree (local paths).
   if (job.hosted && typeof job.hosted === 'object' && !Array.isArray(job.hosted)) out.hosted = scrub({ repo: job.hosted.repo, name: job.hosted.name });
+  // Cross-repository chips: what the job waits for in another repository, which issue delegated it, and what a person can decide.
+  // Only the shape (repository, issue, job id) is copied; origin_unverified and the spec approval are reduced to booleans.
+  if (Array.isArray(job.repo_wait) && repoWaitOf(job).length) out.repo_wait = repoWaitOf(job);
+  const origin = job.origin;
+  if (origin && typeof origin === 'object' && typeof origin.repo === 'string' && SLUG.test(origin.repo) && Number.isSafeInteger(origin.issue) && origin.issue > 0) {
+    out.origin = { repo: origin.repo.toLowerCase(), issue: origin.issue };
+  }
+  if (job.origin_unverified) out.origin_unverified = true;
+  if (Array.isArray(job.needs_human_options)) out.needs_human_options = job.needs_human_options.filter((o) => typeof o === 'string' && WORD.test(o)).slice(0, 5);
+  out.spec_approved = Boolean(job.spec_approval && typeof job.spec_approval === 'object');
+  if (job.gate_verification === 'none') out.gate_verification = 'none';
   if (job.intake && typeof job.intake === 'object') out.intake = scrub({ decision: job.intake.decision, risk: job.intake.risk, lane: job.intake.lane });
   return out;
 }

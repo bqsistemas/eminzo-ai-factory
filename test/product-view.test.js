@@ -243,3 +243,52 @@ describe('review fixes', () => {
     assert.deepEqual(checks.holder, { repository: null, job: null, kind: null, started: checks.holder.started });
   });
 });
+
+describe('cross-repository chips', () => {
+  const shown = (extra, stage = 'spec') => {
+    const path = indexFile();
+    const root = mainRoot({ related: [entry('acme/api')] });
+    put(web, path, job('001-a', stage, extra), 'x');
+    return { root, jobOf: productJobs(root, { env: { EMINZO_INDEX_PATH: path } }).jobs[0] };
+  };
+
+  test('repo_wait keeps repository, issue or job, state and since; invalid entries and a 21st are dropped', () => {
+    const waits = [
+      { repo: 'Acme/Api', issue: 7, condition: 'pr_merged', since: '2026-01-02T00:00:00.000Z', state: 'waiting', reason: 'secret reason' },
+      { repo: 'acme/docs', job: '002-hosted-docs', state: 'satisfied', since: '2026-01-02T00:00:00.000Z' },
+      { repo: 'acme/bad', issue: -1, state: 'waiting' }, { repo: '/etc/passwd', issue: 1, state: 'waiting' }, { repo: 'acme/x', issue: 1, state: 'exploded' }, null,
+      ...Array.from({ length: 25 }, (_, i) => ({ repo: 'acme/many', issue: i + 1, state: 'waiting', since: 'x' })),
+    ];
+    const { jobOf } = shown({ repo_wait: waits });
+    assert.deepEqual(jobOf.repo_wait.slice(0, 2), [
+      { repo: 'acme/api', issue: 7, state: 'waiting', since: '2026-01-02T00:00:00.000Z' },
+      { repo: 'acme/docs', job: '002-hosted-docs', state: 'satisfied', since: '2026-01-02T00:00:00.000Z' },
+    ]);
+    assert.equal(jobOf.repo_wait.length, 20);
+    assert.ok(!JSON.stringify(jobOf).includes('secret reason'));
+  });
+
+  test('origin, origin_unverified (boolean only), needs_human_options, spec_approved and gate_verification', () => {
+    const { jobOf } = shown({
+      origin: { repo: 'Acme/Web', issue: 4, token: 'ghp_secret' }, origin_unverified: 'the marker is not on /Users/x/issue',
+      needs_human_options: ['origin-replans', '/Users/x/evil', 'REDO', 42], spec_approval: { by: 'ana', at: 'x', sha256: 'abc' }, gate_verification: 'none',
+    }, 'needs-human');
+    assert.deepEqual(jobOf.origin, { repo: 'acme/web', issue: 4 });
+    assert.equal(jobOf.origin_unverified, true);
+    assert.deepEqual(jobOf.needs_human_options, ['origin-replans']);
+    assert.equal(jobOf.spec_approved, true);
+    assert.equal(jobOf.gate_verification, 'none');
+    const text = JSON.stringify(jobOf);
+    for (const leak of ['ghp_secret', '/Users/', 'abc', 'ana']) assert.ok(!text.includes(leak), leak);
+  });
+
+  test('a plain job has no chips and is not approved; a malformed origin or gate_verification is dropped', () => {
+    const { jobOf } = shown({ origin: { repo: 'nope', issue: 1 }, gate_verification: 'whatever' });
+    assert.equal(jobOf.origin, undefined);
+    assert.equal(jobOf.origin_unverified, undefined);
+    assert.equal(jobOf.repo_wait, undefined);
+    assert.equal(jobOf.needs_human_options, undefined);
+    assert.equal(jobOf.gate_verification, undefined);
+    assert.equal(jobOf.spec_approved, false);
+  });
+});
