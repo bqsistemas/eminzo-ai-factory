@@ -85,7 +85,7 @@ import { overlapReport, overlaps } from './overlap.js';
 import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { isRepoSlug, knownRepoNames, mainRepoSlug, validRelatedRepos } from './related-repos.js';
 import { relatedRepos } from './related.js';
-import { baseOf, branchOnOrigin, createHostedWorktree, findHosted, freeId, hostedBaseId, hostedChecks, hostedLine, hostedWorktree, isHosted, nameSlug, removeHostedWorktree, unhosted } from './hosted.js';
+import { baseOf, branchOnRemote, createHostedWorktree, findHosted, freeId, hostedBaseId, hostedChecks, hostedLine, hostedWorktree, isHosted, nameSlug, removeHostedWorktree, unhosted } from './hosted.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -383,9 +383,10 @@ function openPr(c, job) {
 function hostedPr(c, job) {
   const { repo, base_branch: base } = job.hosted;
   const branch = `factory/${job.id}`;
-  const remote = branchOnOrigin(job.worktree, branch);
-  if (remote.error) throw new Refused(`could not reach origin of ${repo} to check ${branch} (${cleanText(remote.error)}); nothing was opened`);
-  if (!remote.pushed) throw new Refused(`${branch} is not on origin of ${repo}: a hosted job's builder pushes it (git push -u origin ${branch}) and the engine opens the pull request; push it and run this again`);
+  const { remote: name } = baseOf(c.config, job);
+  const remote = branchOnRemote(job.worktree, name, branch);
+  if (remote.error) throw new Refused(`could not reach ${name} of ${repo} to check ${branch} (${cleanText(remote.error)}); nothing was opened`);
+  if (!remote.pushed) throw new Refused(`${branch} is not on ${name} of ${repo}: a hosted job's builder pushes it (git push -u ${name} ${branch}) and the engine opens the pull request; push it and run this again`);
   const open = openPr(c, job);
   if (open) return open;
   const main = mainRepoSlug(c.config);
@@ -412,7 +413,7 @@ function hostedPr(c, job) {
 function ensureWorktree(c, job) {
   if (existsSync(job.worktree)) return;
   if (isHosted(job)) {
-    createHostedWorktree({ checkout: job.hosted.checkout, worktree: job.worktree, id: job.id });
+    createHostedWorktree({ checkout: job.hosted.checkout, worktree: job.worktree, id: job.id, repo: job.hosted.repo });
     return;
   }
   const branch = `factory/${job.id}`;
@@ -1698,13 +1699,13 @@ function createHostedJob(c, origin, part, plan, main) {
   const id = freeId(hostedBaseId(origin.issue, part.name), (candidate) => jobs.some((j) => j.id === candidate) || existsSync(join(dir, candidate)));
   const worktree = hostedWorktree(c.root, part.name, id);
   const worktreeThere = existsSync(worktree); // a folder that was there before this run is not this run's to delete
-  const { base, base_branch: baseBranch } = createHostedWorktree({ checkout: part.related.path, worktree, id });
+  const { base, base_branch: baseBranch, remote } = createHostedWorktree({ checkout: part.related.path, worktree, id, repo: part.related.repo });
   const provider = origin.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   const intake = { decision: 'ACCEPT', rescoped: false, risk: origin.intake?.risk ?? 'medium', surfaces: [...(origin.intake?.surfaces ?? [])] };
   const agents = route(c.config, intake, provider, 'normal');
   const job = {
     id, issue: origin.issue, title: safeTitle(`${origin.title} (${part.name} part)`), pr: null, branch: `factory/${id}`, worktree,
-    executed_by: main, hosted: { repo: part.related.repo, name: part.name, checkout: part.related.path, base, base_branch: baseBranch, origin_job: origin.id },
+    executed_by: main, hosted: { repo: part.related.repo, name: part.name, checkout: part.related.path, base, base_branch: baseBranch, remote, origin_job: origin.id },
     engine_version: engineVersion(), port: Math.max(3000, ...jobs.map((j) => (Number.isInteger(j.port) ? j.port : 3000))) + 1,
     stage: 'spec', round: 0, max_rounds: c.config.max_rounds ?? 3, provider, lane: 'normal', intake, agents,
     models: { ...stageModels(c.config, provider, intake.risk), ...agents }, gate: null, reviews: {}, history: [],

@@ -41,7 +41,7 @@ describe('hosted job: creation at delegate', () => {
     assert.ok(job.port > t.json().port, 'the port is allocated like any job');
     assert.deepEqual(job.intake, { decision: 'ACCEPT', rescoped: false, risk: 'low', surfaces: [] });
     assert.equal(job.provider, 'claude');
-    assert.deepEqual(Object.keys(job.hosted).sort(), ['base', 'base_branch', 'checkout', 'name', 'origin_job', 'repo']);
+    assert.deepEqual(Object.keys(job.hosted).sort(), ['base', 'base_branch', 'checkout', 'name', 'origin_job', 'remote', 'repo']);
     assert.equal(job.hosted.repo, 'acme/docs');
     assert.equal(job.hosted.name, 'docs');
     assert.equal(job.hosted.base, 'origin/main');

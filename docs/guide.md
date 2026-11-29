@@ -531,9 +531,11 @@ related repository needs a checkout on this machine (`related_checkouts` in `fac
   the person already approved the plan. Its `issue.md` is the origin's with a script-written line
   `Hosted: this job builds the <name> part (owner/related) of owner/main#N; the repository has no factory`, and the plan line
   and the `## Contract` of the origin spec as quoted data. The spec writer derives a spec for that repository alone.
-- **Worktree.** `<main>/.worktrees/hosted/<name>/<id>`, on `factory/<id>`, created when the job is created:
-  `git -C <checkout> fetch origin`, then `git worktree add` from `origin/<default branch>`. The default branch is what
-  `origin/HEAD` of the checkout says, else `git remote show origin`; neither answering refuses. An existing branch of that name
+- **Worktree.** `<main>/.worktrees/hosted/<name>/<id>`, on `factory/<id>`, created when the job is created: the remote of
+  the checkout whose URL is the related repository is found (whatever it is called; none refuses, creating nothing) and recorded
+  as `hosted.remote`; then `git -C <checkout> fetch <remote>` and `git worktree add` from `<remote>/<default branch>`. The default
+  branch is what `<remote>/HEAD` of the checkout says, else `git remote show <remote>`; neither answering refuses. The sync, the
+  push and the check that the branch is pushed use the same remote. An existing branch of that name
   is reused. When the job ends the worktree is removed with `git worktree remove --force` in the checkout, or, if the checkout
   is gone, by deleting the folder and pruning (a warning, never an error). Nothing is deleted unless the path in `job.json` really is `<main>/.worktrees/hosted/<name>/<id>` (after `..` and symlinks are
   resolved); anything else is a warning. A failed creation removes only what that run created: a worktree or job folder that was there

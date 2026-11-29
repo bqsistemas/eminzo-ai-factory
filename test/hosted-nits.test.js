@@ -101,7 +101,7 @@ describe('git messages of a hosted operation', () => {
     const saved = { ...process.env };
     Object.assign(process.env, docs.env, { GIT_SSH_COMMAND: ssh });
     try {
-      assert.throws(() => createHostedWorktree({ checkout: docs.path, worktree: join(dir, 'wt'), id: '007-hosted-docs' }), (err) => {
+      assert.throws(() => createHostedWorktree({ checkout: docs.path, worktree: join(dir, 'wt'), id: '007-hosted-docs', repo: 'acme/docs' }), (err) => {
         assert.match(err.message, /could not fetch origin/);
         assert.match(err.message, /repository exists/);
         assert.doesNotMatch(err.message, /[\u0000-\u001f\u007f]/);

@@ -250,11 +250,11 @@ describe('hosted job: the worktree', () => {
     Object.assign(process.env, h.docs.env);
     let recorded;
     try {
-      recorded = createHostedWorktree({ checkout: h.docs.path, worktree: h.wt, id: HID });
+      recorded = createHostedWorktree({ checkout: h.docs.path, worktree: h.wt, id: HID, repo: 'acme/docs' });
     } finally {
       for (const key of Object.keys(h.docs.env)) { if (key in saved) process.env[key] = saved[key]; else delete process.env[key]; }
     }
-    assert.deepEqual(recorded, { base: 'origin/main', base_branch: 'main' });
+    assert.deepEqual(recorded, { base: 'origin/main', base_branch: 'main', remote: 'origin' });
     assert.equal(git(h.wt, 'rev-parse', '--abbrev-ref', 'HEAD'), `factory/${HID}`);
   });
 });

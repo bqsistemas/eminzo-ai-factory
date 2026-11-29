@@ -1,6 +1,6 @@
 // factory/bin/related: how each related repository of `related_repos` is checked out on this machine, as JSON:
 // `{ repo, name, description, state: ok|mismatch|missing, path }`, plus `factory: installed|not-installed` when `state` is `ok`.
-// Read-only: it runs `git rev-parse --is-inside-work-tree` and `git remote get-url origin` in the folders of the
+// Read-only: it runs `git rev-parse --is-inside-work-tree` and `git remote get-url <remote>` in the folders of the
 // personal `related_checkouts`, without a shell, and never prints a remote (it can hold a token). No network, no gh.
 //
 // `factory/bin/related issues` is the one command that uses gh: the OPEN issues of each related repository that were
@@ -15,8 +15,6 @@ import { parseOrigin, safeTitle } from './delegate.js';
 import { mainRepoSlug, relatedNames, remoteSlug, validRelatedRepos } from './related-repos.js';
 import { Usage, effectiveConfig, factoryRoot, isMain, run, runCli } from './util.js';
 
-// The checkout's own origin is what identifies it; it is not the base remote of the factory.
-const ORIGIN = `origin`;
 const GIT_VARS = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE'];
 
 function gitEnv() {
@@ -34,7 +32,7 @@ const gitTimeout = () => {
 const git = (path, args) => run('git', ['-C', path, ...args], { env: gitEnv(), timeout: gitTimeout(), killSignal: 'SIGKILL' });
 
 /**
- * `ok`: a git checkout whose origin is `repo`; `mismatch`: a checkout with another origin or none; `missing`: no
+ * `ok`: a git checkout with a remote whose URL is `repo`; `mismatch`: a checkout with no such remote; `missing`: no
  * checkout, a path that is not a folder, a folder that is not a git work tree, or a git call that takes longer than
  * 3 seconds (EMINZO_GIT_TIMEOUT_MS). `path` is null unless `ok`.
  * @returns {{ state: 'ok' | 'mismatch' | 'missing', path: string | null }}
@@ -52,10 +50,24 @@ export function checkoutState(repo, checkouts) {
   }
   const inside = git(path, ['rev-parse', '--is-inside-work-tree']);
   if (inside.error || inside.status !== 0 || inside.stdout.trim() !== 'true') return missing;
-  const origin = git(path, ['remote', 'get-url', ORIGIN]);
-  const slug = origin.error || origin.status !== 0 ? null : remoteSlug(origin.stdout.trim());
-  if (slug === null || slug.toLowerCase() !== wanted) return { state: 'mismatch', path: null };
-  return { state: 'ok', path };
+  return remoteFor(path, repo) === null ? { state: 'mismatch', path: null } : { state: 'ok', path };
+}
+
+/**
+ * The name of the remote of the checkout at `path` whose URL is `repo` (`owner/name`, any case), or null: that remote is what identifies
+ * the checkout and is the one a hosted job fetches from, branches off and pushes to, whatever it is called. Read-only; the first
+ * match in `git remote` order (alphabetical) wins.
+ */
+export function remoteFor(path, repo) {
+  const wanted = String(repo).toLowerCase();
+  const names = git(path, ['remote']);
+  if (names.error || names.status !== 0) return null;
+  for (const name of names.stdout.split('\n').map((n) => n.trim()).filter(Boolean)) {
+    const url = git(path, ['remote', 'get-url', name]);
+    const slug = url.error || url.status !== 0 ? null : remoteSlug(url.stdout.trim());
+    if (slug !== null && slug.toLowerCase() === wanted) return name;
+  }
+  return null;
 }
 
 const isFile = (p) => { try { return statSync(p).isFile(); } catch { return false; } };

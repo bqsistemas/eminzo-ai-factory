@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
+import { remoteFor } from './related.js';
 import { acPattern, checksFor } from './stacks.js';
 import { Refused, baseRef, run, writeAtomic } from './util.js';
 
@@ -27,7 +28,10 @@ export function baseOf(config, job) {
   if (!isHosted(job)) return baseRef(config);
   const { base, base_branch: branch } = job.hosted;
   if (!string(base) || !string(branch)) throw new Error(`${job.id}: job.json hosted has no base (${JSON.stringify(base)}) or base_branch`);
-  return { base, remote: 'origin', branch };
+  // `remote` is recorded at creation; a job recorded before that has it as the first part of its base (`<remote>/<branch>`).
+  const remote = string(job.hosted.remote) ? job.hosted.remote : base.slice(0, Math.max(base.indexOf('/'), 0));
+  if (!remote) throw new Error(`${job.id}: job.json hosted has no remote`);
+  return { base, remote, branch };
 }
 
 /** The folder name of a related repository as it goes into a path and a job id: letters, digits and hyphens. */
@@ -62,30 +66,33 @@ function git(cwd, args, options = {}) {
 const why = (res) => (res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n').slice(-1)[0].replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
 
 /**
- * The default branch of the related repository: what `origin/HEAD` of the checkout points at, else what `git remote show origin`
- * says. Null when neither answers. (The caller fetches first, so the answer is not older than this run.)
+ * The default branch of the related repository on `remote`: what `<remote>/HEAD` of the checkout points at, else what
+ * `git remote show <remote>` says. Null when neither answers. (The caller fetches first, so the answer is not older than this run.)
  */
-export function defaultBranch(checkout) {
-  const head = git(checkout, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD']);
-  const fromHead = head.status === 0 ? /^origin\/(\S+)$/.exec(head.stdout.trim())?.[1] : null;
+export function defaultBranch(checkout, remote) {
+  const head = git(checkout, ['symbolic-ref', '--short', `refs/remotes/${remote}/HEAD`]);
+  const text = head.status === 0 ? head.stdout.trim() : '';
+  const fromHead = text.startsWith(`${remote}/`) && text.length > remote.length + 1 ? text.slice(remote.length + 1) : null;
   if (fromHead) return fromHead;
-  const shown = git(checkout, ['remote', 'show', 'origin']);
+  const shown = git(checkout, ['remote', 'show', remote]);
   const parsed = shown.status === 0 ? /^\s*HEAD branch:\s*(\S+)\s*$/m.exec(shown.stdout)?.[1] : null;
   return parsed && parsed !== '(unknown)' ? parsed : null;
 }
 
 /**
- * The worktree of a hosted job: `git fetch origin` in the related checkout, then `git worktree add` on `factory/<id>` cut from the
- * default branch of origin (an existing branch of that name is used as it is). An existing folder is left alone.
- * @returns {{ base: string, base_branch: string }} what job.json `hosted` records
- * @throws {Refused} when the fetch fails, the default branch is unknown or git cannot add the worktree
+ * The worktree of a hosted job: the remote of the related checkout that is `repo` is fetched, then `git worktree add` on
+ * `factory/<id>` cut from its default branch (an existing branch of that name is used as it is). An existing folder is left alone.
+ * @returns {{ base: string, base_branch: string, remote: string }} what job.json `hosted` records
+ * @throws {Refused} when no remote is `repo`, the fetch fails, the default branch is unknown or git cannot add the worktree
  */
-export function createHostedWorktree({ checkout, worktree, id }) {
-  const fetched = git(checkout, ['fetch', 'origin']);
-  if (fetched.status !== 0) throw new Refused(`could not fetch origin in ${checkout} (${why(fetched)}); nothing was created`);
-  const branch = defaultBranch(checkout);
-  if (!branch) throw new Refused(`could not tell the default branch of origin in ${checkout} (origin/HEAD is not set and git remote show origin did not answer); nothing was created`);
-  const recorded = { base: `origin/${branch}`, base_branch: branch };
+export function createHostedWorktree({ checkout, worktree, id, repo }) {
+  const remote = remoteFor(checkout, repo);
+  if (!remote) throw new Refused(`no remote of ${checkout} is ${repo}, so a hosted job cannot fetch or push there; nothing was created`);
+  const fetched = git(checkout, ['fetch', remote]);
+  if (fetched.status !== 0) throw new Refused(`could not fetch ${remote} in ${checkout} (${why(fetched)}); nothing was created`);
+  const branch = defaultBranch(checkout, remote);
+  if (!branch) throw new Refused(`could not tell the default branch of ${remote} in ${checkout} (${remote}/HEAD is not set and git remote show ${remote} did not answer); nothing was created`);
+  const recorded = { base: `${remote}/${branch}`, base_branch: branch, remote };
   if (existsSync(worktree)) return recorded;
   const exists = git(checkout, ['rev-parse', '--verify', '--quiet', `refs/heads/factory/${id}`]).status === 0;
   const args = exists ? [worktree, `factory/${id}`] : ['--no-track', '-b', `factory/${id}`, worktree, recorded.base];
@@ -140,11 +147,11 @@ export function removeHostedWorktree(job, warn = (text) => process.stderr.write(
 }
 
 /**
- * Whether `branch` exists on origin of the hosted worktree: `{ pushed: true }`, `{ pushed: false }` (origin answered, no such branch)
- * or `{ error }` (origin could not be asked).
+ * Whether `branch` exists on `remote` of the hosted worktree: `{ pushed: true }`, `{ pushed: false }` (the remote answered, no such
+ * branch) or `{ error }` (it could not be asked).
  */
-export function branchOnOrigin(worktree, branch) {
-  const res = git(worktree, ['ls-remote', '--exit-code', '--heads', 'origin', `refs/heads/${branch}`]);
+export function branchOnRemote(worktree, remote, branch) {
+  const res = git(worktree, ['ls-remote', '--exit-code', '--heads', remote, `refs/heads/${branch}`]);
   if (res.status === 0) return { pushed: true };
   if (res.status === 2) return { pushed: false };
   return { error: why(res) };
