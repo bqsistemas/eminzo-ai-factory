@@ -56,7 +56,7 @@ const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_
 const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
 
 /** A copy of `value` (JSON data) without any string that holds a local path. */
-function scrub(value, depth = 0) {
+export function scrub(value, depth = 0) {
   if (typeof value === 'string') return LOCAL_PATH.test(value) ? undefined : value;
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (depth > 6 || typeof value !== 'object') return undefined;
