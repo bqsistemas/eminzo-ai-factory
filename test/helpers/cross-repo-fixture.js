@@ -2,6 +2,7 @@
 // written with the real index writer from job.json-shaped objects. Used by the cross-repo tests (state, MCP, dashboard).
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
 import { indexJob } from '../../factory/lib/index-db.js';
@@ -16,6 +17,7 @@ const ctx = (name) => ({ root: `/w/${name}`, config: { repo: `https://github.com
 const web = ctx('Web');
 const api = ctx('Api');
 const docs = ctx('Docs');
+export const ghost = ctx('Ghost');
 const other = { root: '/w/other', config: { repo: 'https://github.com/Else/Other' } };
 
 const base = (id, issue, stage, extra = {}) => ({
@@ -26,13 +28,25 @@ const hostedOf = (origin_job) => ({ repo: 'acme/docs', name: 'docs', origin_job,
 const originOf = (issue) => ({ repo: 'acme/web', issue });
 const wait = (extra) => ({ repo: 'acme/api', condition: 'pr_merged', since: at(10), state: 'waiting', ...extra });
 
-/** `{ root, path }`: the main checkout (a real folder with the team config) and the index file. `put` writes jobs in order. */
+/** A real git checkout whose origin is `url`: it is what makes a related repository's checkout `ok` (no check: it is a fixture). */
+function checkout(url) {
+  const dir = temp('co');
+  spawnSync('git', ['init', '-q'], { cwd: dir });
+  spawnSync('git', ['remote', 'add', 'origin', url], { cwd: dir });
+  return dir;
+}
+
+/** `{ root, path, env }`: the main checkout (a real folder with the team config and its local checkouts) and the index file. */
 export function crossRepoFixture() {
   clearProductCache();
   const root = temp('main');
   mkdirSync(join(root, 'factory'));
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({
-    engine: '0.2.x', repo: 'https://github.com/Acme/Web', related_repos: [{ repo: 'acme/api', description: 'API' }, { repo: 'acme/docs', description: 'Docs' }],
+    engine: '0.2.x', repo: 'https://github.com/Acme/Web', related_repos: [{ repo: 'acme/api', description: 'API' }, { repo: 'acme/docs', description: 'Docs' }, { repo: 'acme/ghost', description: 'No checkout here' }],
+  }));
+  // api and docs have a checkout on this computer (checkout ok); ghost does not (missing): its data must never be shown.
+  writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify({
+    related_checkouts: { 'acme/api': { path: checkout('https://github.com/Acme/Api.git') }, 'acme/docs': { path: checkout('https://github.com/Acme/Docs.git') } },
   }));
   const path = join(temp('idx'), 'index.sqlite');
   const put = (c, job) => indexJob(c, job, { path, at: at(0) });

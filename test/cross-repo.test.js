@@ -53,16 +53,19 @@ describe('crossRepoTasks', () => {
     assert.match(hostedMerge.text, /acme\/web built it/);
   });
 
-  test('minutes: work in active stages, wait in parked ones plus the time waiting for another repository', () => {
+  test('minutes: effort adds the parts together, elapsed is the union of their time', () => {
     const { all } = view();
-    // origin builds 180; api part: spec+build 120 minus 3 waited (5..8 for the hosted job), awaiting-merge 60 wait; hosted: spec 0-30,
+    // effort: origin builds 180; api part: spec+build 120 minus 3 waited (5..8 for the hosted job), awaiting-merge 60 wait; hosted: spec 0-30,
     // waits from 10, so 20 minutes waited inside it: 10 work and 150 + 20 wait.
-    assert.deepEqual(find(all, 1).minutes, { work: 180 + 117 + 10, wait: 3 + 60 + 150 + 20 });
-    // 003-replan: spec 0-100 work, needs-human 100-180 wait; 008: spec 0-90 work, needs-human 90-180 wait, and its failed wait
-    // since 10 overlaps the active part only 10..90 = 80 of its spec, so 80 count as wait: work 100 + 10 = 110.
-    assert.deepEqual(find(all, 2).minutes, { work: 110, wait: 80 + 90 + 80 });
-    // A rejected part takes no time after it ends; an open parked one runs to now.
-    assert.equal(find(all, 3).minutes.wait, 180 + 180);
+    assert.deepEqual(find(all, 1).minutes.effort, { work: 180 + 117 + 10, wait: 3 + 60 + 150 + 20 });
+    // elapsed: the origin job is working the whole 180 minutes, so nobody is "only waiting" at any moment.
+    assert.deepEqual(find(all, 1).minutes.elapsed, { work: 180, wait: 0 });
+    // 003-replan: spec 0-100 work, needs-human 100-180 wait; 008: spec 0-90 blocked from 10 by a failed wait (work 10, wait 80), needs-human 90-180.
+    assert.deepEqual(find(all, 2).minutes.effort, { work: 100 + 10, wait: 80 + 90 + 80 });
+    assert.deepEqual(find(all, 2).minutes.elapsed, { work: 100, wait: 80 }, 'work 0-100 by one part; 100-180 only parked parts');
+    // 004-mixed builds the whole time: elapsed work 180; the parked parts add effort only. A rejected part takes no time after it ends.
+    assert.deepEqual(find(all, 3).minutes.elapsed, { work: 180, wait: 0 });
+    assert.equal(find(all, 3).minutes.effort.wait, 180 + 180);
   });
 
   test('cost by repository, with the hosted note only for a repository built only by hosted jobs', () => {
@@ -97,7 +100,59 @@ describe('crossRepoTasks', () => {
     const task = find(crossRepoTasks(f.root, { env: f.env, now: NOW }), 6);
     assert.equal(task.status, 'done');
     assert.deepEqual(task.inbox, []);
-    assert.deepEqual(task.minutes, { work: 60, wait: 0 });
+    assert.deepEqual(task.minutes, { elapsed: { work: 60, wait: 0 }, effort: { work: 60, wait: 0 } });
+  });
+
+  test('a part still open after its task closed stops counting when the task did (never grows forever)', () => {
+    const f = crossRepoFixture();
+    const web = { root: '/w/web', config: { repo: 'https://github.com/Acme/Web' } };
+    const api = { root: '/w/api', config: { repo: 'https://github.com/Acme/Api' } };
+    indexJob(web, { id: '006-done', issue: 6, title: 'Done', stage: 'merged', round: 1, started: at(0), updated: at(60), finished: at(60), delegations: [{ repo: 'acme/api', issue: 5 }],
+      stage_log: [{ stage: 'build', round: 1, at: at(0) }, { stage: 'merged', round: 1, at: at(60) }] }, { path: f.path, at: at(0) });
+    indexJob(api, { id: '005-late', issue: 5, title: 'Late', stage: 'spec-review', round: 1, started: at(0), updated: at(0), origin: { repo: 'acme/web', issue: 6 },
+      stage_log: [{ stage: 'spec-review', round: 1, at: at(0) }] }, { path: f.path, at: at(0) });
+    const task = find(crossRepoTasks(f.root, { env: f.env, now: NOW }), 6);
+    assert.equal(task.parts.length, 2);
+    assert.deepEqual(task.minutes.effort, { work: 60, wait: 60 }, 'the open spec-review counts until the task closed at minute 60, not until now');
+    assert.deepEqual(task.minutes.elapsed, { work: 60, wait: 0 });
+    const later = find(crossRepoTasks(f.root, { env: f.env, now: NOW + 600 * 60_000 }), 6);
+    assert.deepEqual(later.minutes, task.minutes);
+  });
+
+  test('only the main repository and related ones with a checkout here contribute: a missing checkout lists no task and no part', () => {
+    const f = crossRepoFixture();
+    const ghostCtx = { root: '/w/ghost', config: { repo: 'https://github.com/Acme/Ghost' } };
+    const web = { root: '/w/web', config: { repo: 'https://github.com/Acme/Web' } };
+    indexJob(ghostCtx, { id: '001-g', issue: 1, title: 'G', stage: 'build', round: 1, started: at(0), updated: at(0), delegations: [{ repo: 'acme/api', issue: 20 }] }, { path: f.path, at: at(0) });
+    indexJob(ghostCtx, { id: '002-gpart', issue: 2, title: 'P', stage: 'needs-human', round: 1, started: at(0), updated: at(0), origin: { repo: 'acme/web', issue: 2 } }, { path: f.path, at: at(0) });
+    const all = crossRepoTasks(f.root, { env: f.env, now: NOW });
+    assert.ok(all.tasks.every((t) => t.origin.repo === 'acme/web'), 'the ghost task is not listed');
+    assert.equal(crossRepoTask(f.root, { repo: 'acme/ghost', issue: 1 }, { env: f.env, now: NOW }).task, null);
+    const two = find(all, 2);
+    assert.deepEqual(two.parts.map((p) => p.repository), ['acme/web', 'acme/api'], 'a part of a repository without a checkout is left out');
+    assert.equal(two.parts_hidden, 1);
+    assert.ok(!JSON.stringify(two).includes('acme/ghost'), 'nothing of it: not in inbox, cost or failures either');
+    assert.equal(find(all, 1).parts_hidden, 0);
+  });
+
+  test('pr_repo of a hosted part is a valid repository name; a hand-edited one falls back to the repository of the part', () => {
+    const f = crossRepoFixture();
+    const web = { root: '/w/web', config: { repo: 'https://github.com/Acme/Web' } };
+    const put = (job) => indexJob(web, job, { path: f.path, at: at(0) });
+    put({ id: '011-bad-hosted', issue: 1, title: 'x', stage: 'build', round: 1, started: at(0), updated: at(0), pr: 9, hosted: { repo: 'not a slug /Users/x', origin_job: '001-origin' } });
+    put({ id: '001-origin', issue: 1, title: 'Job 001-origin', stage: 'build', round: 1, started: at(0), updated: at(0), delegations: [{ repo: 'acme/api', issue: 7 }] }); // links it to the task
+    const parts = find(crossRepoTasks(f.root, { env: f.env, now: NOW }), 1).parts;
+    assert.equal(parts.find((p) => p.job === '011-bad-hosted').pr_repo, 'acme/web');
+    assert.equal(parts.find((p) => p.job === '002-hosted-docs').pr_repo, 'acme/docs');
+    assert.ok(!JSON.stringify(parts).includes('/Users/x'));
+  });
+
+  test('the answer does not change within the same minute, so the dashboard can answer 304', () => {
+    const f = crossRepoFixture();
+    const a = crossRepoTasks(f.root, { env: f.env, now: NOW + 5_000 });
+    const b = crossRepoTasks(f.root, { env: f.env, now: NOW + 55_000 });
+    assert.deepEqual(a, b);
+    assert.notDeepEqual(a, crossRepoTasks(f.root, { env: f.env, now: NOW + 125_000 }));
   });
 
   test('without an index it says why instead of throwing', () => {

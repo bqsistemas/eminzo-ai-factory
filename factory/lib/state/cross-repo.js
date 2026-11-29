@@ -55,36 +55,44 @@ function union(list) {
   return out;
 }
 const total = (list) => list.reduce((n, [a, b]) => n + (b - a), 0);
-/** The time both lists cover (each is already a union). */
-function overlap(xs, ys) {
-  let sum = 0;
-  for (const [a, b] of xs) for (const [c, d] of ys) sum += Math.max(0, Math.min(b, d) - Math.max(a, c));
-  return sum;
+/** `xs` without the time `ys` covers (both are unions). */
+function subtract(xs, ys) {
+  return xs.flatMap(([a, b]) => {
+    const out = [];
+    let from = a;
+    for (const [c, d] of ys) {
+      if (d <= from || c >= b) continue;
+      if (c > from) out.push([from, c]);
+      from = Math.max(from, d);
+    }
+    return from < b ? [...out, [from, b]] : out;
+  });
 }
+const intersect = (xs, ys) => subtract(xs, subtract(xs, ys));
 
 /**
- * Work and wait of one part, in milliseconds. Wait is the time in parked stages (needs-info, spec-review, needs-human,
- * awaiting-merge) plus the time it waited for another repository inside an active stage; work is the rest of its time in
- * active stages. The open last event runs to `now`, except in merged and rejected, which take no time.
+ * The time of one part as intervals. `work`: active stages while it does not wait for another repository. `wait`: parked stages
+ * (needs-info, spec-review, needs-human, awaiting-merge) plus the time it waited for another repository inside an active stage.
+ * The open last event runs to `until` (now, or the moment the task closed: a part left open never grows after its task ended),
+ * except in merged and rejected, which take no time.
  */
-function partTime(events, waits, now) {
+function partTime(events, waits, until) {
   const active = [];
   const parked = [];
   for (const { stage, entered_at: from, left_at: to } of events) {
     const start = ms(from);
     if (start === null || FINAL.has(stage)) continue;
-    const end = ms(to) ?? now;
+    const end = Math.min(ms(to) ?? until, until);
     (PARKED.has(stage) ? parked : active).push([start, Math.max(start, end)]);
   }
   const a = union(active);
   const blocked = union(waits.flatMap((w) => {
     const start = ms(w.since);
     if (start === null) return [];
-    const end = w.state === 'satisfied' ? ms(w.until) ?? ms(w.last_activity) ?? start : now;
+    const end = Math.min(w.state === 'satisfied' ? ms(w.until) ?? ms(w.last_activity) ?? start : until, until);
     return [[start, Math.max(start, end)]];
   }));
-  const waitedInActive = overlap(a, blocked);
-  return { work: total(a) - waitedInActive, wait: total(union(parked)) + waitedInActive };
+  return { work: subtract(a, blocked), wait: union([...union(parked), ...intersect(a, blocked)]) };
 }
 
 // --- one part ---------------------------------------------------------------------------------------------------------
@@ -101,7 +109,13 @@ function waitsOf(data) {
   });
 }
 
-function partOf(row, task, events, now) {
+/** The repository a hosted part's pull request is in (hosted.repo), as a valid name; anything else falls back to the part's own repository. */
+function prRepo(data, hosted, row) {
+  const repo = hosted ? clean(data.hosted.repo) : null;
+  return repo && SLUG.test(repo) ? repo.toLowerCase() : row.repository_id;
+}
+
+function partOf(row, task, events, until) {
   const data = parse(row.data) ?? {};
   const hosted = isObject(data.hosted) && typeof data.hosted.repo === 'string';
   const kind = hosted ? 'hosted' : row.repository_id === task.origin_repository_id && row.issue_number === task.origin_issue ? 'main' : 'delegated';
@@ -115,17 +129,19 @@ function partOf(row, task, events, now) {
     stage: typeof row.stage === 'string' ? row.stage : null,
     kind,
     ...(hosted && row.executed_by_repository_id ? { executed_by: row.executed_by_repository_id } : {}),
-    ...(Number.isSafeInteger(row.pr_number) ? { pr: row.pr_number, pr_repo: hosted ? String(data.hosted.repo).toLowerCase() : row.repository_id } : {}),
+    ...(Number.isSafeInteger(row.pr_number) ? { pr: row.pr_number, pr_repo: prRepo(data, hosted, row) } : {}),
     waits: waits.map(({ repo, issue, job, state, since }) => ({ repo, ...(issue !== undefined ? { issue } : { job }), state, since })),
     cost_usd: known ? cents(data.cost_usd) : null,
     cost_status: known ? 'available' : data.cost_status === 'pending' ? 'pending' : 'unavailable',
   };
   return {
     part,
-    time: partTime(events, waits, now),
+    time: partTime(events, waits, until),
     options,
     spec_approved: isObject(data.spec_approval),
     unverified: Boolean(data.origin_unverified),
+    // (a part's waits come from repo_waits, the history of the ones that ended, and repo_wait, the pending ones: the product view's
+    // chips show only the pending ones, the minutes need both)
     // A part that joined the task from elsewhere (an origin marker, a hosted job) is the only one counted as a cross-repo failure.
     joined: hosted || isObject(data.origin),
     failed: waits.some((w) => w.state === 'failed'),
@@ -159,8 +175,11 @@ function failuresOf({ part, options, joined, failed }) {
 
 // --- one task ----------------------------------------------------------------------------------------------------------
 
-function taskOf(row, jobs, eventsOf, now) {
-  const built = jobs.map((job) => partOf(job, row, eventsOf(job.id), now));
+function taskOf(row, jobs, eventsOf, now, hidden) {
+  // A task that closed stops the clock of every part at its closing time.
+  const closed = row.status === 'open' ? null : ms(row.closed_at);
+  const until = closed === null ? now : Math.min(now, closed);
+  const built = jobs.map((job) => partOf(job, row, eventsOf(job.id), until));
   const rank = { main: 0, delegated: 1, hosted: 2 };
   built.sort((a, b) => rank[a.part.kind] - rank[b.part.kind] || a.part.repository.localeCompare(b.part.repository) || a.part.job.localeCompare(b.part.job));
   const costs = new Map();
@@ -172,14 +191,18 @@ function taskOf(row, jobs, eventsOf, now) {
     entry.by = entry.by ?? part.executed_by;
     costs.set(part.repository, entry);
   }
-  const work = built.reduce((n, p) => n + p.time.work, 0);
-  const wait = built.reduce((n, p) => n + p.time.wait, 0);
+  // Effort adds the parts together (parts that run at the same time count twice); elapsed is the union of their time: work while
+  // at least one part works, wait while some part is parked or waiting and none is working.
+  const effort = { work: built.reduce((n, p) => n + total(p.time.work), 0), wait: built.reduce((n, p) => n + total(p.time.wait), 0) };
+  const working = union(built.flatMap((p) => p.time.work));
+  const waiting = subtract(union(built.flatMap((p) => p.time.wait)), working);
   return {
     origin: { repo: row.origin_repository_id, issue: row.origin_issue, title: clean(row.title) },
     status: row.status,
     parts: built.map((p) => p.part),
+    parts_hidden: hidden,
     inbox: built.flatMap(inboxOf),
-    minutes: { work: minutes(work), wait: minutes(wait) },
+    minutes: { elapsed: { work: minutes(total(working)), wait: minutes(total(waiting)) }, effort: { work: minutes(effort.work), wait: minutes(effort.wait) } },
     cost_by_repository: [...costs].map(([repository, e]) => ({
       repository, cost_usd: cents(e.cost_usd), ...(e.hosted === e.parts && e.by ? { note: `built by a hosted job of ${e.by}` } : {}),
     })),
@@ -188,11 +211,14 @@ function taskOf(row, jobs, eventsOf, now) {
   };
 }
 
+/** `now` (a number or a function) floored to the minute: minutes are shown to 0.1 and a changing answer every request would never answer 304. */
+const minuteOf = (now) => Math.floor((typeof now === 'function' ? now() : now) / MINUTE) * MINUTE;
+
 const EMPTY = (product, index) => ({ schema: 1, product, index, tasks: [] });
 
 /** The tasks of the product `root` belongs to; see the header. `env` picks the index, `now` is a number or a function. */
 export function crossRepoTasks(root, { env = process.env, now = Date.now } = {}) {
-  const at = typeof now === 'function' ? now() : now;
+  const at = minuteOf(now);
   const product = productOf(root, { now: () => at });
   const found = readIndex(indexPath(env), (db) => readTasks(db, product, at));
   return found.available
@@ -202,7 +228,7 @@ export function crossRepoTasks(root, { env = process.env, now = Date.now } = {})
 
 /** One task by its origin repository and issue, or `{ task: null }` when this computer has none. */
 export function crossRepoTask(root, { repo, issue }, { env = process.env, now = Date.now } = {}) {
-  const at = typeof now === 'function' ? now() : now;
+  const at = minuteOf(now);
   const product = productOf(root, { now: () => at });
   const slug = String(repo ?? '').toLowerCase();
   const found = readIndex(indexPath(env), (db) => readTasks(db, product, at, { repo: slug, issue }));
@@ -212,15 +238,23 @@ export function crossRepoTask(root, { repo, issue }, { env = process.env, now = 
 }
 
 function readTasks(db, product, now, only = null) {
-  const repos = product.repositories.map((r) => r.repo);
+  // Only the main repository and the related ones with a checkout on this computer contribute (the rule of the product view): a shared
+  // related_repos entry must not pull in the tasks, or the parts, of any other repository whose factory runs here.
+  const shown = new Set(product.repositories.filter((r) => r.role === 'main' || r.checkout === 'ok').map((r) => r.repo));
+  const repos = [...shown];
   const marks = repos.map(() => '?').join(', ');
   const rows = db.prepare(`SELECT id, origin_repository_id, origin_issue, title, status, created_at, closed_at FROM cross_repo_task
     WHERE origin_repository_id IN (${marks}) ${only ? 'AND origin_repository_id = ? AND origin_issue = ?' : ''}
     ORDER BY (status = 'open') DESC, COALESCE(closed_at, created_at) DESC, id DESC`).all(...repos, ...(only ? [only.repo, only.issue] : []));
   const open = rows.filter((r) => r.status === 'open');
-  const shown = only ? rows : [...open, ...rows.filter((r) => r.status !== 'open').slice(0, DONE_TASKS)];
+  const picked = only ? rows : [...open, ...rows.filter((r) => r.status !== 'open').slice(0, DONE_TASKS)];
   const jobsOf = db.prepare(`SELECT id, repository_id, executed_by_repository_id, job_key, issue_number, pr_number, stage, title, data FROM job
     WHERE cross_repo_task_id = ? ORDER BY id`);
   const eventsOf = db.prepare('SELECT stage, entered_at, left_at FROM stage_event WHERE job_id = ? ORDER BY id');
-  return shown.map((row) => taskOf(row, jobsOf.all(row.id), (id) => eventsOf.all(id), now));
+  return picked.map((row) => {
+    // A part of a repository that does not contribute is left out of everything (parts, inbox, minutes, cost, failures) and only counted.
+    const all = jobsOf.all(row.id);
+    const jobs = all.filter((j) => shown.has(j.repository_id));
+    return taskOf(row, jobs, (id) => eventsOf.all(id), now, all.length - jobs.length);
+  });
 }
