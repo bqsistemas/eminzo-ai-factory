@@ -129,17 +129,60 @@ export function roundChipsHtml(round) {
 
 const positiveInt = (n) => Number.isInteger(n) && n > 0;
 
+const SLUG = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const GITHUB = 'https://github.com/';
+const nameOfSlug = (slug) => slug.slice(slug.indexOf('/') + 1);
+
+// English defaults; the dashboard passes its dictionary (linkIssueIn, linkPrIn, linkTaskIn with {n} and {repo}).
+const LINK_TEXT_EN = Object.freeze({ linkIssue: 'Issue #{n}', linkPr: 'PR #{n}', linkIssueIn: 'Issue #{n} in {repo}', linkPrIn: 'PR #{n} in {repo}', linkTaskIn: 'Task #{n} in {repo}' });
+
 /**
- * Issue and PR links for a card, or '' when the repo is not a plain GitHub URL.
+ * The GitHub links of a job: `[{ kind: 'issue' | 'task' | 'pr', n, repo, href }]` (`repo` is the repository NAME the label may say).
+ * An ordinary job links its issue and its pull request in `repo` (a plain GitHub URL). A hosted job lives in two repositories: its
+ * pull request is in the related repository it changes (`hosted.repo`) and its issue is the task of the repository that runs it
+ * (`executed_by`), so neither is ever linked to the other's number. `named` puts the repository in the label; `origin` adds the
+ * task of the repository that delegated the job.
+ * @param {unknown} job a board.json or product.json job
+ * @param {unknown} repo the GitHub URL of the repository the job is shown under, e.g. https://github.com/owner/name
+ * @param {{ named?: boolean, origin?: boolean, loosePr?: boolean }} [options] `loosePr` links a pull request that has no issue number
+ */
+export function linkTargets(job, repo, { named = false, origin = false, loosePr = false } = {}) {
+  if (!isObject(job)) return [];
+  const links = [];
+  const hostedRepo = isObject(job.hosted) && typeof job.hosted.repo === 'string' && SLUG.test(job.hosted.repo) ? job.hosted.repo : null;
+  const runner = typeof job.executed_by === 'string' && SLUG.test(job.executed_by) ? job.executed_by : null;
+  if (hostedRepo && runner) {
+    if (positiveInt(job.pr)) links.push({ kind: 'pr', n: job.pr, repo: nameOfSlug(hostedRepo), href: `${GITHUB}${hostedRepo}/pull/${job.pr}`, named: true });
+    if (positiveInt(job.issue)) links.push({ kind: 'task', n: job.issue, repo: nameOfSlug(runner), href: `${GITHUB}${runner}/issues/${job.issue}`, named: true });
+    return links;
+  }
+  if (typeof repo !== 'string' || !REPO.test(repo)) return [];
+  const name = repo.slice(GITHUB.length).split('/')[1];
+  if (positiveInt(job.issue)) links.push({ kind: 'issue', n: job.issue, repo: name, href: `${repo}/issues/${job.issue}`, named });
+  if ((loosePr || positiveInt(job.issue)) && positiveInt(job.pr)) links.push({ kind: 'pr', n: job.pr, repo: name, href: `${repo}/pull/${job.pr}`, named });
+  const from = isObject(job.origin) && typeof job.origin.repo === 'string' && SLUG.test(job.origin.repo) ? job.origin : null;
+  if (origin && from && positiveInt(from.issue) && `${GITHUB}${from.repo}`.toLowerCase() !== repo.toLowerCase()) {
+    links.push({ kind: 'task', n: from.issue, repo: nameOfSlug(from.repo), href: `${GITHUB}${from.repo}/issues/${from.issue}`, named: true });
+  }
+  return links;
+}
+
+/** The text of a link from linkTargets, from the dictionary `T` (English when missing). */
+export function linkLabel(target, T = LINK_TEXT_EN) {
+  const pick = (key) => (typeof T?.[key] === 'string' ? T[key] : LINK_TEXT_EN[key]);
+  const key = target.kind === 'task' ? 'linkTaskIn' : target.named ? (target.kind === 'pr' ? 'linkPrIn' : 'linkIssueIn') : (target.kind === 'pr' ? 'linkPr' : 'linkIssue');
+  return pick(key).replace('{n}', () => target.n).replace('{repo}', () => target.repo);
+}
+
+/**
+ * Issue and PR links for a card, or '' when the repo is not a plain GitHub URL (see linkTargets for the hosted-job rule).
  * @param {unknown} job a board.json job
  * @param {unknown} repo board.json `repo`, e.g. https://github.com/owner/name
+ * @param {object} [T] the dictionary for the labels
  * @returns {string}
  */
-export function linksHtml(job, repo) {
-  if (!isObject(job) || typeof repo !== 'string' || !REPO.test(repo)) return '';
-  const links = [];
-  if (positiveInt(job.issue)) links.push(`<a class="link" href="${esc(`${repo}/issues/${job.issue}`)}" target="_blank" rel="noopener">Issue #${job.issue}</a>`);
-  if (positiveInt(job.issue) && positiveInt(job.pr)) links.push(`<a class="link" href="${esc(`${repo}/pull/${job.pr}`)}" target="_blank" rel="noopener">PR #${job.pr}</a>`);
+export function linksHtml(job, repo, T) {
+  const links = linkTargets(job, repo).map((t) => `<a class="link" href="${esc(t.href)}" target="_blank" rel="noopener">${esc(linkLabel(t, T))}</a>`);
   return links.length ? `<span class="links">${links.join('')}</span>` : '';
 }
 

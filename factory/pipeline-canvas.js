@@ -1,4 +1,4 @@
-import { roundsOf, costAvailable, costLabel, formatDuration } from './activity.js';
+import { roundsOf, costAvailable, costLabel, formatDuration, linkLabel, linkTargets } from './activity.js';
 import { avatarSvg } from './avatars.js';
 
 export const CANVAS_STAGES = Object.freeze([
@@ -163,11 +163,7 @@ export function isSafeJobId(id) {
 }
 
 export function githubLinks(job, repo) {
-  if (!isObject(job) || typeof repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repo)) return [];
-  const links = [];
-  if (Number.isInteger(job.issue) && job.issue > 0) links.push({ label: `Issue #${job.issue}`, href: `${repo}/issues/${job.issue}` });
-  if (Number.isInteger(job.pr) && job.pr > 0) links.push({ label: `PR #${job.pr}`, href: `${repo}/pull/${job.pr}` });
-  return links;
+  return linkTargets(job, repo, { loosePr: true }).map((target) => ({ label: linkLabel(target), href: target.href }));
 }
 
 export function branchLink(job, repo) {

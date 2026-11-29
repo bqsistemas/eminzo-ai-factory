@@ -85,7 +85,7 @@ function card(job, opts = {}) {
       </button>
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
     </div>
-    ${linksHtml(job, opts.repoUrl ?? board.repo)}
+    ${linksHtml(job, opts.repoUrl ?? board.repo, T)}
     ${agentsHtml(job)}
     ${rows ? `<div class="rounds">${rows}</div>` : ''}
     ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
