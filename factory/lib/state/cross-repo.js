@@ -6,10 +6,10 @@
 // Everything is "from this computer": the index only knows the factories that run here, and it never carries a path
 // (strings with a local path are dropped, as in product-view.js).
 // Imports stay literal (the desktop vendors this file's static import closure through lib/mcp.js).
-import { costAvailable } from '../../activity.js';
+import { activeAgents, costAvailable } from '../../activity.js';
 import { indexPath } from '../index-db.js';
 import { readIndex } from '../index-read.js';
-import { productOf, scrub } from '../product-view.js';
+import { machineActivity, productLimits, productOf, scrub } from '../product-view.js';
 
 /** The newest finished (done or stopped) tasks listed; every open task is listed. */
 export const DONE_TASKS = 30;
@@ -17,6 +17,11 @@ export const DONE_TASKS = 30;
 // What a person is waited on, as the tasks view counts it. Time in these stages is "wait"; every other non-final stage is "work".
 const PARKED = new Set(['needs-info', 'spec-review', 'needs-human', 'awaiting-merge']);
 const FINAL = new Set(['merged', 'rejected']);
+// The stages that hold a concurrency slot while the job is not waiting (docs/guide.md: a job parked for a person or held by a wait uses none).
+const SLOT = new Set(['intake', 'spec', 'build', 'gate', 'review', 'approve', 'merging']);
+const WORD = /^[a-z][a-z-]{0,39}$/;
+const LENS = /^[a-z][a-z-]{0,19}$/;
+const VERDICTS = new Set(['PASS', 'CHANGES', 'pending']);
 const MINUTE = 60_000;
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -115,11 +120,31 @@ function prRepo(data, hosted, row) {
   return repo && SLUG.test(repo) ? repo.toLowerCase() : row.repository_id;
 }
 
+/** The reviews of a job as `{ lens: verdict }`: known verdicts only. */
+function reviewsOf(data) {
+  if (!isObject(data.reviews)) return undefined;
+  const entries = Object.entries(data.reviews).filter(([lens, verdict]) => LENS.test(lens) && VERDICTS.has(verdict));
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+/** When the part entered the stage it is in now (the open stage event of that stage), or null. */
+function sinceOf(events, stage) {
+  const open = [...events].reverse().find((e) => e.stage === stage && (e.left_at === null || e.left_at === undefined));
+  return open ? clean(open.entered_at) : null;
+}
+
+/** Whether the job is doing work now: an active stage, not held by a wait on another repository or on the base branch. */
+const isWorking = (stage, waits, data) => SLOT.has(stage) && !waits.some((w) => w.state === 'waiting') && !data.base_wait;
+
 function partOf(row, task, events, until) {
   const data = parse(row.data) ?? {};
   const hosted = isObject(data.hosted) && typeof data.hosted.repo === 'string';
-  const kind = hosted ? 'hosted' : row.repository_id === task.origin_repository_id && row.issue_number === task.origin_issue ? 'main' : 'delegated';
+  const kind = task === null ? 'loose' : hosted ? 'hosted' : row.repository_id === task.origin_repository_id && row.issue_number === task.origin_issue ? 'main' : 'delegated';
   const waits = waitsOf(data);
+  const time = partTime(events, waits, until);
+  const working = isWorking(row.stage, waits, data);
+  const reviews = reviewsOf(data);
+  const integer = (n) => (Number.isSafeInteger(n) && n > 0 ? n : null);
   const options = (Array.isArray(data.needs_human_options) ? data.needs_human_options : []).filter((o) => typeof o === 'string' && /^[a-z-]{1,40}$/.test(o));
   const known = costAvailable(data);
   const part = {
@@ -128,15 +153,27 @@ function partOf(row, task, events, until) {
     title: clean(row.title),
     stage: typeof row.stage === 'string' ? row.stage : null,
     kind,
+    issue: hosted ? null : integer(row.issue_number),
+    hosted,
     ...(hosted && row.executed_by_repository_id ? { executed_by: row.executed_by_repository_id } : {}),
     ...(Number.isSafeInteger(row.pr_number) ? { pr: row.pr_number, pr_repo: prRepo(data, hosted, row) } : {}),
     waits: waits.map(({ repo, issue, job, state, since }) => ({ repo, ...(issue !== undefined ? { issue } : { job }), state, since })),
     cost_usd: known ? cents(data.cost_usd) : null,
     cost_status: known ? 'available' : data.cost_status === 'pending' ? 'pending' : 'unavailable',
+    round: integer(data.round),
+    max_rounds: integer(data.max_rounds),
+    working,
+    agents: working ? activeAgents({ ...data, stage: row.stage }) : [],
+    stage_since: sinceOf(events, row.stage),
+    ...(typeof data.parked_from === 'string' && WORD.test(data.parked_from) ? { parked_from: data.parked_from } : {}),
+    minutes: { work: minutes(total(time.work)), wait: minutes(total(time.wait)) },
+    approved: isObject(data.spec_approval),
+    ...(reviews ? { reviews } : {}),
+    ...(data.gate_verification === 'none' ? { gate_verification: 'none' } : {}),
   };
   return {
     part,
-    time: partTime(events, waits, until),
+    time,
     options,
     spec_approved: isObject(data.spec_approval),
     unverified: Boolean(data.origin_unverified),
@@ -148,12 +185,18 @@ function partOf(row, task, events, until) {
   };
 }
 
-/** What waits on a person for this part, as `{ kind, repository, job, text }`. Texts are built here, never copied from a job. */
-function inboxOf({ part, options, spec_approved: approved, unverified }) {
+/** The parts of `built` that wait (state waiting) for `part`: the issue of a delegated part or the job of a hosted one. */
+const dependents = (part, built) => built.filter(({ part: other }) => other !== part
+  && other.waits.some((w) => w.state === 'waiting' && w.repo === part.repository && (w.issue !== undefined ? w.issue === part.issue : w.job === part.job)));
+
+/** What waits on a person for this part, as `{ kind, repository, job, since, unblocks, text }`. Texts are built here, never copied from a job. */
+function inboxOf({ part, options, spec_approved: approved, unverified }, built) {
   const at = `${part.repository}/${part.job}`;
   const out = [];
-  const add = (kind, text) => out.push({ kind, repository: part.repository, job: part.job, text });
+  const unblocks = dependents(part, built).length;
+  const add = (kind, text) => out.push({ kind, repository: part.repository, job: part.job, since: part.stage_since, unblocks, text });
   if (FINAL.has(part.stage)) return out;
+  if (part.stage === 'needs-info') add('answer', `Answer the question of ${at}.`);
   if (part.stage === 'spec-review' && !approved) add('approve-spec', `Approve the spec of ${at}.`);
   if (part.stage === 'awaiting-merge') {
     add('merge', part.kind === 'hosted' ? `Merge the pull request of ${at} in ${part.pr_repo ?? part.repository}; ${part.executed_by ?? 'the main repository'} built it.` : `Merge the pull request of ${at}.`);
@@ -165,6 +208,34 @@ function inboxOf({ part, options, spec_approved: approved, unverified }) {
   }
   if (unverified) add('origin-unverified', `The origin of ${at} could not be verified: check the issue.`);
   return out;
+}
+
+/** What unblocks more parts comes first, then what has waited longest (an item with no date goes last); equal items keep their order. */
+const byImpact = (a, b) => b.unblocks - a.unblocks || (ms(a.since) ?? Infinity) - (ms(b.since) ?? Infinity);
+
+/**
+ * The step of each part in the plan and its role, from who waits for whom. A part with no wait is on step 1; one that waits is one step
+ * after the last of its providers. A plan whose waits make a cycle puts every part on step 1. `role`: main for the origin part, else
+ * consumes (it waits for a part), provides (a part waits for it) or independent.
+ */
+function planOf(built) {
+  const providers = new Map(built.map((b) => [b.part, built.filter((o) => o !== b && b.part.waits.some((w) => (w.issue !== undefined ? w.issue === o.part.issue : w.job === o.part.job) && w.repo === o.part.repository)).map((o) => o.part)]));
+  const level = new Map();
+  let cyclic = false;
+  const visit = (part, path) => {
+    if (level.has(part)) return level.get(part);
+    if (path.has(part)) { cyclic = true; return 1; }
+    const above = providers.get(part).map((p) => visit(p, new Set([...path, part])));
+    level.set(part, 1 + Math.max(0, ...above));
+    return level.get(part);
+  };
+  for (const b of built) visit(b.part, new Set());
+  const steps = cyclic ? 1 : Math.max(1, ...level.values());
+  for (const { part } of built) {
+    part.step = cyclic ? 1 : level.get(part);
+    part.steps = steps;
+    part.role = part.kind === 'main' ? 'main' : providers.get(part).length ? 'consumes' : dependents(part, built).length ? 'provides' : 'independent';
+  }
 }
 
 function failuresOf({ part, options, joined, failed }) {
@@ -180,8 +251,9 @@ function taskOf(row, jobs, eventsOf, now, hidden) {
   const closed = row.status === 'open' ? null : ms(row.closed_at);
   const until = closed === null ? now : Math.min(now, closed);
   const built = jobs.map((job) => partOf(job, row, eventsOf(job.id), until));
+  planOf(built);
   const rank = { main: 0, delegated: 1, hosted: 2 };
-  built.sort((a, b) => rank[a.part.kind] - rank[b.part.kind] || a.part.repository.localeCompare(b.part.repository) || a.part.job.localeCompare(b.part.job));
+  built.sort((a, b) => a.part.step - b.part.step || rank[a.part.kind] - rank[b.part.kind] || a.part.repository.localeCompare(b.part.repository) || a.part.job.localeCompare(b.part.job));
   const costs = new Map();
   for (const { part } of built) {
     const entry = costs.get(part.repository) ?? { cost_usd: 0, hosted: 0, parts: 0 };
@@ -201,7 +273,7 @@ function taskOf(row, jobs, eventsOf, now, hidden) {
     status: row.status,
     parts: built.map((p) => p.part),
     parts_hidden: hidden,
-    inbox: built.flatMap(inboxOf),
+    inbox: built.flatMap((b) => inboxOf(b, built)).sort(byImpact),
     minutes: { elapsed: { work: minutes(total(working)), wait: minutes(total(waiting)) }, effort: { work: minutes(effort.work), wait: minutes(effort.wait) } },
     cost_by_repository: [...costs].map(([repository, e]) => ({
       repository, cost_usd: cents(e.cost_usd), ...(e.hosted === e.parts && e.by ? { note: `built by a hosted job of ${e.by}` } : {}),
@@ -215,15 +287,16 @@ function taskOf(row, jobs, eventsOf, now, hidden) {
 const minuteOf = (now) => Math.floor((typeof now === 'function' ? now() : now) / MINUTE) * MINUTE;
 
 const EMPTY = (product, index) => ({ schema: 1, product, index, tasks: [] });
+const LOOSE_JOBS = 50;
 
 /** The tasks of the product `root` belongs to; see the header. `env` picks the index, `now` is a number or a function. */
 export function crossRepoTasks(root, { env = process.env, now = Date.now } = {}) {
   const at = minuteOf(now);
   const product = productOf(root, { now: () => at });
-  const found = readIndex(indexPath(env), (db) => readTasks(db, product, at));
-  return found.available
-    ? { schema: 1, product, index: { available: true }, tasks: found.value }
-    : EMPTY(product, { available: false, reason: found.reason });
+  const found = readIndex(indexPath(env), (db) => ({ tasks: readTasks(db, product, at), ...readBoard(db, product, root, at) }));
+  if (!found.available) return EMPTY(product, { available: false, reason: found.reason });
+  const { tasks, capacity, loose_jobs: looseJobs } = found.value;
+  return { schema: 1, product, index: { available: true }, tasks, capacity, machine: machineOf(product, env), loose_jobs: looseJobs };
 }
 
 /** One task by its origin repository and issue, or `{ task: null }` when this computer has none. */
@@ -237,10 +310,59 @@ export function crossRepoTask(root, { repo, issue }, { env = process.env, now = 
     : { schema: 1, product, index: { available: false, reason: found.reason }, task: null };
 }
 
+/** The repositories whose jobs the view shows: the main one and the related ones with a checkout here. */
+const shownOf = (product) => new Set(product.repositories.filter((r) => r.role === 'main' || r.checkout === 'ok').map((r) => r.repo));
+
+/**
+ * `capacity`: for each repository with a factory (the main one and the related ones that have it installed) its job limit, the jobs
+ * that hold a slot now (counted for the repository that RUNS them, so a hosted job uses the slot of its executor) and how many of those
+ * are hosted. `loose_jobs`: the open jobs of the shown repositories that belong to no cross-repo task, as parts without a step.
+ */
+function readBoard(db, product, root, now) {
+  const shown = shownOf(product);
+  const limits = productLimits(root, { now: () => now });
+  const jobs = db.prepare("SELECT id, repository_id, executed_by_repository_id, job_key, issue_number, pr_number, stage, title, data, cross_repo_task_id FROM job WHERE state != 'done' ORDER BY id").all();
+  const eventsOf = db.prepare('SELECT stage, entered_at, left_at FROM stage_event WHERE job_id = ? ORDER BY id');
+  const held = (job) => {
+    const data = parse(job.data) ?? {};
+    return SLOT.has(job.stage) && !data.base_wait && !waitsOf(data).some((w) => w.state === 'waiting');
+  };
+  const capacity = product.repositories.filter((r) => limits.has(r.repo)).map(({ repo }) => {
+    const mine = jobs.filter((j) => (j.executed_by_repository_id ?? j.repository_id) === repo && held(j));
+    return { repo, limit: limits.get(repo), active: mine.length, hosted: mine.filter((j) => j.repository_id !== repo).length };
+  });
+  const loose = jobs.filter((j) => j.cross_repo_task_id === null && shown.has(j.repository_id)).slice(0, LOOSE_JOBS)
+    .map((j) => partOf(j, null, eventsOf.all(j.id), now));
+  for (const { part } of loose) { part.step = null; part.steps = null; part.role = null; }
+  return { capacity, loose_jobs: loose.map((l) => l.part) };
+}
+
+/**
+ * The agents running on this computer, by the repository whose factory runs them, over the repositories of the product. `agents_total`
+ * counts the whole computer (the same number as machine_activity); an agent of a hosted job is listed under its executor with
+ * `hosted` naming the repository it changes. Missing when the index cannot say.
+ */
+function machineOf(product, env) {
+  const activity = machineActivity({ env });
+  if (!activity.index.available) return undefined;
+  const shown = shownOf(product);
+  const groups = new Map();
+  for (const { repository, agents } of activity.by_repository) {
+    for (const { role, job, executed_by: executor } of agents) {
+      const runner = executor ?? repository;
+      if (!shown.has(runner)) continue;
+      groups.set(runner, [...(groups.get(runner) ?? []), { role, job, ...(executor && executor !== repository ? { hosted: repository } : {}) }]);
+    }
+  }
+  const by = [...groups].sort(([a], [b]) => a.localeCompare(b))
+    .map(([repository, agents]) => ({ repository, agents: agents.sort((a, b) => a.role.localeCompare(b.role) || a.job.localeCompare(b.job)) }));
+  return { agents_total: activity.agents_total, by_repository: by, checks: activity.checks };
+}
+
 function readTasks(db, product, now, only = null) {
   // Only the main repository and the related ones with a checkout on this computer contribute (the rule of the product view): a shared
   // related_repos entry must not pull in the tasks, or the parts, of any other repository whose factory runs here.
-  const shown = new Set(product.repositories.filter((r) => r.role === 'main' || r.checkout === 'ok').map((r) => r.repo));
+  const shown = shownOf(product);
   const repos = [...shown];
   const marks = repos.map(() => '?').join(', ');
   const rows = db.prepare(`SELECT id, origin_repository_id, origin_issue, title, status, created_at, closed_at FROM cross_repo_task

@@ -17,6 +17,7 @@ import { effectiveConfig } from './util.js';
 export const DONE_PER_REPOSITORY = 30;
 
 const PRODUCT_TTL_MS = 15_000;
+const noWarn = () => {};
 const products = new Map();
 
 /** Forgets the cached product membership (tests). */
@@ -33,8 +34,9 @@ export function productOf(root, { now = Date.now } = {}) {
   const at = now();
   const hit = products.get(root);
   if (hit && at - hit.at < PRODUCT_TTL_MS) return hit.product;
-  const { config } = effectiveConfig(root, { warn: () => {} });
+  const { config } = effectiveConfig(root, { warn: noWarn });
   const main = repositorySlug(config, root);
+  const limits = new Map([[main, limitOf(config)]]);
   const repositories = [{ repo: main, name: main.split('/').pop(), role: 'main', description: null, checkout: 'ok', factory: 'installed' }];
   const seen = new Set([main]);
   for (const entry of relatedRepos(config)) {
@@ -44,10 +46,31 @@ export function productOf(root, { now = Date.now } = {}) {
     repositories.push({
       repo, name: entry.name, role: 'related', description: entry.description, checkout: entry.state, factory: entry.factory ?? null,
     });
+    // The limit is the repository's own: its factory reads its own config. A repository with no factory has none (it uses the slots of the one that runs it).
+    if (entry.state === 'ok' && entry.factory === 'installed') limits.set(repo, limitOfCheckout(entry.path));
   }
   const product = { main, repositories };
-  products.set(root, { at, product });
+  products.set(root, { at, product, limits });
   return product;
+}
+
+/** `concurrency` of a config when it is a positive whole number, else null. */
+const limitOf = (config) => (Number.isSafeInteger(config?.concurrency) && config.concurrency > 0 ? config.concurrency : null);
+function limitOfCheckout(path) {
+  try {
+    return limitOf(effectiveConfig(path, { warn: noWarn }).config);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * How many jobs each repository with a factory runs at once (`concurrency`, a Map of repo to a number or null when its config cannot say).
+ * Kept with the product for the same 15 seconds; the checkout paths it was read from never leave this module.
+ */
+export function productLimits(root, { now = Date.now } = {}) {
+  productOf(root, { now });
+  return new Map(products.get(root)?.limits ?? []);
 }
 
 const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_rounds', 'provider', 'lane', 'promoted_from',
@@ -144,9 +167,13 @@ export function productJobs(root, { env = process.env, now } = {}) {
 export function machineActivity({ env = process.env } = {}) {
   const found = readIndex(indexPath(env), (db) => {
     const groups = new Map();
-    for (const { repository_id: repository, job_key: key, data } of db.prepare("SELECT repository_id, job_key, data FROM job WHERE state != 'done' ORDER BY repository_id, job_key").all()) {
+    for (const { repository_id: repository, executed_by_repository_id: executor, job_key: key, data } of db.prepare("SELECT repository_id, executed_by_repository_id, job_key, data FROM job WHERE state != 'done' ORDER BY repository_id, job_key").all()) {
       const job = parse(data);
-      const agents = job ? activeAgents(job).sort().map((role) => ({ role, job: key })) : [];
+      // A hosted job runs in another repository's factory: `executed_by` says whose.
+      const by = executor && executor !== repository ? { executed_by: executor } : {};
+      // A job held by a wait (for another repository, or for the base branch to be fixed) has no agent running even in an active stage.
+      const held = job && (job.base_wait || repoWaitOf(job).some((w) => w.state === 'waiting'));
+      const agents = job && !held ? activeAgents(job).sort().map((role) => ({ role, job: key, ...by })) : [];
       if (agents.length) groups.set(repository, [...(groups.get(repository) ?? []), ...agents]);
     }
     return [...groups].map(([repository, agents]) => ({ repository, agents }));

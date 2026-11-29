@@ -46,7 +46,8 @@ describe('crossRepoTasks', () => {
     const { all } = view();
     const kinds = (issue) => find(all, issue).inbox.map((i) => [i.kind, i.repository, i.job]);
     assert.deepEqual(kinds(1), [['merge', 'acme/api', '007-api-part'], ['merge', 'acme/docs', '002-hosted-docs']]);
-    assert.deepEqual(kinds(2), [['redo-plan', 'acme/web', '003-replan'], ['close-part', 'acme/api', '008-api-part']]);
+    // equal impact: the one that has waited longest comes first (008 parked at minute 90, 003 at 100)
+    assert.deepEqual(kinds(2), [['close-part', 'acme/api', '008-api-part'], ['redo-plan', 'acme/web', '003-replan']]);
     assert.deepEqual(kinds(3), [['approve-spec', 'acme/api', '009-api-part'], ['origin-unverified', 'acme/api', '009-api-part'], ['decide', 'acme/docs', '004-docs-part']]);
     const hostedMerge = find(all, 1).inbox[1];
     assert.match(hostedMerge.text, /in acme\/docs/);
