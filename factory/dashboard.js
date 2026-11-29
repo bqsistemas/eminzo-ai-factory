@@ -113,7 +113,7 @@ function card(job, opts = {}) {
     ${opts.showRepo && opts.repoName && !readOnly ? `<span class="repo-chip">${esc(opts.repoName)}</span>` : ''}
     ${readOnly ? `<span class="ro-chip">${esc(T.readOnlyChip.replace('{name}', () => opts.repoName))}</span>` : ''}
     ${opts.offline ? `<span class="offline-note">${esc(T.notOnComputer)}</span>` : ''}
-    ${linksHtml(job, opts.repoUrl ?? board.repo, T, opts.offline || readOnly ? { named: true } : undefined)}
+    ${linksHtml(job, opts.repoUrl ?? board.repo, T, opts.offline ? { named: true } : undefined)}
     ${x?.runBy ? `<span class="run-by">${esc(T.tasksRunBy.replace('{main}', () => x.runBy))}</span>` : ''}
     ${agentsHtml(job)}
     ${x?.loose ? `<span class="note">${esc(T.cardLoose)}</span>` : ''}
