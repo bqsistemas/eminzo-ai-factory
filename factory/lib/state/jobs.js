@@ -62,11 +62,11 @@ export function waitingFor(job) {
 
 /**
  * The pull requests a person merges for a job waiting at awaiting-merge, in plan order (the next one first): one
- * `{ repo, pr, order }` per repository not merged yet. Empty for a single-repository job. With `auto_merge` off, a
- * person merges every repository, the main one included.
+ * `{ repo, pr, order }` per repository not merged yet that a person merges. Empty for a single-repository job. With `auto_merge`
+ * on (the default) the factory merges the main one; with it off, a person merges every repository, the main one included.
  */
-export function mergesFor(job) {
-  return mergeOrder(job, { autoMerge: false }).filter((r) => r.state === 'open').map((r) => ({ repo: r.name, pr: r.pr, order: r.order }));
+export function mergesFor(job, { autoMerge = true } = {}) {
+  return mergeOrder(job, { autoMerge }).filter((r) => r.state === 'open' && r.by === 'person').map((r) => ({ repo: r.name, pr: r.pr, order: r.order }));
 }
 
 /**

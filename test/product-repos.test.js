@@ -116,8 +116,16 @@ describe('MCP', () => {
     assert.ok(!('repos' in run(root, 'job_detail', { job: '1' }).job));
   });
 
-  test('waiting_on_people: one merge item per open PR, in plan order, merged ones left out', () => {
+  test('waiting_on_people: with auto_merge on (the default) the factory merges the main PR, so a person gets only the others', () => {
     const root = rootWith(multi('awaiting-merge'));
+    const { items, total } = run(root, 'waiting_on_people');
+    assert.deepEqual(items.map((i) => [i.kind, i.repo, i.pr, i.order]), [['merge', 'pagos-api', 76, 1]]);
+    assert.equal(total, 1);
+  });
+
+  test('waiting_on_people: with auto_merge off, one merge item per open PR in plan order, the main one included, merged ones left out', () => {
+    const root = rootWith(multi('awaiting-merge'));
+    writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.2.x', repo: 'https://github.com/Acme/Web', auto_merge: false }));
     const { items, total } = run(root, 'waiting_on_people');
     assert.deepEqual(items.map((i) => [i.kind, i.repo, i.pr, i.order]), [['merge', 'pagos-api', 76, 1], ['merge', 'tienda-web', 12, 2]]);
     assert.equal(total, 2);

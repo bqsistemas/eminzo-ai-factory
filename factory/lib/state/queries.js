@@ -57,6 +57,7 @@ export function listJobs(root, { stage, group, lane, risk, size, since, limit = 
 /** What every waiting job needs from a person, oldest wait first. A job held by a broken base is listed apart: it waits for the base, not for a person. */
 export function waitingOnPeople(root, { now = Date.now() } = {}) {
   const raw = readJobs(root);
+  const autoMerge = effectiveConfig(root, { warn: () => {} }).config.auto_merge !== false;
   const item = (v, extra = {}) => ({
     ...brief(v),
     kind: v.waiting.kind,
@@ -70,7 +71,7 @@ export function waitingOnPeople(root, { now = Date.now() } = {}) {
   const all = raw.flatMap((j) => {
     const v = jobView(j, now);
     if (!v.waiting) return [];
-    const merges = v.waiting.kind === 'merge' ? mergesFor(j) : [];
+    const merges = v.waiting.kind === 'merge' ? mergesFor(j, { autoMerge }) : [];
     return merges.length ? merges.map((m) => item(v, { repo: m.repo, pr: m.pr, order: m.order })) : [item(v)];
   }).sort((a, b) => (at(a.since) ?? 0) - (at(b.since) ?? 0) || (a.order ?? 0) - (b.order ?? 0));
   const items = all.filter((i) => i.kind !== 'fix-base');
@@ -170,7 +171,7 @@ export function configView(root) {
     run_mode: pick('run_mode', 'own'),
     concurrency: pick('concurrency'),
     max_rounds: pick('max_rounds', 3),
-    auto_merge: pick('auto_merge', false),
+    auto_merge: pick('auto_merge', true),
     spec_review: pick('spec_review', false),
     default_provider: pick('default_provider', 'claude'),
     providers: Object.keys(config.providers ?? {}),
