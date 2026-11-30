@@ -45,17 +45,15 @@ test('AC-4: dictionaries carry the new keys and keep the old ones', () => {
   }
 });
 
-test('AC-5: dashboard wires costStatParts, title and aria-label', () => {
+test('AC-5: the dashboard wires costStatParts into the tooltip and the name of the jobs counter', () => {
   assert.match(html, /import \{[^}]*costStatParts[^}]*\} from '\.\/header-stats\.js'/);
   assert.match(html, /costStatParts\(s\.cost, s\.cost_unavailable, T\)/);
-  assert.match(html, /setAttribute\('title', costParts\.title\)/);
-  assert.match(html, /setAttribute\('aria-label', costParts\.label\)/);
-  assert.match(html, /removeAttribute\('title'\)/);
-  assert.match(html, /removeAttribute\('aria-label'\)/);
+  assert.match(html, /costParts \? costParts\.value/);
+  assert.match(html, /tile\.title = /);
+  assert.match(html, /tile\.setAttribute\('aria-label', /);
 });
 
-test('AC-5: header keeps the amount in the value and the suffix on the label, with role group', () => {
-  assert.match(html, /costParts\.amount/);
-  assert.match(html, /setAttribute\('role', 'group'\)/);
-  assert.match(html, /removeAttribute\('role'\)/);
+test('AC-5: the header has no cost tile; the cost reads with the jobs counter', () => {
+  assert.doesNotMatch(html, /id="stat-cost"|statCost/);
+  assert.match(html, /'stat-jobs': \[s\.total, T\.statJobs, ` · \$\{cost\}`\]/);
 });

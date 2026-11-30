@@ -156,13 +156,13 @@ test('P7 AC-4: board.json carries the metrics and the dashboard renders the tabl
   assert.deepEqual(validate(board.metrics, SCHEMA), []);
   assert.equal(board.metrics.jobs, 5);
   const source = dashboardSource();
-  assert.match(source, /id="metrics"/);
+  assert.match(source, /id="metrics-table"/);
   assert.match(source, /function renderMetrics\(\)/);
   assert.match(source, /renderMetricsTable\(document/);
   assert.match(source, /board\.metrics/);
   const i18n = JSON.parse(source.match(/<script type="application\/json" id="i18n">([\s\S]*?)<\/script>/)[1]);
   const keys = Object.keys(i18n.en).filter((k) => k.startsWith('metrics'));
-  assert.ok(keys.length >= 10);
+  assert.ok(keys.length >= 9);
   for (const lang of ['en', 'es', 'pt']) for (const key of keys) assert.ok(i18n[lang][key], `${lang}.${key}`);
   const used = source + readFileSync(join(repo, 'factory/metrics-table.js'), 'utf8');
   for (const key of keys) assert.ok(used.includes(`T.${key}`), key);

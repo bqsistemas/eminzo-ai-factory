@@ -593,5 +593,65 @@
       "finished": null,
       "updated": "2026-10-27T15:42:00Z"
     }
-  ]
+  ],
+  "metrics": {
+    "version": 1,
+    "last": 20,
+    "jobs": 20,
+    "gate_pass_round1": {
+      "passed": 17,
+      "total": 20,
+      "rate": 0.85
+    },
+    "rounds_per_job": {
+      "median": 1,
+      "jobs": 20
+    },
+    "changes_by_lens": {
+      "code": {
+        "changes": 4,
+        "total": 20,
+        "rate": 0.2
+      },
+      "ui": {
+        "changes": 2,
+        "total": 12,
+        "rate": 0.167
+      },
+      "security": {
+        "changes": 0,
+        "total": 20,
+        "rate": 0
+      },
+      "ux": {
+        "changes": 0,
+        "total": 6,
+        "rate": 0
+      }
+    },
+    "minutes_by_kind": {
+      "feature": {
+        "total": 412,
+        "jobs": 9
+      },
+      "fix": {
+        "total": 96,
+        "jobs": 8
+      },
+      "xs": {
+        "total": 21,
+        "jobs": 3
+      }
+    },
+    "repeated_lessons": [
+      {
+        "text": "Run the formatter before the gate.",
+        "count": 3
+      },
+      {
+        "text": "Do not touch the protected tests.",
+        "count": 2
+      }
+    ]
+  }
 }

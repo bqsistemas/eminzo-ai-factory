@@ -213,7 +213,8 @@ Dashboard (plain browser ESM, no build):
 - `factory/product-scope.js`: the dashboard's Product scope (pure helpers: rows per repository, scoped job list, board
   markup) over `/product.json`, served by `lib/dashboard.js` from `lib/product-view.js` and the local index.
 - `factory/metrics-table.js`: rows and DOM-free table renderer for `board.metrics` (`job metrics`).
-- `factory/header-stats.js`: the header counters (jobs, running, agents, cost), the cost formatting and the page name.
+- `factory/quality-popover.js`: opens and closes the Calidad popover of the header (button, Escape, outside click, focus).
+- `factory/header-stats.js`: the header counters (jobs, running, agents, waiting), the cost text and the page name.
 - `factory/job-files.js`: stage derivation and details of a job, the allowlisted job files, GitHub links and the lane chip.
 - `factory/activity.js`, `factory/avatars.js`: agent/card projections and constant-built octopus SVGs.
 - `factory/demo/`: fixture board and example stage artifacts (neutral example repository).
@@ -228,7 +229,9 @@ Dashboard (plain browser ESM, no build):
 - **i18n:** dashboard `#i18n` JSON has en/es/pt, selected by `board.language` from
   config (this repo: `es`); es/pt can be longer, so wrap/truncate safely. All keys must exist
   in all three. Protocol tokens/headings/notes stay English.
-- **Stable ids/routes:** dashboard `#board`, `#metrics`, `#drawer`, `#guide`, `#status`, `#theme-toggle`.
+- **Stable ids/routes:** dashboard `#top`, `#brand`, `#stat-jobs`, `#stat-running`, `#stat-agents`,
+  `#stat-waiting`, `#scope-switch`, `#quality`, `#quality-pop`, `#metrics-table`, `#board`, `#drawer`,
+  `#guide`, `#status`, `#theme-toggle`.
 - **Security/CSP:** the dashboard stays local-only (loopback server, GET/HEAD, no traversal,
   no dotfiles, never a job's `design/` folder of downloaded HTML); no remote resources. Under the CLI the page comes from the engine and only
   `board.json` and `jobs/` from the repository.

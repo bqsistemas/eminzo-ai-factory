@@ -31,34 +31,37 @@
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
-<header class="top">
-  <h1>AI Software Factory</h1>
-  <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 21V9l6 3V9l6 3V4h3v8h3v9H3zm4-4h2v-2H7v2zm4 0h2v-2h-2v2zm4 0h2v-2h-2v2z"/></svg></span>
-  <p class="brand-sub">AI Agents · GitHub Issues → Production Ready PRs</p>
+<header class="top" id="top" aria-label="AI Software Factory">
+  <h1 class="brand" id="brand" title="AI Software Factory"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 21V9l6 3V9l6 3V4h3v8h3v9H3zm4-4h2v-2H7v2zm4 0h2v-2h-2v2zm4 0h2v-2h-2v2z"/></svg></span><span class="brand-name" id="brand-name">AI Software Factory</span></h1>
   <span class="stats">
-    <span class="stat" data-visual-check id="stat-jobs"><span class="ico ico-jobs" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.8v2.7c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-running"><span class="ico ico-running" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-agents"><span class="ico ico-agents" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 13c-3 0-6 1.5-6 4v2h12v-2c0-2.5-3-4-6-4zm7 0c-.4 0-.8 0-1.2.1 1.2.9 2.2 2.2 2.2 3.9v2h5v-2c0-2.2-2.8-4-6-4z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-cost"><span class="ico ico-cost" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15.5V19h-2v-1.5c-1.4-.2-2.5-1-2.8-2.3l1.8-.5c.2.8.9 1.3 1.9 1.3 1 0 1.6-.4 1.6-1.1 0-.7-.5-1-1.9-1.4-1.8-.5-3.2-1.1-3.2-2.9 0-1.3 1-2.2 2.6-2.5V6h2v1.5c1.2.2 2.1.9 2.5 2l-1.7.6c-.3-.7-.8-1-1.6-1-.9 0-1.4.4-1.4 1 0 .6.5.9 1.8 1.3 1.9.5 3.3 1.2 3.3 3 0 1.4-1 2.3-2.8 2.6z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
+    <span class="stat" data-visual-check id="stat-jobs"><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-running"><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-agents"><span class="v">–</span> <span class="l"></span></span>
+    <a class="stat" data-visual-check id="stat-waiting"><span class="v">–</span> <span class="l"></span></a>
   </span>
   <span class="top-end">
     <span class="scope-switch" id="scope-switch" role="group" aria-label="Dashboard scope" hidden>
-      <button type="button" id="scope-repo" class="scope-btn" aria-pressed="true">This repository</button>
+      <button type="button" id="scope-repo" class="scope-btn" aria-pressed="true">This repo</button>
       <button type="button" id="scope-product" class="scope-btn" aria-pressed="false">Product</button>
     </span>
-    <span class="status" id="status">connecting…</span>
+    <button class="quality-toggle" id="quality" type="button" aria-haspopup="dialog" aria-controls="quality-pop" aria-expanded="false" aria-label="Factory quality" title="Factory quality" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 20V11M11 20V5M17 20v-7M3 20h18"/></svg>
+    </button>
+    <span class="status" id="status" role="status"><span class="status-text">connecting…</span></span>
     <button class="guide-toggle" id="guide-toggle" type="button" aria-label="Open factory guide" aria-controls="guide" aria-expanded="false" title="How the factory works">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h8M8 15h5"/></svg>
     </button>
     <button class="theme-toggle" id="theme-toggle" type="button"><span id="theme-icon" aria-hidden="true"></span></button>
     <span class="tag" id="demo" hidden>DEMO</span>
-    <a class="parked" id="parked" href="#col-needs-human" hidden></a>
   </span>
 </header>
-<details class="metrics" id="metrics" hidden>
-  <summary id="metrics-title">Factory metrics</summary>
+<section class="quality-pop" id="quality-pop" role="dialog" aria-labelledby="quality-title" hidden>
+  <div class="quality-head">
+    <b id="quality-title">Factory quality</b>
+    <button class="quality-close" id="quality-close" type="button" aria-label="Close">×</button>
+  </div>
   <table class="metrics-table" id="metrics-table"></table>
-</details>
+</section>
 <main class="board" id="board"></main>
 
 <div class="scrim" id="scrim"></div>
@@ -176,13 +179,22 @@
   if (location.protocol === 'file:') {
     const status = document.getElementById('status');
     status.className = 'status off';
-    status.textContent = 'serve this folder: factory/bin/dashboard';
+    status.firstElementChild.textContent = 'serve this folder: factory/bin/dashboard';
   }
 </script>
 <script type="application/json" id="i18n">
 {
   "en": {
-    "metricsTitle": "Factory metrics (last {n} jobs)", "metricsMetric": "Metric", "metricsValue": "Value", "metricsGate": "GATE: PASS in round 1", "metricsRounds": "Rounds per job (median)", "metricsChanges": "CHANGES rate, {lens} lens", "metricsMinutes": "Minutes, {kind}", "metricsLessons": "Repeated lessons", "metricsNoLessons": "None", "metricsNA": "n/a", "metricsJobsShort": "{n} jobs",
+    "metricsMetric": "Metric",
+    "metricsValue": "Value",
+    "metricsGate": "GATE: PASS in round 1",
+    "metricsRounds": "Rounds per job (median)",
+    "metricsChanges": "CHANGES rate, {lens} lens",
+    "metricsMinutes": "Minutes, {kind}",
+    "metricsLessons": "Repeated lessons",
+    "metricsNoLessons": "None",
+    "metricsNA": "n/a",
+    "metricsJobsShort": "{n} jobs",
     "costUnavailable": "Cost unavailable",
     "costUnavailableCount": "{n} unavailable",
     "costUnavailableShort": "{n} N/A",
@@ -194,7 +206,11 @@
     "costHint_no_associated_usage": "Run a dedicated job worker, then sync after usage is recorded.",
     "costHint_ambiguous_session": "Use a dedicated, unforked session for this job; shared usage cannot be priced safely.",
     "costHint_invalid_usage": "Check rollout usage counters, then sync with valid data.",
-    "timeCheck": "checks", "timeWait": "waits", "timeGit": "git", "timeOther": "other", "timeUnit": "min",
+    "timeCheck": "checks",
+    "timeWait": "waits",
+    "timeGit": "git",
+    "timeOther": "other",
+    "timeUnit": "min",
     "hintNeedsHumanPr": "merge the PR to approve, or rework it:",
     "hintNeedsHumanNoPr": "no PR yet: fix the cause, then resume it:",
     "hintAwaitingMerge": "waiting for a reviewer to merge the PR",
@@ -206,8 +222,6 @@
     "openTerminal": "Open repository terminal",
     "demoLink": "Or open the <a href=\"?demo\">demo board<\/a>.",
     "notWritten": "Not written yet.",
-    "parkedHuman": "{n} need{s} a human",
-    "parkedInfo": "{n} waiting for info",
     "statusLive": "Live · updated {ago}",
     "themeToLight": "Switch to light theme",
     "themeToNavy": "Switch to navy theme",
@@ -216,17 +230,30 @@
     "statRunning": "Running",
     "statAgents": "Agents",
     "scopeAria": "Dashboard scope",
-    "scopeRepo": "This repository",
-    "scopeProduct": "Product",
+    "scopeRepo": "This repo",
+    "scopeProduct": "Product · {n} repos",
     "productNoFactory": "no factory",
     "productNotOnComputer": "not on this computer",
     "productOpenRepo": "Open this repository in Eminzo to see the details of its jobs.",
     "productNeedsIndex": "The product view needs the local job index. Run eminzo job index rebuild in each repository of the product (it needs Node.js 22.13 or newer).",
     "productNoJobs": "No jobs in the product yet.",
-    "statCost": "Cost"
+    "qualityLabel": "Factory quality",
+    "qualityTitle": "Factory quality · last {n} jobs",
+    "qualityClose": "Close",
+    "statWaiting": "waiting",
+    "statusLiveShort": "Live"
   },
   "es": {
-    "metricsTitle": "Métricas de la factory (últimos {n} jobs)", "metricsMetric": "Métrica", "metricsValue": "Valor", "metricsGate": "GATE: PASS en la ronda 1", "metricsRounds": "Rondas por job (mediana)", "metricsChanges": "Tasa de CHANGES, lente {lens}", "metricsMinutes": "Minutos, {kind}", "metricsLessons": "Lecciones repetidas", "metricsNoLessons": "Ninguna", "metricsNA": "n/d", "metricsJobsShort": "{n} jobs",
+    "metricsMetric": "Métrica",
+    "metricsValue": "Valor",
+    "metricsGate": "GATE: PASS en la ronda 1",
+    "metricsRounds": "Rondas por job (mediana)",
+    "metricsChanges": "Tasa de CHANGES, lente {lens}",
+    "metricsMinutes": "Minutos, {kind}",
+    "metricsLessons": "Lecciones repetidas",
+    "metricsNoLessons": "Ninguna",
+    "metricsNA": "n/d",
+    "metricsJobsShort": "{n} jobs",
     "costUnavailable": "Costo no disponible",
     "costUnavailableCount": "{n} no disponibles",
     "costUnavailableShort": "{n} N/D",
@@ -238,7 +265,11 @@
     "costHint_no_associated_usage": "Ejecute un worker dedicado al job y sincronice cuando se registre el uso.",
     "costHint_ambiguous_session": "Use una sesión dedicada sin fork para este job; el uso compartido no se puede valorar de forma segura.",
     "costHint_invalid_usage": "Revise los contadores de uso del rollout y sincronice con datos válidos.",
-    "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "otros", "timeUnit": "min",
+    "timeCheck": "checks",
+    "timeWait": "esperas",
+    "timeGit": "git",
+    "timeOther": "otros",
+    "timeUnit": "min",
     "hintNeedsHumanPr": "hacé merge del PR para aprobar, o pedí un rework:",
     "hintNeedsHumanNoPr": "todavía no hay PR: corregí la causa y reanudá el job:",
     "hintAwaitingMerge": "esperando que una persona haga merge del PR",
@@ -250,8 +281,6 @@
     "openTerminal": "Abrir terminal del repositorio",
     "demoLink": "O abrí el <a href=\"?demo\">tablero de demo<\/a>.",
     "notWritten": "Todavía no está escrito.",
-    "parkedHuman": "Necesitan una persona: {n}",
-    "parkedInfo": "Esperando info: {n}",
     "statusLive": "En vivo · actualizado {ago}",
     "themeToLight": "Cambiar al tema claro",
     "themeToNavy": "Cambiar al tema navy",
@@ -260,17 +289,30 @@
     "statRunning": "En curso",
     "statAgents": "Agentes",
     "scopeAria": "Alcance del dashboard",
-    "scopeRepo": "Este repositorio",
-    "scopeProduct": "Producto",
+    "scopeRepo": "Este repo",
+    "scopeProduct": "Producto · {n} repos",
     "productNoFactory": "sin factory",
     "productNotOnComputer": "no está en esta computadora",
     "productOpenRepo": "Abrí este repositorio en Eminzo para ver el detalle de sus jobs.",
     "productNeedsIndex": "La vista de producto necesita el índice local de jobs. Corré eminzo job index rebuild en cada repositorio del producto (requiere Node.js 22.13 o superior).",
     "productNoJobs": "Todavía no hay jobs en el producto.",
-    "statCost": "Costo"
+    "qualityLabel": "Calidad de la factory",
+    "qualityTitle": "Calidad de la factory · últimos {n} jobs",
+    "qualityClose": "Cerrar",
+    "statWaiting": "en espera",
+    "statusLiveShort": "En vivo"
   },
   "pt": {
-    "metricsTitle": "Métricas da factory (últimos {n} jobs)", "metricsMetric": "Métrica", "metricsValue": "Valor", "metricsGate": "GATE: PASS na rodada 1", "metricsRounds": "Rodadas por job (mediana)", "metricsChanges": "Taxa de CHANGES, lente {lens}", "metricsMinutes": "Minutos, {kind}", "metricsLessons": "Lições repetidas", "metricsNoLessons": "Nenhuma", "metricsNA": "n/d", "metricsJobsShort": "{n} jobs",
+    "metricsMetric": "Métrica",
+    "metricsValue": "Valor",
+    "metricsGate": "GATE: PASS na rodada 1",
+    "metricsRounds": "Rodadas por job (mediana)",
+    "metricsChanges": "Taxa de CHANGES, lente {lens}",
+    "metricsMinutes": "Minutos, {kind}",
+    "metricsLessons": "Lições repetidas",
+    "metricsNoLessons": "Nenhuma",
+    "metricsNA": "n/d",
+    "metricsJobsShort": "{n} jobs",
     "costUnavailable": "Custo indisponível",
     "costUnavailableCount": "{n} indisponíveis",
     "costUnavailableShort": "{n} N/D",
@@ -282,7 +324,11 @@
     "costHint_no_associated_usage": "Execute um worker dedicado ao job e sincronize após o registro de uso.",
     "costHint_ambiguous_session": "Use uma sessão dedicada sem fork para este job; o uso compartilhado não pode ser calculado com segurança.",
     "costHint_invalid_usage": "Verifique os contadores de uso do rollout e sincronize com dados válidos.",
-    "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "outros", "timeUnit": "min",
+    "timeCheck": "checks",
+    "timeWait": "esperas",
+    "timeGit": "git",
+    "timeOther": "outros",
+    "timeUnit": "min",
     "hintNeedsHumanPr": "faça o merge do PR para aprovar, ou peça um rework:",
     "hintNeedsHumanNoPr": "ainda não há PR: corrija a causa e retome o job:",
     "hintAwaitingMerge": "aguardando uma pessoa fazer o merge do PR",
@@ -294,8 +340,6 @@
     "openTerminal": "Abrir terminal do repositório",
     "demoLink": "Ou abra o <a href=\"?demo\">quadro de demo<\/a>.",
     "notWritten": "Ainda não foi escrito.",
-    "parkedHuman": "Precisam de uma pessoa: {n}",
-    "parkedInfo": "Aguardando info: {n}",
     "statusLive": "Ao vivo · atualizado {ago}",
     "themeToLight": "Mudar para o tema claro",
     "themeToNavy": "Mudar para o tema navy",
@@ -304,14 +348,18 @@
     "statRunning": "Em andamento",
     "statAgents": "Agentes",
     "scopeAria": "Escopo do dashboard",
-    "scopeRepo": "Este repositório",
-    "scopeProduct": "Produto",
+    "scopeRepo": "Este repo",
+    "scopeProduct": "Produto · {n} repos",
     "productNoFactory": "sem factory",
     "productNotOnComputer": "não está neste computador",
     "productOpenRepo": "Abra este repositório no Eminzo para ver os detalhes dos seus jobs.",
     "productNeedsIndex": "A visão de produto precisa do índice local de jobs. Rode eminzo job index rebuild em cada repositório do produto (requer Node.js 22.13 ou superior).",
     "productNoJobs": "Ainda não há jobs no produto.",
-    "statCost": "Custo"
+    "qualityLabel": "Qualidade da factory",
+    "qualityTitle": "Qualidade da factory · últimos {n} jobs",
+    "qualityClose": "Fechar",
+    "statWaiting": "em espera",
+    "statusLiveShort": "Ao vivo"
   }
 }
 </script>

@@ -3,9 +3,10 @@ import {
   STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
   roundsOf, splitMerged,
 } from './activity.js';
-import { costStatParts, formatCost, headerStats } from './header-stats.js';
+import { brandName, costStatParts, formatCost, headerStats, waitingStats } from './header-stats.js';
 import { createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
+import { bindQualityPopover } from './quality-popover.js';
 import { SCOPE_KEY, effectiveScope, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
 import { artifactFiles, isSafeJobId, laneChipHtml } from './job-files.js';
 
@@ -38,7 +39,7 @@ function setLanguage() {
   syncToggle();
   $('scope-switch').setAttribute('aria-label', T.scopeAria);
   $('scope-repo').textContent = T.scopeRepo;
-  $('scope-product').textContent = T.scopeProduct;
+  $('scope-product').textContent = T.scopeProduct.replace('{n}', () => (product?.product?.repositories ?? []).length);
 }
 // Label names the action; the icon shows the theme you would switch to.
 function syncToggle() {
@@ -84,20 +85,24 @@ function card(job, opts = {}) {
   </article>`;
 }
 
-// The metrics table: values come from board.metrics (numbers and lesson text); metrics-table.js sets text only.
+// The Calidad popover: the button shows only when the board has metrics. Values come from board.metrics (numbers and lesson text);
+// metrics-table.js sets text only.
 function renderMetrics() {
   const m = board.metrics;
-  const box = $('metrics');
-  box.hidden = !hasMetrics(m);
-  if (box.hidden) return;
-  $('metrics-title').textContent = T.metricsTitle.replace('{n}', () => m.last);
+  $('quality').hidden = !hasMetrics(m);
+  if ($('quality').hidden) { quality?.close({ restoreFocus: false }); return; }
+  const title = T.qualityTitle.replace('{n}', () => m.last);
+  $('quality').title = title;
+  $('quality').setAttribute('aria-label', T.qualityLabel);
+  $('quality-title').textContent = title;
+  $('quality-close').setAttribute('aria-label', T.qualityClose);
   renderMetricsTable(document, $('metrics-table'), m, T);
 }
 
 function render() {
   setLanguage();
   renderMetrics();
-  renderScopeSwitch();
+  renderHeader();
   const inProduct = scope() === 'product';
   const jobs = viewJobs();
   $('board').classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
@@ -107,7 +112,6 @@ function render() {
     $('board').innerHTML = ready
       ? productBoardHtml({ view: product, columns: STAGE_COLUMNS, T, card, olderOpen })
       : `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`;
-    renderParked(jobs, '#board');
     return;
   }
   $('board').classList.toggle('empty-board', !jobs.length);
@@ -127,27 +131,34 @@ function render() {
     }
     return `<section class="col tone-${laneTone(key)} ${ALERT.has(key) && list.length ? 'alert' : ''} ${list.length ? '' : 'quiet'}" id="col-${esc(key)}" aria-label="${esc(label)}">
       <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${label}</span><span class="count">${list.length}</span></h2>
-      ${list.length ? `<div class="lane">${body}</div>` : ''}</section>`;
+      ${/* the station of the lane goes here, between its title and its cards */ ''}${list.length ? `<div class="lane">${body}</div>` : ''}</section>`;
   }).join('');
-  renderParked(jobs);
 }
 
-function renderScopeSwitch() {
-  const visible = hasProduct(product);
-  $('scope-switch').hidden = !visible;
+// The header: one row in both scopes. The name is the main repository of the product, else the open repository, else the page
+// name; the scope switch shows only with a product (without product.json the scope stays this repository, so "Product" could not
+// take effect).
+const BRAND_DEFAULT = $('brand-name').textContent;
+function renderHeader() {
+  const name = brandName(product?.product, board.repo, BRAND_DEFAULT);
+  $('brand-name').textContent = name;
+  $('brand').title = name === BRAND_DEFAULT ? BRAND_DEFAULT : `${name} · ${BRAND_DEFAULT}`;
+  $('scope-switch').hidden = !hasProduct(product);
   const inProduct = scope() === 'product';
   $('scope-repo').setAttribute('aria-pressed', String(!inProduct));
   $('scope-product').setAttribute('aria-pressed', String(inProduct));
 }
 
-function renderParked(jobs, href) {
-  const human = jobs.filter(j => j.stage === 'needs-human').length;
-  const info = jobs.filter(j => j.stage === 'needs-info').length;
-  const parked = $('parked');
-  parked.hidden = !(human + info);
-  parked.href = href || (human ? '#col-needs-human' : '#col-needs-info');
-  parked.textContent = [human && T.parkedHuman.replace('{n}', human).replace('{s}', human === 1 ? 's' : ''), info && T.parkedInfo.replace('{n}', info)]
-    .filter(Boolean).join(' · ');
+const liveText = () => T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+
+// The live status is a dot and one short word; the full sentence ("Live · updated 2 min ago", or the error) is its tooltip and its name.
+function setStatus(label, full, off = false) {
+  const status = $('status');
+  status.className = off ? 'status off' : 'status';
+  status.firstElementChild.textContent = label;
+  status.title = full;
+  status.setAttribute('aria-label', full);
+  fitHeader();
 }
 
 async function poll() {
@@ -156,8 +167,6 @@ async function poll() {
     const res = await fetch(BASE + 'board.json', { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 404 ? 'no board.json yet. Run /eminzo-factory run to create it' : `HTTP ${res.status}`);
     const text = await res.text();
-    const status = $('status');
-    status.className = 'status';
     if (text !== lastText) {
       board = JSON.parse(text);   // a half-written file throws and keeps the last good board
       lastText = text;
@@ -167,16 +176,15 @@ async function poll() {
       cache.clear(); // hits are dropped on every board change, whichever view reads them
       if (openJob) openDrawer(openJob, openFile);
     }
-    status.textContent = T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+    setStatus(T.statusLiveShort, liveText());
     retryMissing().catch(() => {});
     pollProduct().catch(() => {});
   } catch (err) {
     if (err instanceof SyntaxError && lastText) return;   // mid-write; try again next poll
-    const status = $('status');
-    status.className = 'status off';
-    status.textContent = location.protocol === 'file:'
+    const failure = location.protocol === 'file:'
       ? 'serve this folder: factory/bin/dashboard'
       : String(err.message || err);
+    setStatus(failure, failure, true);
     if (!lastText) render();
   }
 }
@@ -313,6 +321,9 @@ function closeGuide() {
   guideReturnFocus = null;
 }
 
+// Bound before the Escape handler below: an Escape the popover handles is marked (defaultPrevented), so it does not also close the drawer.
+const quality = bindQualityPopover({ button: $('quality'), pop: $('quality-pop'), close: $('quality-close'), doc: document, onOpen: renderMetrics });
+
 $('scope-repo').addEventListener('click', () => chooseScope('repo'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
 $('board').addEventListener('click', e => {
@@ -348,7 +359,7 @@ $('scrim').addEventListener('click', () => {
   else closeDrawer();
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
   if ($('guide').classList.contains('open')) closeGuide();
   else closeDrawer();
 });
@@ -421,29 +432,50 @@ function md(src) {
 // ---- header counters -----------------------------------------------------------------
 // Board data only reaches the page through textContent and setAttribute; nothing here is interpolated into markup.
 function renderStats() {
-  const s = headerStats(viewJobs());
+  const jobs = viewJobs();
+  const s = headerStats(jobs);
+  const { count, lane } = waitingStats(jobs);
+  // The total cost is not a counter of the row: it is the tooltip of the jobs counter ("214 jobs · $91.58 + 4 N/A").
   const costParts = costStatParts(s.cost, s.cost_unavailable, T);
-  const tiles = { 'stat-jobs': [s.total, T.statJobs], 'stat-running': [s.running, T.statRunning],
-    'stat-agents': [s.agents, T.statAgents], 'stat-cost': [costParts ? costParts.amount : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable), T.statCost] };
-  for (const [id, [value, label]] of Object.entries(tiles)) {
+  const cost = costParts ? costParts.value : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable);
+  const tiles = { 'stat-jobs': [s.total, T.statJobs, ` · ${cost}`], 'stat-running': [s.running, T.statRunning, ''],
+    'stat-agents': [s.agents, T.statAgents, ''], 'stat-waiting': [count, T.statWaiting, ''] };
+  for (const [id, [value, label, note]] of Object.entries(tiles)) {
     const tile = $(id);
     tile.querySelector('.v').textContent = loaded ? String(value) : '–';
     tile.querySelector('.l').textContent = label;
+    // When the label is hidden to make room, the tile still says what the number is.
+    tile.title = `${label}${loaded ? note : ''}`;
+    tile.setAttribute('aria-label', `${loaded ? String(value) : '–'} ${label}${loaded ? note : ''}`);
   }
-  const costTile = $('stat-cost');
-  if (loaded && costParts) {
-    // Keep the amount in the value and put the short suffix on the narrower label line.
-    costTile.querySelector('.v').textContent = costParts.amount;
-    costTile.querySelector('.l').textContent = `${T.statCost} · ${costParts.short}`;
-    costTile.setAttribute('role', 'group');
-    costTile.setAttribute('title', costParts.title);
-    costTile.setAttribute('aria-label', costParts.label);
-  } else {
-    costTile.removeAttribute('role');
-    costTile.removeAttribute('title');
-    costTile.removeAttribute('aria-label');
+  // Orange above 0, and a link to the first lane that waits for a person (the board in the Product scope, which has no lane ids).
+  const waiting = $('stat-waiting');
+  const href = scope() === 'product' ? '#board' : '';
+  waiting.classList.toggle('waiting', count > 0);
+  if (count > 0) waiting.setAttribute('href', href || `#col-${lane}`);
+  else waiting.removeAttribute('href');
+  fitHeader();
+}
+
+// Never clip: the header is one row, so when it runs out of room it compacts in steps (data-fit on the row; the rules are in
+// dashboard.css): 1 hides the counter labels, 2 also the live text, 3 lets the row wrap. The first step that fits wins.
+function fitHeader() {
+  const top = $('top');
+  for (const level of ['0', '1', '2', '3']) {
+    top.dataset.fit = level;
+    if (top.scrollWidth <= top.clientWidth) break;
   }
 }
+let headerWidth = 0;
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    const width = $('top').clientWidth;
+    if (width === headerWidth) return;
+    headerWidth = width;
+    fitHeader();
+  }).observe($('top'));
+}
+document.fonts?.ready.then(fitHeader).catch(() => {});
 
 renderStats();
 
