@@ -8,6 +8,7 @@
 // Imports stay literal (the desktop vendors this file's static import closure through lib/mcp.js).
 import { activeAgents } from '../activity.js';
 import { checksLockPath, checksSlotHolder } from './checks-lock.js';
+import { publicRepos } from '../job-repos.js';
 import { indexPath, repositorySlug } from './index-db.js';
 import { readIndex } from './index-read.js';
 import { relatedRepos } from './related.js';
@@ -71,9 +72,21 @@ function publicJob(job) {
   for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models']) {
     if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
   }
+  const repos = publicRepos(job);
+  if (repos.length) out.repos = repos;
+  const building = typeof job.building?.repo === 'string' ? scrub(job.building.repo) : undefined;
+  if (building !== undefined) out.building = { repo: building };
+  const log = Array.isArray(job.stage_log) ? job.stage_log : [];
+  const since = log.length ? scrub(log[log.length - 1]?.at) : undefined;
+  if (typeof since === 'string') out.stage_since = since;
+  const planned = Array.isArray(job.plan?.repositories) ? job.plan.repositories.map((r) => scrub(r?.name)).filter((n) => typeof n === 'string') : [];
+  if (planned.length > 1) out.plan_repos = planned;
   if (job.intake && typeof job.intake === 'object') out.intake = scrub({ decision: job.intake.decision, risk: job.intake.risk, lane: job.intake.lane });
   return out;
 }
+
+// A row another repository executed for this one (written by an older engine build that delegated work) is not shown here.
+const OWN = '(executed_by_repository_id IS NULL OR executed_by_repository_id = repository_id)';
 
 const parse = (text) => {
   try {
@@ -86,14 +99,14 @@ const parse = (text) => {
 
 /**
  * The jobs of the product from the local index: every job not done of every repository and the newest 30 done ones of
- * each. `{ schema: 1, product, index: { available, reason?, change_counter }, jobs: [{ ...job, repository }] }`; a job is
+ * each. `{ schema: 1, product, index: { available, reason?, change_counter }, jobs: [{ ...job, repository }], checks }`; a job is
  * the object board.json holds for it. `env` picks the index (EMINZO_INDEX_PATH).
  */
 export function productJobs(root, { env = process.env, now } = {}) {
   const product = productOf(root, now ? { now: typeof now === 'function' ? now : () => now } : {});
   const found = readIndex(indexPath(env), (db) => {
-    const open = db.prepare("SELECT data FROM job WHERE repository_id = ? AND state != 'done' ORDER BY job_key");
-    const done = db.prepare("SELECT data FROM job WHERE repository_id = ? AND state = 'done' ORDER BY COALESCE(finished_at, updated_at) DESC, job_key DESC LIMIT ?");
+    const open = db.prepare(`SELECT data FROM job WHERE repository_id = ? AND ${OWN} AND state != 'done' ORDER BY job_key`);
+    const done = db.prepare(`SELECT data FROM job WHERE repository_id = ? AND ${OWN} AND state = 'done' ORDER BY COALESCE(finished_at, updated_at) DESC, job_key DESC LIMIT ?`);
     // Only the open repository and related ones with a checkout on this computer (related_checkouts is local): a shared
     // related_repos entry must not pull in the jobs of any other repository whose factory runs here.
     const shown = product.repositories.filter((r) => r.role === 'main' || r.checkout === 'ok');
@@ -105,7 +118,22 @@ export function productJobs(root, { env = process.env, now } = {}) {
     product,
     index: found.available ? { available: true, change_counter: found.change_counter } : { available: false, reason: found.reason, change_counter: null },
     jobs: found.available ? found.value : [],
+    checks: slotState(env),
   };
+}
+
+/** The machine-wide checks slot: `{ state: free }`, or `{ state: busy|stale, holder?: { repository, job, kind, started } }`. */
+export function slotState(env = process.env) {
+  const slot = checksSlotHolder({ file: checksLockPath(env) });
+  const pick = (value, shape) => (typeof value === 'string' && shape.test(value) ? value : null);
+  const holder = slot.holder && {
+    repository: pick(slot.holder.repository, /^[\w.-]{1,100}(?:\/[\w.-]{1,100})?$/), job: pick(slot.holder.job, /^[\w.-]{1,100}$/),
+    kind: pick(slot.holder.kind, /^(?:gate|base)$/), started: pick(slot.holder.started, /^[\dT:.+Z-]{10,40}$/),
+  };
+  const checks = slot.status === 'busy' || slot.status === 'stale'
+    ? { state: slot.status, ...(holder ? { holder } : {}) }
+    : { state: 'free' };
+  return checks;
 }
 
 /**
@@ -124,20 +152,11 @@ export function machineActivity({ env = process.env } = {}) {
     return [...groups].map(([repository, agents]) => ({ repository, agents }));
   });
   const byRepository = found.available ? found.value : [];
-  const slot = checksSlotHolder({ file: checksLockPath(env) });
-  const pick = (value, shape) => (typeof value === 'string' && shape.test(value) ? value : null);
-  const holder = slot.holder && {
-    repository: pick(slot.holder.repository, /^[\w.-]{1,100}(?:\/[\w.-]{1,100})?$/), job: pick(slot.holder.job, /^[\w.-]{1,100}$/),
-    kind: pick(slot.holder.kind, /^(?:gate|base)$/), started: pick(slot.holder.started, /^[\dT:.+Z-]{10,40}$/),
-  };
-  const checks = slot.status === 'busy' || slot.status === 'stale'
-    ? { state: slot.status, ...(holder ? { holder } : {}) }
-    : { state: 'free' };
   return {
     schema: 1,
     agents_total: byRepository.reduce((n, g) => n + g.agents.length, 0),
     by_repository: byRepository,
-    checks,
+    checks: slotState(env),
     index: found.available ? { available: true } : { available: false, reason: found.reason },
   };
 }

@@ -108,3 +108,23 @@ export function repoStatus(job, repo, ctx = {}) {
       return say('idle', repo.gate === 'PASS' ? 'checks pass' : repo.gate === 'FAIL' ? 'checks fail' : job.stage);
   }
 }
+
+const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
+const text = (v) => (typeof v === 'string' && !LOCAL_PATH.test(v) ? v : null);
+const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !LOCAL_PATH.test(x)) : []);
+
+/**
+ * The repositories of a job as they leave the machine (product.json, MCP): `[{ name, slug, main, role, changes, surfaces,
+ * acs, pr, gate, checks, merged }]`. Never a checkout, worktree, remote or head. `[]` for a single-repository job. The main
+ * repository always runs its own factory checks, so its `checks` is `factory`.
+ */
+export function publicRepos(job) {
+  if (!isMultiRepo(job)) return [];
+  return jobRepos(job).map((r) => ({
+    name: text(r.name), slug: text(r.slug), main: Boolean(r.main), role: text(r.role), changes: text(r.changes),
+    surfaces: list(r.surfaces), acs: list(r.acs), pr: Number.isInteger(r.pr) ? r.pr : null,
+    gate: r.gate === 'PASS' || r.gate === 'FAIL' ? r.gate : null,
+    checks: r.main ? 'factory' : ['factory', 'generated', 'none'].includes(r.checks) ? r.checks : null,
+    merged: Boolean(r.merged),
+  }));
+}
