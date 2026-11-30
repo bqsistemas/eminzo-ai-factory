@@ -38,7 +38,7 @@ export function atApprove({ spec = SPEC, autoMerge, lang = 'en', state = {} } = 
       tokens: { alice: 'tok-main' },
       ...state,
       repos: {
-        [MAIN_SLUG]: { labels: ['factory', 'factory:needs-human'], issues: [issue(312)], prs: [pr(10, { headRefName: BRANCH, baseRefName: 'main', body: 'Closes #312\n\nShows the detail.' })] },
+        [MAIN_SLUG]: { labels: ['factory', 'factory:needs-human'], issues: [issue(312)], prs: [] },
         'acme/api': { labels: [], issues: [], prs: [] },
         'acme/docs': { labels: [], issues: [], prs: [] },
         ...state.repos,
@@ -57,7 +57,7 @@ export function atApprove({ spec = SPEC, autoMerge, lang = 'en', state = {} } = 
     git(dir, 'add', '-A');
     git(dir, 'commit', '-q', '-m', `${name} change`);
   }
-  for (const name of ['api', 'docs']) {
+  for (const name of ['api', 'docs', MAIN]) {
     const res = spawnSync('git', ['push', '-q', '-u', 'origin', BRANCH], { cwd: trees[name], env: t.env, encoding: 'utf8' });
     if (res.status !== 0) throw new Error(res.stderr);
   }
@@ -75,7 +75,7 @@ export function atApprove({ spec = SPEC, autoMerge, lang = 'en', state = {} } = 
   t.calls = (verb) => t.fake.calls().filter((c) => c.args[0] === 'pr' && (!verb || c.args[1] === verb));
   t.read = (rel) => readFileSync(join(t.jobDir, rel), 'utf8');
   t.setPr = (slug, number, fn) => t.fake.setState((s) => { fn(s.repos[slug].prs.find((p) => p.number === number)); });
-  t.prNumber = (name) => (name === MAIN ? 10 : t.json().repos.find((r) => r.name === name).pr);
+  t.prNumber = (name) => (name === MAIN ? t.json().pr : t.json().repos.find((r) => r.name === name).pr);
   t.slug = (name) => (name === MAIN ? MAIN_SLUG : `acme/${name}`);
   t.setState = (name, state) => t.setPr(t.slug(name), t.prNumber(name), (p) => { p.state = state; if (state === 'MERGED') p.mergedAt = new Date().toISOString(); });
   t.base = (name, file, text) => {

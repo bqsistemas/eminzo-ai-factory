@@ -31,7 +31,7 @@ test('approve>merging syncs every repository, reuses the round gate, readies eve
   for (const slug of ['acme/api', 'acme/docs']) {
     const [comment] = t.prs(slug)[0].comments;
     assert.ok(comment.body.startsWith(`<!-- factory:note ${ID} -->`), 'a factory note: rework ignores it');
-    assert.match(comment.body, /acme\/api#1.*acme\/docs#1.*acme\/tienda-web#10/s, 'the order');
+    assert.match(comment.body, new RegExp(`acme/api#1.*acme/docs#1.*acme/tienda-web#${t.prNumber(MAIN)}`, 's'), 'the order');
   }
   assert.equal(mergeCalls(t).length, 0, 'the main PR waits for its turn');
   assert.equal(job.repos.find((r) => r.name === 'api').merged, false);
@@ -79,17 +79,17 @@ test('`merges` reads every unmerged PR, records what merged and says what happen
   assert.ok(docs.merged_at);
 
   t.setState('api', 'MERGED');
-  t.fake.setState((s) => { s.fail['pr view 10'] = 'boom'; });
+  t.fake.setState((s) => { s.fail[`pr view ${t.prNumber(MAIN)}`] = 'boom'; });
   assert.match(ok(t.job(ID, 'merges')), /^unknown: /, 'a gh failure records nothing');
   assert.equal(t.json().repos.find((r) => r.name === 'api').merged, false);
   t.fake.setState((s) => { s.fail = {}; });
 
-  assert.equal(ok(t.job(ID, 'merges')), `ready: ${MAIN} #10`);
+  assert.equal(ok(t.job(ID, 'merges')), `ready: ${MAIN} #${t.prNumber(MAIN)}`);
   assert.equal(t.json().repos.find((r) => r.name === 'api').merged, true);
   assert.equal(t.json().stage, 'awaiting-merge');
 
   t.setState(MAIN, 'CLOSED');
-  assert.equal(ok(t.job(ID, 'merges')), `closed: ${MAIN} #10`);
+  assert.equal(ok(t.job(ID, 'merges')), `closed: ${MAIN} #${t.prNumber(MAIN)}`);
   t.setState(MAIN, 'MERGED');
   assert.equal(ok(t.job(ID, 'merges')), 'merged');
   assert.equal(t.json().stage, 'awaiting-merge');
@@ -126,14 +126,14 @@ test('awaiting-merge>merging: refused until every earlier PR is merged and the m
   assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} merged`);
   const pushed = git(t.origin, 'rev-parse', BRANCH);
   assert.notEqual(pushed, approvedHead, 'the sync brought a commit');
-  assert.deepEqual(mergeCalls(t).map((c) => c.args), [['pr', 'merge', '10', '--merge', '--match-head-commit', pushed]]);
+  assert.deepEqual(mergeCalls(t).map((c) => c.args), [['pr', 'merge', String(t.prNumber(MAIN)), '--merge', '--match-head-commit', pushed]]);
   assert.match(t.read('merge-checks-tienda-web.md'), /Checks exit code: 0/, 'the main gate ran on the new head');
   const job = t.json();
   assert.equal(job.stage, 'merged');
   assert.ok(job.repos_closed.at);
   assert.equal(issueOf(t).state, 'CLOSED');
   assert.equal(issueOf(t).stateReason, 'COMPLETED');
-  assert.match(issueOf(t).comments.at(-1).body, /acme\/api#1.*acme\/docs#1.*acme\/tienda-web#10/s);
+  assert.match(issueOf(t).comments.at(-1).body, new RegExp(`acme/api#1.*acme/docs#1.*acme/tienda-web#${t.prNumber(MAIN)}`, 's'));
   assert.equal(existsSync(t.wt('api')), false, 'the related worktrees go with the job');
 });
 
@@ -141,7 +141,7 @@ test('auto_merge off: people merge every PR, the main one included; `to merged` 
   const t = atApprove({ autoMerge: false });
   assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);
   assert.equal(mergeCalls(t).length, 0);
-  assert.equal(ok(t.job(ID, 'merges')), `waiting: api #1, docs #1, ${MAIN} #10`);
+  assert.equal(ok(t.job(ID, 'merges')), `waiting: api #1, docs #1, ${MAIN} #${t.prNumber(MAIN)}`);
   refused(t.job(ID, 'to', 'merged'), /api.*not MERGED/s);
   refused(t.job(ID, 'to', 'merging'), /auto_merge/);
   for (const name of ['api', 'docs', MAIN]) t.setState(name, 'MERGED');

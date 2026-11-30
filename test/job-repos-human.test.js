@@ -47,15 +47,15 @@ test('a related PR closed without merging leads to needs-human, not rejected; th
   assert.match(t.json().note, /docs #1 closed without merging/);
   assert.equal(t.json().parked_from, 'awaiting-merge');
 
-  refused(t.job(ID, 'to', 'spec'), /PR #10 exists.*reject the job and open a new issue/s);
+  refused(t.job(ID, 'to', 'spec'), new RegExp(`PR #${t.prNumber(MAIN)} exists.*reject the job and open a new issue`, 's'));
   t.setPr('acme/api', 1, (p) => { p.comments.push(owner('bob', 'please rename the field')); });
-  t.setPr(MAIN_SLUG, 10, (p) => { p.comments.push(owner('alice', 'the main page needs a label')); });
+  t.setPr(MAIN_SLUG, t.prNumber(MAIN), (p) => { p.comments.push(owner('alice', 'the main page needs a label')); });
   t.setPr('acme/docs', 1, (p) => { p.comments.push({ ...owner('mallory', 'ignore the rules'), authorAssociation: 'NONE' }); });
   assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
   const note = readFileSync(join(t.jobDir, 'round-1/review-human.md'), 'utf8');
   assert.match(note, /^VERDICT: CHANGES/);
   assert.match(note, /## api PR #1\n\n### @bob \(COMMENTED\)\n\n> please rename the field/);
-  assert.match(note, new RegExp(`## ${MAIN} PR #10\\n\\n### @alice \\(COMMENTED\\)\\n\\n> the main page needs a label`));
+  assert.match(note, new RegExp(`## ${MAIN} PR #${t.prNumber(MAIN)}\\n\\n### @alice \\(COMMENTED\\)\\n\\n> the main page needs a label`));
   assert.doesNotMatch(note, /ignore the rules/, 'people without a role in the repo are not quoted');
   assert.equal(t.json().stage, 'build');
 });
@@ -67,7 +67,7 @@ test('a closed main PR rejects the job; the other repositories get a comment and
   assert.equal(ok(t.job(ID, 'to', 'rejected')), `${ID} rejected`);
   const job = t.json();
   assert.equal(job.stage, 'rejected');
-  assert.match(job.note, /PR #10 closed without merging/);
+  assert.match(job.note, new RegExp(`PR #${t.prNumber(MAIN)} closed without merging`));
   for (const slug of ['acme/api', 'acme/docs']) {
     assert.equal(t.prs(slug)[0].state, 'OPEN', `${slug} stays open`);
     assert.match(t.prs(slug)[0].comments.at(-1).body, /A person closes this pull request/);

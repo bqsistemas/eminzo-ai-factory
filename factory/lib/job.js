@@ -349,16 +349,18 @@ const openPr = (c, job) => openPrIn(c, job, null);
  * the issue is in the main repository). The repos section is added afterwards, once every number is known.
  */
 function createPrIn(c, job, entry) {
-  const text = [`Refs ${mainSlugAsWritten(c.config)}#${job.issue}`];
-  if (entry.factory !== 'installed' && generatedChecks(entry.worktree).verification === 'none') text.push('', 'No automatic verification: this repository has no detected test stack.');
+  const main = !otherEntry(entry);
+  const text = [main ? `Refs #${job.issue}` : `Refs ${mainSlugAsWritten(c.config)}#${job.issue}`];
+  if (!main && entry.factory !== 'installed' && generatedChecks(entry.worktree).verification === 'none') text.push('', 'No automatic verification: this repository has no detected test stack.');
+  const base = main ? baseRef(c.config).branch : entry.base_branch;
   let out;
   try {
-    out = prGhWithBody(c, entry, ['pr', 'create', '--draft', '--base', entry.base_branch, '--head', `factory/${job.id}`, '--title', safeTitle(job.title)], text.join('\n'));
+    out = prGhWithBody(c, entry, ['pr', 'create', '--draft', '--base', base, '--head', `factory/${job.id}`, '--title', safeTitle(job.title)], text.join('\n'));
   } catch (err) {
-    throw new Refused(`could not open the pull request of factory/${job.id} in ${entry.slug} (${cleanText(err.message)}); the branch is pushed, run this again`);
+    throw new Refused(`could not open the pull request of factory/${job.id} in ${entry.slug ?? mainSlugAsWritten(c.config)} (${cleanText(err.message)}); the branch is pushed, run this again`);
   }
   const number = Number(/\/pull\/(\d+)\s*$/m.exec(out)?.[1]);
-  if (!Number.isInteger(number) || number < 1) throw new Refused(`gh did not print the new pull request's URL for ${entry.slug} (${cleanText(out)})`);
+  if (!Number.isInteger(number) || number < 1) throw new Refused(`gh did not print the new pull request's URL for ${entry.slug ?? mainSlugAsWritten(c.config)} (${cleanText(out)})`);
   return number;
 }
 
@@ -1929,9 +1931,15 @@ export function refsForClosing(body, issue) {
  * needs its branch on its remote (refused, naming them all, before anything is opened), its PR is the open one of `factory/<id>` or a
  * new draft; the numbers are recorded and every PR body gets the same repos section, while the main PR's closing words become `Refs`.
  */
-function openRepoPrs(c, job, mainPr) {
+function openRepoPrs(c, job, foundMainPr) {
   const others = job.repos.filter((r) => !r.main && !r.merged);
+  const mainEntry = job.repos.find((r) => r.main);
   const unpushed = [];
+  if (!foundMainPr) {
+    const there = branchOnRemote(job.worktree, baseRef(c.config).remote, `factory/${job.id}`);
+    if (there.error) throw new Refused(`could not reach ${baseRef(c.config).remote} to check factory/${job.id} (${cleanText(there.error)}); nothing was opened`);
+    if (!there.pushed) unpushed.push({ name: mainEntry?.name ?? 'main', worktree: job.worktree, remote: baseRef(c.config).remote });
+  }
   for (const entry of others) {
     const there = branchOnRemote(entry.worktree, entry.remote, `factory/${job.id}`);
     if (there.error) throw new Refused(`could not reach ${entry.remote} of ${entry.slug} to check factory/${job.id} (${cleanText(there.error)}); nothing was opened`);
@@ -1950,8 +1958,11 @@ function openRepoPrs(c, job, mainPr) {
     }
     numbers.set(entry.name, found ?? createPrIn(c, job, entry));
   }
+  const mainPr = foundMainPr ?? createPrIn(c, job, mainEntry ?? { main: true });
   for (const entry of others) entry.pr = numbers.get(entry.name);
+  if (mainEntry) mainEntry.pr = mainPr;
   linkRepoPrs(c, { ...job, pr: mainPr });
+  return mainPr;
 }
 
 /** Writes the repos section into the body of every unmerged PR of the job (and `Refs` for the closing words of the main one). */
@@ -2533,9 +2544,10 @@ export const TRANSITIONS = {
     if (!firstLine(file(c, job, 'build.md'))?.startsWith('STATUS: READY')) throw new Refused('build.md does not start with STATUS: READY');
     assertDeviationsSettled(c, job);
     if (job.lane === 'xs') assertXsLimits(c, job);
-    const pr = openPr(c, job);
-    if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
-    if (isMultiRepo(job)) openRepoPrs(c, job, pr);
+    let pr = openPr(c, job);
+    // One repository: the builder opened the PR. Several: the builder only pushed, the engine opens every PR, the main one too.
+    if (isMultiRepo(job)) pr = openRepoPrs(c, job, pr);
+    else if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
     job.pr = pr;
     job.gate = 'pending';
     if (isMultiRepo(job)) { resetRepoGates(job); routeRepos(c, job, { widen: false }); }

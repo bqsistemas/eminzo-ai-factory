@@ -12,8 +12,8 @@ import { issue, pr } from './helpers/fake-gh-repos.js';
 const MAIN_SLUG = `acme/${MAIN}`;
 const BRANCH = `factory/${ID}`;
 
-/** A job at build with every worktree committed, the related branches pushed (unless `push: false`) and the builder's PR open in the main repository. */
-function atBuild({ lang = 'en', push = true, mainPr = true, repos = {}, state = {}, files = { api: {}, docs: {} } } = {}) {
+/** A job at build with every worktree committed and the branches pushed (unless `push: false`). The engine opens the main PR; `mainPr: true` has it open already. */
+function atBuild({ lang = 'en', push = true, mainPr = false, repos = {}, state = {}, files = { api: {}, docs: {} } } = {}) {
   const t = setup({
     ghState: {
       tokens: { bob: 'tok-api', carol: 'tok-docs', alice: 'tok-main' },
@@ -43,7 +43,14 @@ function atBuild({ lang = 'en', push = true, mainPr = true, repos = {}, state = 
     const res = spawnSync('git', ['push', '-q', '-u', 'origin', BRANCH], { cwd: t.wt(name), env: t.env, encoding: 'utf8' });
     assert.equal(res.status, 0, res.stderr);
   };
-  if (push) { t.pushBranch('api'); t.pushBranch('docs'); }
+  writeFileSync(join(t.worktree, 'change.txt'), 'main\n');
+  git(t.worktree, 'add', '-A');
+  git(t.worktree, 'commit', '-q', '-m', 'main change');
+  t.pushMain = () => {
+    const res = spawnSync('git', ['push', '-q', '-u', 'origin', BRANCH], { cwd: t.worktree, env: t.env, encoding: 'utf8' });
+    assert.equal(res.status, 0, res.stderr);
+  };
+  if (push) { t.pushBranch('api'); t.pushBranch('docs'); t.pushMain(); }
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.prs = (slug) => t.fake.state().repos[slug]?.prs ?? [];
   t.calls = (verb) => t.fake.calls().filter((c) => c.args[0] === 'pr' && (!verb || c.args[1] === verb));
@@ -66,15 +73,29 @@ test('opens a draft PR in each other repository, as its account, against its bas
   assert.equal(t.calls('create').find((c) => c.repo === 'acme/docs').token, 'tok-docs');
   assert.equal(t.prs('acme/docs').length, 1);
   const job = t.json();
-  assert.equal(job.pr, 10);
+  assert.equal(job.pr, t.prs(MAIN_SLUG)[0].number);
   const by = Object.fromEntries(job.repos.map((r) => [r.name, r]));
   assert.equal(by.api.pr, api[0].number);
   assert.equal(by.docs.pr, t.prs('acme/docs')[0].number);
   assert.equal(job.stage, 'gate');
 });
 
-test('the main PR says Refs instead of Closes and every PR carries the same linked section', () => {
+test('the engine opens the main PR as a draft against the base: Refs, never Closes, and the repos section', () => {
   const t = atBuild();
+  ok(t.job(ID, 'to', 'gate'));
+  const main = t.prs(MAIN_SLUG);
+  assert.equal(main.length, 1);
+  assert.equal(main[0].isDraft, true);
+  assert.equal(main[0].baseRefName, 'main');
+  assert.equal(main[0].headRefName, BRANCH);
+  assert.match(main[0].body, /^Refs #312$/m);
+  assert.doesNotMatch(main[0].body, /\b(close[sd]?|fix(e[sd])?|resolve[sd]?)\s*:?\s+#\d+/i);
+  assert.equal(t.json().pr, main[0].number);
+  assert.equal(t.calls('create').filter((c) => c.repo === MAIN_SLUG).length, 1);
+});
+
+test('the main PR says Refs instead of Closes and every PR carries the same linked section', () => {
+  const t = atBuild({ mainPr: true });
   ok(t.job(ID, 'to', 'gate'));
   const mainBody = t.prs(MAIN_SLUG)[0].body;
   assert.match(mainBody, /^Refs #312$/m);
@@ -143,15 +164,20 @@ test('lists with the head branch and the related owner, and ignores a PR from a 
 test('refuses while a branch is not pushed, names the repository, opens nothing and writes nothing', () => {
   const t = atBuild({ push: false });
   t.pushBranch('api');
+  t.pushMain();
   const before = t.raw();
   refused(t.job(ID, 'to', 'gate'), new RegExp(`${BRANCH} is not on the remote of docs; push it: git -C ${t.wt('docs')} push -u origin ${BRANCH}`));
   assert.equal(t.raw(), before);
   assert.equal(t.calls('create').length, 0);
 });
 
-test('refuses when the builder opened no PR in the main repository', () => {
-  const t = atBuild({ mainPr: false });
-  refused(t.job(ID, 'to', 'gate'), new RegExp(`no open PR for ${BRANCH}`));
+test('refuses while the main branch is not pushed and opens nothing', () => {
+  const t = atBuild({ push: false });
+  t.pushBranch('api');
+  t.pushBranch('docs');
+  const before = t.raw();
+  refused(t.job(ID, 'to', 'gate'), new RegExp(`${BRANCH} is not on the remote of ${MAIN}; push it: git -C ${t.worktree} push -u origin ${BRANCH}`));
+  assert.equal(t.raw(), before);
   assert.equal(t.calls('create').length, 0);
 });
 
