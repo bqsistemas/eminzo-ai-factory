@@ -41,10 +41,11 @@ test('a missing token is an error that says which account to log in', () => {
 
 test('a call that hangs is cut at the bound', () => {
   const { ctx } = fixture({ hang: true });
-  process.env.EMINZO_GH_TIMEOUT_MS = '500';
+  // The bound also covers the token lookup, a fake gh that starts a Node process: 1.5s leaves it room on a busy machine.
+  process.env.EMINZO_GH_TIMEOUT_MS = '1500';
   try {
-    assert.equal(ghTimeoutMs(), 500);
-    assert.throws(() => crossGh(ctx, 'acme/api', ['pr', 'list', ...repoArgs('acme/api')]), /timed out after 1s|timed out after 0s/);
+    assert.equal(ghTimeoutMs(), 1500);
+    assert.throws(() => crossGh(ctx, 'acme/api', ['pr', 'list', ...repoArgs('acme/api')]), /gh pr list timed out after 2s/);
   } finally {
     delete process.env.EMINZO_GH_TIMEOUT_MS;
   }
