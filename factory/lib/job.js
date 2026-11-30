@@ -1055,6 +1055,7 @@ function assertDeviationsSettled(c, job) {
 
 function amend(c, id) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   const status = amendStatus(c, job);
   return status.length ? status.join('\n') : 'none';
 }
@@ -2043,6 +2044,7 @@ function enterBuildFromSpec(c, job) {
 /** Records the local gh user's approval of the spec.md that was posted. The stage stays spec-review. */
 function approveSpec(c, id) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   if (job.stage !== 'spec-review') throw new Refused(`${id} is at ${job.stage}, not spec-review; approve-spec only approves a posted spec`);
   const { sha256 } = specNow(c, job);
   if (sha256 !== job.spec_posted?.sha256) {
@@ -2064,6 +2066,7 @@ function approveSpec(c, id) {
 /** spec-review → spec with the developer's notes, read from a file (never argv) and quoted as data. */
 function reviseSpec(c, id, notesPath) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   if (job.stage !== 'spec-review') throw new Refused(`${id} is at ${job.stage}, not spec-review`);
   let notes;
   try {
@@ -2220,6 +2223,7 @@ const slotLine = (holder) => `slot: waiting for the checks slot held by ${holder
 /** `job <id> base [--fresh]`: see the header. Exit 0 for every answer. */
 function baseCommand(c, id, fresh = false) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   const facts = failedGate(c, job);
   const { base, remote, branch } = baseRef(c.config);
   const held = job.base_wait ?? null;
@@ -2303,6 +2307,7 @@ const PROVIDER_LOCKED = ['merging', 'merged', 'rejected'];
  */
 function switchProvider(c, id, provider) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   const from = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   if (PROVIDER_LOCKED.includes(job.stage)) throw new Refused(`${id} is at ${job.stage}; the provider can't change from ${PROVIDER_LOCKED.join(', ')}`);
   if (from === provider) throw new Refused(`${id} already uses provider ${provider}`);

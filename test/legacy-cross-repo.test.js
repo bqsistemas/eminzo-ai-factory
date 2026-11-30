@@ -41,7 +41,7 @@ for (const [key, value] of [
   test(`a job with ${key} is refused by transition, sync and prompt, and nothing is written`, () => {
     const t = setup({ [key]: value });
     const before = t.raw();
-    for (const args of [[ID, 'to', 'gate'], [ID, 'to', 'needs-human', '--note', 'x'], [ID, 'sync'], [ID, 'prompt']]) {
+    for (const args of [[ID, 'to', 'gate'], [ID, 'to', 'needs-human', '--note', 'x'], [ID, 'sync'], [ID, 'prompt'], [ID, 'base'], [ID, 'provider', 'codex'], [ID, 'amend'], [ID, 'approve-spec']]) {
       const res = t.job(...args);
       assert.equal(res.status, 1, `${args.join(' ')}: ${res.stdout}${res.stderr}`);
       assert.match(res.stderr, /made by an engine build that delegated or hosted parts, which no longer exist; nothing was changed/);
