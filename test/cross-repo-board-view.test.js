@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { attentionOf, impactOrder, kpisOf, statusOf, tasksViewHtml, trackOf } from '../factory/cross-repo-view.js';
+import { attentionOf, contextOf, impactOrder, kpisOf, statusOf, tasksViewHtml, trackOf } from '../factory/cross-repo-view.js';
 import { crossRepoTasks } from '../factory/lib/state/cross-repo.js';
 import { NOW, tiendaFixture } from './helpers/tienda-fixture.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
@@ -121,19 +121,34 @@ describe('impactOrder, kpisOf, attentionOf', () => {
   });
 });
 
+describe('contextOf: the title and the product line of the context row', () => {
+  test('the main repository and the product line, the same in every language', () => {
+    const view = real();
+    assert.deepEqual(contextOf(view.product, i18n.en), { name: 'web', subtitle: 'Product · web and 2 related repositories' });
+    assert.equal(contextOf(view.product, i18n.es).subtitle, 'Producto · web y 2 repositorios relacionados');
+    assert.equal(contextOf(view.product, i18n.pt).subtitle, 'Produto · web e 2 repositórios relacionados');
+  });
+  test('one related repository reads in the singular; plain text, never markup', () => {
+    const one = { main: 'acme/x<b>', repositories: [{ repo: 'acme/x<b>', role: 'main', checkout: 'ok' }, { repo: 'acme/api', role: 'related', checkout: 'ok' }] };
+    assert.equal(contextOf(one, i18n.en).subtitle, 'Product · x<b> and 1 related repository');
+  });
+  test('no product: nothing to show', () => {
+    assert.equal(contextOf(null, i18n.en), null);
+    assert.equal(contextOf({}, i18n.en), null);
+  });
+});
+
 describe('tasksViewHtml, board B', () => {
   const T = i18n.en;
   const html = () => tasksViewHtml({ view: real(), T, live: 'Live · updated now' });
-  test('title row, the two switches and the live text come first, then the KPI strip, the banners and the cards', () => {
+  test('the view starts at the KPI strip: no title, no switches and no live text of its own (the context row and the header carry them)', () => {
     const out = html();
-    const order = ['class="tasks-head"', 'class="kpi"', 'class="attn"', 'class="req"'].map((k) => out.indexOf(k));
+    const order = ['class="kpi"', 'class="attn"', 'class="req"'].map((k) => out.indexOf(k));
     assert.ok(order.every((n) => n >= 0) && order.every((n, i) => i === 0 || n > order[i - 1]), String(order));
-    assert.match(out, /Product · web and 2 related repositories/);
-    assert.match(out, /data-view="board"[^>]*aria-pressed="false"/);
-    assert.match(out, /data-view="tasks"[^>]*aria-pressed="true"/);
-    assert.match(out, /data-scope="repo"[^>]*aria-pressed="false"/);
-    assert.match(out, /data-scope="product"[^>]*aria-pressed="true"/);
-    assert.match(out, /Live · updated now/);
+    assert.equal(out.trimStart().startsWith('<div class="kpi"'), true);
+    for (const gone of ['tasks-head', 'tasks-title', 'tasks-name', 'tseg', 'data-view=', 'data-scope=', 'tasks-live', 'Live · updated now']) {
+      assert.ok(!out.includes(gone), gone);
+    }
   });
   test('KPI cells and banners read as the board', () => {
     const text = strip(html());

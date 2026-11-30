@@ -7,7 +7,7 @@ import { costStatParts, formatCost, headerStats } from './office.js';
 import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { createOffice } from './office-renderer.js';
-import { VIEW_KEY, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
+import { VIEW_KEY, contextOf, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
 import { GROUP_KEY, SCOPE_KEY, effectiveGroup, effectiveScope, githubUrl, hasProduct, jobSource, parkedCounts, productBoardHtml, rawIdOf, scopedJobs, unavailableText, waitingForPerson, waitsOf } from './product-scope.js';
 import { drawerIdLine, drawerLinksHtml, drawerStrips, drawerSummaryHtml, drawerTitle, partTitle, relatedFileUrl, relatedFiles, relatedTabs, taskOf } from './job-drawer.js';
 import { crossChoices, crossPipelineHtml } from './cross-pipeline.js';
@@ -149,7 +149,7 @@ function renderMetrics() {
 function render() {
   setLanguage();
   renderMetrics();
-  renderScopeSwitch();
+  renderContextRow();
   if (renderTasksView()) return;
   renderGroupSwitch();
   const inProduct = scope() === 'product';
@@ -189,12 +189,24 @@ function render() {
   renderParked(jobs);
 }
 
-function renderScopeSwitch() {
-  const visible = hasProduct(product);
-  $('scope-switch').hidden = !visible;
-  const inProduct = scope() === 'product';
+// The context row under the header: the main repository, the product line and both switches. It is one element for the Board and the
+// tasks view, so its place and size never change with the view or the scope; it shows only when a switch would.
+function renderContextRow() {
+  const showScope = hasProduct(product) || hasTasksView(tasks);
+  const showView = hasTasksView(tasks);
+  const info = contextOf(productInfo(), T);
+  $('context-row').hidden = !(showScope || showView);
+  $('context-name').textContent = info?.name ?? '';
+  $('context-sub').textContent = info?.subtitle ?? '';
+  $('scope-switch').hidden = !showScope;
+  $('view-switch').hidden = !showView;
+  // The tasks view always spans the product, so the product button is the one that is on while it is shown.
+  const inProduct = scope() === 'product' || view() === 'tasks';
   $('scope-repo').setAttribute('aria-pressed', String(!inProduct));
   $('scope-product').setAttribute('aria-pressed', String(inProduct));
+  const shown = view() === 'tasks';
+  $('view-board').setAttribute('aria-pressed', String(!shown));
+  $('view-tasks').setAttribute('aria-pressed', String(shown));
 }
 
 // "Group rows by": only the product board has rows to group, and by task only when the tasks answered.
@@ -213,18 +225,13 @@ function renderGroupSwitch() {
   $('group-task').setAttribute('aria-pressed', String(group() === 'task'));
 }
 
-// The second view replaces the board, the office and the pipeline; the scope switch does not apply to it. Returns true when it is shown.
+// The second view replaces the board, the office and the pipeline; the context row above it stays. Returns true when it is shown.
 function renderTasksView() {
   const shown = view() === 'tasks';
-  // The tasks view draws its own two switches in its title row, so the header ones step aside while it is shown.
-  $('view-switch').hidden = !hasTasksView(tasks) || shown;
-  $('view-board').setAttribute('aria-pressed', String(!shown));
-  $('view-tasks').setAttribute('aria-pressed', String(shown));
   document.body.classList.toggle('view-tasks', shown);
   $('tasks-view').hidden = !shown;
   if (!shown) return false;
-  $('scope-switch').hidden = true;
-  $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T, live: liveText() });
+  $('tasks-view').innerHTML = tasksViewHtml({ view: tasks, T });
   $('parked').hidden = true;
   $('parked-product').hidden = true;
   $('board-bar').hidden = true;
@@ -267,8 +274,6 @@ async function poll() {
       if (openJob) openDrawer(openJob, openFile, openRepo);
     }
     status.textContent = liveText();
-    const live = document.getElementById('tasks-live-text');
-    if (live) live.textContent = status.textContent;
     retryMissing().catch(() => {});
     pollProduct().catch(() => {});
     pollTasks().catch(() => {});
@@ -615,7 +620,10 @@ function closeGuide() {
 
 $('view-board').addEventListener('click', () => chooseView('board'));
 $('view-tasks').addEventListener('click', () => chooseView('tasks'));
-$('scope-repo').addEventListener('click', () => chooseScope('repo'));
+$('scope-repo').addEventListener('click', () => {
+  if (view() === 'tasks') chooseView('board');   // "This repository" has no cross-repo tasks: leave that view too
+  chooseScope('repo');
+});
 function chooseGroup(next) {
   groupChoice = next;
   try { window.localStorage.setItem(GROUP_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
@@ -625,7 +633,7 @@ $('group-repo').addEventListener('click', () => chooseGroup('repo'));
 $('group-task').addEventListener('click', () => chooseGroup('task'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
 
-// The tasks view: its own switches, and a part row or "View job" button that opens the drawer of that job.
+// The tasks view: a part row or "View job" button that opens the drawer of that job.
 // Contract for the drawer: `openPartDrawer(repository, job)` receives the repository the part changes and the RAW job id (never the
 // `repo~id` form of the product board). It opens a job this factory runs (the main repository's own, and the hosted parts it builds
 // for a related repository) from board.json, and a job of a related repository with its own factory, read only, from that checkout.
@@ -635,12 +643,6 @@ function openPartDrawer(repository, job) {
   if (found) openDrawer(found.job.id, undefined, found.repo);
 }
 $('tasks-view').addEventListener('click', (e) => {
-  const choice = e.target.closest('[data-view], [data-scope]');
-  if (choice) {
-    if (choice.dataset.view === 'board') chooseView('board');
-    else if (choice.dataset.scope === 'repo') { chooseScope('repo'); chooseView('board'); }
-    return;
-  }
   if (e.target.closest('a')) return;   // PR, issue and banner links
   const open = e.target.closest('[data-open-job], .grid.part[data-job]:not([data-openable="false"])');
   if (open) openPartDrawer(open.dataset.repo, open.dataset.job);

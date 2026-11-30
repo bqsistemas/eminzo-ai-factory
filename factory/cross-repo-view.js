@@ -192,16 +192,18 @@ export function attentionOf(view) {
 
 // --- markup -----------------------------------------------------------------------------------------------------------------
 
-const seg = (aria, buttons) => `<div class="tseg" role="group" aria-label="${esc(aria)}">${buttons.map(([attr, name, pressed]) => `<button type="button" ${attr} aria-pressed="${pressed}">${esc(name)}</button>`).join('')}</div>`;
-
-function headHtml(view, T, live) {
-  const main = view?.product?.main;
+/**
+ * What the context row under the header says, for a product (`info`: the `product` of an index answer): the main repository's name
+ * and the product line, plain text. It is the same in both scopes and both views, so the row never changes when they do. Null when
+ * there is no product to name.
+ */
+export function contextOf(info, T) {
+  const view = { product: info };
+  const main = isObject(info) && typeof info.main === 'string' ? info.main : '';
+  if (!main || !reposOf(view).length) return null;
   const related = reposOf(view).filter((r) => r.role === 'related' && r.checkout === 'ok').length;
-  const sub = fill(related === 1 ? text(T, 'tasksSubtitleOne') : text(T, 'tasksSubtitle'), { main: shortName(view, main), n: related });
-  return `<div class="tasks-head"><div class="tasks-title"><div class="tasks-name">${esc(shortName(view, main))}</div><div class="muted">${sub}</div></div>
-    ${seg(text(T, 'scopeAria'), [['data-scope="repo"', text(T, 'scopeRepo'), 'false'], ['data-scope="product"', sentence(text(T, 'scopeProduct'), { n: reposOf(view).length }), 'true']])}
-    ${seg(text(T, 'viewAria'), [['data-view="board"', text(T, 'viewBoard'), 'false'], ['data-view="tasks"', text(T, 'viewTasks'), 'true']])}
-    <span class="muted tasks-live"><span class="live-dot" aria-hidden="true">●</span> <span id="tasks-live-text">${esc(live || '')}</span></span></div>`;
+  const template = related === 1 ? text(T, 'tasksSubtitleOne') : text(T, 'tasksSubtitle');
+  return { name: shortName(view, main), subtitle: sentence(template, { main: shortName(view, main), n: related }) };
 }
 
 function kpiHtml(view, T) {
@@ -406,11 +408,11 @@ function byRepoBoxHtml(view, T) {
 }
 
 /**
- * The whole view, as the boards draw it: the title row with both switches, the KPI strip, the banners, the inbox when something waits
- * on a person, one card per task and the loose jobs, and a right column (the machine, who works, the repositories). `live` is the
- * "Live · updated ..." text; `now` is only a clock for an answer that has no `as_of`.
+ * The whole view, as the boards draw it: the KPI strip, the banners, the inbox when something waits
+ * on a person, one card per task and the loose jobs, and a right column (the machine, who works, the repositories). The title, the switches and the
+ * live status are not here: the context row and the header carry them. `now` is only a clock for an answer that has no `as_of`.
  */
-export function tasksViewHtml({ view, T, live = '', now } = {}) {
+export function tasksViewHtml({ view, T, now } = {}) {
   const tasks = tasksOf(view);
   const loose = list(view?.loose_jobs).filter(isObject);
   const waiting = impactOrder(view).length > 0;
@@ -421,7 +423,7 @@ export function tasksViewHtml({ view, T, live = '', now } = {}) {
   const aside = idle
     ? `${machineBoxHtml(view, T, true)}${byRepoBoxHtml(view, T)}`
     : `${machineBoxHtml(view, T, false)}${whoBoxHtml(view, T)}${reposBoxHtml(view, T)}`;
-  return `${headHtml(view, T, live)}${kpiHtml(view, T)}${attentionHtml(view, T)}${inboxHtml(view, T, now)}
+  return `${kpiHtml(view, T)}${attentionHtml(view, T)}${inboxHtml(view, T, now)}
     <div class="tasks-layout"><div class="tasks-main">${body}<p class="tasks-note muted">${esc(text(T, 'tasksFromComputer'))} ${esc(text(T, 'tasksHow'))}</p></div>
     ${aside.trim() ? `<aside class="tasks-side">${aside}</aside>` : ''}</div>`;
 }
