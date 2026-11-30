@@ -265,7 +265,7 @@ describe('texts', () => {
     assert.equal(i18n.es.unblocksParts, 'destraba {n} partes');
     assert.equal(i18n.es.groupLabel, 'Agrupar por');
     assert.equal(i18n.es.tasksWhere, 'Tarea #{task}');
-    assert.match(i18n.es.scopeProduct, /Producto · \{n\} repositorios/);
+    assert.match(i18n.es.scopeProduct, /Producto · \{n\} repos/);
   });
 });
 

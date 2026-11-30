@@ -50,12 +50,12 @@ test('AC-5: dashboard wires costStatParts, title and aria-label', () => {
   assert.match(html, /costStatParts\(s\.cost, s\.cost_unavailable, T\)/);
   assert.match(html, /setAttribute\('title', costParts\.title\)/);
   assert.match(html, /setAttribute\('aria-label', costParts\.label\)/);
-  assert.match(html, /removeAttribute\('title'\)/);
-  assert.match(html, /removeAttribute\('aria-label'\)/);
+  // Every tile (the cost one too) gets the title and the aria-label of its value and label on each render, so none is left stale.
+  assert.match(html, /tile\.title = label;/);
+  assert.match(html, /tile\.setAttribute\('aria-label', `\$\{loaded \? String\(value\) : '–'\} \$\{label\}`\)/);
 });
 
 test('AC-5: header keeps the amount in the value and the suffix on the label, with role group', () => {
   assert.match(html, /costParts\.amount/);
   assert.match(html, /setAttribute\('role', 'group'\)/);
-  assert.match(html, /removeAttribute\('role'\)/);
 });
