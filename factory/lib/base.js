@@ -36,7 +36,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { checksInputs } from './check-stamp.js';
-import { runChecks } from './gate.js';
+import { SECRET_ENV, runChecks } from './gate.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { takeFileLock } from './lock.js';
@@ -58,9 +58,6 @@ const CHECKS_TIMEOUT_MINUTES = 30;
 const FAIL_TTL_MS = 60 * 60 * 1000; // a FAIL may be a flaky or environment-only failure: it holds jobs for an hour, not for ever
 const FETCH_TTL_MS = 60 * 1000;
 const LOCK_MARGIN_MS = 10 * 60 * 1000;
-// Secrets of the machine that neither the prepare step nor checks.sh of the base check may inherit. Registry tokens such as
-// NPM_TOKEN stay: an install may need them.
-const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL'];
 
 /** How long checks.sh may run in the base check, in minutes. */
 const checksTimeoutMinutes = (config) => {

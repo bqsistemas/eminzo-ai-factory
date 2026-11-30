@@ -192,3 +192,6 @@ export function repoBase(config, entry) {
   if (!remote || !string(branch)) throw new Error(`job.json repos: ${entry.name} has no remote or base_branch (base ${JSON.stringify(base)})`);
   return { base, remote, branch };
 }
+
+/** The per-repository report next to an aggregate one: `round-2/checks.md` and `pagos-api` give `round-2/checks-pagos-api.md`. */
+export const reportFile = (outFile, name) => `${String(outFile).replace(/\.md$/, '')}-${nameSlug(name)}.md`;

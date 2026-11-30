@@ -9,6 +9,8 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
 import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { withImplied } from './intake.js';
+import { isMultiRepo, jobRepos } from '../job-repos.js';
+import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
 import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
 import { roundContext } from './round-context.js';
@@ -52,6 +54,10 @@ export function runVisualCheck(root, config, job, checksFile) {
   return { status: 'ERROR', text: `VISUAL: ERROR\n\nReason: ${reason}\n`, reason };
 }
 
+// Secrets of the machine that the checks of another repository, the prepare step and the base check must not inherit. Registry tokens
+// such as NPM_TOKEN stay: an install may need them.
+export const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL'];
+
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
 /**
@@ -68,15 +74,18 @@ const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
  * dropped, and without a scope every project is checked.
  * With `trace` the script runs under `sh -x` with the prefix `+[factory] `, so the base check can name
  * the command that failed (display text only; the trace is on stderr, merged into `output`).
+ * `script` is the checks script to run instead of <root>/factory/checks.sh (the generated one of a repository that has no factory), and
+ * `root` is the value of FACTORY_ROOT for the checks (the checkout of a related repository that has a factory).
  * `timeoutMs` (SIGKILL when it runs out), `dropEnv` (names to remove) and `dropFactoryEnv` (every FACTORY_* but FACTORY_ROOT) are for the
  * base check, which runs unattended on a machine that holds secrets.
  * @returns {{code: number, output: string, signal: string|null, failedToStart: boolean, timedOut: boolean}} `code` is 1 when
  *   the shell has no exit status (a signal, or it did not start); the base check tells those apart.
  */
-export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, scope, trace = false, timeoutMs, dropEnv = [], dropFactoryEnv = false } = {}) {
+export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, scope, trace = false, timeoutMs, dropEnv = [], dropFactoryEnv = false, script: checksScript, root: factoryRoot } = {}) {
   const env = { ...process.env };
   for (const name of dropEnv) delete env[name];
   if (dropFactoryEnv) for (const name of Object.keys(env)) if (name.startsWith('FACTORY_') && name !== 'FACTORY_ROOT') delete env[name];
+  if (typeof factoryRoot === 'string' && factoryRoot !== '') env.FACTORY_ROOT = factoryRoot;
   delete env.NODE_TEST_CONTEXT; // a gate started from a test run must not report into it
   env.EMINZO_CHECKS_LOCK = 'off'; // a gate or base check that checks.sh itself starts must not wait for the slot its parent holds
   delete env.FACTORY_CHANGED_FILES;
@@ -89,10 +98,10 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   if (focused) env.FACTORY_CHANGED_FILES = changedFiles;
   if (trace) env.PS4 = '+[factory] ';
   const sh = trace ? 'sh -x' : 'sh';
-  const script = pidFile ? `printf "%s\n" "$$" > "$1"; exec ${sh} "$0" 2>&1` : `exec ${sh} "$0" 2>&1`;
+  const shell = pidFile ? `printf "%s\n" "$$" > "$1"; exec ${sh} "$0" 2>&1` : `exec ${sh} "$0" 2>&1`;
   // Only a caller that passes a timeout gets one (the base check): the gate's own and the nudge's behavior do not change.
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs, killSignal: 'SIGKILL' } : {};
-  const res = run('sh', ['-c', script, join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { cwd, env, ...limit });
+  const res = run('sh', ['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { cwd, env, ...limit });
   const output = `${res.stdout ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   const timedOut = res.error?.code === 'ETIMEDOUT';
   return { code: res.status ?? 1, output, signal: res.signal ?? null, failedToStart: Boolean(res.error) && !timedOut, timedOut };
@@ -124,28 +133,59 @@ export function uncommitted(worktree) {
 export const EXIT_WAITING = 4;
 
 /**
- * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
- * `options.slot` says the caller already holds it (and releases it).
- * @returns {boolean} true on PASS
- * @throws {ChecksBusy} when the slot stayed busy past the wait: nothing ran and nothing was written
+ * What one gate pass checks: a repository of the job. `main` is the job's own repository (its factory/checks.sh from <root>, its protected
+ * tests and visual check); a related repository runs the checks.sh of its checkout when it has a factory, else a script generated from
+ * its worktree, and has no visual check and no protected tests of this factory.
  */
-export function gate(root, job, outFile, options = {}) {
-  const config = loadConfig(root);
-  const { base } = baseRef(config);
-  const dirty = uncommitted(job.worktree); // before the checks, which may write files
-  const head = headSha(job.worktree);
-  const inputs = checksInputs(root);
+function targetOf(root, config, job, entry) {
+  const multi = isMultiRepo(job);
+  if (entry.main || !multi) {
+    const { base } = multi ? repoBase(config, entry) : baseRef(config);
+    return { main: true, name: entry.name ?? null, slug: entry.slug ?? null, worktree: job.worktree, base, kind: 'factory', checksRoot: root, protectedTests: config.protected_tests ?? [] };
+  }
+  const { base } = repoBase(config, entry);
+  if (entry.factory === 'installed') {
+    let protectedTests = [];
+    let configError = null;
+    try { protectedTests = loadConfig(entry.checkout).protected_tests ?? []; } catch (err) { configError = `the factory config of ${entry.checkout} cannot be read (${String(err.message).split('\n')[0]})`; }
+    return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: 'factory', checksRoot: entry.checkout, protectedTests, configError };
+  }
+  const generated = generatedChecks(entry.worktree);
+  return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: generated.verification === 'none' ? 'none' : 'generated', checksRoot: root, generated, protectedTests: [] };
+}
+
+/** What is read before the checks run (they may write files): the tree, its head, the checks base and the stamp. */
+function prepareTarget(root, job, t) {
+  const dirty = uncommitted(t.worktree);
+  const head = headSha(t.worktree);
+  const inputs = t.generated ? checksInputs(root, { extra: [['generated/checks.sh', t.generated.script]] }) : checksInputs(t.checksRoot);
   // A job that fixes the base is judged on everything: its goal is the whole base.
-  const checksBase = job.base_fix ? null : mergeBase(job.worktree, base);
-  const runIt = () => {
-    const started = Date.now(); // the wait for the slot is not part of the run
-    const result = runChecks(root, job.worktree, { scope: job.base_fix ? undefined : { base: checksBase ?? undefined, head: head ?? undefined } });
-    return { checks: result, spanMs: Date.now() - started };
-  };
-  const { checks, spanMs } = options.slot ? runIt() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runIt);
-  const guard = protectedChanges(job.worktree, base, config.protected_tests ?? []);
-  const visual = checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
-  const visualSkippedForChecks = checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
+  const checksBase = job.base_fix && t.main ? null : mergeBase(t.worktree, t.base);
+  return { dirty, head, inputs, checksBase };
+}
+
+/** Runs the checks of one repository. The caller holds the checks slot. */
+function executeTarget(root, job, t, p) {
+  const started = Date.now(); // the wait for the slot is not part of the run
+  const scope = job.base_fix && t.main ? undefined : { base: p.checksBase ?? undefined, head: p.head ?? undefined };
+  let checks;
+  if (t.main) checks = runChecks(root, t.worktree, { scope });
+  else if (t.generated) {
+    // Another repository's code: no secrets of this machine and no factory environment in it (not even FACTORY_ROOT: it has no factory).
+    const script = writeRepoChecks(jobDir(root, job.id), t.worktree, t.name).path;
+    checks = runChecks(root, t.worktree, { script, scope, dropEnv: [...SECRET_ENV, 'FACTORY_ROOT'], dropFactoryEnv: true });
+  } else checks = runChecks(t.checksRoot, t.worktree, { root: t.checksRoot, scope, dropEnv: SECRET_ENV, dropFactoryEnv: true });
+  return { checks, spanMs: Date.now() - started };
+}
+
+/** Writes the report (and the log next to it) of one repository and returns whether it passed. */
+function reportTarget(root, config, job, t, p, r, outFile) {
+  const { checks, spanMs } = r;
+  const { dirty, head, inputs, checksBase } = p;
+  const guard = t.configError ? { error: t.configError, paths: [] } : t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
+  const visual = t.main && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
+  const visualSkippedForChecks = t.main && checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
+  const unverified = t.kind === 'none';
   const pass = checks.code === 0 && !guard.error && guard.paths.length === 0 && dirty.length === 0 && visual?.status !== 'FAIL';
   const log = tail(checks.output, LOG_LINES);
   const longest = Math.max(0, ...(log.match(/`+/g) ?? []).map((m) => m.length));
@@ -158,23 +198,25 @@ export function gate(root, job, outFile, options = {}) {
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
+    ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
     summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
     '',
     `Checks exit code: ${checks.code}`,
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
     `Checks inputs: ${inputs}`,
+    ...(unverified ? ['Verification: none (no automatic verification: the files of this repository show no way to run its tests, so the gate checked nothing; the reviewers and the pull request say so)'] : []),
     `Protected test violations: ${violations.length ? '' : 'none'}`,
     ...violations.map((v) => `- ${v}`),
     `Uncommitted changes: ${dirty.length ? 'commit them; the gate tests only committed work' : 'none'}`,
     ...dirty.slice(0, 20).map((v) => `- ${v}`),
     ...(visual ? visualLines(visual) : visualSkippedForChecks ? ['Visual check: not run (checks failed)'] : []),
-    ...projectMapLines(projectMapStatus(job.worktree, base)),
+    ...(t.main ? projectMapLines(projectMapStatus(t.worktree, t.base)) : []),
     '',
     '## Steps',
     '',
     ...table(['Step', 'Result'], [
-      ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}`],
+      ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
       ['Protected tests', violations.length ? `${violations.length} problem${violations.length === 1 ? '' : 's'}` : 'none changed'],
       ['Working tree', dirty.length ? 'uncommitted changes' : 'clean'],
       ...(visualCell ? [['Visual check', visualCell]] : []),
@@ -190,8 +232,60 @@ export function gate(root, job, outFile, options = {}) {
     fence,
     '',
   ].join('\n'));
+  return pass;
+}
+
+/**
+ * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
+ * `options.slot` says the caller already holds it (and releases it).
+ *
+ * A job with several repositories (`isMultiRepo`) checks each one that is not merged (and, with `options.only`, is named there), in plan
+ * order, taking the slot once for all of them. Every repository runs even after a failure, so one round reports every failure. Each
+ * writes `<outFile minus .md>-<name>.md` and `.log`; `outFile` is the aggregate and passes only when every repository passed.
+ * @returns {boolean} true on PASS
+ * @throws {ChecksBusy} when the slot stayed busy past the wait: nothing ran and nothing was written
+ */
+export function gate(root, job, outFile, options = {}) {
+  const config = loadConfig(root);
+  const multi = isMultiRepo(job);
+  const only = Array.isArray(options.only) ? options.only : null;
+  const list = multi ? jobRepos(job).filter((r) => !r.merged && (!only || only.includes(r.name))) : [{ main: true }];
+  const targets = list.map((entry) => targetOf(root, config, job, entry));
+  const prepared = targets.map((t) => prepareTarget(root, job, t));
+  const runAll = () => targets.map((t, i) => executeTarget(root, job, t, prepared[i]));
+  const results = options.slot ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
+  if (!multi) {
+    const pass = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    writeRoundContext(root, config, job, outFile);
+    return pass;
+  }
+  const rows = targets.map((t, i) => {
+    const file = reportFile(outFile, t.name);
+    return { t, pass: reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head };
+  });
+  const pass = rows.every((r) => r.pass);
+  writeAtomic(outFile, aggregateReport(rows, pass));
   writeRoundContext(root, config, job, outFile);
   return pass;
+}
+
+const KIND_WORD = { factory: 'its factory', generated: 'generated', none: 'none' };
+
+/** The aggregate report of a multi-repository gate: the verdict on the first line (gateOf reads it), a count, and a row per repository. */
+function aggregateReport(rows, pass) {
+  const failed = rows.filter((r) => !r.pass).map((r) => r.t.name);
+  const count = `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`;
+  const unverified = rows.filter((r) => r.t.kind === 'none').map((r) => r.t.name);
+  return [
+    `GATE: ${pass ? 'PASS' : 'FAIL'}`,
+    ...engineLines(engineVersion()),
+    '',
+    count,
+    '',
+    ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? 'pass' : 'fail', r.head ?? 'unknown', basename(r.file)])),
+    ...(unverified.length ? ['', `Verification: none (${unverified.join(', ')})`] : []),
+    '',
+  ].join('\n');
 }
 
 /** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */

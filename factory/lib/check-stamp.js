@@ -29,9 +29,10 @@ function filesIn(dir, sub, prefix) {
  * factory/bin, or the installed CLI's (labelled engine/lib, engine/bin). Paths are hashed by
  * label, never by absolute path, so the builder's worktree copy of the engine and the main
  * checkout's agree. A change to any of these files, or creating or deleting config.local.json,
- * means a pass recorded before it no longer counts.
+ * means a pass recorded before it no longer counts. `extra` is `[label, text]` pairs hashed after those files: the generated checks
+ * script of a repository that has no factory of its own (see repos.js), which is its checks.sh.
  */
-export function checksInputs(root) {
+export function checksInputs(root, { extra = [] } = {}) {
   const hash = createHash('sha256');
   const local = existsSync(join(root, LOCAL_CONFIG)) ? [LOCAL_CONFIG] : [];
   const repoFiles = ['factory/checks.sh', 'factory/config.json', ...local].map((rel) => [rel, join(root, rel)]);
@@ -47,6 +48,7 @@ export function checksInputs(root) {
     }
     hash.update(label).update('\0').update(bytes).update('\0');
   }
+  for (const [label, text] of extra) hash.update(label).update('\0').update(text).update('\0');
   return `sha256:${hash.digest('hex')}`;
 }
 
