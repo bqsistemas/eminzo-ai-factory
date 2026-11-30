@@ -44,6 +44,23 @@ test('sync reads each related report into `repos`: gate and the kind of checks',
   assert.equal('checks' in by[MAIN], false, 'the main entry holds no copy');
 });
 
+test('the main entry keeps its own verdict, not the aggregate: another repository failing does not make the main one fail', async () => {
+  const { jobRepos } = await import('../factory/job-repos.js');
+  const t = atGate({ docsTest: 'exit 5' });
+  t.gate();
+  ok(t.job(ID, 'sync'));
+  const job = t.json();
+  assert.equal(job.gate, 'FAIL');
+  assert.equal(jobRepos(job).find((r) => r.main).gate, 'PASS');
+  const failMain = atGate({ main: FAIL });
+  failMain.gate();
+  ok(failMain.job(ID, 'sync'));
+  const after = failMain.json();
+  assert.equal(after.gate, 'FAIL');
+  assert.equal(jobRepos(after).find((r) => r.main).gate, 'FAIL');
+  assert.equal(jobRepos(after).find((r) => r.name === 'api').gate, 'PASS');
+});
+
 test('a failed gate goes back to build and archives the report and log of every repository', () => {
   const t = atGate({ docsTest: 'exit 5' });
   t.gate();

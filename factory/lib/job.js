@@ -752,9 +752,9 @@ function retryGate(c, job) {
   delete job.gated;
 }
 
-/** A new gate attempt starts: the related repositories have no result yet (the main one is the top level `gate`). */
+/** A new gate attempt starts: no repository has a result yet (the main one's `gated` stays at the top level). */
 function resetRepoGates(job) {
-  for (const entry of job.repos ?? []) if (!entry.main) { entry.gate = null; delete entry.gated; }
+  for (const entry of job.repos ?? []) { entry.gate = null; if (!entry.main) delete entry.gated; }
 }
 
 function nextRound(c, job) {
@@ -1066,11 +1066,11 @@ function refreshFromFiles(c, job) {
   if (g) job.gate = g;
   if (isMultiRepo(job)) {
     for (const entry of job.repos) {
-      if (entry.main) continue;
       const report = repoReport(c, job, entry);
       const result = gateOf(report);
       if (!result) continue;
       entry.gate = result;
+      if (entry.main) continue;
       const kind = checksKindOf(report);
       if (kind) entry.checks = kind;
     }

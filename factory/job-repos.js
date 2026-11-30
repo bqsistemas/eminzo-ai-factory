@@ -34,7 +34,8 @@ function mainEntry(job, stored = {}) {
     worktree: job.worktree,
     branch: job.branch,
     pr: job.pr ?? null,
-    gate: job.gate ?? null,
+    // The main repository's own verdict (`checks-<main>.md`) when the job has several repositories; the aggregate before it is known.
+    gate: stored.gate ?? job.gate ?? null,
     heads: job.round_heads ?? {},
     gated: job.gated ?? null,
     merged: job.stage === 'merged' || stored.merged === true,
