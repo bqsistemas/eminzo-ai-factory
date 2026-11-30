@@ -14,6 +14,13 @@ const rule = (selector) => {
   return [...css.matchAll(new RegExp(`(?:^|[}\\s,])${esc}\\s*(?:,[^{]*)?\\{([^}]*)\\}`, 'gm'))].map((m) => m[1]).join(';');
 };
 
+test('the waiting pill: whole above the board, ellipsized with a tooltip only in the one-row header', () => {
+  assert.match(rule('.parked'), /display:\s*inline-block/, 'text-overflow only shows the ellipsis on a block box, not a flex one');
+  assert.doesNotMatch(rule('.parked'), /display:\s*inline-flex/);
+  assert.match(rule('.board-bar .parked'), /max-width:\s*none/, 'the board bar has room for the whole text');
+  assert.match(script, /node\.title = text;/, 'a cut pill keeps its whole text in the tooltip');
+});
+
 test('the header is one row followed directly by the panels: no context row, no tagline, no product line', () => {
   assert.ok(header, 'the header is followed by the panels');
   for (const gone of ['context-row', 'context-name', 'context-sub', 'brand-sub', 'AI Agents ·']) assert.ok(!html.includes(gone), gone);

@@ -328,7 +328,7 @@
     .col.quiet .count { margin-left: auto; }
     .lane { overflow-y: visible; }
   }
-  .parked { display: inline-flex; align-items: center; height: 28px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: var(--alert);
+  .parked { display: inline-block; height: 28px; line-height: 26px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; font-weight: 600; color: var(--alert);
             background: var(--panel); border: 1px solid var(--alert); padding: 0 10px; border-radius: 10px; text-decoration: none; }
   .parked:hover, .parked:focus-visible { text-decoration: underline; }
   a:focus-visible, .file:focus-visible, .close:focus-visible, .doc:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -598,7 +598,7 @@
   .card .repo-chip { color: var(--muted); background: var(--col); font-family: var(--mono); margin-top: 2px; }
   .card .wait-note { display: block; margin-top: 4px; font-size: 12px; color: var(--tk-wait); }
   .board-bar { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 8px; padding: 0 16px 2px; }
-  .board-bar .parked { margin-right: auto; }
+  .board-bar .parked { margin-right: auto; max-width: none; } /* its own line above the board: the whole text fits */
   body.scope-product #stat-cost { display: none; }
   .board-bar[hidden] { display: none; }
   .board-bar-label { font-size: 12px; color: var(--muted); }

@@ -262,6 +262,7 @@ function renderParked(jobs, href, inBar = false) {
     if (!mine) continue;
     node.href = href || `#col-${lane}`;
     node.textContent = text;
+    node.title = text; // the one-row header may cut it with an ellipsis
   }
 }
 
