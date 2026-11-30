@@ -47,7 +47,7 @@ export function cornerAvatarItems(job, T, { checking = false } = {}) {
     const look = AGENT_LOOK[name];
     const lens = LENSES.find((l) => l.agent === name);
     const label = lens ? fill(T.reviewerOf, { lens: T[lens.label] }) : T[look.label];
-    return `<span class="cav" style="--c: ${look.color}" title="${esc(fill(T.agentWorking, { agent: label }))}"></span>`;
+    return `<span class="cav" style="--c: ${look.color}" data-agent="${esc(name)}" title="${esc(fill(T.agentWorking, { agent: label }))}"></span>`;
   });
   if (checking && job.stage === 'gate') items.push(`<span class="cav chk" style="--c: #4ade80" title="${esc(fill(T.agentWorking, { agent: T.roleChecks }))}"></span>`);
   return items;

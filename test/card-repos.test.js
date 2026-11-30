@@ -86,7 +86,7 @@ describe('the word table of a repository, stage by stage (A3-J)', () => {
 describe('the avatar in the corner', () => {
   test('one lit avatar for an agent that works, in its colour, titled; none for a job that no agent works on', () => {
     const html = cornerAvatarsHtml({ stage: 'build' }, T);
-    assert.match(html, /^<span class="cav" style="--c: #f59e0b" title="Builder working"><\/span>$/);
+    assert.match(html, /^<span class="cav" style="--c: #f59e0b" data-agent="builder" title="Builder working"><\/span>$/);
     assert.equal(cornerAvatarsHtml({ stage: 'merged' }, T), '');
     assert.equal(cornerAvatarsHtml({ stage: 'needs-human' }, T), '');
     assert.match(cornerAvatarsHtml({ stage: 'spec' }, ES), /title="Spec writer trabajando"/);

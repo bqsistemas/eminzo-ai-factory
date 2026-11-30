@@ -12,7 +12,7 @@ import {
   repoSummaryHtml, repoTabHtml, repoTabsHtml,
 } from './job-drawer.js';
 import { cardHtml } from './job-card.js';
-import { bindStationLists, jobRef, stationsOf } from './stations.js';
+import { bindStationLists, jobRef, placeStationList, stationsOf } from './stations.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
@@ -128,6 +128,7 @@ function render() {
   const rows = inProduct ? productRows(product, STAGE_COLUMNS) : repoRows(shown, STAGE_COLUMNS);
   $board.classList.toggle('focus', openStation !== null);
   $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen, autoMerge: board.auto_merge !== false });
+  if (openStation) placeStationList($board);
   const again = focused ? $board.querySelector(focused) : null;
   if (again && again !== document.activeElement) again.focus({ preventScroll: true });
 }
@@ -373,6 +374,8 @@ bindStationLists({
   openJob: (id, ref, readOnly) => (readOnly ? openDrawer(id, null, ref) : openDrawer(id)),
   focus: (stage) => $('board').querySelector(`[data-station="${CSS.escape(stage)}"]`)?.focus(),
 });
+// An open list keeps inside the board when the window changes size (render places it after every draw).
+addEventListener('resize', () => placeStationList($('board')));
 // The history lanes (Merged, Rejected) stay thin with their count until a person opens them.
 function toggleLane(lane) {
   const key = lane.dataset.expand;

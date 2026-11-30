@@ -177,7 +177,9 @@ const ICON_CHECK = '<svg class="sic big" viewBox="0 0 24 24" aria-hidden="true">
 const ICON_PERSON = '<svg class="sic who" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1-4 4-6 7-6s6 2 7 6"/></svg>';
 const ICON_FACTORY = '<svg class="sic who" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 8v8M8 6c6 0 8 2 8 4"/></svg>';
 
-const avatar = (color, on, extra = '') => `<span class="av${on ? ' on' : ''}${extra}" style="--c: ${color}"></span>`;
+// `data-agent` names the agent, so a page that skins the dashboard can draw that agent's own look (the desktop app draws its crew).
+const agentAttr = (agent) => (agent ? ` data-agent="${esc(agent)}"` : '');
+const avatar = (color, on, agent = null) => `<span class="av${on ? ' on' : ''}" style="--c: ${color}"${agentAttr(agent)}></span>`;
 
 /** The stacked avatars (at most 3, then +N) of a station with N agents. */
 function stackHtml(model) {
@@ -186,7 +188,7 @@ function stackHtml(model) {
   if (model.kind === 'person') return `<span class="stack who">${ICON_PERSON}</span>`;
   const n = model.working.length;
   const shown = Math.max(1, Math.min(n, 3));
-  const avs = Array.from({ length: shown }, () => avatar(model.color, n > 0)).join('');
+  const avs = Array.from({ length: shown }, () => avatar(model.color, n > 0, model.agent)).join('');
   return `<span class="stack">${avs}${n > 3 ? `<span class="more">+${n - 3}</span>` : ''}</span>`;
 }
 
@@ -220,11 +222,14 @@ export function stationMiniHtml(model, T, { open = null } = {}) {
   const text = stationTitle(model, T);
   if (model.kind === 'person') return `<span class="mini" role="img" aria-label="${esc(T.stPerson)}" title="${esc(T.stPerson)}">${ICON_PERSON}</span>`;
   if (model.kind === 'machine' && model.role === 'factory') return `<span class="mini" role="img" aria-label="${esc(T.stFactory)}" title="${esc(T.stFactory)}">${ICON_FACTORY}</span>`;
-  const glyph = model.kind === 'machine' ? `<span style="color: ${CHECKS_COLOR}">${ICON_CHECK}</span>` : avatar(model.kind === 'agents' ? LENSES[0].color : model.color, model.working.length > 0);
+  // Review shows the lens that works (the first one, in lens order), else the code lens.
+  const lens = model.kind === 'agents' ? (model.lenses?.find((l) => l.n > 0) ?? LENSES[0]) : null;
+  const glyph = model.kind === 'machine' ? `<span style="color: ${CHECKS_COLOR}">${ICON_CHECK}</span>`
+    : avatar(lens ? lens.color : model.color, model.working.length > 0, lens ? lens.agent : model.agent);
   return `<button type="button" class="mini" data-station="${esc(model.stage)}" data-hits="${esc(model.hits.join(' '))}" aria-haspopup="dialog" aria-expanded="${open === model.stage}" aria-label="${esc(text)}" title="${esc(text)}">${glyph}</button>`;
 }
 
-function rowHtml(item, T, now, { color, openable, readOnly }) {
+function rowHtml(item, T, now, { color, agent = null, openable, readOnly }) {
   const job = item.job;
   const where = item.repo ?? '';
   const sub = [where, job.id].filter(Boolean).join(' · ');
@@ -232,7 +237,7 @@ function rowHtml(item, T, now, { color, openable, readOnly }) {
   const round = item.round ? `<small>${esc(fill(T.stRound, { r: item.round, m: item.max }))}</small>` : '';
   const since = minutes(item.since, now);
   const title = job.title || job.id;
-  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"${readOnly(job) ? ' data-ro="true"' : ''}><span class="av s on" style="--c: ${color}"></span>`
+  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"${readOnly(job) ? ' data-ro="true"' : ''}><span class="av s on" style="--c: ${color}"${agentAttr(agent)}></span>`
     + `<span class="t"><b title="${esc(title)}">${esc(item.lens ? `${item.lens} · ${title}` : title)}</b><small title="${esc(rest)}">${esc(rest)}</small></span><span class="tm">${esc(since)}${round}</span></button>`;
 }
 
@@ -258,7 +263,7 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
     : model.kind === 'person' ? (model.person ? `${T.stYourTurn} · ${personAction(model, T)}` : role)
       : model.kind === 'agents' ? fill(T.stReviewersHead, { n: working })
         : working ? fill(T.stHead, { role, n: working }) : fill(T.stHeadFree, { role });
-  const look = (w) => (w.agent === 'checks' || w.agent === 'factory' ? { color: model.color } : { color: AGENT_LOOK[w.agent].color });
+  const look = (w) => (w.agent === 'checks' || w.agent === 'factory' ? { color: model.color } : { color: AGENT_LOOK[w.agent].color, agent: w.agent });
   const rows = (items) => items.map((w) => rowHtml({ ...w, lens: model.kind === 'agents' ? T[AGENT_LOOK[w.agent].label] : null }, T, now, { ...look(w), openable, readOnly })).join('');
   let body = '';
   let foot = '';
@@ -269,7 +274,7 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
   } else if (model.kind === 'agents') {
     body = model.lenses.map((l) => {
       const mine = model.working.filter((w) => w.agent === l.agent);
-      return mine.length ? rows(mine) : `<div class="idle"><span class="av s" style="--c: ${l.color}"></span><span class="t"><b>${esc(fill(T.stLensFreeRow, { lens: T[l.label] }))}</b></span><span></span></div>`;
+      return mine.length ? rows(mine) : `<div class="idle"><span class="av s" style="--c: ${l.color}"${agentAttr(l.agent)}></span><span class="t"><b>${esc(fill(T.stLensFreeRow, { lens: T[l.label] }))}</b></span><span></span></div>`;
     }).join('');
     foot = T.spopReviewNote;
   } else if (model.kind === 'person') {
@@ -282,6 +287,29 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
   const title = esc(head);
   return `<section class="spop${flip ? ' flip' : ''}" role="dialog" aria-label="${title}" data-for="${esc(model.stage)}">`
     + `<div class="spop-h"><b>${title}</b><span class="muted">${esc(T.spopHint)}</span></div>${body}${foot ? `<p class="spop-f">${esc(foot)}</p>` : ''}</section>`;
+}
+
+/**
+ * Keeps the open list inside the board's visible box. The lane index picks a side (`flip`), but the lane's place on screen decides: with
+ * thin lanes a later lane sits near the left edge, where a list that opens left is cut. When the list overflows, it takes the other side
+ * if that overflows less; what still overflows (a narrow window) is shifted back inside. Plain DOM calls, so a stub can drive it in tests.
+ */
+export function placeStationList(board, { margin = 8 } = {}) {
+  const pop = board?.querySelector?.('.spop');
+  if (!pop) return;
+  pop.style.translate = '';
+  const area = board.getBoundingClientRect();
+  const lo = area.left + margin;
+  const hi = area.right - margin;
+  const over = (r) => Math.max(0, lo - r.left) + Math.max(0, r.right - hi);
+  const first = over(pop.getBoundingClientRect());
+  if (first > 0) {
+    pop.classList.toggle('flip');
+    if (over(pop.getBoundingClientRect()) >= first) pop.classList.toggle('flip');
+  }
+  const r = pop.getBoundingClientRect();
+  const shift = r.left < lo ? lo - r.left : r.right > hi ? hi - r.right : 0;
+  if (shift) pop.style.translate = `${Math.round(shift)}px 0`;
 }
 
 /**
