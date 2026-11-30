@@ -43,7 +43,6 @@ export const AGENT_LOOK = Object.freeze({
   ...Object.fromEntries(LENSES.map((l) => [l.agent, Object.freeze({ color: l.color, label: l.label, lens: l.key })])),
 });
 const CHECKS_COLOR = '#4ade80';
-const PERSON_STAGES = new Set(['needs-info', 'spec-review', 'awaiting-merge', 'needs-human']);
 
 /** The identity of a card on the board: the repository too, because two repositories of a product can share a job id. */
 export const jobRef = (job) => (job?.repository ? `${job.repository}:${job.id}` : String(job?.id ?? ''));
@@ -284,8 +283,6 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
   return `<section class="spop${flip ? ' flip' : ''}" role="dialog" aria-label="${title}" data-for="${esc(model.stage)}">`
     + `<div class="spop-h"><b>${title}</b><span class="muted">${esc(T.spopHint)}</span></div>${body}${foot ? `<p class="spop-f">${esc(foot)}</p>` : ''}</section>`;
 }
-
-export const isPersonStage = (stage) => PERSON_STAGES.has(stage);
 
 /**
  * The behaviour of the lists, over delegated listeners on the board: a click on a station (or on the avatar of a thin lane) opens or

@@ -1,7 +1,7 @@
 // The job helpers of the dashboard: factory/job-files.js (moved here from the Pipeline canvas module).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { artifactFiles, branchLink, derivePipeline, githubLinks, isSafeJobId, laneChip, laneChipHtml, stageDetails } from '../factory/job-files.js';
+import { artifactFiles, derivePipeline, isSafeJobId, laneChip, laneChipHtml, stageDetails } from '../factory/job-files.js';
 
 test('pipeline stages stay ordered and derive progress from the job stage', () => {
   const stages = derivePipeline({ stage: 'review', reviews: { code: 'pending' } });
@@ -42,12 +42,6 @@ test('the artifact allowlist and the GitHub links reject arbitrary paths and URL
     'build.md', 'round-1/build.md', 'round-2/build.md',
   ]);
   assert.equal(artifactFiles({ round: 999, history: [{}, {}, {}] }).some((name) => name.includes('999')), false);
-  assert.deepEqual(githubLinks({ issue: 41, pr: 12 }, 'https://github.com/example/repo').map((link) => link.href), [
-    'https://github.com/example/repo/issues/41', 'https://github.com/example/repo/pull/12',
-  ]);
-  assert.deepEqual(githubLinks({ issue: 41 }, 'https://evil.example/path'), []);
-  assert.equal(branchLink({ branch: 'factory/job-1' }, 'https://github.com/example/repo').href, 'https://github.com/example/repo/tree/factory%2Fjob-1');
-  assert.equal(branchLink({ branch: 'javascript:alert(1)' }, 'https://github.com/example/repo'), null);
   assert.equal(isSafeJobId('032-gamify-pipeline-canvas-with'), true);
   assert.equal(isSafeJobId('../issue'), false);
 });

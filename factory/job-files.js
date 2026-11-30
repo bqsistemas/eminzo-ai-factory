@@ -181,20 +181,6 @@ export function isSafeJobId(id) {
   return typeof id === 'string' && /^\d{3}-[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id);
 }
 
-export function githubLinks(job, repo) {
-  if (!isObject(job) || typeof repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repo)) return [];
-  const links = [];
-  if (Number.isInteger(job.issue) && job.issue > 0) links.push({ label: `Issue #${job.issue}`, href: `${repo}/issues/${job.issue}` });
-  if (Number.isInteger(job.pr) && job.pr > 0) links.push({ label: `PR #${job.pr}`, href: `${repo}/pull/${job.pr}` });
-  return links;
-}
-
-export function branchLink(job, repo) {
-  if (!isObject(job) || typeof job.branch !== 'string' || !/^factory\/[a-zA-Z0-9][\w.-]{0,99}$/.test(job.branch) ||
-      typeof repo !== 'string' || !/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(repo)) return null;
-  return { label: job.branch, href: `${repo}/tree/${encodeURIComponent(job.branch)}` };
-}
-
 const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (ch) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 

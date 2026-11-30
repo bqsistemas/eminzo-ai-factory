@@ -37,9 +37,9 @@ export const githubUrl = (slug) => `https://github.com/${slug}`;
 export const nameOf = (view, slug) => entriesOf(view).find((e) => e.repo === slug)?.name ?? String(slug).split('/').pop();
 
 /**
- * The product's jobs for the views that take one flat list (the pipeline select, the office, the header stats), labelled
+ * The product's jobs for the views that take one flat list (the header stats), labelled
  * with their repository. The open repository's jobs keep their id; the others get `<name>~<id>` and no issue number, so
- * ids never collide and the office shows repository and job.
+ * ids never collide and a card shows repository and job.
  */
 export function scopedJobs(view) {
   const main = view?.product?.main;
