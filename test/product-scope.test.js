@@ -94,7 +94,8 @@ describe('product board markup', () => {
     const own = html.match(/<article class="card" data-id="001-a" data-openable="(\w+)" data-ro="([^"]*)">/g);
     assert.equal(own.length, 2, 'the same id in two repositories');
     assert.ok(own.some((c) => /data-openable="true" data-ro=""/.test(c)));
-    assert.ok(own.some((c) => /data-openable="false" data-ro="api · own factory · read-only"/.test(c)));
+    // Its factory is installed and its checkout is here, so its card opens a read-only drawer (the tag still says so).
+    assert.ok(own.some((c) => /data-openable="true" data-ro="api · own factory · read-only"/.test(c)));
     assert.match(html, /<div class="prow-head" data-repo="acme\/api" data-openable="false" title="/);
   });
 
@@ -142,7 +143,7 @@ describe('i18n and wiring', () => {
   });
 
   test('the module fetches product.json, remembers the scope in localStorage inside try/catch and re-renders only on a text change', () => {
-    assert.match(script, /fetch\(BASE \+ 'product\.json'/);
+    assert.match(script, /fetch\(BASE \+ 'product' \+ VARIANT \+ '\.json'/);
     assert.match(script, /from '\.\/product-scope\.js'/);
     assert.match(script, /try \{[^}]*localStorage\.(get|set)Item\(SCOPE_KEY/);
     assert.match(script, /text !== lastProductText/);

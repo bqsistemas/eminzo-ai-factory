@@ -34,7 +34,7 @@ test('AC-8: a spec-review card shows the hint and both commands with the issue n
 });
 
 test('AC-8: the demo board has a job parked at spec-review, so the visual check sees the column', () => {
-  const demo = JSON.parse(read('factory/demo/board.json'));
+  const demo = JSON.parse(read('factory/demo/board.waiting.json')); // the scenario where people are the ones waited for
   assert.ok(demo.jobs.some((j) => j.stage === 'spec-review'));
 });
 

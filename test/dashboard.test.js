@@ -292,7 +292,10 @@ describe('job 012: factory v2 board', () => {
   });
 
   test('AC-7: the demo board has the v2 shape, a gate-FAIL round, an escalated PR and a code-only job', async () => {
-    const demo = JSON.parse(await readFile(new URL('../factory/demo/board.json', import.meta.url), 'utf8'));
+    // The demo board is the A3 story; the jobs that wait for a person (needs-human, spec-review) are in its `waiting` scenario.
+    const main = JSON.parse(await readFile(new URL('../factory/demo/board.json', import.meta.url), 'utf8'));
+    const waiting = JSON.parse(await readFile(new URL('../factory/demo/board.waiting.json', import.meta.url), 'utf8'));
+    const demo = { ...main, jobs: [...main.jobs, ...waiting.jobs.filter((j) => !main.jobs.some((m) => m.id === j.id))] };
     assert.match(demo.repo, /^https:\/\/github\.com\//);
     const stages = new Set(STAGE_COLUMNS.map(([stage]) => stage));
     for (const job of demo.jobs) {

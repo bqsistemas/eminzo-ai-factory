@@ -114,7 +114,7 @@ describe('"Product": one row per repository', () => {
     assert.equal((html.match(/<div class="prow-head"/g) ?? []).length, 3);
     assert.deepEqual(stageIds(html), STAGE_COLUMNS.map(([stage]) => stage));
     assert.equal((lane(html, 'build').match(/<div class="cell"/g) ?? []).length, 3);
-    assert.match(lane(html, 'build'), /<div class="cell" data-repo="acme\/web">[\s\S]*312-pay[\s\S]*<div class="cell" data-repo="acme\/api"><\/div><div class="cell" data-repo="acme\/docs"><\/div>/);
+    assert.match(lane(html, 'build'), /<div class="cell" data-repo="acme\/web">[\s\S]*312-pay[\s\S]*<div class="cell" data-repo="acme\/api"><button type="button" class="ghost"[\s\S]*<div class="cell" data-repo="acme\/docs"><button type="button" class="ghost"/);
   });
 
   test('the head: name (two lines, tooltip), role chip, and a short line with the jobs of the repository and the ones it is part of', () => {
@@ -138,7 +138,11 @@ describe('"Product": one row per repository', () => {
     const own = html.match(/<article class="card[^"]*" data-id="320-cart"/)[0];
     assert.doesNotMatch(own, / ro/);
     assert.match(html, /<article class="card running ro" data-id="081-tax"[\s\S]*?<span class="ro-tag" title="api · own factory · read-only">/);
-    assert.match(html, /<button class="open" data-id="081-tax"[^>]*disabled>/);
+    // Its factory is installed and its checkout is here: the card opens a read-only drawer. Without a factory it would stay shut.
+    assert.doesNotMatch(html, /<button class="open" data-id="081-tax"[^>]*disabled>/);
+    const noFactory = view(jobs, [entry('web', { role: 'main' }), entry('api', { factory: 'not-installed' }), entry('docs', { factory: 'not-installed' })]);
+    const shut = boardHtml({ rows: productRows(noFactory, STAGE_COLUMNS), columns: STAGE_COLUMNS, T, card, view: noFactory, stations: stationsOf(jobs), now: NOW });
+    assert.match(shut, /<button class="open" data-id="081-tax"[^>]*disabled>/);
   });
 
   test('the station of Build says which repository, the one of Gate has the slot holder, and the holder card has the green avatar', () => {
@@ -185,7 +189,7 @@ describe('the page', () => {
 
   test('the product index is read in the demo too, so the demo can show a product', () => {
     assert.doesNotMatch(script, /async function pollProduct\(\) \{\s*if \(DEMO\) return;/);
-    assert.match(script, /fetch\(BASE \+ 'product\.json'/);
+    assert.match(script, /fetch\(BASE \+ 'product' \+ VARIANT \+ '\.json'/);
   });
 
   test('every text of the stations, the card and the grid exists in en, es and pt', () => {

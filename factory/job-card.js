@@ -18,7 +18,7 @@ const WORD_KEYS = Object.freeze({
   'yours to merge': 'rrYours', 'the factory, last': 'rrFactoryLast',
 });
 /** The dot of each tone: `ok` green, `run` amber with a halo, `chk` blue, `bad` red, `you` orange, `wait` muted ring, hollow for the rest. */
-const DOT = Object.freeze({ done: 'ok', run: 'run', ok: 'chk', bad: 'bad', you: 'you', wait: 'wait', idle: '' });
+export const DOT = Object.freeze({ done: 'ok', run: 'run', ok: 'chk', bad: 'bad', you: 'you', wait: 'wait', idle: '' });
 
 /** What a status says in the dictionary, plus its PR when the stage has one. */
 export function repoWord(job, status, T) {
@@ -60,10 +60,10 @@ const yoursToMerge = (job, autoMerge) => job.stage === 'awaiting-merge' && prsOw
 /**
  * One card. `ctx`: `T` (dictionary), `repoUrl` (GitHub address of the repository, for the issue and PR links), `openable` (false: no
  * drawer here), `roTag` (the text of the read-only tag of another factory's job, which also dashes the card), `hit` (highlighted by an open
- * station list), `checking` (this job holds the checks slot), `autoMerge`, `detail` (the drawer's summary: rounds and the command hints).
+ * station list), `checking` (this job holds the checks slot), `autoMerge`, `detail` (the drawer's summary: rounds and the command hints), `repos` (false: no repository list, the drawer's table says it).
  */
 export function cardHtml(job, ctx) {
-  const { T, repoUrl, openable = true, roTag = null, hit = false, checking = false, autoMerge = true, detail = false } = ctx;
+  const { T, repoUrl, openable = true, roTag = null, hit = false, checking = false, autoMerge = true, detail = false, repos = true } = ctx;
   const alert = job.stage === 'needs-human' || yoursToMerge(job, autoMerge);
   const running = activeAgents(job).length > 0 || (checking && job.stage === 'gate');
   const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
@@ -90,7 +90,7 @@ export function cardHtml(job, ctx) {
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
     </div>
     ${linksHtml(job, repoUrl)}
-    ${repoListHtml(job, T, { autoMerge })}
+    ${repos ? repoListHtml(job, T, { autoMerge }) : ''}
     ${rows ? `<div class="rounds">${rows}</div>` : ''}
     ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}${hint}
     <div class="meta"><span class="cost-time">${costTimeHtml(job, undefined, T)}</span>

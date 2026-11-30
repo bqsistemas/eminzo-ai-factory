@@ -4,16 +4,26 @@ import { brandName, costStatParts, formatCost, headerStats, waitingStats } from 
 import { createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { bindQualityPopover } from './quality-popover.js';
-import { SCOPE_KEY, boardHtml, effectiveScope, hasProduct, jobsOf, nameOf, productRows, repoRows, scopedJobs, unavailableText } from './product-scope.js';
-import { artifactFiles, isSafeJobId } from './job-files.js';
+import { SCOPE_KEY, boardHtml, effectiveScope, hasProduct, jobsOf, nameOf, productRows, repoRows, revealGhost, scopedJobs, unavailableText } from './product-scope.js';
+import { artifactFiles, isSafeJobId, jobFiles, repoFiles } from './job-files.js';
+import { isMultiRepo, jobRepos } from './job-repos.js';
+import {
+  drawerIdLine, drawerLinksHtml, relatedFileUrl, relatedFiles, relatedIdLine, relatedLinksHtml, relatedStripHtml, relatedSummaryHtml, relatedTabs,
+  repoSummaryHtml, repoTabHtml, repoTabsHtml,
+} from './job-drawer.js';
 import { cardHtml } from './job-card.js';
-import { bindStationLists, stationsOf } from './stations.js';
+import { bindStationLists, jobRef, stationsOf } from './stations.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
+// `?demo&scenario=waiting` reads board.waiting.json and product.waiting.json: the same product, seen when people are the ones it waits for.
+const SCENARIO = DEMO ? new URLSearchParams(location.search).get('scenario') ?? '' : '';
+const VARIANT = /^[a-z]{1,20}$/.test(SCENARIO) ? `.${SCENARIO}` : '';
 
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, olderOpen = false;
+// The drawer: `openRef` is set for a job of another factory (read only, from its checkout), `openTab` is the tab of a job with several repositories.
+let openRef = null, openTab = 'summary';
 // The station whose list is open (a stage), and the history lanes (Merged, Rejected) the person opened.
 let openStation = null;
 const expandedLanes = new Set();
@@ -105,7 +115,7 @@ function render() {
   if (openStation && !stations[openStation]) openStation = null;
   const rows = inProduct ? productRows(product, STAGE_COLUMNS) : repoRows(shown, STAGE_COLUMNS);
   $board.classList.toggle('focus', openStation !== null);
-  $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen });
+  $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen, autoMerge: board.auto_merge !== false });
 }
 
 // The header: one row in both scopes. The name is the main repository of the product, else the open repository, else the page
@@ -137,7 +147,7 @@ function setStatus(label, full, off = false) {
 async function poll() {
   cache.beginPoll(); // the back-off counts polls, however many views look at the same file in one
   try {
-    const res = await fetch(BASE + 'board.json', { cache: 'no-store' });
+    const res = await fetch(BASE + 'board' + VARIANT + '.json', { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 404 ? 'no board.json yet. Run /eminzo-factory run to create it' : `HTTP ${res.status}`);
     const text = await res.text();
     if (text !== lastText) {
@@ -147,7 +157,7 @@ async function poll() {
       loaded = true;
       renderStats();
       cache.clear(); // hits are dropped on every board change, whichever view reads them
-      if (openJob) openDrawer(openJob, openFile);
+      if (openJob && !openRef) openDrawer(openJob, openFile);
     }
     setStatus(T.statusLiveShort, liveText());
     retryMissing().catch(() => {});
@@ -169,13 +179,14 @@ async function pollProduct() {
   productTick += 1;
   if (!due) return;
   try {
-    const res = await fetch(BASE + 'product.json', { cache: 'no-store' });
+    const res = await fetch(BASE + 'product' + VARIANT + '.json', { cache: 'no-store' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     if (text !== lastProductText) {
       product = JSON.parse(text);
       lastProductText = text;
       rerender();
+      if (openRef) openDrawer(openJob, openFile, openRef);
     }
   } catch {
     if (product) { product = null; lastProductText = ''; rerender(); }
@@ -196,11 +207,16 @@ function chooseScope(next) {
 // --- drawer -----------------------------------------------------------------
 
 function filesOf(job) {
-  // Allowlisted Markdown artifacts: issue.md, intake.md, spec.md, plan.md, build.md (and round-N/build.md of finished rounds), checks.md, reviews, decision.md, and merge-checks.md.
+  // Allowlisted Markdown artifacts: issue.md, intake.md, spec.md, plan.md, build.md (and round-N/build.md of finished rounds), checks.md and, for a job with several repositories, checks-<repo>.md per round (and the gate-fail and merge-checks ones), reviews, decision.md, and merge-checks.md.
   return artifactFiles(job);
 }
 
-async function load(job, file) {
+/** The job of another factory a card names (`owner/name:id`), from the product view, or null. */
+const relatedJob = (ref) => jobsOf(product).find((j) => jobRef(j) === ref) ?? null;
+
+// `ref` is set for a job of another factory: its files are read from that checkout through /related/..., never from this folder.
+async function load(job, file, ref = null) {
+  if (ref) return relatedFiles(job).includes(file) ? cache.load(`related/${ref}/${file}`, relatedFileUrl(BASE, job, file)) : null;
   if (!isSafeJobId(job?.id) || !filesOf(job).includes(file)) return null;
   const key = `${job.id}/${file}`;
   return cache.load(key, `${BASE}jobs/${encodeURIComponent(job.id)}/${file}`);
@@ -213,21 +229,22 @@ async function retryMissing() {
   if (retrying || document.hidden) return;
   const find = (id) => (board.jobs || []).find((j) => j.id === id);
   const missingButtons = openJob ? [...$('files').querySelectorAll('.file.missing')] : [];
-  const drawerJob = missingButtons.length ? find(openJob) : null;
+  const drawerJob = missingButtons.length ? (openRef ? relatedJob(openRef) : find(openJob)) : null;
   if (!drawerJob) return;
   retrying = true;
   try {
-    if (drawerJob) {
-      const urlOf = (f) => `${BASE}jobs/${encodeURIComponent(drawerJob.id)}/${f}`;
-      const found = await newlyWritten(drawerJob, missingButtons.map((b) => b.dataset.file).filter((f) => filesOf(drawerJob).includes(f)), cache, urlOf);
-      if (openJob === drawerJob.id) {
-        for (const { file, text } of found) {
-          // Only that button changes; the pane is filled only when it is the file being read, so scroll and focus stay put.
-          const button = [...$('files').querySelectorAll('.file.missing')].find((b) => b.dataset.file === file);
-          if (!button) continue;
-          button.classList.remove('missing');
-          if (button.getAttribute('aria-selected') === 'true') $('doc').innerHTML = md(text);
-        }
+    const urlOf = (f) => (openRef ? relatedFileUrl(BASE, drawerJob, f) : `${BASE}jobs/${encodeURIComponent(drawerJob.id)}/${f}`);
+    const allowed = openRef ? relatedFiles(drawerJob) : filesOf(drawerJob);
+    // A job of another factory has its own cache keys, so its files never meet the ones of a job with the same id here.
+    const keyed = openRef ? { ...drawerJob, id: `related/${openRef}` } : drawerJob;
+    const found = await newlyWritten(keyed, missingButtons.map((b) => b.dataset.file).filter((f) => allowed.includes(f)), cache, urlOf);
+    if (openJob === drawerJob.id) {
+      for (const { file, text } of found) {
+        // Only that button changes; the pane is filled only when it is the file being read, so scroll and focus stay put.
+        const button = [...$('files').querySelectorAll('.file.missing')].find((b) => b.dataset.file === file);
+        if (!button) continue;
+        button.classList.remove('missing');
+        if (button.getAttribute('aria-selected') === 'true') $('doc').innerHTML = md(text);
       }
     }
   } finally { retrying = false; }
@@ -236,26 +253,59 @@ async function retryMissing() {
 let returnFocus = null;
 let guideReturnFocus = null;
 
-async function openDrawer(id, file) {
-  const job = (board.jobs || []).find(j => j.id === id);
+function setStrip(strip) {
+  const node = $('d-strip');
+  node.hidden = !strip;
+  node.className = strip ? `strip ${strip.tone}` : 'strip';
+  node.innerHTML = strip ? strip.html : '';
+}
+
+// `ref` (owner/name:id) opens a job of another factory read only; `tab` is the tab of a job with several repositories ('summary' or a
+// repository name). Polling opens the same drawer again with neither, so it keeps its tab.
+async function openDrawer(id, file, ref = null, tab) {
+  const job = ref ? relatedJob(ref) : (board.jobs || []).find(j => j.id === id);
   if (!job) return closeDrawer();
   const opening = !$('drawer').classList.contains('open');
   if (opening) returnFocus = document.activeElement;
+  if (id !== openJob || ref !== openRef) openTab = 'summary';
+  if (tab !== undefined) openTab = tab;
   openJob = id;
-  $('d-id').textContent = `${job.id} · ${job.branch || ''} · ${job.stage}`;
+  openRef = ref;
+  const autoMerge = board.auto_merge !== false;
+  const multi = !ref && isMultiRepo(job);
+  if (!multi || !jobRepos(job).some((r) => r.name === openTab)) openTab = 'summary';
+  const info = product?.product ?? null;
+  $('d-id').textContent = ref ? relatedIdLine(job, info) : drawerIdLine(job, T);
   $('d-title').textContent = job.title || job.id;
-  $('d-links').innerHTML = linksHtml(job, board.repo);
-  $('d-summary').innerHTML = card(job, { detail: true });
-  const files = filesOf(job);
-  const texts = await Promise.all(files.map(f => load(job, f)));
-  if (openJob !== id) return;
+  $('d-links').innerHTML = ref ? relatedLinksHtml(job) : drawerLinksHtml(job, board.repo, T);
+  setStrip(ref ? relatedStripHtml(job, info, T) : null);
+  $('d-tabs').innerHTML = multi ? repoTabsHtml(job, T, { active: openTab, autoMerge }) : '';
+  $('d-summary').innerHTML = ref ? relatedSummaryHtml(job, info, T)
+    : multi ? (openTab === 'summary' ? repoSummaryHtml(job, T, { autoMerge }) + card(job, { detail: true, repos: false }) : repoTabHtml(job, openTab, T, { autoMerge }))
+      : card(job, { detail: true });
+  let files;
+  let texts;
+  if (ref) {
+    // Only the files that exist (the route serves the .md files directly in the job folder); build.md shows dashed while it is written.
+    const names = relatedFiles(job);
+    const read = await Promise.all(names.map((f) => load(job, f, ref)));
+    if (openJob !== id || openRef !== ref) return;
+    const tabs = relatedTabs(job, (f) => read[names.indexOf(f)] !== null);
+    files = tabs.map((t) => t.file);
+    texts = tabs.map((t) => (t.missing ? null : read[names.indexOf(t.file)]));
+  } else {
+    files = !multi ? filesOf(job) : openTab === 'summary' ? jobFiles(job) : repoFiles(job, openTab);
+    texts = await Promise.all(files.map(f => load(job, f)));
+    if (openJob !== id || openRef !== ref) return;
+  }
   const existing = files.filter((f, i) => texts[i] !== null);
-  openFile = file && files.includes(file) ? file : existing[existing.length - 1] || files[0];
+  // A job of another factory opens on its spec; an own job on its newest file.
+  openFile = file && files.includes(file) ? file : ref && existing.includes('spec.md') ? 'spec.md' : existing[existing.length - 1] || files[0];
   $('files').innerHTML = files.map((f, i) =>
     `<button class="file ${texts[i] === null ? 'missing' : ''}" role="tab" data-file="${esc(f)}" aria-controls="doc"
       aria-selected="${f === openFile}" tabindex="${f === openFile ? 0 : -1}">${esc(f)}</button>`).join('');
   const text = texts[files.indexOf(openFile)];
-  $('doc').innerHTML = text === null ? `<p class="missing-doc">${T.notWritten}</p>` : md(text);
+  $('doc').innerHTML = text === null || text === undefined ? `<p class="missing-doc">${T.notWritten}</p>` : md(text);
   $('drawer').classList.add('open');
   $('drawer').setAttribute('aria-hidden', 'false');
   $('scrim').classList.add('open');
@@ -264,7 +314,8 @@ async function openDrawer(id, file) {
 
 function closeDrawer() {
   const wasOpen = $('drawer').classList.contains('open');
-  openJob = openFile = null;
+  openJob = openFile = openRef = null;
+  openTab = 'summary';
   $('drawer').classList.remove('open');
   $('drawer').setAttribute('aria-hidden', 'true');
   $('scrim').classList.remove('open');
@@ -317,10 +368,14 @@ function toggleLane(lane) {
 }
 $('board').addEventListener('click', e => {
   if (e.target.closest('a, [data-station], .spop')) return;   // issue and PR links open GitHub; stations are bound above
+  const ghost = e.target.closest('.ghost');
+  if (ghost) { revealGhost($('board'), ghost); return; }   // a marker of a job of another row: go to its card
   const lane = e.target.closest('[data-expand]');
   if (lane && !e.target.closest('.cell')) { toggleLane(lane); return; }
   const c = e.target.closest('.card, .row');
-  if (c && !c.querySelector?.('.open[disabled]') && !c.matches?.('.card.ro')) openDrawer(c.dataset.id);   // another factory's job has no files in this folder
+  if (!c || c.querySelector?.('.open[disabled]')) return;   // a job of a repository with no factory here has nothing to open
+  if (c.matches?.('.card.ro')) openDrawer(c.dataset.id, null, c.dataset.ref);   // another factory's job: its files are read only, from its checkout
+  else openDrawer(c.dataset.id);
 });
 $('board').addEventListener('keydown', e => {
   const head = e.target.closest?.('h2[role="button"]');
@@ -334,7 +389,21 @@ $('board').addEventListener('toggle', e => {
 }, true);
 $('files').addEventListener('click', e => {
   const f = e.target.closest('.file');
-  if (f) openDrawer(openJob, f.dataset.file);
+  if (f) openDrawer(openJob, f.dataset.file, openRef);
+});
+$('d-tabs').addEventListener('click', e => {
+  const t = e.target.closest('.repo-tab');
+  if (t) openDrawer(openJob, null, openRef, t.dataset.tab);
+});
+$('d-tabs').addEventListener('keydown', async e => {   // arrow keys move between the repository tabs
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const tabs = [...$('d-tabs').querySelectorAll('.repo-tab')];
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.tab;
+  await openDrawer(openJob, null, openRef, next);
+  $('d-tabs').querySelector(`[data-tab="${CSS.escape(next)}"]`)?.focus();
 });
 $('files').addEventListener('keydown', async e => {   // arrow keys move between tabs
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -343,7 +412,7 @@ $('files').addEventListener('keydown', async e => {   // arrow keys move between
   if (i < 0) return;
   e.preventDefault();
   const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.file;
-  await openDrawer(openJob, next);
+  await openDrawer(openJob, next, openRef);
   $('files').querySelector(`[data-file="${CSS.escape(next)}"]`)?.focus();
 });
 $('close').addEventListener('click', closeDrawer);

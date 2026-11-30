@@ -59,7 +59,7 @@ test('AC-4: dashboard markup wires the drawer summary and imports ago/roundsOf',
   assert.match(readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8'), /import \{[^}]*\broundsOf\b[^}]*\} from '\.\/activity\.js'/);
   assert.ok(!html.includes('function ago('));
   assert.ok(!html.includes('function roundsOf('));
-  assert.match(html, /\$\('d-summary'\)\.innerHTML = card\(job, \{ detail: true \}\)/);
+  assert.match(html, /\$\('d-summary'\)\.innerHTML = [\s\S]{0,400}: card\(job, \{ detail: true \}\)/);
 });
 
 test('AC-5: CSS hides redundant summary parts and collapses row meta by container width', () => {

@@ -1,6 +1,7 @@
 // Pure helpers over a board job: the pipeline stages derived from its stage, the details of one stage, the allowlisted
 // artifact files, and the GitHub links. They run in the browser (imported by dashboard.js) and in Node (the tests).
 import { roundsOf, costAvailable, costLabel } from './activity.js';
+import { isMultiRepo, jobRepos } from './job-repos.js';
 
 export const CANVAS_STAGES = Object.freeze([
   ['intake', 'Intake'], ['spec', 'Spec'], ['build', 'Build'], ['gate', 'Gate'],
@@ -128,18 +129,52 @@ export function stageDetails(job, stageKey, now = Date.now(), text) {
   };
 }
 
+/** The file-name part of a repository name: the same slug `lib/repos.js` writes the per-repository reports with (a name never reaches a path as it is). */
+export function repoSlug(name) {
+  return String(name ?? '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'repo';
+}
+
+const MAX_GATE_RETRIES = 10; // a bound for what a board.json can make the drawer ask for
+
+/** The files that belong to one repository of a job with several: its checks report per round, the retried gates and the merge checks. */
+export function repoFiles(job, name) {
+  if (!isMultiRepo(job) || !jobRepos(job).some((r) => r.name === name)) return [];
+  const slug = repoSlug(name);
+  const rounds = Math.min(roundsOf(job).length, 50);
+  const files = [];
+  for (let round = 1; round <= rounds; round += 1) {
+    files.push(`round-${round}/checks-${slug}.md`);
+    if (round === job.round) {
+      const retries = Number.isInteger(job.gate_retries) ? Math.min(Math.max(job.gate_retries, 0), MAX_GATE_RETRIES) : 0;
+      for (let k = 1; k <= retries; k += 1) files.push(`round-${round}/gate-fail-${k}-${slug}.md`);
+    }
+  }
+  return [...files, `merge-checks-${slug}.md`];
+}
+
 export function artifactFiles(job) {
   const files = ['issue.md', 'intake.md', 'spec.md', 'plan.md', 'build.md'];
   const rows = roundsOf(isObject(job) ? job : {}).slice(0, 50);
+  const names = isMultiRepo(job) ? jobRepos(job).map((r) => r.name) : [];
   rows.forEach((row, index) => {
     const round = index + 1;
     // The engine moves build.md into round-N/ when round N+1 starts, so only a finished round has one.
     if (round < job.round) files.push(`round-${round}/build.md`);
     files.push(`round-${round}/checks.md`);
+    for (const name of names) files.push(...repoFiles(job, name).filter((f) => f.startsWith(`round-${round}/`) && f.includes('checks-')));
     const reviews = isObject(row.reviews) ? row.reviews : {};
     REVIEWERS.filter((name) => Object.hasOwn(reviews, name)).forEach((name) => files.push(`round-${round}/review-${name}.md`));
   });
-  return [...files, 'decision.md', 'merge-checks.md'];
+  const gateFails = names.flatMap((name) => repoFiles(job, name).filter((f) => f.includes('gate-fail-')));
+  files.push(...gateFails, 'decision.md', 'merge-checks.md');
+  for (const name of names) files.push(...repoFiles(job, name).filter((f) => f.startsWith('merge-checks-')));
+  return files;
+}
+
+/** The files of the job as a whole (the Resumen tab): everything but what belongs to one repository. */
+export function jobFiles(job) {
+  const mine = new Set(isMultiRepo(job) ? jobRepos(job).flatMap((r) => repoFiles(job, r.name)) : []);
+  return artifactFiles(job).filter((f) => !mine.has(f));
 }
 
 export function isSafeJobId(id) {
