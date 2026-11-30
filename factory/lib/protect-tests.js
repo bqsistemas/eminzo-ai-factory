@@ -8,6 +8,10 @@
 //   3. write inside the CHECKOUT of a related repository of this project (`related_repos` of the project's
 //      factory/config.json, folders in factory/config.local.json `related_checkouts`), with or without a factory
 //      there: related repositories are read-only context. Another worktree of that repository is not its checkout.
+//   4. write in the worktree of another repository of a multi-repository job (`<main>/.worktrees/repos/<name>/<id>`) unless
+//      job `<id>` lists `<name>` in its job.json `repos` (not merged) and is at stage `build`, and the session is that job's
+//      (or no job can be told). Those worktrees are the only place a builder writes outside its own: the related checkouts
+//      stay locked (3), and the repository's own protected tests still apply there.
 //
 // The target path is resolved like the kernel does: symlinks first (the leaf included), then `..`, and
 // relative to the hook's cwd. It is then taken relative to the git work tree that holds it, so the same
@@ -25,6 +29,7 @@ import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { relatedNames, validRelatedRepos } from './related-repos.js';
+import { nameSlug } from './repos.js';
 import { JOB_ID, isMain, run } from './util.js';
 
 export const REASON = 'protected test; the gate fails the round';
@@ -145,6 +150,28 @@ export function decide(input, env = process.env) {
   return verdict.allow && !verdict.note && lockNote ? { ...verdict, note: lockNote } : verdict;
 }
 
+/** `{ folder, id }` when `top` is `<projectMain>/.worktrees/repos/<folder>/<id>` (two levels, real paths), else null. */
+function reposWorktreeAt(top, projectMain) {
+  const rel = relative(join(projectMain, '.worktrees', 'repos'), top);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return null;
+  const parts = rel.split(sep);
+  return parts.length === 2 && JOB_ID.test(parts[1]) ? { folder: parts[0], id: parts[1] } : null;
+}
+
+/**
+ * The verdict for a target inside a repository worktree of a multi-repository job: allowed only for the job that lists the
+ * repository (not merged) while it builds, from that job's own session. `{ deny }` otherwise.
+ */
+function reposWorktreeVerdict({ folder, id }, main, input) {
+  const denied = { deny: `${folder} is open for edits only for job ${id} while it builds` };
+  const { json: job } = readJson(join(main, 'factory/jobs', id, 'job.json'));
+  if (!job || job.stage !== 'build' || !Array.isArray(job.repos)) return denied;
+  const listed = job.repos.some((r) => r && !r.main && !r.merged && typeof r.name === 'string' && nameSlug(r.name) === folder);
+  if (!listed) return denied;
+  const session = jobIdAt(input.cwd, main);
+  return session && session !== id ? denied : { allow: true };
+}
+
 function decideInner(input, env) {
   const target = FILE_KEYS.map((k) => input?.tool_input?.[k]).find((v) => typeof v === 'string' && v);
   if (!target) return { allow: true };
@@ -161,6 +188,16 @@ function decideInner(input, env) {
     const { related, why } = relatedCheckoutAt(repo.top, project.main);
     if (related) return { deny: `${RELATED_REASON}: ${related.name} is a checkout of ${related.repo}; read it, never write there` };
     if (why) lockNote = `related lock not checked: ${why}`;
+  }
+  const own = project && !project.error ? reposWorktreeAt(repo.top, project.main) : null;
+  if (own) {
+    const verdict = reposWorktreeVerdict(own, project.main, input);
+    if (verdict.deny) return verdict;
+    // The repository's own factory (when it has one) still guards its protected tests; one without a factory has no config to read,
+    // and that is no news here.
+    const { note, ...rest } = decideRest(input, repo, file);
+    void note;
+    return { ...rest, lockNote };
   }
   const rest = decideRest(input, repo, file);
   return { ...rest, lockNote };
