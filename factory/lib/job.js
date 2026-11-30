@@ -2662,7 +2662,10 @@ export const TRANSITIONS = {
     if (!job.pr) throw new Refused('the job has no PR');
     mergedOutside(c, job);
   },
-  'awaiting-merge>merging'(c, job) { return mergeMainTurn(c, job); },
+  'awaiting-merge>merging'(c, job) {
+    mergeMainTurn(c, job);
+    return STAGE_SET; // a repository after the main one parks the job at awaiting-merge again: that is the final stage, not `from`
+  },
   'awaiting-merge>merged'(c, job) {
     mergedOutside(c, job, false, '; still waiting for a reviewer to merge it');
   },
@@ -2895,6 +2898,9 @@ function assertNotLegacy(job) {
   throw new Refused(`job ${job.id} was made by an engine build that delegated or hosted parts, which no longer exist; nothing was changed: close its pull request on GitHub, remove its worktree (\`git worktree remove <path>\`) and delete \`factory/jobs/${job.id}\``);
 }
 
+/** What a handler returns when it decided the final stage itself (even if that is the stage it started at). */
+const STAGE_SET = Symbol('stage-set');
+
 function transition(c, id, to, note) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
@@ -2906,8 +2912,8 @@ function transition(c, id, to, note) {
     const handler = TRANSITIONS[`${from}>${to}`];
     if (!handler) throw new Refused(`${from} → ${to} is not allowed`);
     job.note = ''; // in memory only; a refusal never saves
-    handler(c, job); // may set its own note, or (merging) its final stage
-    if (job.stage === from) job.stage = to;
+    const result = handler(c, job); // may set its own note, or (merging) its final stage
+    if (job.stage === from && result !== STAGE_SET) job.stage = to;
     if (note && job.stage !== 'needs-human') job.note = note;
   }
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);

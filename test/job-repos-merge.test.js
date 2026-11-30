@@ -7,7 +7,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID, MAIN, git, ok, refused } from './helpers/repos-job.js';
-import { BRANCH, MAIN_SLUG, SPEC_MAIN_FIRST, atApprove } from './helpers/repos-merge.js';
+import { BRANCH, MAIN_SLUG, SPEC_MAIN_FIRST, SPEC_MAIN_MIDDLE, atApprove } from './helpers/repos-merge.js';
 import { setup as setupOne, approved, ok as okOne } from './helpers/job-merge-harness.js';
 
 const mergeCalls = (t) => t.calls('merge');
@@ -161,6 +161,25 @@ test('a main repository that provides merges at its place: the factory merges it
   assert.equal(issueOf(t).state, 'OPEN', 'the issue stays open until the last PR merges');
   assert.equal(ok(t.job(ID, 'merges')), 'waiting: api #1, docs #1');
   t.setState('api', 'MERGED');
+  t.setState('docs', 'MERGED');
+  assert.equal(ok(t.job(ID, 'merges')), 'merged');
+  assert.equal(ok(t.job(ID, 'to', 'merged')), `${ID} merged`);
+  assert.equal(issueOf(t).state, 'CLOSED');
+});
+
+test('the main repository in the middle: the factory merges it at its turn and the job keeps waiting at awaiting-merge for the next one', () => {
+  const t = atApprove({ spec: SPEC_MAIN_MIDDLE });
+  assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);
+  assert.equal(mergeCalls(t).length, 0, 'api goes first, a person merges it');
+  t.setState('api', 'MERGED');
+  assert.equal(ok(t.job(ID, 'merges')), `ready: ${MAIN} #${t.prNumber(MAIN)}`);
+  assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`, 'not overwritten with merging');
+  assert.equal(mergeCalls(t).length, 1);
+  const job = t.json();
+  assert.equal(job.stage, 'awaiting-merge');
+  assert.equal(job.repos.find((r) => r.main).merged, true);
+  assert.match(job.note, /waiting for a person to merge docs #1 \(3 of 3\)/);
+  assert.equal(issueOf(t).state, 'OPEN');
   t.setState('docs', 'MERGED');
   assert.equal(ok(t.job(ID, 'merges')), 'merged');
   assert.equal(ok(t.job(ID, 'to', 'merged')), `${ID} merged`);

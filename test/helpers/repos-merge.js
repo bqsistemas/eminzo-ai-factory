@@ -12,6 +12,20 @@ export const MAIN_SLUG = `acme/${MAIN}`;
 export const BRANCH = `factory/${ID}`;
 const PASS = '#!/bin/sh\nexit 0\n';
 
+/** The main repository in the MIDDLE of the plan: api, then tienda-web, then docs. */
+export const SPEC_MAIN_MIDDLE = [
+  '# Spec: payment history', '', '## Goal', 'Show the detail.', '',
+  '## Repositories',
+  '1. api: provides; add the detail endpoint',
+  `2. ${MAIN}: consumes; show the detail`,
+  '3. docs: consumes; document it',
+  '', '## Contract', 'additive only.', '',
+  '## Acceptance criteria',
+  '### api', '- AC-1: the endpoint answers.',
+  `### ${MAIN}`, '- AC-2: it shows it.',
+  '### docs', '- AC-3: the page exists.', '',
+].join('\n');
+
 /** The main repository first, as a provider: tienda-web provides, api and docs consume. */
 export const SPEC_MAIN_FIRST = [
   '# Spec: payment history', '', '## Goal', 'Show the detail.', '',
