@@ -57,6 +57,17 @@ describe('product.json', () => {
     assert.deepEqual(view.checks, { state: 'free' });
   });
 
+  test('an API path in a change survives, a path of this machine does not', () => {
+    const path = join(temp('idx'), 'index.sqlite');
+    const job = multi('build');
+    job.repos[0].changes = 'add GET /payments/{id}/detail';
+    job.repos[2].changes = 'read /Users/x/src/docs/README.md';
+    indexJob(web, job, { path, at: 'x' });
+    const [shown] = productJobs(mainRoot(), { env: { EMINZO_INDEX_PATH: path, EMINZO_CHECKS_LOCK: 'off' } }).jobs;
+    assert.equal(shown.repos[0].changes, 'add GET /payments/{id}/detail');
+    assert.equal(shown.repos[2].changes, null);
+  });
+
   test('a single-repository job keeps its shape: no repos, building or plan_repos', () => {
     const path = join(temp('idx'), 'index.sqlite');
     indexJob(web, { id: '001-a', issue: 1, title: 'A', stage: 'build', round: 1, reviews: {}, started: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' }, { path, at: 'x' });

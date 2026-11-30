@@ -110,7 +110,11 @@ export function repoStatus(job, repo, ctx = {}) {
   }
 }
 
-const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
+/**
+ * A string that holds a path of this machine (it would carry the user name): an absolute path under the folders a checkout, a worktree
+ * or a transcript lives in, a home path, a Windows drive path, or a worktree. An API path like `/payments/{id}/detail` is not one.
+ */
+export const LOCAL_PATH = /(^|[\s"'=(])(\/(?:Users|home|private|var|tmp)\/|~\/|[A-Za-z]:\\)|\/\.worktrees\//;
 const text = (v) => (typeof v === 'string' && !LOCAL_PATH.test(v) ? v : null);
 const list = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string' && !LOCAL_PATH.test(x)) : []);
 

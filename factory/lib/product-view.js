@@ -8,7 +8,7 @@
 // Imports stay literal (the desktop vendors this file's static import closure through lib/mcp.js).
 import { activeAgents } from '../activity.js';
 import { checksLockPath, checksSlotHolder } from './checks-lock.js';
-import { publicRepos } from '../job-repos.js';
+import { LOCAL_PATH, publicRepos } from '../job-repos.js';
 import { indexPath, repositorySlug } from './index-db.js';
 import { readIndex } from './index-read.js';
 import { relatedRepos } from './related.js';
@@ -54,7 +54,6 @@ export function productOf(root, { now = Date.now } = {}) {
 const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_rounds', 'provider', 'lane', 'promoted_from',
   'xs_requested', 'base_fix', 'parked_from', 'note', 'gate', 'cost_usd', 'cost_status', 'cost_reason', 'started', 'finished', 'updated'];
 // A string that holds an absolute path (a worktree, a transcript, a file of the job folder) is dropped: local paths carry the user name.
-const LOCAL_PATH = /(^|[\s"'=(])(\/(?:[\w.@+-]+\/)+[\w.@+-]*|[A-Za-z]:\\)|\/\.worktrees\//;
 
 /** A copy of `value` (JSON data) without any string that holds a local path. */
 function scrub(value, depth = 0) {
