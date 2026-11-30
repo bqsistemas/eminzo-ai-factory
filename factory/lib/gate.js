@@ -55,8 +55,14 @@ export function runVisualCheck(root, config, job, checksFile) {
 }
 
 // Secrets of the machine that the checks of another repository, the prepare step and the base check must not inherit. Registry tokens
-// such as NPM_TOKEN stay: an install may need them.
-export const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL'];
+// such as NPM_TOKEN stay: an install may need them. Dropping variables is defense in depth only: a script that runs on this machine
+// can still read the credential files of the user (`~/.aws`, `~/.config/gh`, the keychain), so the checks of a repository you do not
+// trust do not belong here.
+export const SECRET_ENV = [
+  'GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL',
+  'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'AZURE_CLIENT_SECRET',
+];
 
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 

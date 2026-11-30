@@ -237,7 +237,7 @@ test('runChecks: `script` replaces the checks.sh and `root` sets FACTORY_ROOT', 
 });
 
 test('SECRET_ENV is exported by gate.js and lists the machine secrets', () => {
-  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL']) assert.ok(SECRET_ENV.includes(name), name);
+  for (const name of ['GH_TOKEN', 'GITHUB_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_AUTH_TOKEN', 'GITHUB_ENTERPRISE_TOKEN', 'GH_ENTERPRISE_TOKEN', 'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'AZURE_CLIENT_SECRET']) assert.ok(SECRET_ENV.includes(name), name);
 });
 
 test('checksInputs: `extra` text is part of the hash; without it the hash is the one of before', () => {
