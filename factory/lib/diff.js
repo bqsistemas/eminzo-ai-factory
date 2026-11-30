@@ -9,6 +9,13 @@ export const globRegex = (glob, flags = '') => new RegExp(`^${String(glob).repla
   .replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '\u0001').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]')
   .replace(/\u0000/g, '(?:.*/)?').replace(/\u0001/g, '.*')}$`, flags);
 
+// The CI configuration of common platforms: a change here needs a person, in any repository.
+export const CI_PATHS = Object.freeze([
+  '.github/**', '.gitlab-ci.yml', '.circleci/**', '.buildkite/**', '.travis.yml', 'Jenkinsfile', 'azure-pipelines.yml',
+  'bitbucket-pipelines.yml', 'appveyor.yml', '.drone.yml', 'cloudbuild.yaml', 'cloudbuild.yml',
+]);
+export const isCiFile = (file) => CI_PATHS.some((g) => globRegex(g, 'i').test(file));
+
 // Engine and control paths, and the CI files of common platforms: a change here needs a person.
 export const DEFAULT_DENY = Object.freeze([
   '.github/**', '.claude/**', '.agents/**', '.codex/**',

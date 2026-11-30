@@ -3,6 +3,7 @@
 // repository the builder is on. A job with one repository prints none of it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -25,7 +26,8 @@ test('a multi-repository prompt lists the repositories in plan order with worktr
   assert.equal(out[at + 2], `Repo 2: docs | consumes | worktree ${t.wt('docs')} | branch factory/${ID} | base origin/main | push origin | checks: generated, no tests detected | AC-3`);
   assert.equal(out[at + 3], `Repo 3: ${MAIN} (this repository) | consumes | worktree ${t.worktree} | branch factory/${ID} | base origin/main | push origin | checks: factory/checks.sh | AC-4`);
   assert.equal(out[at + 4], 'Pull requests: the engine opens and links them; push every branch and never run gh pr create');
-  assert.equal(out.length, at + 5, 'no Review scope line before the reviewers are routed per repository');
+  assert.match(out[at + 5], /^Review scope: code=/, 'the reviewers are routed per repository when the build starts');
+  assert.equal(out.length, at + 6);
   assert.equal(out.some((l) => l.startsWith('Worktree: ')), true, 'the Worktree, Base and Base branch lines stay the main repository\'s');
   assert.ok(out.includes(`Worktree: ${t.worktree}`));
   assert.ok(out.includes('Base: origin/main'));
@@ -98,6 +100,7 @@ test('building is cleared when the build moves to the gate', () => {
   const t = built();
   ok(t.job(ID, 'building', 'docs'));
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n## Spec deviations\nnone\n');
+  for (const name of ['api', 'docs']) assert.equal(spawnSync('git', ['push', '-q', '-u', 'origin', `factory/${ID}`], { cwd: t.wt(name), env: t.env }).status, 0);
   const list = JSON.stringify([{ number: 5, isCrossRepository: false, headRepositoryOwner: { login: 'acme' }, headRefName: `factory/${ID}` }]);
   ok(t.jobWith({ FAKE_PR_LIST: list }, ID, 'to', 'gate'));
   const job = t.json();

@@ -9,7 +9,8 @@
 // names a stack, a file or a command of any one repo.
 import { join } from 'node:path';
 
-import { diffEntries, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
+import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
+import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
@@ -26,13 +27,35 @@ function runtimeDeps(text) {
   }
 }
 
-/** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout. */
+/**
+ * The repositories this approval looks at. A job of one repository is one target, the main checkout, exactly as before. With several, each
+ * repository still open is a target: its worktree, its own base, and the head its reviewers saw.
+ */
+function targets(job, root, config) {
+  const main = baseRef(config).base;
+  if (!isMultiRepo(job)) return [{ name: null, main: true, cwd: root, base: main, reviewed: job.round_heads?.[job.round] }];
+  return jobRepos(job).filter((r) => !r.merged).map((r) => (r.main
+    ? { name: r.name, main: true, cwd: root, base: main, reviewed: job.round_heads?.[job.round], entry: r }
+    : { name: r.name, main: false, cwd: r.worktree, base: r.base, reviewed: r.heads?.[job.round], entry: r }));
+}
+
+/** The files the spec's `## Design` names for a repository of several: `<name>:path` or `<owner>/<name>:path` tokens (the main one's may be bare). */
+function designFiles(tokens, target) {
+  const names = [target.entry?.name, target.entry?.slug].filter(Boolean).map((n) => n.toLowerCase());
+  const own = [...tokens.foreign].flatMap((t) => {
+    const i = t.lastIndexOf(':');
+    return names.includes(t.slice(0, i).toLowerCase()) ? [t.slice(i + 1).replace(/^\.\//, '')] : [];
+  });
+  return new Set([...(target.main ? tokens.files : []), ...own]);
+}
+
+/** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout, or in each repository's worktree for a job of several. */
 export function inspect(root, id) {
   const facts = approvalFacts(id, root);
   const { job, config } = facts;
-  const { base } = baseRef(config);
   const branch = `factory/${id}`;
-  const git = (...args) => run('git', args, { cwd: root });
+  const multi = isMultiRepo(job);
+  const list = targets(job, root, config);
   const hard = [];
   const soft = [];
   const checks = [];
@@ -49,73 +72,97 @@ export function inspect(root, id) {
   // 2. the last round's gate
   check('Last gate PASS', facts.gate === 'PASS', 'the last gate is not PASS');
 
-  // 3. the branch merges cleanly (a conflict is a hard blocker; an unreadable result is not an approval)
-  const merge = git('merge-tree', '--write-tree', base, branch);
-  if (merge.status === 0) check('Merges cleanly', true);
-  else if (merge.status === 1) check('Merges cleanly', false, `the branch conflicts with ${base}; rework it onto ${base}`, hard);
-  else check('Merges cleanly', false, `git merge-tree could not run (exit ${merge.status})`);
+  const tokens = multi ? scopeTokens(facts.spec ?? '', 'Design') : null;
+  const found = [];
+  for (const target of list) {
+    const { cwd, base } = target;
+    const at = multi ? `${target.name}: ` : '';
+    const git = (...args) => run('git', args, { cwd });
 
-  // 4. the diff is fully visible and stays inside the scope the spec set (xs jobs: intake's ## Scope)
-  const entries = diffEntries(root, base, branch);
-  const files = entries?.map((e) => e.path) ?? null;
-  if (!entries) {
-    check('Diff within scope', false, 'the diff could not be read');
-  } else if (!entries.length) {
-    check('Diff within scope', false, 'the branch has no changes against the base (empty diff)');
-  } else {
-    const opaque = entries.map(opaqueReason).filter(Boolean);
-    // The lane picks the scope source, never whether a spec.md happens to exist.
-    const xs = job.lane === 'xs';
-    const scope = xs ? scopeTokens(facts.intake ?? '', 'Scope') : scopeTokens(facts.spec ?? '', 'Design');
-    const where = xs ? "intake's ## Scope" : "the spec's ## Design";
-    const problems = [...opaque];
-    if (scope.unsafe.length) problems.push(`${where} names a directory, glob or unsafe path (${scope.unsafe.join(', ')})`);
-    if (!scope.files.size) problems.push(`no files listed in ${where}, so the scope cannot be checked`);
-    else {
-      const outside = entries.filter((e) => !scope.files.has(e.path)
-        && !(e.status === 'A' && isTestFile(e.path))).map((e) => e.path);
-      if (outside.length) problems.push(`files outside the scope: ${outside.join(', ')}`);
+    // 3. the branch merges cleanly (a conflict is a hard blocker; an unreadable result is not an approval)
+    const merge = git('merge-tree', '--write-tree', base, branch);
+    if (merge.status === 0) check(`${at}Merges cleanly`, true);
+    else if (merge.status === 1) check(`${at}Merges cleanly`, false, `${at}the branch conflicts with ${base}; rework it onto ${base}`, hard);
+    else check(`${at}Merges cleanly`, false, `${at}git merge-tree could not run (exit ${merge.status})`);
+
+    // 4. the diff is fully visible and stays inside the scope the spec set (xs jobs: intake's ## Scope)
+    const entries = diffEntries(cwd, base, branch);
+    const files = entries?.map((e) => e.path) ?? null;
+    if (!entries) {
+      check(`${at}Diff within scope`, false, `${at}the diff could not be read`);
+    } else if (!entries.length) {
+      check(`${at}Diff within scope`, false, `${at}the branch has no changes against the base (empty diff)`);
+    } else {
+      const opaque = entries.map(opaqueReason).filter(Boolean);
+      // The lane picks the scope source, never whether a spec.md happens to exist.
+      const xs = job.lane === 'xs';
+      const scope = xs ? scopeTokens(facts.intake ?? '', 'Scope') : scopeTokens(facts.spec ?? '', 'Design');
+      const where = xs ? "intake's ## Scope" : "the spec's ## Design";
+      const problems = [...opaque.map((r) => `${at}${r}`)];
+      if (scope.unsafe.length) problems.push(`${where} names a directory, glob or unsafe path (${scope.unsafe.join(', ')})`);
+      const allowed = multi ? designFiles(tokens, target) : scope.files;
+      if (!allowed.size) problems.push(`no files listed in ${where}${multi ? ` for ${target.name} (\`${target.name}:path\`)` : ''}, so the scope cannot be checked`);
+      else {
+        const outside = entries.filter((e) => !allowed.has(e.path)
+          && !(e.status === 'A' && isTestFile(e.path))).map((e) => e.path);
+        if (outside.length) problems.push(`${at}files outside the scope: ${outside.join(', ')}`);
+      }
+      check(`${at}Diff within scope`, !problems.length, problems.join('; '));
+      if (xs) {
+        const limits = xsLimitProblems(entries, config);
+        check('Within the xs limits', !limits.length, `lane xs limits not met: ${limits.join('; ')}`);
+      }
     }
-    check('Diff within scope', !problems.length, problems.join('; '));
-    if (xs) {
-      const limits = xsLimitProblems(entries, config);
-      check('Within the xs limits', !limits.length, `lane xs limits not met: ${limits.join('; ')}`);
-    }
+
+    // 4b. the branch is still at the head the reviewers saw
+    const head = git('rev-parse', branch).stdout.trim();
+    check(`${at}Branch head is the reviewed head`, typeof target.reviewed === 'string' && head === target.reviewed,
+      `${at}the branch head is not the head recorded at review; go back to build so a new round reviews it`);
+    found.push({ target, files, git, head });
   }
-
-  // 4b. the branch is still at the head the reviewers saw
-  const head = git('rev-parse', branch).stdout.trim();
-  const reviewed = job.round_heads?.[job.round];
-  check('Branch head is the reviewed head', typeof reviewed === 'string' && head === reviewed,
-    'the branch head is not the head recorded at review; go back to build so a new round reviews it');
 
   // 5. judgment flags: each one needs a person or the LLM approver
   const flags = [];
+  if (multi) flags.push(`several repositories (${list.length})`);
   if (job.intake?.risk === 'high') flags.push('risk high');
   if ((job.intake?.surfaces ?? []).includes('security')) flags.push('security surface');
   if (facts.deviatedACs.length) flags.push(`spec deviation touches ${facts.deviatedACs.join(', ')}`);
-  for (const f of files ?? []) {
-    if (SENSITIVE.test(f)) flags.push(`sensitive path: ${f}`);
-    if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
-    if (isManifest(f)) flags.push(`dependency manifest changed: ${f}`);
-    if (isDenied(f, config)) flags.push(`engine, CI or denied path: ${f}`);
+  for (const { target, files } of found) {
+    const named = (f) => (multi && !target.main ? `${target.name}:${f}` : f);
+    if (multi && (target.entry?.surfaces ?? []).includes('security') && !(job.intake?.surfaces ?? []).includes('security')) flags.push(`security surface (${target.name})`);
+    for (const f of files ?? []) {
+      if (SENSITIVE.test(f)) flags.push(`sensitive path: ${named(f)}`);
+      // The protected tests and the engine and denied paths are the main repository's; another repository's CI configuration still needs a person.
+      if (!target.main) {
+        if (isCiFile(f)) flags.push(`CI configuration changed: ${named(f)}`);
+        if (isManifest(f)) flags.push(`dependency manifest changed: ${named(f)}`);
+        continue;
+      }
+      if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
+      if (isManifest(f)) flags.push(`dependency manifest changed: ${f}`);
+      if (isDenied(f, config)) flags.push(`engine, CI or denied path: ${f}`);
+    }
   }
   check('No human-judgment areas', !flags.length, flags.join(', '));
 
   // 6. a changed runtime dependency is a hard blocker; unreadable manifests are never approved
-  const manifests = (files ?? []).filter((f) => /(^|\/)package\.json$/.test(f));
-  if (manifests.length) {
-    const point = git('merge-base', base, branch).stdout.trim();
-    const show = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : null; };
-    const pairs = manifests.map((f) => [f, runtimeDeps(show(point, f)), runtimeDeps(show(branch, f))]);
-    const unreadable = pairs.filter(([, a, b]) => a === 'unreadable' || b === 'unreadable').map(([f]) => f);
-    const changed = pairs.filter(([f, a, b]) => !unreadable.includes(f) && a !== b).map(([f]) => f);
-    check('No new runtime dependency', !changed.length, `runtime dependencies changed in ${changed.join(', ')}; a human should accept them`, hard);
-    if (unreadable.length) check('Manifests readable', false, `could not read the dependencies of ${unreadable.join(', ')}`);
-  } else {
-    check('No new runtime dependency', true);
+  for (const { target, files, git } of found) {
+    const at = multi ? `${target.name}: ` : '';
+    const manifests = (files ?? []).filter((f) => /(^|\/)package\.json$/.test(f));
+    if (manifests.length) {
+      const point = git('merge-base', target.base, branch).stdout.trim();
+      const show = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : null; };
+      const pairs = manifests.map((f) => [f, runtimeDeps(show(point, f)), runtimeDeps(show(branch, f))]);
+      const unreadable = pairs.filter(([, a, b]) => a === 'unreadable' || b === 'unreadable').map(([f]) => f);
+      const changed = pairs.filter(([f, a, b]) => !unreadable.includes(f) && a !== b).map(([f]) => f);
+      check(`${at}No new runtime dependency`, !changed.length, `${at}runtime dependencies changed in ${changed.join(', ')}; a human should accept them`, hard);
+      if (unreadable.length) check(`${at}Manifests readable`, false, `${at}could not read the dependencies of ${unreadable.join(', ')}`);
+    } else {
+      check(`${at}No new runtime dependency`, true);
+    }
   }
 
+  const head = found.find((f) => f.target.main).head;
   return { result: hard.length ? 'escalate' : soft.length ? 'inconclusive' : 'approve', hard, soft, checks, dir: facts.dir, head, flags };
 }
 

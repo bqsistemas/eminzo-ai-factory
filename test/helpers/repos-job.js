@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { fakeGhRepos } from './fake-gh-repos.js';
 import { GIT_ENV, git, relatedCheckout } from './related-checkout.js';
 
 export { git };
@@ -33,8 +34,10 @@ export const SPEC = [
  * @param {{ related?: { name: string, options?: object }[], spec?: string, stage?: string, approved?: boolean }} options
  *   `related`: the checkouts to create, in `related_repos` order (default `api` with a factory and `docs` without one).
  *   A name listed here but with `options.skip` has an entry in related_repos and no checkout on disk.
+ *   `ghState`: a state for fake-gh-repos.js (`repos`, `tokens`, `fail`...). The gh is then that stateful fake, which knows every repository
+ *   (main: acme/tienda-web), and `fake` is returned for its calls and state; without it gh is the small stub below.
  */
-export function setup({ related = [{ name: 'api', options: { factory: true } }, { name: 'docs' }], spec = SPEC, stage = 'spec-review', approved = true, localOverride } = {}) {
+export function setup({ related = [{ name: 'api', options: { factory: true } }, { name: 'docs' }], spec = SPEC, stage = 'spec-review', approved = true, localOverride, ghState } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-multi-'));
   const shared = join(dir, 'related');
   const origin = join(dir, 'origin.git');
@@ -74,19 +77,20 @@ export function setup({ related = [{ name: 'api', options: { factory: true } }, 
     ...(stage === 'spec-review' ? { spec_posted: { sha256, at: new Date().toISOString() }, ...(approved ? { spec_approval: { sha256, by: 'alice', at: new Date().toISOString() } } : {}) } : {}),
   };
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify(job, null, 2));
-  const gh = join(dir, 'gh');
-  writeFileSync(gh, `#!${process.execPath}
+  const fake = ghState ? fakeGhRepos(join(dir, 'gh-fake'), { main: `acme/${MAIN}`, ...ghState, repos: { [`acme/${MAIN}`]: { labels: ['factory'], issues: [], prs: [] }, ...ghState.repos } }) : null;
+  const gh = fake ? fake.gh : join(dir, 'gh');
+  if (!fake) writeFileSync(gh, `#!${process.execPath}
 const [a, b] = process.argv.slice(2);
 if (a === 'pr' && b === 'view') process.stdout.write(JSON.stringify({ state: process.env.FAKE_PR_STATE || 'OPEN' }));
 else if (a === 'issue' && b === 'comment') process.exit(0);
 else if (a === 'pr' && b === 'list') process.stdout.write(process.env.FAKE_PR_LIST || '[]');
 else { process.stderr.write('unexpected gh call: ' + process.argv.slice(2).join(' ') + '\\n'); process.exit(1); }
 `);
-  chmodSync(gh, 0o755);
+  if (!fake) chmodSync(gh, 0o755);
   env = { ...env, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   const jobPath = join(jobDir, 'job.json');
   return {
-    dir, root, origin, worktree, jobDir, env, shared,
+    dir, root, origin, worktree, jobDir, env, shared, fake,
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),
     jobWith: (extra, ...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...env, ...extra } }),
     raw: () => readFileSync(jobPath, 'utf8'),

@@ -64,7 +64,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
-import { isLegacyCrossRepo, isMultiRepo, jobRepos } from '../job-repos.js';
+import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
+import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
@@ -91,7 +92,7 @@ import { acNumbers, selfcheckFindings } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
-import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, route, stageModels } from './route.js';
+import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
 import {
   JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
@@ -305,22 +306,59 @@ function removeLabel(c, job, label) {
   if (res.status !== 0) process.stderr.write(`warning: could not remove ${label} from #${job.issue}\n`);
 }
 
+// A pull request of ANOTHER repository of the job (an entry of `job.repos` that is not the main one) is reached with `crossGh`: bounded
+// in time, `--repo <slug>` and the gh account configured for that repository. The main repository's PR uses gh() as it always did.
+const otherEntry = (entry) => (entry && !entry.main && entry.slug ? entry : null);
+
+/** gh for a pull request of `entry` (null or the main entry: this repository). */
+function prGh(c, entry, args) {
+  const other = otherEntry(entry);
+  return other ? crossGh(c, other.slug, [...args, ...repoArgs(other.slug)]) : gh(c, args);
+}
+
+function prGhWithBody(c, entry, args, body) {
+  const other = otherEntry(entry);
+  return other ? crossGhWithBody(c, other.slug, [...args, ...repoArgs(other.slug)], body) : ghWithBody(c, args, body);
+}
+
 /**
- * The job's open PR: same repo, head branch factory/<id>. `gh pr list --head`
+ * The job's open PR in the repository of `entry` (default: this one): head branch factory/<id>. `gh pr list --head`
  * matches the branch name only, so fork PRs with the same branch name are dropped.
  */
-function openPr(c, job) {
+function openPrIn(c, job, entry = null) {
   const branch = `factory/${job.id}`;
-  const list = JSON.parse(gh(c, ['pr', 'list', '--head', branch, '--state', 'open',
+  const other = otherEntry(entry);
+  const list = JSON.parse(prGh(c, other, ['pr', 'list', '--head', branch, '--state', 'open',
     '--json', 'number,isCrossRepository,headRepositoryOwner,headRefName', '--limit', '50']));
-  const owner = repoOwner(c);
+  const owner = other ? other.slug.split('/')[0].toLowerCase() : repoOwner(c);
   const ours = list.filter((p) => Number.isInteger(p.number) && p.isCrossRepository === false
     && p.headRefName === branch && (!owner || login(p.headRepositoryOwner).toLowerCase() === owner));
   if (list.length > ours.length) {
     process.stderr.write(`warning: ignored ${list.length - ours.length} PR(s) for ${branch} from other repositories\n`);
   }
-  if (ours.length > 1) throw new Refused(`more than one open PR for ${branch}: ${ours.map((p) => `#${p.number}`).join(', ')}`);
+  if (ours.length > 1) throw new Refused(`more than one open PR for ${branch}${other ? ` in ${other.slug}` : ''}: ${ours.map((p) => `#${p.number}`).join(', ')}`);
   return ours[0]?.number ?? null;
+}
+
+const openPr = (c, job) => openPrIn(c, job, null);
+
+/**
+ * The draft PR of a repository other than the main one, at build > gate: the builder only pushed `factory/<id>`, the engine opens it
+ * against the repository's base branch as the account configured for it. Its body points at the issue (`Refs`, never a closing word:
+ * the issue is in the main repository). The repos section is added afterwards, once every number is known.
+ */
+function createPrIn(c, job, entry) {
+  const text = [`Refs ${mainSlugAsWritten(c.config)}#${job.issue}`];
+  if (entry.factory !== 'installed' && generatedChecks(entry.worktree).verification === 'none') text.push('', 'No automatic verification: this repository has no detected test stack.');
+  let out;
+  try {
+    out = prGhWithBody(c, entry, ['pr', 'create', '--draft', '--base', entry.base_branch, '--head', `factory/${job.id}`, '--title', safeTitle(job.title)], text.join('\n'));
+  } catch (err) {
+    throw new Refused(`could not open the pull request of factory/${job.id} in ${entry.slug} (${cleanText(err.message)}); the branch is pushed, run this again`);
+  }
+  const number = Number(/\/pull\/(\d+)\s*$/m.exec(out)?.[1]);
+  if (!Number.isInteger(number) || number < 1) throw new Refused(`gh did not print the new pull request's URL for ${entry.slug} (${cleanText(out)})`);
+  return number;
 }
 
 // --- git --------------------------------------------------------------------
@@ -496,6 +534,26 @@ const prRecordBody = (lang) => ({ id, round, engine, intakeDecision, risk, acs, 
   ].join('\n');
 };
 
+const reposStart = (id) => `<!-- factory:repos-start ${id} -->`;
+const reposEnd = (id) => `<!-- factory:repos-end ${id} -->`;
+
+const REPOS_TEXT = {
+  en: { lead: (n, main, issue) => `One job, ${n} repositories (${main}#${issue}). Merge in this order:`, here: 'this pull request', yours: (last, issue) => `the factory merges it ${last ? 'last, then ' : 'and '}closes issue #${issue}`, none: 'no pull request yet' },
+  es: { lead: (n, main, issue) => `Un job, ${n} repositorios (${main}#${issue}). Mergeá en este orden:`, here: 'este pull request', yours: (last, issue) => `la factory lo mergea${last ? ' al final' : ''} y cierra el issue #${issue}`, none: 'todavía sin pull request' },
+  pt: { lead: (n, main, issue) => `Um job, ${n} repositórios (${main}#${issue}). Faça o merge nesta ordem:`, here: 'este pull request', yours: (last, issue) => `a factory faz o merge${last ? ' por último' : ''} e fecha o issue #${issue}`, none: 'ainda sem pull request' },
+};
+
+/** The section of a PR body that links every PR of a multi-repository job: `list` = [{ slug, pr, here, factory, last }] in merge order. */
+const reposSectionBody = (lang) => ({ id, main = '', issue, list = [] }) => {
+  const t = REPOS_TEXT[lang];
+  return [
+    reposStart(id),
+    t.lead(list.length, main, issue),
+    ...list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ` (${t.none})`}${r.here ? ` ← ${t.here}` : ''}${r.factory ? ` (${t.yours(r.last, issue)})` : ''}`),
+    reposEnd(id),
+  ].join('\n');
+};
+
 const DECISION_TEXT = {
   en: { ESCALATE: 'The approver escalated this job: a person decides.', APPROVE: 'The approver approved this job.' },
   es: { ESCALATE: 'El aprobador escaló este job: decide una persona.', APPROVE: 'El aprobador aprobó este job.' },
@@ -513,6 +571,7 @@ const TEMPLATES = Object.freeze({
     'spec-review': specReviewBody('en'),
     decision: decisionBody('en'),
     'pr-record': prRecordBody('en'),
+    'repos-section': reposSectionBody('en'),
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
@@ -524,6 +583,7 @@ const TEMPLATES = Object.freeze({
     'spec-review': specReviewBody('es'),
     decision: decisionBody('es'),
     'pr-record': prRecordBody('es'),
+    'repos-section': reposSectionBody('es'),
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
@@ -535,6 +595,7 @@ const TEMPLATES = Object.freeze({
     'spec-review': specReviewBody('pt'),
     decision: decisionBody('pt'),
     'pr-record': prRecordBody('pt'),
+    'repos-section': reposSectionBody('pt'),
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
@@ -557,27 +618,30 @@ export function commentKinds(lang) {
 }
 
 /**
- * `body` with the factory's record section: replaced in place when this job's markers are already there,
+ * `body` with the factory's section between `start` and `end`: replaced in place when the markers are already there,
  * appended after the human's text when there are no markers. null when the markers are not exactly one
  * ordered pair. Everything outside the markers is returned untouched.
  */
-export function applyRecord(body, section, id) {
+export function applySection(body, section, { start, end }) {
   const text = String(body ?? '');
-  const open = recordStart(id);
-  const close = recordEnd(id);
   const count = (needle) => text.split(needle).length - 1;
-  const starts = count(open);
-  const ends = count(close);
+  const starts = count(start);
+  const ends = count(end);
   if (starts === 0 && ends === 0) {
     const kept = text.replace(/\s+$/, '');
     return kept ? `${kept}\n\n${section}\n` : `${section}\n`;
   }
   // Exactly one well-ordered pair is ours to replace. Anything else (a stray or pasted marker) is
   // ambiguous, and guessing would eat or duplicate the human's text: return null, the caller skips.
-  const start = text.indexOf(open);
-  const end = text.indexOf(close);
-  if (starts !== 1 || ends !== 1 || start > end) return null;
-  return text.slice(0, start) + section + text.slice(end + close.length);
+  const first = text.indexOf(start);
+  const last = text.indexOf(end);
+  if (starts !== 1 || ends !== 1 || first > last) return null;
+  return text.slice(0, first) + section + text.slice(last + end.length);
+}
+
+/** The record section of a PR body: applySection with this job's record markers. */
+export function applyRecord(body, section, id) {
+  return applySection(body, section, { start: recordStart(id), end: recordEnd(id) });
 }
 
 function postIntake(c, job, text, decision) {
@@ -715,8 +779,7 @@ function roundNumbers(c, job) {
 }
 
 /** The head recorded for the newest round before the current one: a sha, null (could not be recorded) or undefined (no round reached review). */
-function previousHead(job) {
-  const heads = job.round_heads ?? {};
+function previousHead(job, heads = job.round_heads ?? {}) {
   const rounds = Object.keys(heads).map(Number).filter((n) => n < job.round).sort((a, b) => b - a);
   return rounds.length ? heads[String(rounds[0])] : undefined;
 }
@@ -728,6 +791,27 @@ function changedFiles(job) {
   // --no-renames lists both the old and the new path of a renamed file.
   const res = run('git', ['diff', '--name-only', '--no-renames', `${head}..HEAD`], { cwd: job.worktree });
   return res.status === 0 ? new Set(res.stdout.split('\n').map((l) => l.trim()).filter(Boolean)) : null;
+}
+
+/**
+ * True when the repository of `entry` changed since the head recorded for the previous round, or when that cannot be known (no recorded
+ * head, no worktree, git failed). `heads` is `job.round_heads` for the main repository and the entry's `heads` for the others.
+ */
+function repoChangedSince(job, entry) {
+  const head = previousHead(job, entry.heads ?? {});
+  if (typeof head !== 'string' || !existsSync(entry.worktree ?? '')) return true;
+  const res = run('git', ['diff', '--name-only', '--no-renames', `${head}..HEAD`], { cwd: entry.worktree });
+  return res.status !== 0 || res.stdout.trim() !== '';
+}
+
+/**
+ * A carried lens of a job with several repositories reruns when any repository it reviews (its `review_scope`) changed since that
+ * repository's previous head. The reviews cite paths of other repositories as `<name>:path:line`, which `citedPaths` does not read,
+ * so this stays conservative on purpose: any change reruns.
+ */
+function touchesLensRepos(job, lens) {
+  const scope = job.review_scope?.[lens];
+  return jobRepos(job).filter((r) => !r.merged && (!Array.isArray(scope) || scope.includes(r.name))).some((r) => repoChangedSince(job, r));
 }
 
 /** The `path` of every `path:line` reference in a review file; absolute paths are made relative to `root`. */
@@ -777,7 +861,9 @@ function reviewPlan(c, job) {
   for (const lens of lenses) {
     const prev = round > 1 ? latestVerdict(c, job, lens, round - 1) : null;
     let rerun = human || !prev || prev.verdict === 'CHANGES' || ALWAYS_RERUN.includes(lens);
-    if (!rerun) {
+    if (!rerun && isMultiRepo(job)) {
+      rerun = touchesLensRepos(job, lens);
+    } else if (!rerun) {
       changed ??= changedFiles(job);
       rerun = touchesLens(c, job, lens, changed, readText(file(c, job, `round-${prev.round}/review-${lens}.md`)));
     }
@@ -1365,6 +1451,7 @@ function prepareRepos(c, job, text) {
   if (planned.length < 2) {
     for (const entry of dropped) if (!entry.main) removeRepoWorktree(entry, (w) => process.stderr.write(`${w}\n`), c.root);
     delete job.repos;
+    delete job.review_scope;
     return;
   }
   const main = mainName(c.config);
@@ -1412,6 +1499,85 @@ function prepareRepos(c, job, text) {
   }
   for (const entry of dropped) if (!entry.main) removeRepoWorktree(entry, (w) => process.stderr.write(`${w}\n`), c.root);
   job.repos = entries;
+  routeRepos(c, job);
+}
+
+/** `Refs #n` instead of a closing word before `#n` (the issue closes only when the factory merges the last pull request). */
+export function refsForClosing(body, issue) {
+  return String(body ?? '').replace(new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+((?:[\\w.-]+/[\\w.-]+)?#${issue})(?!\\d)`, 'gi'), 'Refs $1');
+}
+
+/**
+ * build > gate of a job with 2 or more repositories. Every step finds before it creates, so a retry is idempotent: each other repository
+ * needs its branch on its remote (refused, naming them all, before anything is opened), its PR is the open one of `factory/<id>` or a
+ * new draft; the numbers are recorded and every PR body gets the same repos section, while the main PR's closing words become `Refs`.
+ */
+function openRepoPrs(c, job, mainPr) {
+  const others = job.repos.filter((r) => !r.main && !r.merged);
+  const unpushed = [];
+  for (const entry of others) {
+    const there = branchOnRemote(entry.worktree, entry.remote, `factory/${job.id}`);
+    if (there.error) throw new Refused(`could not reach ${entry.remote} of ${entry.slug} to check factory/${job.id} (${cleanText(there.error)}); nothing was opened`);
+    if (!there.pushed) unpushed.push(entry);
+  }
+  if (unpushed.length) {
+    throw new Refused(`factory/${job.id} is not on the remote of ${unpushed.map((e) => e.name).join(', ')}; push ${unpushed.length === 1 ? 'it' : 'each'}: ${unpushed.map((e) => `git -C ${e.worktree} push -u ${e.remote} factory/${job.id}`).join('; ')}; nothing was opened`);
+  }
+  const numbers = new Map();
+  for (const entry of others) {
+    let found;
+    try {
+      found = openPrIn(c, job, entry);
+    } catch (err) {
+      throw err instanceof Refused ? err : new Refused(`could not list the pull requests of ${entry.slug} (${cleanText(err.message)}); nothing changed, run this again`);
+    }
+    numbers.set(entry.name, found ?? createPrIn(c, job, entry));
+  }
+  for (const entry of others) entry.pr = numbers.get(entry.name);
+  linkRepoPrs(c, { ...job, pr: mainPr });
+}
+
+/** Writes the repos section into the body of every unmerged PR of the job (and `Refs` for the closing words of the main one). */
+function linkRepoPrs(c, job) {
+  const repos = jobRepos(job);
+  const order = mergeOrder(job, { autoMerge: c.config.auto_merge === undefined || c.config.auto_merge === true });
+  const main = mainSlugAsWritten(c.config);
+  for (const entry of repos) {
+    if (entry.merged || !entry.pr) continue;
+    const list = order.map((o) => ({ slug: repos.find((r) => r.name === o.name).slug, pr: o.pr, here: o.name === entry.name, factory: o.by === 'factory', last: o.order === order.length }));
+    const section = githubBody(c.lang, 'repos-section', { id: job.id, main, issue: job.issue, list });
+    try {
+      const body = JSON.parse(prGh(c, entry, ['pr', 'view', String(entry.pr), '--json', 'body'])).body;
+      if (typeof body !== 'string') continue;
+      const next = applySection(entry.main ? refsForClosing(body, job.issue) : body, section, { start: reposStart(job.id), end: reposEnd(job.id) });
+      if (next === null) {
+        process.stderr.write(`warning: the body of ${entry.slug}#${entry.pr} holds a stray or duplicate repos marker; fix it by hand\n`);
+      } else if (next !== body) {
+        prGhWithBody(c, entry, ['pr', 'edit', String(entry.pr)], next);
+      }
+    } catch (err) {
+      throw new Refused(`could not update the body of ${entry.slug}#${entry.pr} (${cleanText(err.message)}); the pull requests exist, run this again`);
+    }
+  }
+}
+
+/**
+ * Routing for a job of 2 or more repositories. The surfaces of every repository (a plan line without `surfaces:` uses intake's) join the
+ * job's, and any lens that adds is routed, as `reclassify` does (it never narrows). `review_scope` then says which repositories each
+ * routed lens reviews: the ones where the lens is `always` or its surface applies; a lens none of them needs reviews all of them.
+ * Merged repositories are left out.
+ */
+function routeRepos(c, job, { widen = true } = {}) {
+  if (job.lane === 'xs' || !job.intake) return;
+  const from = job.intake.surfaces ?? [];
+  const union = [...new Set([...from, ...job.repos.flatMap((r) => r.surfaces ?? [])])];
+  const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
+  if (widen && union.length > from.length) {
+    const agents = route(c.config, { risk: job.intake.risk, surfaces: union }, provider, 'normal');
+    job.agents = { ...agents, reviewers: { ...agents.reviewers, ...job.agents?.reviewers } };
+    job.models = { ...job.models, ...job.agents };
+  }
+  job.review_scope = reviewScope(c.config, provider, Object.keys(job.agents?.reviewers ?? {}), job.repos.filter((r) => !r.merged), from);
 }
 
 /** One `job.repos` entry from its line of the plan: a new one for a repository the job did not have, else the old one refreshed. */
@@ -1754,6 +1920,35 @@ function branchHead(c, job) {
   return /^[0-9a-f]{7,64}$/.test(sha) ? sha : null;
 }
 
+/** The head of `factory/<id>` in the repository of `entry`, read from git in its worktree (never from a file an agent writes); null when unreadable. */
+function repoHead(job, entry) {
+  const res = existsSync(entry.worktree ?? '') ? run('git', ['rev-parse', `factory/${job.id}`], { cwd: entry.worktree }) : null;
+  const sha = res?.status === 0 ? res.stdout.trim() : '';
+  return /^[0-9a-f]{7,64}$/.test(sha) ? sha : null;
+}
+
+/**
+ * The heads of every unmerged repository of a job with several, as `{ <name>: sha }`: where each branch is now (`factory/<id>` in the
+ * repository's own worktree, the main one's in the main checkout) and where the reviewers saw it (this round's recorded head).
+ */
+function repoHeads(c, job) {
+  return jobRepos(job).filter((r) => !r.merged).map((r) => ({
+    name: r.name,
+    head: r.main ? branchHead(c, job) : repoHead(job, r),
+    reviewed: r.main ? job.round_heads?.[job.round] : r.heads?.[job.round],
+  }));
+}
+
+/** Refuses when any unmerged repository's branch is not at the head the reviewers saw (the merge is bound to what was reviewed). */
+function assertHeadsReviewed(c, job) {
+  for (const { name, head, reviewed } of repoHeads(c, job)) {
+    if (typeof reviewed !== 'string' || head !== reviewed) {
+      throw new Refused(`the branch head ${head ?? 'unknown'} of ${name} is not the head reviewed in round ${job.round} (${reviewed ?? 'unknown'}); `
+        + `go back to build so a new round reviews it: ${engineCommand('job')} ${job.id} to build`);
+    }
+  }
+}
+
 /**
  * Called by factory/bin/approve when it decides APPROVE: job.js, the only writer of job.json, records
  * that the script approved this head. Nothing an agent can write into decision.md stands in for it.
@@ -1763,7 +1958,12 @@ export function recordApproval(root, id, head) {
   const { job } = loadJob(c, id);
   if (job.stage !== 'approve') throw new Refused(`${id} is at ${job.stage}, not approve`);
   if (head !== branchHead(c, job)) throw new Refused('the branch head moved while the script was deciding');
-  job.approval = { by: 'script', head, at: now() };
+  if (isMultiRepo(job)) {
+    assertHeadsReviewed(c, job);
+    job.approval = { by: 'script', head, heads: Object.fromEntries(repoHeads(c, job).map((r) => [r.name, r.head])), at: now() };
+  } else {
+    job.approval = { by: 'script', head, at: now() };
+  }
   saveJob(c, job);
 }
 
@@ -1918,9 +2118,10 @@ export const TRANSITIONS = {
     if (job.lane === 'xs') assertXsLimits(c, job);
     const pr = openPr(c, job);
     if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
+    if (isMultiRepo(job)) openRepoPrs(c, job, pr);
     job.pr = pr;
     job.gate = 'pending';
-    if (isMultiRepo(job)) resetRepoGates(job);
+    if (isMultiRepo(job)) { resetRepoGates(job); routeRepos(c, job, { widen: false }); }
     delete job.gate_fail;
     delete job.building;
   },
@@ -1983,7 +2184,9 @@ export const TRANSITIONS = {
     // Every lane: the merge is bound to the head the reviewers saw (re-read from git, not from a file).
     const head = branchHead(c, job);
     const reviewed = job.round_heads?.[job.round];
-    if (typeof reviewed !== 'string' || head !== reviewed) {
+    if (isMultiRepo(job)) {
+      assertHeadsReviewed(c, job); // every unmerged repository, naming the one that moved
+    } else if (typeof reviewed !== 'string' || head !== reviewed) {
       throw new Refused(`the branch head ${head ?? 'unknown'} is not the head reviewed in round ${job.round} (${reviewed ?? 'unknown'}); `
         + `go back to build so a new round reviews it: ${engineCommand('job')} ${job.id} to build`);
     }

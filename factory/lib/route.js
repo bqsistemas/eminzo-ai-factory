@@ -125,6 +125,22 @@ export function route(config, { risk, surfaces } = {}, provider = config?.defaul
   return { builder: pick(builder, 'builder'), reviewers: routed };
 }
 
+/**
+ * Which repositories each routed lens reviews, in a job of several: `{ <lens>: [<name>, ...] }`. A lens reviews a repository when it is
+ * `always` routed or when its surface applies to the repository's surfaces (`surfaces` of its plan line, else `fallback`, intake's).
+ * A lens that no repository calls for (it was routed for the job as a whole) reviews all of them.
+ * @param {{ name: string, surfaces?: string[] }[]} repos the repositories still open, in plan order
+ */
+export function reviewScope(config, provider, lenses, repos, fallback = []) {
+  const rules = providerConfig(config, provider).routing.reviewers;
+  const all = repos.map((r) => r.name);
+  return Object.fromEntries(lenses.map((lens) => {
+    const rule = rules[lens];
+    const names = rule ? repos.filter((r) => rule.always || withImplied(r.surfaces ?? fallback).includes(rule.surface)).map((r) => r.name) : [];
+    return [lens, names.length ? names : all];
+  }));
+}
+
 function main(args) {
   if (![1, 3].includes(args.length) || (args.length === 3 && args[1] !== '--provider')) {
     throw new Usage('route <job-id> [--provider <name>]');
