@@ -189,6 +189,9 @@ Related checkouts are read-only for jobs: agents may read them as context, but t
 Edit, Write, MultiEdit or NotebookEdit inside a related checkout (with or without a factory there), and the roles tell
 every agent never to write in one. `eminzo related` also reports `factory` (`installed` or `not-installed`) for each
 checkout it finds. A different worktree of a related repository is not that checkout and is not covered by this rule.
+`account` is the `gh` login the factory uses for the `gh` calls on that repository (listing, opening and merging its pull
+requests). The `git fetch` of a related checkout and the `git push` of its branch use the credentials git already has on this
+machine (SSH key, credential helper), never `account`: make sure those can push to the repository.
 
 ### Other developers of the same repository
 
