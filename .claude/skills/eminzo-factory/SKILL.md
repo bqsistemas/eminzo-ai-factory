@@ -251,7 +251,15 @@ the next `/eminzo-factory run` moves the job to `merged`.
    `pr`, try `job <id> to merged`. If that is refused, try `job <id> to rejected` (the
    PR was closed without merging). If that is also refused and the stage is `approve` or
    `awaiting-merge`, try `job <id> to needs-human` with no `--note` (a trusted
-   "Request changes" review on the PR). A refusal just means "still waiting". A job at `gate` whose
+   "Request changes" review on the PR). A refusal just means "still waiting". A job whose `job.json`
+   has `repos` (several repositories) and is at `awaiting-merge` runs `job <id> merges` first and acts on its
+   first word: `waiting:` (people still merge the listed pull requests, in that order: nothing to do), `ready:`
+   (every repository before the main one is merged and `auto_merge` is on: `job <id> to merging`, the factory merges the
+   main pull request), `merged` (`job <id> to merged`), `closed: <name> #<n>` (a related pull request was closed without
+   merging: `job <id> to needs-human --note "<name> #<n> closed without merging"`; the main one: `job <id> to rejected`) and
+   `unknown:` (GitHub could not be read, nothing was recorded: try again on the next run); a second line
+   `merged out of order: ...` is reported to the person, never acted on. Its other stages keep the rules above. Skip a
+   job refused as an older cross-repository job. A job at `gate` whose
    `job.json` has `base_wait` is held by a broken `<base>` (**red-base**): it needs no PR check beyond
    `to merged`: on every `run`, after the PR checks, run `factory/bin/job <id> base` for each such job (it
    re-runs the checks only when `<base>` has a new commit; otherwise it prints `wait:` at once), act on its
@@ -570,6 +578,14 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   once the PR is merged, to `rejected` when it is closed without merging, and to
   `needs-human` when a trusted reviewer requested changes. A human can also park it with
   `job <id> to needs-human --note "<reason>"`.
+  Several repositories: `to merging` syncs every repository with its base, reuses each gate that still holds (else runs it,
+  through the machine slot), readies every pull request, tells the related ones the order and binds the heads it merged
+  (`merge_heads`). People merge the pull requests in plan order; the factory merges the main one (`auto_merge` on) when every
+  repository listed before it is merged, and closes the issue when the last one is merged. Run `job <id> merges` each
+  pass and act on its first word as in the run steps. A merge out of order is reported, never blocked; a related pull request
+  merged before the approval, or closed without merging, goes to `needs-human`, and a plan cannot change once pull requests
+  exist (reject the job and open a new issue). The factory never closes another repository's pull request, not even when the
+  job is rejected.
 - **merging** left over from a crash: `job <id> to needs-human --note "merge interrupted"`.
 
 Report each job that reaches `merged`, `awaiting-merge`, `needs-human`, `needs-info`, `spec-review` or `rejected` in

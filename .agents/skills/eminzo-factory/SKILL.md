@@ -239,7 +239,14 @@ Use the scripts for every transition. The stage contract is:
    `job.models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
    `job.models.approver` is a model, spawn `eminzo-approver` with it. `APPROVE` transitions to merging,
    where `job` syncs, gates and merges according to `auto_merge`; `ESCALATE`
-   transitions to `needs-human`. A human merge is observed on the next run.
+   transitions to `needs-human`. A human merge is observed on the next run. With several repositories (`repos` in
+   `job.json`), `to merging` syncs and gates every repository, readies every pull request and parks the job at
+   `awaiting-merge`: people merge the other pull requests in plan order and the factory merges the main one last,
+   then closes the issue. On every run, for an `awaiting-merge` job with `repos`, run `factory/bin/job <id> merges`
+   first and act on its first word: `waiting:` (nothing to do), `ready:` (`to merging`), `merged` (`to merged`),
+   `closed: <name> #<n>` (a related pull request: `to needs-human --note "<name> #<n> closed without merging"`; the main one:
+   `to rejected`) or `unknown:` (try again next run). A merge out of order is reported, never blocked. The factory never
+   closes another repository's pull request.
 8. **rework**: for a needs-human job, use `factory/bin/job <id> to build` when
    a PR exists (the script quotes trusted review comments), otherwise resume
    from the recorded parked stage. With a provider (`$eminzo-factory rework <n> codex` or

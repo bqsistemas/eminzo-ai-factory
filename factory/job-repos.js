@@ -37,7 +37,7 @@ function mainEntry(job, stored = {}) {
     gate: job.gate ?? null,
     heads: job.round_heads ?? {},
     gated: job.gated ?? null,
-    merged: job.stage === 'merged',
+    merged: job.stage === 'merged' || stored.merged === true,
   };
 }
 

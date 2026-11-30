@@ -466,6 +466,15 @@ says which one it is on with `job <id> building <name>`. A repository with a fac
 gets checks generated from its files, or none when they show no way to run tests. When the job ends, the worktrees are
 removed and the branches stay.
 
+Merging goes in plan order. At approval (`to merging`) the factory syncs every repository with its base, reuses each gate that
+still holds (otherwise it runs it again), readies every pull request and comments the order on the related ones. People merge
+the other repositories' pull requests; the factory merges the main one (when `auto_merge` is on) once every repository listed
+before it is merged, and closes the issue when the last pull request is merged. `eminzo job <id> merges` reads the pull requests
+and prints `waiting:`, `ready:`, `merged`, `closed:` or `unknown:` (GitHub could not be read: nothing was recorded). Merging out
+of order is reported and never blocked. A related pull request merged before the approval, or closed without merging, sends the
+job to `needs-human` (someone may reopen it); the plan cannot change once pull requests exist, so reject the job and open a new
+issue. The factory never closes another repository's pull request, even when the job is rejected.
+
 A job written by an older engine build that delegated or hosted parts is shown on the board but never moved again: close its
 pull request on GitHub, remove its worktree (`git worktree remove <path>`) and delete its `factory/jobs/<id>` folder.
 

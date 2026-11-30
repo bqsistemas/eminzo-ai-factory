@@ -15,6 +15,7 @@
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
 //   job <id> prompt                    the worker prompt contract, with Base, Base branch and Language
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
+//   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
 //   job <id> provider <name>           rebind to another provider (not while merging or finished); re-routes agents/models
 //   job <id> selfcheck                 the builder's check before READY: AC tests, protected tests, Module map, no uncommitted changes (exit 1 lists each problem; "selfcheck: ok")
@@ -79,14 +80,14 @@ import { overlapReport, overlaps } from './overlap.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
-import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBranch, repoWorktree, reportFile } from './repos.js';
+import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
-import { reusedReport } from './report.js';
+import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
 import { acNumbers, selfcheckFindings } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
@@ -577,6 +578,10 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
       + 'A reviewer should review and merge it; the next `/eminzo-factory run` then marks the job merged.\n',
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`.\n`,
+    'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nThe factory approved this job (${main}#${issue}). A person merges this pull request; the order is:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- this pull request' : ''}${r.factory ? ' (the factory merges it)' : ''}`).join('\n')}\n`,
+    'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nEvery pull request of job \`${id}\` is merged, so the factory closes issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nThe job stopped because ${main}#${pr} was closed without merging. A person closes this pull request; the factory never closes it.\n`,
+    'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`. These pull requests of the job stay open; a person closes them:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
   }),
   es: Object.freeze({
     intake: intakeBody('es'),
@@ -589,6 +594,10 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
       + 'Una persona debe hacer el review y el merge; el próximo `/eminzo-factory run` marca el job como merged.\n',
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
+    'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nLa factory aprobó este job (${main}#${issue}). Una persona mergea este pull request; el orden es:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- este pull request' : ''}${r.factory ? ' (lo mergea la factory)' : ''}`).join('\n')}\n`,
+    'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos los pull requests del job \`${id}\` están mergeados, así que la factory cierra el issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nEl job se detuvo porque ${main}#${pr} se cerró sin merge. Una persona cierra este pull request; la factory nunca lo cierra.\n`,
+    'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`. Estos pull requests del job siguen abiertos; una persona los cierra:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
   }),
   pt: Object.freeze({
     intake: intakeBody('pt'),
@@ -601,6 +610,10 @@ const TEMPLATES = Object.freeze({
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
       + 'Uma pessoa deve fazer o review e o merge; o próximo `/eminzo-factory run` marca o job como merged.\n',
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
+    'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nA factory aprovou este job (${main}#${issue}). Uma pessoa faz o merge deste pull request; a ordem é:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- este pull request' : ''}${r.factory ? ' (a factory faz o merge)' : ''}`).join('\n')}\n`,
+    'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos os pull requests do job \`${id}\` estão mergeados, então a factory fecha o issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nO job parou porque ${main}#${pr} foi fechado sem merge. Uma pessoa fecha este pull request; a factory nunca o fecha.\n`,
+    'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`. Estes pull requests do job continuam abertos; uma pessoa os fecha:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
   }),
 });
 
@@ -1098,10 +1111,15 @@ function removeRelatedWorktrees(c, job) {
  * holds on the next pass, because the branch head is still the one that was reviewed.
  */
 function merge(c, job) {
+  return withMergeSlot(c, job, (slot) => (isMultiRepo(job) ? mergeRepos(c, job, slot) : mergeHoldingSlot(c, job, slot)));
+}
+
+/** Takes the checks slot for a merge (a busy one refuses, nothing changes) and releases it when `fn` returns. */
+function withMergeSlot(c, job, fn) {
   const slot = takeChecksSlot(slotOptions({ root: c.root, config: c.config, job: job.id, kind: 'gate' }));
   if (!slot.ok) throw new Refused(`waiting for the checks slot held by ${holderSentence(slot.holder)}; ${job.id} stays at ${job.stage}, merge it again on the next pass`);
   try {
-    return mergeHoldingSlot(c, job, slot);
+    return fn(slot);
   } finally {
     slot.release();
   }
@@ -1161,15 +1179,303 @@ function mergeHoldingSlot(c, job, slot) {
   return job;
 }
 
+// --- merging several repositories ------------------------------------------------
+
+/** Only a missing key or boolean true merges; any other value means the factory does not. */
+const autoMergeOn = (c) => c.config.auto_merge === undefined || c.config.auto_merge === true;
+
+/** The `merge stopped at <step>: <detail>` escalation as a function the merge steps return through. */
+const mergeStopper = (c, job) => (step, detail) => {
+  escalate(c, job, `merge stopped at ${step}: ${detail}`);
+  return job;
+};
+
+const gitWhy = (res) => (res.stderr || res.error?.message || '').trim().split('\n').slice(-1)[0] || `exit ${res.status}`;
+
+/** The stored `job.repos` entry behind an entry `jobRepos` returned (those are copies). */
+const storedEntry = (job, entry) => job.repos.find((r) => r.name === entry.name);
+
+/** The pull request number of an entry of a multi-repository job: the main one lives at the top level. */
+const prNumberOf = (job, entry) => (entry.main ? job.pr : entry.pr) ?? null;
+
+/**
+ * The state of every pull request of a multi-repository job, read from GitHub, in plan order: `[{ entry, number, state, mergedAt }]`.
+ * A repository already recorded as merged is not read again; one without a pull request is left out. Refuses, naming the repository,
+ * when GitHub cannot be read (a timeout included); it writes nothing.
+ */
+function readPrs(c, job) {
+  const states = [];
+  for (const entry of jobRepos(job)) {
+    const number = prNumberOf(job, entry);
+    if (!number) continue;
+    if (entry.merged) {
+      states.push({ entry, number, state: 'MERGED', mergedAt: entry.merged_at ?? null });
+      continue;
+    }
+    let data;
+    try {
+      data = JSON.parse(prGh(c, entry, ['pr', 'view', String(number), '--json', 'state,mergedAt']));
+    } catch (err) {
+      throw new Refused(`could not read ${entry.name} #${number} (${cleanText(err.message)})`);
+    }
+    if (!['OPEN', 'MERGED', 'CLOSED'].includes(data?.state)) throw new Refused(`could not read ${entry.name} #${number} (GitHub answered no state)`);
+    states.push({ entry, number, state: data.state, mergedAt: data.mergedAt ?? null });
+  }
+  return states;
+}
+
+/** Writes `merged` and `merged_at` on the stored entries of the pull requests that GitHub says are merged. True when anything changed. */
+function recordMerged(job, states) {
+  let changed = false;
+  for (const { entry, state, mergedAt } of states) {
+    if (state !== 'MERGED' || entry.merged) continue;
+    const stored = storedEntry(job, entry);
+    stored.merged = true;
+    stored.merged_at = Number.isNaN(Date.parse(mergedAt ?? '')) ? now() : new Date(Date.parse(mergedAt)).toISOString();
+    changed = true;
+  }
+  return changed;
+}
+
+/** The inputs of the checks of one repository as they are now (what a gate would stamp), for reusing a gate that tested the same. */
+function inputsNow(c, entry) {
+  if (entry.main) return checksInputs(c.root);
+  if (entry.factory === 'installed') return checksInputs(entry.checkout);
+  return checksInputs(c.root, { extra: [['generated/checks.sh', generatedChecks(entry.worktree).script]] });
+}
+
+/** True when a gate already tested exactly this head with the same checks: the round's gate, or the one a merge ran before. */
+function gateStillHolds(c, job, entry, head, previous) {
+  const inputs = inputsNow(c, entry);
+  const round = entry.gated;
+  if (round && round.round === job.round && round.head === head && round.inputs === inputs) return { round: round.round, inputs };
+  const tested = testedBy(previous);
+  return tested.head === head && tested.inputs === inputs ? { round: job.round, inputs } : null;
+}
+
+/** merge-checks.md for a merge that reused some repositories' gates: the verdict and one row per repository checked. */
+function mergeAggregate(c, job, names) {
+  const rows = names.map((name) => {
+    const text = readText(reportFile(file(c, job, 'merge-checks.md'), name));
+    const tested = testedBy(text);
+    return { name, pass: /^GATE: PASS/.test(text ?? ''), head: tested.head ?? 'unknown' };
+  });
+  const pass = rows.every((r) => r.pass);
+  const failed = rows.filter((r) => !r.pass).map((r) => r.name);
+  writeAtomic(file(c, job, 'merge-checks.md'), [
+    `GATE: ${pass ? 'PASS' : 'FAIL'}`,
+    ...engineLines(engineVersion()),
+    '',
+    `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`,
+    '',
+    ...table(['Repository', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.name, r.pass ? 'pass' : 'fail', r.head, `merge-checks-${nameSlug(r.name)}.md`])),
+    '',
+  ].join('\n'));
+  return pass;
+}
+
+/** Refuses to merge a job of several repositories when any of its pull requests is already merged or closed: the order of the plan is a person's call. */
+function assertPrsOpen(c, job) {
+  const without = jobRepos(job).filter((r) => !prNumberOf(job, r)).map((r) => r.name);
+  if (without.length) throw new Refused(`${without.join(', ')} has no pull request yet`);
+  const off = readPrs(c, job).filter((s) => s.state !== 'OPEN');
+  if (off.length) {
+    throw new Refused(`${off.map((s) => `${s.entry.name} #${s.number} is ${s.state}`).join(', ')} before the approval merged; the plan's order is a person's call: ${engineCommand('job')} ${job.id} to needs-human`);
+  }
+}
+
+/**
+ * approve → merging of a job with 2 or more repositories (and the main repository's own turn, `only`): each unmerged repository syncs with
+ * its base and pushes; each gate that still holds is reused, the others run through the slot the caller took; the heads are bound
+ * (`merge_heads`), every PR is made ready and the others are told the order; then `advanceMerges` merges what the factory merges and
+ * parks the job at the first pull request a person has to merge.
+ */
+function mergeRepos(c, job, slot, { only = null } = {}) {
+  const list = jobRepos(job).filter((r) => !r.merged && (!only || only.includes(r.name)));
+  job.stage = 'merging';
+  job.decision = 'APPROVE';
+  job.note = only ? `syncing ${only.join(', ')} with its base` : 'syncing every repository with its base';
+  saveJob(c, job);
+  const stop = mergeStopper(c, job);
+  const heads = {};
+  const bases = {};
+  for (const entry of list) {
+    const { base, remote } = repoBase(c.config, entry);
+    const where = { cwd: entry.worktree };
+    const branch = `factory/${job.id}`;
+    bases[entry.name] = base;
+    let res = run('git', ['fetch', remote], where);
+    if (res.status !== 0) return stop(`git fetch ${remote} (${entry.name})`, gitWhy(res));
+    res = run('git', ['merge', '--no-edit', base], where);
+    if (res.status !== 0) {
+      run('git', ['merge', '--abort'], where);
+      return stop(`sync of ${entry.name} with ${base}`, `git merge conflicts; rework the branch onto ${base}`);
+    }
+    res = run('git', ['push', remote, `refs/heads/${branch}:refs/heads/${branch}`], where);
+    if (res.status !== 0) return stop(`git push ${remote} ${branch} (${entry.name})`, gitWhy(res));
+    res = run('git', ['rev-parse', 'HEAD'], where);
+    if (res.status !== 0) return stop(`git rev-parse HEAD (${entry.name})`, gitWhy(res));
+    heads[entry.name] = res.stdout.trim();
+  }
+  // Each repository whose gate still holds is reused; the rest run in one pass through the slot.
+  const merged = file(c, job, 'merge-checks.md');
+  const rerun = [];
+  const reused = [];
+  for (const entry of list) {
+    const holds = gateStillHolds(c, job, entry, heads[entry.name], readText(reportFile(merged, entry.name)));
+    if (holds) reused.push({ entry, holds }); else rerun.push(entry);
+  }
+  for (const { entry, holds } of reused) {
+    writeAtomic(reportFile(merged, entry.name), reusedReport({ round: holds.round, base: bases[entry.name], head: heads[entry.name], inputs: holds.inputs, engine: engineVersion() }));
+  }
+  if (rerun.length) runGate(c.root, job, merged, { slot, only: rerun.map((r) => r.name) });
+  const passed = mergeAggregate(c, job, list.map((r) => r.name));
+  slot.release(); // postSyncDetail may run the base check, which takes the slot itself
+  if (!passed) {
+    const failed = list.filter((r) => !/^GATE: PASS/.test(readText(reportFile(merged, r.name)) ?? '')).map((r) => r.name);
+    const main = list.find((r) => r.main);
+    const detail = main && failed.includes(main.name) ? postSyncDetail(c, job, `merge-checks-${nameSlug(main.name)}.md`) : 'see merge-checks.md';
+    return stop('post-sync checks', `${failed.join(', ')}: ${detail}`);
+  }
+  job.merge_heads = { ...job.merge_heads, ...heads };
+  updatePrRecord(c, job);
+  for (const entry of list) {
+    const number = prNumberOf(job, entry);
+    if (!number) continue;
+    try {
+      prGh(c, entry, ['pr', 'ready', String(number)]);
+    } catch (err) {
+      return stop(`gh pr ready (${entry.name})`, cleanText(err.message));
+    }
+  }
+  if (!only) {
+    const all = jobRepos(job);
+    const order = mergeOrder(job, { autoMerge: autoMergeOn(c) });
+    const main = mainSlugAsWritten(c.config);
+    for (const entry of all) {
+      if (entry.main || entry.merged || !entry.pr) continue;
+      const people = order.map((o) => ({ slug: all.find((r) => r.name === o.name).slug, pr: o.pr, here: o.name === entry.name, factory: o.by === 'factory' }));
+      try {
+        prGhWithBody(c, entry, ['pr', 'comment', String(entry.pr)], githubBody(c.lang, 'awaiting-merge-repos', { id: job.id, main, issue: job.issue, list: people }));
+      } catch (err) {
+        return stop(`gh pr comment (${entry.name})`, cleanText(err.message));
+      }
+    }
+  }
+  return advanceMerges(c, job);
+}
+
+/**
+ * Walks the merge order: a merged repository is skipped; the main repository is merged by the factory (`auto_merge` on) at its turn,
+ * on the head that was synced and gated; anything else parks the job at awaiting-merge until a person merges it. When every pull request
+ * is merged the job finishes and the issue closes.
+ */
+function advanceMerges(c, job) {
+  const order = jobRepos(job);
+  for (const [i, entry] of order.entries()) {
+    if (entry.merged) continue;
+    if (entry.main && autoMergeOn(c)) {
+      const head = job.merge_heads?.[entry.name];
+      const res = run(c.gh, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head ?? ''], { cwd: c.root });
+      if (res.status !== 0) return mergeStopper(c, job)('gh pr merge', gitWhy(res));
+      const stored = storedEntry(job, entry);
+      stored.merged = true;
+      stored.merged_at = now();
+      continue;
+    }
+    job.stage = 'awaiting-merge';
+    job.note = `waiting for a person to merge ${entry.name} #${prNumberOf(job, entry)} (${i + 1} of ${order.length})`;
+    return job;
+  }
+  finish(c, job, 'merged', `merged ${order.length} pull requests`);
+  closeIssue(c, job);
+  return job;
+}
+
+/** Comments the merged pull requests on the issue and closes it (the main PR never says Closes in a job of several repositories). */
+function closeIssue(c, job) {
+  const list = jobRepos(job).filter((r) => prNumberOf(job, r)).map((r) => ({ slug: r.slug ?? mainSlugAsWritten(c.config), pr: prNumberOf(job, r) }));
+  try {
+    ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'repos-merged', { id: job.id, issue: job.issue, list }));
+    gh(c, ['issue', 'close', String(job.issue), '--reason', 'completed']);
+    job.repos_closed = { at: now() };
+  } catch (err) {
+    job.note = `${job.note}; could not close #${job.issue}`;
+    process.stderr.write(`warning: could not close #${job.issue}: ${cleanText(err.message)}\n`);
+  }
+}
+
+/**
+ * awaiting-merge → merging, several repositories: the factory merges the main PR once every repository listed before it is merged. The
+ * state of every pull request is re-read from GitHub; the main branch must still be at the head that was approved.
+ */
+function mergeMainTurn(c, job) {
+  if (!isMultiRepo(job)) throw new Refused('this job has one repository and its pull request is merged by a person: use to merged');
+  if (!autoMergeOn(c)) throw new Refused(`auto_merge is off, so a person merges every pull request; when they have, run: ${engineCommand('job')} ${job.id} to merged`);
+  const states = readPrs(c, job);
+  recordMerged(job, states);
+  const main = jobRepos(job).find((r) => r.main);
+  const closed = states.filter((s) => s.state === 'CLOSED');
+  if (closed.length) throw new Refused(`${closed.map((s) => `${s.entry.name} #${s.number}`).join(', ')} closed without merging; a person decides: ${engineCommand('job')} ${job.id} to needs-human`);
+  const before = states.filter((s) => s.entry.name !== main.name && jobRepos(job).findIndex((r) => r.name === s.entry.name) < jobRepos(job).findIndex((r) => r.name === main.name));
+  const waiting = before.filter((s) => s.state !== 'MERGED');
+  if (waiting.length) throw new Refused(`${waiting.map((s) => `${s.entry.name} #${s.number}`).join(', ')} not merged yet; the factory merges ${main.name} when every pull request listed before it is merged`);
+  const mine = states.find((s) => s.entry.name === main.name);
+  if (!mine || mine.state !== 'OPEN') throw new Refused(`${main.name} #${job.pr} is ${mine?.state ?? 'without a pull request'}, not OPEN`);
+  const head = branchHead(c, job);
+  if (!job.merge_heads?.[main.name] || head !== job.merge_heads[main.name]) {
+    throw new Refused(`the branch head ${head ?? 'unknown'} of ${main.name} is not the head that was approved and synced (${job.merge_heads?.[main.name] ?? 'unknown'}): a push happened after the approval, so the job needs a person: ${engineCommand('job')} ${job.id} to needs-human --note "<reason>"`);
+  }
+  return withMergeSlot(c, job, (slot) => mergeRepos(c, job, slot, { only: [main.name] }));
+}
+
+/**
+ * `job <id> merges`: reads every unmerged pull request of a job waiting for merges, records what merged (`merged`, `merged_at`) and
+ * says what comes next in one word: waiting, ready, merged or closed; `unknown` when GitHub could not be read (nothing recorded). It never
+ * changes the stage. A merge out of order is reported on a second line, never refused.
+ */
+function merges(c, id) {
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  if (!isMultiRepo(job)) throw new Refused(`${id} has one repository; \`merges\` is for jobs of several (use: ${engineCommand('job')} ${id} to merged)`);
+  if (job.stage !== 'awaiting-merge') throw new Refused(`${id} is at ${job.stage}, not awaiting-merge`);
+  let states;
+  try {
+    states = readPrs(c, job);
+  } catch (err) {
+    if (err instanceof Refused) return `unknown: ${err.message}`;
+    throw err;
+  }
+  if (recordMerged(job, states)) saveJob(c, job);
+  const order = jobRepos(job);
+  const stateOf = new Map(states.map((s) => [s.entry.name, s]));
+  const label = (e) => `${e.name} #${prNumberOf(job, e)}`;
+  const first = (() => {
+    const mainClosed = states.find((s) => s.entry.main && s.state === 'CLOSED');
+    if (mainClosed) return `closed: ${label(mainClosed.entry)}`;
+    const closed = states.filter((s) => s.state === 'CLOSED');
+    if (closed.length) return `closed: ${closed.map((s) => label(s.entry)).join(', ')}`;
+    const open = order.filter((r) => !r.merged);
+    if (!open.length) return 'merged';
+    const main = order.find((r) => r.main);
+    const mainIndex = order.indexOf(main);
+    if (autoMergeOn(c) && !main.merged && order.slice(0, mainIndex).every((r) => r.merged) && stateOf.get(main.name)?.state === 'OPEN') return `ready: ${label(main)}`;
+    const people = open.filter((r) => !(r.main && autoMergeOn(c)));
+    return `waiting: ${(people.length ? people : open).map(label).join(', ')}`;
+  })();
+  const early = order.flatMap((r, i) => (r.merged ? order.slice(0, i).filter((p) => !p.merged).slice(0, 1).map((p) => `merged out of order: ${r.name} before ${p.name}`) : []));
+  return [first, ...early].join('\n');
+}
+
 /**
  * Why the post-sync gate failed: when the base fails the same checks, say so and name the issue that fixes it (the job
  * still ends in needs-human: nothing waits during the merge). Never throws; a doubt keeps the plain sentence.
  */
-function postSyncDetail(c, job) {
+function postSyncDetail(c, job, report = 'merge-checks.md') {
   const plain = 'the gate failed after syncing; see merge-checks.md';
   if (job.base_fix) return plain;
   try {
-    const facts = gateFacts(readText(file(c, job, 'merge-checks.md')));
+    const facts = gateFacts(readText(file(c, job, report)));
     if (facts.exit === 0 || !facts.head) return plain;
     const result = checkBase(c.root, { job: job.id, scope: facts.base ? { base: facts.base, head: facts.head } : null, config: c.config });
     if (result.status !== 'FAIL') return plain;
@@ -1233,8 +1539,25 @@ function finishIfPrClosed(c, job) {
 
 /** Finishes the job as merged when a human merged its PR; the note names the stage. */
 function mergedOutside(c, job, needPr = false, hint = '') {
+  if (isMultiRepo(job)) return mergedOutsideRepos(c, job, hint);
   if (needPr && !job.pr) throw new Refused('the job has no PR');
   finishIfPrMerged(c, job, `PR #${job.pr} merged outside the factory during ${job.stage}`, hint);
+}
+
+/**
+ * Several repositories: the job is merged only when every pull request is MERGED (re-read from GitHub). The merged ones are recorded,
+ * the job finishes and the issue closes. A repository without a pull request yet means the job cannot be merged.
+ */
+function mergedOutsideRepos(c, job, hint) {
+  const without = jobRepos(job).filter((r) => !prNumberOf(job, r)).map((r) => r.name);
+  if (without.length) throw new Refused(`${without.join(', ')} has no pull request yet, so the job is not merged`);
+  const states = readPrs(c, job);
+  const open = states.filter((s) => s.state !== 'MERGED');
+  if (open.length) throw new Refused(`${open.map((s) => `${s.entry.name} #${s.number} is ${s.state}`).join(', ')}, not MERGED${hint}`);
+  recordMerged(job, states);
+  const during = job.stage;
+  finish(c, job, 'merged', `${states.length} pull requests merged outside the factory during ${during}`);
+  closeIssue(c, job);
 }
 
 /** True when a trusted reviewer's latest APPROVED/CHANGES_REQUESTED/DISMISSED review is CHANGES_REQUESTED. */
@@ -2202,6 +2525,7 @@ export const TRANSITIONS = {
       throw new Refused('decision.md is older than the approve stage; run the approver again');
     }
     if (!job.pr) throw new Refused('the job has no PR');
+    if (isMultiRepo(job)) assertPrsOpen(c, job);
     return merge(c, job);
   },
   'needs-human>intake'(c, job) { resume(c, job, 'intake'); },
@@ -2232,6 +2556,7 @@ export const TRANSITIONS = {
     if (!job.pr) throw new Refused('the job has no PR');
     mergedOutside(c, job);
   },
+  'awaiting-merge>merging'(c, job) { return mergeMainTurn(c, job); },
   'awaiting-merge>merged'(c, job) {
     mergedOutside(c, job, false, '; still waiting for a reviewer to merge it');
   },
@@ -2278,6 +2603,7 @@ const EDGE_META = {
   'gate>merged': MERGED_OUTSIDE,
   'review>merged': MERGED_OUTSIDE,
   'approve>merged': MERGED_OUTSIDE,
+  'awaiting-merge>merging': { kind: 'happy', label: 'the pull requests listed before it are merged (several repositories)' },
   'awaiting-merge>merged': MERGED_OUTSIDE,
   'build>rejected': PR_CLOSED,
   'gate>rejected': PR_CLOSED,
@@ -2712,7 +3038,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -2769,6 +3095,8 @@ function main(args) {
     out = workerPrompt(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
     out = building(context(), first, third);
+  } else if (JOB_ID.test(first ?? '') && second === 'merges' && args.length === 2) {
+    out = merges(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'lane' && args.length === 2) {
     out = laneOf(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'selfcheck' && args.length === 2) {
