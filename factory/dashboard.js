@@ -103,12 +103,6 @@ function focusKeyOf(node) {
 
 function render() {
   const focused = focusKeyOf(document.activeElement);
-  drawBoard();
-  const again = focused ? $('board').querySelector(focused) : null;
-  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
-}
-
-function drawBoard() {
   setLanguage();
   renderMetrics();
   renderHeader();
@@ -134,6 +128,8 @@ function drawBoard() {
   const rows = inProduct ? productRows(product, STAGE_COLUMNS) : repoRows(shown, STAGE_COLUMNS);
   $board.classList.toggle('focus', openStation !== null);
   $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen, autoMerge: board.auto_merge !== false });
+  const again = focused ? $board.querySelector(focused) : null;
+  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
 }
 
 // The header: one row in both scopes. The name is the main repository of the product, else the open repository, else the page
