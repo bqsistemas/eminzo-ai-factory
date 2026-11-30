@@ -14,6 +14,7 @@
 //   job <id> profile                   the builder's time by kind of command (wait, check, git, other) from its
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
 //   job <id> prompt                    the worker prompt contract, with Base, Base branch and Language
+//   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
 //   job <id> provider <name>           rebind to another provider (not while merging or finished); re-routes agents/models
 //   job <id> selfcheck                 the builder's check before READY: AC tests, protected tests, Module map, no uncommitted changes (exit 1 lists each problem; "selfcheck: ok")
@@ -63,7 +64,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
-import { isLegacyCrossRepo } from '../job-repos.js';
+import { isLegacyCrossRepo, isMultiRepo, jobRepos } from '../job-repos.js';
 import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
@@ -74,9 +75,10 @@ import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
-import { normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
+import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
+import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, repoBranch, repoWorktree } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -944,6 +946,12 @@ function finish(c, job, stage, note) {
   job.finished = now();
   job.note = note;
   removeWorktree(c, job);
+  removeRelatedWorktrees(c, job);
+}
+
+/** The worktrees of the other repositories of a multi-repository job go with the job; the branches stay on the remotes. */
+function removeRelatedWorktrees(c, job) {
+  for (const entry of job.repos ?? []) if (!entry.main) removeRepoWorktree(entry, (text) => process.stderr.write(`${text}\n`), c.root);
 }
 
 /**
@@ -1283,13 +1291,102 @@ function specPlan(c, text, job) {
 /** Why a person must approve this spec even when spec_review is off, or null. */
 const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
 
-/** spec → build (directly, or after an approved spec-review): reclassify, start round 1, drop any old decision. */
+/** The main repository as `owner/name`, written as `repo` of factory/config.json writes it. */
+function mainSlugAsWritten(config) {
+  return String(config.repo).replace(/\/+$/, '').replace(/\.git$/, '').split('/').slice(-2).join('/');
+}
+
+/**
+ * Makes the worktrees of the other repositories of a plan of 2 or more repositories and writes `job.repos` (plan order, the main
+ * repository included). Everything that can be refused is checked before anything is created; a failure while creating removes what
+ * this call made. A redo adds worktrees for new repositories, removes those of dropped ones (refused while the entry has a PR)
+ * and keeps the rest. A plan of one repository keeps no `repos`. Nothing is written to job.json here: the caller saves.
+ */
+function prepareRepos(c, job, text) {
+  const planned = job.plan?.repositories ?? [];
+  const old = new Map((job.repos ?? []).map((r) => [r.name, r]));
+  if (planned.length < 2 && !old.size) return;
+  const names = new Set(planned.map((r) => r.name));
+  const dropped = [...old.values()].filter((r) => !names.has(r.name));
+  const pr = dropped.find((r) => r.pr);
+  if (pr) throw new Refused(`the plan drops ${pr.name}, which has PR #${pr.pr}: close it, then run to build again`);
+  if (planned.length < 2) {
+    for (const entry of dropped) if (!entry.main) removeRepoWorktree(entry, (w) => process.stderr.write(`${w}\n`), c.root);
+    delete job.repos;
+    return;
+  }
+  const main = mainName(c.config);
+  const related = relatedRepos(c.config);
+  const fresh = planned.filter((r) => r.name !== main && !old.has(r.name));
+  const problems = [];
+  for (const { name } of fresh) {
+    const found = related.find((r) => r.name === name);
+    if (!found || found.state === 'missing') problems.push(`${name}: no checkout of ${found?.repo ?? name} on this machine; set its folder in related_checkouts of factory/config.local.json`);
+    else if (found.state === 'mismatch') problems.push(`${name}: the folder set for ${found.repo} in related_checkouts is not a checkout of it (no remote of that folder is ${found.repo})`);
+  }
+  if (problems.length) throw new Refused(`${problems.join('; ')}; nothing was created`);
+  // Everything below needs the remotes: the base of each repository and the branch name, which must be free there.
+  const bases = new Map();
+  for (const { name } of fresh) {
+    const found = related.find((r) => r.name === name);
+    try {
+      const base = repoBranch({ checkout: found.path, repo: found.repo, factory: found.factory === 'installed' });
+      const there = branchOnRemote(found.path, base.remote, `factory/${job.id}`);
+      if (there.error) throw new Refused(`could not ask ${base.remote} whether factory/${job.id} exists (${there.error})`);
+      if (there.pushed) {
+        throw new Refused(`the branch factory/${job.id} already exists on ${base.remote} and this job has no entry for it; a person decides: delete or rename that branch, then run to build again`);
+      }
+      bases.set(name, { found, ...base });
+    } catch (err) {
+      problems.push(`${name}: ${err instanceof Refused ? err.message : String(err.message ?? err)}`);
+    }
+  }
+  if (problems.length) throw new Refused(`${problems.join('; ')}; nothing was created`);
+  const entries = planned.map((r) => entryFor(c, job, r, old.get(r.name), bases.get(r.name), acsByRepo(text, planned.map((p) => p.name)).get(r.name) ?? [], main));
+  const made = [];
+  try {
+    for (const entry of entries) {
+      if (entry.main || entry.merged || (old.has(entry.name) && existsSync(entry.worktree))) continue;
+      const hadBranch = hasLocalBranch(entry.checkout, job.id);
+      made.push({ entry, hadBranch });
+      createRepoWorktree({ checkout: entry.checkout, worktree: entry.worktree, id: job.id, repo: entry.slug, branch: entry.base_branch });
+    }
+  } catch (err) {
+    for (const { entry, hadBranch } of made.reverse()) {
+      removeRepoWorktree(entry, (w) => process.stderr.write(`${w}\n`), c.root);
+      if (!hadBranch) dropLocalBranch(entry.checkout, job.id);
+    }
+    throw err instanceof Refused ? err : new Refused(String(err.message ?? err));
+  }
+  for (const entry of dropped) if (!entry.main) removeRepoWorktree(entry, (w) => process.stderr.write(`${w}\n`), c.root);
+  job.repos = entries;
+}
+
+/** One `job.repos` entry from its line of the plan: a new one for a repository the job did not have, else the old one refreshed. */
+function entryFor(c, job, line, old, base, acs, main) {
+  const plan = { role: line.role, changes: line.changes, ...(line.surfaces ? { surfaces: line.surfaces } : {}), acs };
+  if (line.name === main) return { name: line.name, slug: mainSlugAsWritten(c.config), main: true, ...plan };
+  if (old) {
+    const { surfaces, ...rest } = old; // a surfaces list the plan no longer writes is dropped
+    void surfaces;
+    return { ...rest, ...plan };
+  }
+  return {
+    name: line.name, slug: base.found.repo, ...plan, factory: base.found.factory ?? 'not-installed', checkout: base.found.path,
+    worktree: repoWorktree(c.root, line.name, job.id), branch: `factory/${job.id}`, remote: base.remote, base: `${base.remote}/${base.branch}`,
+    base_branch: base.branch, pr: null, gate: null, merged: false,
+  };
+}
+
+/** spec → build (directly, or after an approved spec-review): reclassify, make the worktrees of the other repositories, start round 1, drop any old decision. */
 function enterBuildFromSpec(c, job) {
-  specNow(c, job);
+  const { text } = specNow(c, job);
   reclassify(c, job);
   delete job.spec_notes;
   // A promoted job already moved its round counter on (the XS round was round 1).
   if (job.promoted_from && job.round >= 2) return;
+  // The last step that can be refused: a refusal here leaves nothing behind, because job.json is only saved when the move works.
+  prepareRepos(c, job, text);
   job.round = 1;
   job.engine_version = engineVersion();
   job.gate = null;
@@ -1730,11 +1827,15 @@ export const TRANSITIONS = {
   },
   'spec-review>build'(c, job) {
     if (!job.spec_approval) throw new Refused(`the spec is not approved yet; the developer runs: ${engineCommand('job')} ${job.id} approve-spec`);
-    const { sha256 } = specNow(c, job);
+    const { text, sha256 } = specNow(c, job);
     if (sha256 !== job.spec_approval.sha256) {
       throw new Refused(`spec.md changed after it was approved (${job.spec_approval.sha256}, now ${sha256}); `
         + `run: ${engineCommand('job')} ${job.id} revise-spec --notes-file <path>`);
     }
+    // The plan of the spec the person approved (the hash above), read again: the worktrees are made from it, never from a copy.
+    const found = specPlan(c, text, job);
+    if (found) job.plan = planSummary(found.plan);
+    else delete job.plan;
     enterBuildFromSpec(c, job);
     removeLabel(c, job, LABEL.specReview);
   },
@@ -1762,6 +1863,7 @@ export const TRANSITIONS = {
     job.pr = pr;
     job.gate = 'pending';
     delete job.gate_fail;
+    delete job.building;
   },
   'gate>review'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
@@ -2265,7 +2367,51 @@ function workerPrompt(c, id) {
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
+    ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n');
+}
+
+/** What the builder reads about a repository's checks: its factory, or the checks the engine generates for it. */
+function checksText(entry) {
+  if (entry.main) return 'factory/checks.sh';
+  if (entry.factory === 'installed') return 'its factory';
+  const { stack } = generatedChecks(entry.worktree);
+  return stack === 'none' ? 'generated, no tests detected' : `generated, ${stack} tests`;
+}
+
+/** The prompt lines of a multi-repository job: one `Repo` line per repository in plan order, who opens the PRs, who reviews what. */
+function repoLines(c, job) {
+  const list = jobRepos(job);
+  const main = baseRef(c.config);
+  return [
+    `Repositories: ${list.length} (build them in this order; each has its own worktree and branch)`,
+    ...list.map((r, i) => {
+      const base = r.main ? main : { base: r.base, remote: r.remote };
+      const acs = r.acs?.length ? ` | ${r.acs.join(', ')}` : '';
+      const merged = r.merged ? ` | merged ${r.pr ? `#${r.pr}` : 'PR'}: do not change` : '';
+      return `Repo ${i + 1}: ${r.name}${r.main ? ' (this repository)' : ''} | ${r.role} | worktree ${r.worktree} | branch ${r.branch ?? `factory/${job.id}`} | base ${base.base} | push ${base.remote} | checks: ${checksText(r)}${acs}${merged}`;
+    }),
+    'Pull requests: the engine opens and links them; push every branch and never run gh pr create',
+    ...(job.review_scope && Object.keys(job.review_scope).length
+      ? [`Review scope: ${Object.entries(job.review_scope).map(([lens, names]) => `${lens}=${names.join(',')}`).join('; ')}`]
+      : []),
+  ];
+}
+
+/**
+ * `job <id> building <name>`: which repository the builder is on, for the board only. Allowed while the job builds, for a repository
+ * of a job with 2 or more; it decides nothing and the stage does not change.
+ */
+function building(c, id, name) {
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  if (job.stage !== 'build') throw new Refused(`${id} is at ${job.stage}, not build; building says which repository the builder is on while it builds`);
+  if (!isMultiRepo(job)) throw new Refused(`${id} has one repository, so there is nothing to say about which one is being built`);
+  const entry = job.repos.find((r) => r.name.toLowerCase() === name.toLowerCase());
+  if (!entry) throw new Refused(`${name} is not a repository of this job (${job.repos.map((r) => r.name).join(', ')})`);
+  job.building = { repo: entry.name, at: now() };
+  saveJob(c, job);
+  return `${id} building ${entry.name}`;
 }
 
 /** `job config [<key>]`: "<key> <team|local> <compact JSON>" per top-level key, sorted; an unknown key is refused. */
@@ -2303,7 +2449,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -2358,6 +2504,8 @@ function main(args) {
     out = profileJob(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'prompt' && args.length === 2) {
     out = workerPrompt(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
+    out = building(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'lane' && args.length === 2) {
     out = laneOf(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'selfcheck' && args.length === 2) {

@@ -118,14 +118,16 @@ test('spec to spec-review is allowed even when spec_review is off, and the plan 
   assert.equal(t.calls().some((c) => c.args[1] === 'comment'), true);
 });
 
-test('after approve-spec the job builds, with spec_review off', () => {
+test('after approve-spec the build needs a checkout of every related repository: without one it is refused, naming it, and the approval stays', () => {
   const t = setup({ team: { spec_review: false } });
   ok(t.job(ID, 'to', 'spec-review'));
   refused(t.job(ID, 'to', 'build'), /not approved/);
   ok(t.job(ID, 'approve-spec'));
-  assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
-  assert.equal(t.json().round, 1);
-  assert.equal(t.json().plan.repositories.length, 2);
+  const approved = t.raw();
+  refused(t.job(ID, 'to', 'build'), /api: no checkout of acme\/api on this machine.*related_checkouts/s);
+  assert.equal(t.raw(), approved, 'a refused move writes nothing');
+  assert.ok(t.json().spec_approval);
+  assert.equal(t.json().stage, 'spec-review');
 });
 
 test('a spec without the plan sections behaves exactly as today', () => {
