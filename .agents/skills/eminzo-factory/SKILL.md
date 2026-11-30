@@ -252,12 +252,13 @@ never has it.
 
 <!-- rule: repo-plan -->
 **Cross-repo plan.** When `intake.md` has a `## Repositories` section with a related repository marked `change`, the spec writer
-adds the plan to `spec.md` (`## Repositories`, `## Contract`, `## Wait`; the grammar is in its role). `job <id> to build` and
+adds the plan to `spec.md` (`## Repositories`, one line per repository, providers first, with an optional `; surfaces: <list|none>`; `## Contract`; and the `## Acceptance criteria` grouped under one `### <name>` sub-heading per repository; no `built by`, no `## Wait`; the grammar is in its role). `job <id> to build` and
 `job <id> to spec-review` read it and refuse an invalid plan with every problem: respawn the spec writer once with those problems. When
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
-`job.json` (`plan`). Delegation itself comes later: no issues are created yet in the other repositories and this job builds only this
+`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
+refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. For now this job still builds only this
 repository.
 
 <!-- rule: lane-xs -->

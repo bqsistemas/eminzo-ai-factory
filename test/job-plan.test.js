@@ -13,13 +13,14 @@ const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 const ID = '007-plan';
 const MAIN = 'eminzo-ai-factory';
-const SPEC = '# Spec: x\n\n## Goal\nDo it.\n\n## Acceptance criteria\n- AC-1: it works.\n';
+const SPEC = '# Spec: x\n\n## Goal\nDo it.\n';
+const ACS = '\n## Acceptance criteria\n- AC-1: it works.\n';
+const GROUPED = `\n## Acceptance criteria\n### api\n- AC-1: it works.\n### ${MAIN}\n- AC-2: it is used.\n`;
 const PLAN = [
   '', '## Repositories',
-  '1. api: provides; add the endpoint; built by: own factory',
-  `2. ${MAIN}: consumes; use the endpoint; built by: this job`,
-  '', '## Contract', 'The API adds `GET /things`; additive only.',
-  '', '## Wait', `- ${MAIN} waits for api: pr_merged`, '',
+  '1. api: provides; add the endpoint',
+  `2. ${MAIN}: consumes; use the endpoint; surfaces: ui`,
+  '', '## Contract', 'The API adds `GET /things`; additive only.', GROUPED,
 ].join('\n');
 const RELATED = [{ repo: 'acme/api', description: 'The API.' }, { repo: 'acme/docs', description: 'The docs.' }];
 
@@ -111,8 +112,8 @@ test('spec to spec-review is allowed even when spec_review is off, and the plan 
   assert.equal(ok(t.job(ID, 'to', 'spec-review')), `${ID} spec-review`);
   const job = t.json();
   assert.equal(job.stage, 'spec-review');
-  assert.deepEqual(job.plan.repositories.map((r) => [r.name, r.role, r.builtBy]), [['api', 'provides', 'own-factory'], [MAIN, 'consumes', 'this-job']]);
-  assert.deepEqual(job.plan.waits, [{ consumer: MAIN, provider: 'api', condition: 'pr_merged' }]);
+  assert.deepEqual(job.plan.repositories, [{ name: 'api', role: 'provides', changes: 'add the endpoint' }, { name: MAIN, role: 'consumes', changes: 'use the endpoint', surfaces: ['ui'] }]);
+  assert.equal('waits' in job.plan, false);
   assert.equal(job.plan.contract, true);
   assert.equal(t.calls().some((c) => c.args[1] === 'comment'), true);
 });
@@ -128,21 +129,21 @@ test('after approve-spec the job builds, with spec_review off', () => {
 });
 
 test('a spec without the plan sections behaves exactly as today', () => {
-  const t = setup({ team: { spec_review: false }, spec: SPEC });
+  const t = setup({ team: { spec_review: false }, spec: SPEC + ACS });
   refused(t.job(ID, 'to', 'spec-review'), /to build/);
   assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
   assert.equal('plan' in t.json(), false);
 });
 
 test('a plan that lists only the main repository does not force a review', () => {
-  const spec = `${SPEC}\n## Repositories\n1. ${MAIN}: independent; everything; built by: this job\n`;
+  const spec = `${SPEC}\n## Repositories\n1. ${MAIN}: independent; everything\n${ACS}`;
   const t = setup({ team: { spec_review: false }, spec });
   assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
   assert.equal(t.json().plan.repositories.length, 1);
 });
 
 test('an invalid plan is refused with the problems, on both transitions', () => {
-  const spec = SPEC + PLAN.replace('1. api:', '1. nowhere:').replace('waits for api', 'waits for api: pr_merged and more');
+  const spec = SPEC + PLAN.replace('1. api:', '1. nowhere:').replace('### api', '### nowhere');
   const t = setup({ team: { spec_review: false }, spec });
   const before = t.raw();
   refused(t.job(ID, 'to', 'build'), /plan in spec\.md is not valid.*nowhere/s);
@@ -153,9 +154,9 @@ test('an invalid plan is refused with the problems, on both transitions', () => 
 test('the spec must carry the plan when intake marked a repository change', () => {
   const intake = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\nx\n\n## Repositories\n- api: change\n';
   const intakeRepositories = [{ name: 'api', access: 'change' }];
-  const t = setup({ team: { spec_review: false }, spec: SPEC, intake, intakeRepositories });
+  const t = setup({ team: { spec_review: false }, spec: SPEC + ACS, intake, intakeRepositories });
   refused(t.job(ID, 'to', 'build'), /intake marked api to change.*## Repositories/s);
-  const unlisted = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x; built by: this job\n`, intake, intakeRepositories });
+  const unlisted = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x\n${ACS}`, intake, intakeRepositories });
   refused(unlisted.job(ID, 'to', 'build'), /does not list it/);
 });
 
@@ -165,25 +166,12 @@ test('intake names must be related repositories: an unknown one is refused at in
   refused(t.job(ID, 'to', 'spec'), /nope.*related/s);
 });
 
-test('built by own factory needs a factory in the local checkout', () => {
-  const folder = join(mkdtempSync(join(tmpdir(), 'factory-plan-checkout-')), 'api');
-  mkdirSync(folder, { recursive: true });
-  const git = (...args) => spawnSync('git', ['-C', folder, ...args], { encoding: 'utf8' });
-  git('init', '-q');
-  git('remote', 'add', 'origin', 'https://github.com/acme/api.git');
-  const t = setup({ team: { spec_review: false }, localRelated: { 'acme/api': { path: folder } } });
-  refused(t.job(ID, 'to', 'spec-review'), /api.*own factory.*no factory/s);
-  mkdirSync(join(folder, 'factory'));
-  writeFileSync(join(folder, 'factory/config.json'), '{}');
-  assert.equal(ok(t.job(ID, 'to', 'spec-review')), `${ID} spec-review`);
-});
-
 test('a related repository named like the main repository cannot evade the forced approval', () => {
   const team = { spec_review: false, related_repos: [{ repo: `other/${MAIN}`, description: 'A namesake.' }] };
   // The namesake is only reachable by its slug, so the short name is the main repository.
-  const evade = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x; built by: this job\n2. other/${MAIN}: independent; y; built by: hosted job\n` });
+  const evade = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x\n2. other/${MAIN}: independent; y\n\n## Acceptance criteria\n### ${MAIN}\n- AC-1: x\n### other/${MAIN}\n- AC-2: y\n` });
   refused(evade.job(ID, 'to', 'build'), /another repository \(other\/eminzo-ai-factory\).*approve/s);
-  const main = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x; built by: this job\n` });
+  const main = setup({ team, spec: `${SPEC}\n## Repositories\n1. ${MAIN}: independent; x\n${ACS}` });
   assert.equal(ok(main.job(ID, 'to', 'build')), `${ID} build`);
 });
 
@@ -199,14 +187,27 @@ test('the guard still refuses a prose-only section when intake marked a reposito
 });
 
 test('names are case-insensitive: the plan is stored with the canonical names', () => {
-  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace('1. api:', '1. API:').replace('waits for api', 'waits for Api') });
+  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace('1. api:', '1. API:') });
   ok(t.job(ID, 'to', 'spec-review'));
   assert.deepEqual(t.json().plan.repositories.map((r) => r.name), ['api', MAIN]);
-  assert.equal(t.json().plan.waits[0].provider, 'api');
 });
 
 test('intake names match related repositories case-insensitively', () => {
   const intake = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\nx\n\n## Repositories\n- API: change\n- nope: read\n';
   const t = setup({ stage: 'intake', spec: null, intake });
   refused(t.job(ID, 'to', 'spec'), /nope/);
+});
+
+test('a plan of two repositories needs its ACs grouped by repository, and says which are missing', () => {
+  const t = setup({ team: { spec_review: false }, spec: SPEC + PLAN.replace(GROUPED, ACS) });
+  const before = t.raw();
+  refused(t.job(ID, 'to', 'spec-review'), /AC-1 is not under a repository sub-heading/);
+  assert.equal(t.raw(), before);
+});
+
+test('a spec written under the older grammar (built by, ## Wait) still parses', () => {
+  const legacy = PLAN.replace('add the endpoint', 'add the endpoint; built by: own factory').replace('\n## Contract', `\n## Wait\n- ${MAIN} waits for api: pr_merged\n\n## Contract`);
+  const t = setup({ team: { spec_review: false }, spec: SPEC + legacy });
+  ok(t.job(ID, 'to', 'spec-review'));
+  assert.deepEqual(t.json().plan.repositories.map((r) => r.name), ['api', MAIN]);
 });

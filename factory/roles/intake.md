@@ -29,7 +29,8 @@ its related ones. When it does, add an optional `## Repositories` section to `in
 repository the task touches, with the names exactly as the related list prints them (this repository is implicit and
 never listed): `- <name>: change` when its code has to change, `- <name>: read` when you only need to read it. Leave
 the section out when the task stays in this repository. It never replaces a header line. Any `change` line means the
-size is never `xs`.
+size is never `xs`. A repository marked `change` must have a local folder in the related list; when it has none, still
+mark it: the build tells the person.
 
 **Decide**
 - `ACCEPT`: a clear, buildable code change that fits the product (this repository and its related ones, not only this repo). You may narrow the

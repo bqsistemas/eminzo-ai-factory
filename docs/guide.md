@@ -422,35 +422,40 @@ line per related repository, with the name `eminzo related` prints (this reposit
 
 ```
 ## Repositories
-1. api: provides; add the `GET /things` endpoint; built by: own factory
-2. web: consumes; list the things; built by: this job
+1. api: provides; add the `GET /things` endpoint; surfaces: security
+2. web: consumes; list the things; surfaces: ui
 
 ## Contract
 What the provider adds and what the consumer uses.
 
-## Wait
-- web waits for api: pr_merged
+## Acceptance criteria
+### api
+- AC-1: ...
+### web
+- AC-2: ...
 ```
 
-- Each line is `<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job`.
-  Dependent repositories run in sequence, the provider first; independent ones may run at the same time. This repository is
-  always listed and is `this job`; a related repository with its own factory (`factory: installed` in `eminzo related`)
-  builds its part itself (`own factory`), and one without a factory gets a `hosted job` run by this repository's factory.
+- Each line is `<n>. <name>: provides|consumes|independent; <what changes>`, with an optional `; surfaces: none|ui, security, interaction`
+  that says which surfaces that repository touches (without it, the task's surfaces apply). The lines go in plan order and
+  providers come first: build order and merge order are the same. This repository is always listed. A spec written with the
+  older `; built by: ...` suffix or a `## Wait` section still reads: the suffix is ignored and the section is not read.
 - Contracts between repositories are additive only: the provider adds, the consumer uses what was added. A breaking change
   becomes three tasks (add the new shape, move the consumers, remove the old one); the plan covers the first.
-- `## Wait` has one line per dependency. The only condition for now is `pr_merged` (the provider's pull request is merged).
+- When the plan lists two or more repositories, the acceptance criteria sit under one `### <name>` sub-heading per
+  repository, numbered across the whole spec (ids are unique), and every repository has at least one.
 - Design paths in another repository carry its name: `api:src/routes.js:10-20`. They never count in this repository's
   overlap check.
 
 The factory checks the plan when the spec moves on (`job <id> to build` or `to spec-review`) and refuses an invalid one
-with every problem: an unknown repository, a missing main repository, a wait that names an unlisted repository, a cycle, a
-condition other than `pr_merged`, or `own factory` for a checkout without a factory (and `hosted job` for one that has it).
-It stores the plan in `job.json` (`plan`).
+with every problem: an unknown repository or surface, a missing main repository, a consumer listed before a provider, a
+missing `## Contract`, or acceptance criteria that are not grouped by repository. It stores the plan in `job.json` (`plan`).
 
 A person must approve the spec of every plan that asks work from another repository, even when `spec_review` is off in
 `config.json` or `config.local.json`: `to build` is refused until `approve-spec` is recorded, and `to spec-review` is allowed
-whatever `spec_review` says. This phase only makes the plan explicit and approved: no issues are created in the other
-repositories and no job runs there yet.
+whatever `spec_review` says. For now the job still builds only this repository.
+
+A job written by an older engine build that delegated or hosted parts is shown on the board but never moved again: close its
+pull request on GitHub, remove its worktree (`git worktree remove <path>`) and delete its `factory/jobs/<id>` folder.
 
 ### Run mode and issue claims
 

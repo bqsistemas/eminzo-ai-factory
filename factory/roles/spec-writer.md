@@ -22,32 +22,37 @@ what the design shows and name in `## Design` the design files the builder must 
 **Cross-repo tasks.** When `intake.md` has a `## Repositories` section with a related repository marked `change`, the
 task also changes that repository. Write the plan below as part of the spec; without such a line, write none of
 these sections. Rules for the plan:
-- Repositories that depend on each other run one after another, the provider first; independent ones may run at the
-  same time. List them in that order, this repository included.
+- One job builds every repository of the plan. List them in plan order, this repository included, providers first:
+  build order and merge order are the same, so a `provides` line comes before the `consumes` lines that use it.
 - Contracts between repositories are additive only: the provider adds, the consumer uses what was added. A breaking
   change is split into three tasks (add the new shape, move the consumers, remove the old one): say so in
   `## Contract` and plan only the first one.
-- `built by: own factory` for a related repository whose status says `factory: installed`, `built by: hosted job` for
-  one that says `factory: not-installed`, and `built by: this job` for this repository (the status comes from the
-  related list in your prompt; a repository you cannot see there is not planned).
 - Each repository is one line of `## Repositories`; details may follow as indented sub-bullets, which are ignored.
-- The only wait condition is `pr_merged` (the provider's pull request is merged).
+- Add `; surfaces: <list>` to a line only when the surfaces of that repository differ from the task's (`ui`,
+  `security`, `interaction`, a comma list, or `none`). Without it the repository takes the task's surfaces.
+- Group `## Acceptance criteria` under one `### <name>` sub-heading per repository, numbered across the whole spec
+  (AC ids are unique). Every repository of the plan has at least one criterion.
+- A repository marked `change` in `intake.md` that has no local folder in your prompt's related list is still
+  planned: the build reports the missing folder to the person.
 - In `## Design`, a path in another repository carries its name: `<name>:path/file.ext:start-end`. Plain paths are
   always this repository's.
 - A person approves every spec whose plan names another repository; write it so they can judge the whole plan.
 
-An example of the three sections for a provider (`api`) and this repository (`web`) as its consumer:
+An example of the sections for a provider (`api`) and this repository (`web`) as its consumer:
 
 ```
 ## Repositories
-1. api: provides; add the `GET /things` endpoint; built by: own factory
-2. web: consumes; list the things on the home page; built by: this job
+1. api: provides; add the `GET /things` endpoint; surfaces: security
+2. web: consumes; list the things on the home page; surfaces: ui
 
 ## Contract
 The API adds `GET /things` returning `{ id, name }` items. The web app reads it. Nothing existing changes.
 
-## Wait
-- web waits for api: pr_merged
+## Acceptance criteria
+### api
+- AC-1: Given a signed-in user, when they call `GET /things`, then the items come back.
+### web
+- AC-2: Given the home page, when it loads, then the things are listed.
 ```
 
 **Promoted from the xs lane.** When your prompt says `Promoted from: xs`, an XS round
@@ -92,19 +97,15 @@ the public interface (signatures, CLI flags, endpoints, UI states), and data sha
 ## Acceptance criteria
 - AC-1: Given ..., when ..., then ...
 - AC-2: ...
+(a cross-repo task groups them under `### <name>`, one sub-heading per repository)
 
 ## Repositories
-Only for a cross-repo task. One numbered line per repository that changes, this one included, provider first:
+Only for a cross-repo task. One numbered line per repository that changes, this one included, providers first:
 
-1. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job
+1. <name>: provides|consumes|independent; <what changes>[; surfaces: none|ui, security, interaction]
 
 ## Contract
 Only for a cross-repo task: what the provider adds and what the consumer uses. Additive only.
-
-## Wait
-Only for a cross-repo task: one line per dependency, nothing for independent repositories:
-
-- <consumer> waits for <provider>: pr_merged
 
 ## Risks
 Security, UX, UI, or compatibility concerns for the reviewers. "None" is fine.

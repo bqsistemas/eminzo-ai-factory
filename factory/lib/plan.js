@@ -1,33 +1,54 @@
-// The plan of a cross-repo task, read from spec.md: which repositories change, in which order, what contract
-// joins them and what each one waits for. Pure: no file, git or network access.
+// The plan of a cross-repo task, read from spec.md: which repositories change, in which order (providers first: build
+// order and merge order are the same), what contract joins them and which acceptance criteria belong to each one.
+// Pure: no file, git or network access.
 //
 //   ## Repositories
-//   1. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job
+//   1. <name>: provides|consumes|independent; <what changes>[; surfaces: none|ui, security, interaction]
 //
 //   ## Contract
 //   <free text: what the provider adds and the consumer uses; additive only>
 //
-//   ## Wait
-//   - <consumer> waits for <provider>: pr_merged
+//   ## Acceptance criteria
+//   ### <name>          (one sub-heading per repository when the plan lists 2 or more)
+//   - AC-1: ...
 //
 // A spec without `## Repositories` has no plan (`parsePlan` returns null) and behaves as a single-repository spec.
+// An older spec may still end a line with `; built by: ...` and carry a `## Wait` section: the suffix is accepted and
+// ignored and the section is never read.
+import { KNOWN_SURFACES } from './intake.js';
 import { sectionLines } from './section.js';
 
 export const ROLES = Object.freeze(['provides', 'consumes', 'independent']);
-export const BUILT_BY = Object.freeze({ 'own factory': 'own-factory', 'hosted job': 'hosted-job', 'this job': 'this-job' });
-export const CONDITIONS = Object.freeze(['pr_merged']);
 
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)])\s/;
-const REPOSITORY = /^\s*\d+[.)]\s+`?([^\s:`]+)`?\s*:\s*(provides|consumes|independent)\s*;\s*(.+?)\s*;\s*built by:\s*(own factory|hosted job|this job)\s*\.?\s*$/;
+const REPOSITORY = /^\s*\d+[.)]\s+`?([^\s:`]+)`?\s*:\s*(provides|consumes|independent)\s*;\s*(.+?)(?:\s*;\s*surfaces:\s*([a-z, ]+?))?(?:\s*;\s*built by:\s*[^;]+?)?\s*\.?\s*$/;
 const NUMBERED = /^\d+[.)]\s/;
-const WAIT = /^\s*[-*+]\s+`?([^\s:`]+)`?\s+waits for\s+`?([^\s:`]+)`?\s*:\s*(\S+?)\s*\.?\s*$/;
-const NONE = /^\s*[-*+]\s+none\.?\s*$/i;
+const SUBHEADING = /^\s*#{3,6}\s+(.*?)\s*#*\s*$/;
+const AC_LINE = /^\s*(?:[-*+]|\d+[.)]|\|)\s*(?:\*\*|`)?(AC-\d+)\b/i;
+
+/** The surfaces of a `surfaces:` value: `none` is an empty list. */
+const surfacesOf = (text) => (/^\s*none\s*$/i.test(text) ? [] : text.split(',').map((x) => x.trim()).filter(Boolean));
+
+/** `{ heading, ids }[]` of the acceptance criteria, by `###` sub-heading, plus the ids that sit under none. */
+function readAcs(specText) {
+  const groups = [];
+  const loose = [];
+  let current = null;
+  for (const { text } of sectionLines(specText ?? '', 'Acceptance criteria') ?? []) {
+    const h = SUBHEADING.exec(text);
+    if (h) { current = { heading: h[1].replace(/`/g, '').trim(), ids: [] }; groups.push(current); continue; }
+    const id = AC_LINE.exec(text)?.[1]?.toUpperCase();
+    if (id) (current ? current.ids : loose).push(id);
+  }
+  return { groups, loose };
+}
 
 /**
  * The plan in `specText`, or null when it has no `## Repositories` section. Lines that do not fit the grammar are
  * reported in `problems` (never dropped); `validatePlan` adds the rules that need the product's repositories.
- * @returns {{ repositories: { name: string, role: string, changes: string, builtBy: string }[], contract: string | null,
- *   waits: { consumer: string, provider: string, condition: string }[], problems: string[] } | null}
+ * `surfaces` is only present on a repository whose line says it (`none` is `[]`).
+ * @returns {{ repositories: { name: string, role: string, changes: string, surfaces?: string[] }[], contract: string | null,
+ *   acs: { groups: { heading: string, ids: string[] }[], loose: string[] }, problems: string[] } | null}
  */
 export function parsePlan(specText) {
   const section = sectionLines(specText ?? '', 'Repositories', { exact: true });
@@ -39,39 +60,26 @@ export function parsePlan(specText) {
     if (/^\s/.test(text)) continue; // an indented detail under a repository line
     if (!LIST_LINE.test(text)) continue;
     const m = REPOSITORY.exec(text);
-    if (!m) { problems.push(`## Repositories: expected "<n>. <name>: provides|consumes|independent; <what changes>; built by: own factory|hosted job|this job", got ${JSON.stringify(text.trim())}`); continue; }
-    repositories.push({ name: m[1], role: m[2], changes: m[3], builtBy: BUILT_BY[m[4]] });
-  }
-  const waits = [];
-  for (const { text } of sectionLines(specText, 'Wait', { exact: true }) ?? []) {
-    if (!LIST_LINE.test(text) || NONE.test(text)) continue;
-    const m = WAIT.exec(text);
-    if (!m) { problems.push(`## Wait: expected "- <consumer> waits for <provider>: pr_merged", got ${JSON.stringify(text.trim())}`); continue; }
-    waits.push({ consumer: m[1], provider: m[2], condition: m[3] });
+    if (!m) { problems.push(`## Repositories: expected "<n>. <name>: provides|consumes|independent; <what changes>[; surfaces: none|ui, security, interaction]", got ${JSON.stringify(text.trim())}`); continue; }
+    repositories.push({ name: m[1], role: m[2], changes: m[3], ...(m[4] === undefined ? {} : { surfaces: surfacesOf(m[4]) }) });
   }
   const contractText = (sectionLines(specText, 'Contract', { exact: true }) ?? []).map((l) => l.text.trim()).join('\n').trim();
-  return { repositories, contract: contractText || null, waits, problems };
+  return { repositories, contract: contractText || null, acs: readAcs(specText), problems };
 }
 
-/** The first cycle of the wait graph as `a -> b -> a`, or null. Edges go from a consumer to its provider. */
-function findCycle(waits) {
-  const next = new Map();
-  for (const { consumer, provider } of waits) next.set(consumer, [...(next.get(consumer) ?? []), provider]);
-  const state = new Map(); // 1 = on the path, 2 = done
-  const path = [];
-  const visit = (node) => {
-    state.set(node, 1);
-    path.push(node);
-    for (const to of next.get(node) ?? []) {
-      if (state.get(to) === 1) return [...path.slice(path.indexOf(to)), to];
-      if (!state.has(to)) { const found = visit(to); if (found) return found; }
-    }
-    path.pop();
-    state.set(node, 2);
-    return null;
-  };
-  for (const node of next.keys()) if (!state.has(node)) { const found = visit(node); if (found) return found; }
-  return null;
+/**
+ * The acceptance criteria of each repository: `Map<name, string[]>` of AC ids in spec order, from the `### <name>`
+ * sub-headings of `## Acceptance criteria`. With `names` (the plan's canonical names) a heading written in another
+ * case, or in backticks, is keyed by the canonical name; a heading that matches none is kept as written.
+ */
+export function acsByRepo(specText, names = []) {
+  const canonical = new Map(names.map((name) => [name.toLowerCase(), name]));
+  const out = new Map();
+  for (const { heading, ids } of readAcs(specText).groups) {
+    const key = canonical.get(heading.toLowerCase()) ?? heading;
+    out.set(key, [...(out.get(key) ?? []), ...ids]);
+  }
+  return out;
 }
 
 /**
@@ -84,16 +92,16 @@ export function normalizePlan(plan, { main, related }) {
   return {
     ...plan,
     repositories: plan.repositories.map((r) => ({ ...r, name: fix(r.name) })),
-    waits: plan.waits.map((w) => ({ ...w, consumer: fix(w.consumer), provider: fix(w.provider) })),
+    acs: plan.acs && { ...plan.acs, groups: plan.acs.groups.map((g) => ({ ...g, name: fix(g.heading) })) },
   };
 }
 
 /**
  * Why a plan cannot be used, as readable lines (`[]` when it can).
  * @param plan the result of parsePlan (not null)
- * @param {{ main: string | null, related: { name: string, factory?: 'installed' | 'not-installed' }[] }} product
- *   `main`: the name of the main repository; `related`: each related repository's name and, when its checkout is
- *   known, whether it has a factory (a missing `factory` is not checked).
+ * @param {{ main: string | null, related: { name: string }[] }} product
+ *   `main`: the name of the main repository; `related`: each related repository's name. Checkouts are not checked here:
+ *   that happens when the build starts and the worktrees are made.
  */
 export function validatePlan(raw, { main, related }) {
   const plan = normalizePlan(raw, { main, related });
@@ -107,43 +115,44 @@ export function validatePlan(raw, { main, related }) {
   for (const repo of plan.repositories) {
     if (listed.has(repo.name)) { problems.push(`${repo.name} is listed more than once in ## Repositories`); continue; }
     listed.add(repo.name);
-    const isMain = repo.name === main;
-    if (!isMain && !known.has(repo.name)) {
+    if (repo.name !== main && !known.has(repo.name)) {
       problems.push(`${repo.name} is not the main repository or a related repository (known: ${[main, ...known.keys()].filter(Boolean).join(', ') || 'none'})`);
-      continue;
     }
-    if (isMain && repo.builtBy !== 'this-job') problems.push(`the main repository ${repo.name} is built by this job, not by ${repo.builtBy.replace('-', ' ')}`);
-    if (!isMain && repo.builtBy === 'this-job') problems.push(`${repo.name} is another repository and cannot be built by this job: use own factory or hosted job`);
-    const factory = isMain ? undefined : known.get(repo.name)?.factory;
-    if (repo.builtBy === 'own-factory' && factory === 'not-installed') problems.push(`${repo.name} is built by its own factory but its checkout has no factory: use hosted job, or install its factory`);
-    if (repo.builtBy === 'hosted-job' && factory === 'installed') problems.push(`${repo.name} is built by a hosted job but it has its own factory: use own factory`);
+    const unknown = (repo.surfaces ?? []).filter((s) => !KNOWN_SURFACES.includes(s));
+    if (unknown.length) problems.push(`## Repositories: ${repo.name} has an unknown surface ${unknown.join(', ')} (known: none, ${KNOWN_SURFACES.join(', ')})`);
   }
   if (main && plan.repositories.length && !listed.has(main)) problems.push(`the main repository ${main} is not listed in ## Repositories (it is part of every plan)`);
   if (plan.repositories.some((r) => r.role !== 'independent') && !plan.contract) problems.push('## Contract is missing: a provider and a consumer need the contract between them (additive only)');
-  const goodWaits = [];
-  for (const wait of plan.waits) {
-    const line = `${wait.consumer} waits for ${wait.provider}`;
-    let good = true;
-    for (const name of [wait.consumer, wait.provider]) {
-      if (!listed.has(name)) { problems.push(`## Wait: ${name} is not listed in ## Repositories (${line})`); good = false; }
-    }
-    if (!CONDITIONS.includes(wait.condition)) { problems.push(`## Wait: condition ${JSON.stringify(wait.condition)} is not valid for "${line}" (the only condition is ${CONDITIONS.join(', ')})`); good = false; }
-    if (good) goodWaits.push(wait);
-  }
-  const cycle = findCycle(goodWaits);
-  if (cycle) problems.push(`## Wait has a cycle: ${cycle.join(' -> ')}`);
-  else {
-    const order = new Map(plan.repositories.map((r, i) => [r.name, i]));
-    for (const { consumer, provider } of goodWaits) {
-      if (order.get(provider) > order.get(consumer)) problems.push(`## Repositories: ${provider} must be listed before ${consumer}, which waits for it (provider first)`);
-    }
-  }
+  const firstConsumer = plan.repositories.find((r) => r.role === 'consumes');
+  const lateProvider = firstConsumer && plan.repositories.slice(plan.repositories.indexOf(firstConsumer) + 1).find((r) => r.role === 'provides');
+  if (lateProvider) problems.push(`## Repositories: providers first: ${lateProvider.name} provides and must be listed before ${firstConsumer.name}, which consumes`);
+  if (plan.repositories.length >= 2) problems.push(...acProblems(plan, listed));
   return problems;
 }
 
-/** What job.json keeps of a plan: the repositories, the waits and whether a contract was written. */
+/** The AC grouping rules for a plan of 2 or more repositories. */
+function acProblems(plan, listed) {
+  const problems = [];
+  const { groups, loose } = plan.acs ?? { groups: [], loose: [] };
+  for (const id of loose) problems.push(`## Acceptance criteria: ${id} is not under a repository sub-heading (### <name>)`);
+  const withAcs = new Set();
+  const seen = new Set();
+  const dup = new Set();
+  for (const { name, heading, ids } of groups) {
+    if (!listed.has(name)) {
+      if (ids.length) problems.push(`## Acceptance criteria: the sub-heading ${heading} is not a repository of the plan (${[...listed].join(', ')})`);
+    } else if (ids.length) withAcs.add(name);
+    for (const id of ids) { if (seen.has(id)) dup.add(id); seen.add(id); }
+  }
+  for (const id of loose) { if (seen.has(id)) dup.add(id); seen.add(id); }
+  for (const id of dup) problems.push(`## Acceptance criteria: ${id} is used more than once (AC ids are unique across the spec)`);
+  for (const name of listed) if (!withAcs.has(name)) problems.push(`## Acceptance criteria: ${name} has no acceptance criteria (one ### ${name} sub-heading with at least one AC)`);
+  return problems;
+}
+
+/** What job.json keeps of a plan: the repositories and whether a contract was written. */
 export function planSummary(plan) {
-  return { repositories: plan.repositories, waits: plan.waits, contract: plan.contract !== null };
+  return { repositories: plan.repositories, contract: plan.contract !== null };
 }
 
 /** True when the plan asks work from a repository other than `main` (so a person must approve the spec). */
