@@ -593,6 +593,7 @@ test('golden: product_jobs and machine_activity answer, read-only and local, wit
   assert.equal(jobs.structuredContent.schema, 1);
   assert.equal(jobs.structuredContent.index.available, false);
   assert.deepEqual(jobs.structuredContent.jobs, []);
+  assert.ok(['free', 'busy', 'stale'].includes(jobs.structuredContent.checks.state), 'the slot state is part of the answer');
   assert.equal(jobs.structuredContent.product.repositories[0].role, 'main');
   assert.match(jobs.structuredContent.summary, /index/);
   const activity = await ask('machine_activity');

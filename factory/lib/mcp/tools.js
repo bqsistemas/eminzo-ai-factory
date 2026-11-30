@@ -159,7 +159,7 @@ export function factoryTools({ root, now = Date.now, gh, runner, home, env = pro
     tool({
       name: 'job_detail',
       title: 'Job detail',
-      description: 'One job in detail: stage, every round with why it ran, the gate result, each review verdict with its blockers, the approval decision, times and cost per agent. Use it for "why is job 177 in round 3" or "what did the security review find".',
+      description: 'One job in detail: stage, every round with why it ran, the gate result, each review verdict with its blockers, the approval decision, times and cost per agent. A job that changes several repositories also lists them in `repos` (name, slug, main, role, changes, surfaces, acs, pr, gate, checks, merged; never a path). Use it for "why is job 177 in round 3" or "what did the security review find".',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -175,7 +175,7 @@ export function factoryTools({ root, now = Date.now, gh, runner, home, env = pro
     tool({
       name: 'waiting_on_people',
       title: 'Waiting for a person',
-      description: 'Every local job that waits for a person, oldest wait first, with what is needed: decide (escalated), answer (intake question), approve-spec, or merge. Jobs held because the base branch fails the same checks are not a task for a person: they come apart, as `waiting_for_base`, with the issue that fixes it. Use it for "what is waiting for me".',
+      description: 'Every local job that waits for a person, oldest wait first, with what is needed: decide (escalated), answer (intake question), approve-spec, or merge. A job of several repositories waiting to be merged gives one `merge` item per pull request a person must merge, with `repo`, `pr` and `order` (the next one first). Jobs held because the base branch fails the same checks are not a task for a person: they come apart, as `waiting_for_base`, with the issue that fixes it. Use it for "what is waiting for me".',
       answer: (_, c) => waitingOnPeople(c.root, { now: c.now }),
     }, ctx),
     tool({
@@ -496,7 +496,7 @@ export function factoryTools({ root, now = Date.now, gh, runner, home, env = pro
     tool({
       name: 'product_jobs',
       title: 'Product jobs',
-      description: 'The jobs of the whole product on this computer: the open repository and each of its related repositories (`related_repos`), read from the machine-wide local job index (written by every factory on this computer, not only this repository). Every job not done of every repository plus the latest 30 done ones of each, as `jobs` (each one is the job as in board.json plus its `repository`), `product.repositories` (repo, name, role main or related, description, `checkout` ok, mismatch or missing and `factory` installed or not-installed) and `index` (`available`; when false, `reason` says why and the person should run `eminzo job index rebuild` in each repository, with Node.js 22.13 or newer). A repository whose factory has not run yet has no jobs here; say so instead of guessing. Reads the local index and the team config; never changes anything and never reads GitHub.',
+      description: 'The jobs of the whole product on this computer: the open repository and each of its related repositories (`related_repos`), read from the machine-wide local job index (written by every factory on this computer, not only this repository). Every job not done of every repository plus the latest 30 done ones of each, as `jobs` (each one is the job as in board.json plus its `repository`; a job that changes several repositories lists them in `repos` (name, slug, main, role, changes, surfaces, acs, pr, gate, checks, merged; no paths), names the one being built in `building`, the plan in `plan_repos` and when it entered its stage in `stage_since`, and appears once, under the repository that runs it), `checks` (the machine checks slot: `state` free, busy or stale and its `holder`), `product.repositories` (repo, name, role main or related, description, `checkout` ok, mismatch or missing and `factory` installed or not-installed) and `index` (`available`; when false, `reason` says why and the person should run `eminzo job index rebuild` in each repository, with Node.js 22.13 or newer). A repository whose factory has not run yet has no jobs here; say so instead of guessing. Reads the local index and the team config; never changes anything and never reads GitHub.',
       answer: (_, c) => {
         const view = productJobs(c.root, { env: c.env, now: c.now });
         const count = view.product.repositories.length;
