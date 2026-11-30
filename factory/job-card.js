@@ -42,7 +42,7 @@ export function repoListHtml(job, T, { autoMerge = true } = {}) {
 }
 
 /** The agent avatar(s) in the card's corner: lit while it works, two stacked for two lenses. `checking` is the job holding the checks slot. */
-export function cornerAvatarsHtml(job, T, { checking = false } = {}) {
+export function cornerAvatarItems(job, T, { checking = false } = {}) {
   const items = activeAgents(job).map((name) => {
     const look = AGENT_LOOK[name];
     const lens = LENSES.find((l) => l.agent === name);
@@ -50,6 +50,12 @@ export function cornerAvatarsHtml(job, T, { checking = false } = {}) {
     return `<span class="cav" style="--c: ${look.color}" title="${esc(fill(T.agentWorking, { agent: label }))}"></span>`;
   });
   if (checking && job.stage === 'gate') items.push(`<span class="cav chk" style="--c: #4ade80" title="${esc(fill(T.agentWorking, { agent: T.roleChecks }))}"></span>`);
+  return items;
+}
+
+/** The corner avatars as markup: one avatar, or several side by side (the card reserves their width, see `--cav`). */
+export function cornerAvatarsHtml(job, T, opts = {}) {
+  const items = cornerAvatarItems(job, T, opts);
   if (!items.length) return '';
   return items.length > 1 ? `<span class="cavs">${items.join('')}</span>` : items[0];
 }
@@ -79,7 +85,8 @@ export function cardHtml(job, ctx) {
           : job.stage === 'needs-info' && !job.note ? `<span class="hint">${T.hintNeedsInfo}</span>` : '')
     : (!job.note && (job.stage === 'needs-human' || job.stage === 'spec-review' || job.stage === 'awaiting-merge' || job.stage === 'needs-info')
       ? `<span class="note muted">${esc({ 'needs-human': job.pr ? T.hintNeedsHumanPr : T.hintNeedsHumanNoPr, 'spec-review': T.hintSpecReview, 'awaiting-merge': T.hintAwaitingMerge, 'needs-info': T.hintNeedsInfo }[job.stage]).replace(/:$/, '')}</span>` : '');
-  return `<article class="${classes}" data-id="${esc(job.id)}" data-ref="${esc(jobRef(job))}">
+  const corner = cornerAvatarItems(job, T, { checking }).length;
+  return `<article class="${classes}" data-id="${esc(job.id)}" data-ref="${esc(jobRef(job))}"${corner ? ` style="--cav: ${corner}"` : ''}>
     ${cornerAvatarsHtml(job, T, { checking })}
     ${roTag ? `<span class="ro-tag" title="${esc(roTag)}">${esc(roTag)}</span>` : ''}
     <div class="card-top">

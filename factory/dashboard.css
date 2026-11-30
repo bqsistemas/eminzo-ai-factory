@@ -255,6 +255,8 @@
   .drawer-summary { flex: none; padding: 10px 22px; border-bottom: 1px solid var(--line); max-height: 40%; overflow-y: auto; }
   .drawer-summary .card-top, .drawer-summary .links, .drawer-summary .cav, .drawer-summary .cavs, .drawer-summary .ro-tag { display: none; }
   .drawer-summary .card { cursor: default; opacity: 1; }
+  /* The lane card lets its footer run 22px past the content box (room for its corner avatar); in the drawer that pushes it out of the card. */
+  .drawer-summary .card .meta { margin-right: 0; }
   .drawer-summary .card:hover { border-color: var(--line); transform: none; }
   .drawer-links { margin-top: 4px; }
   .missing-doc { color: var(--muted); font-style: italic; }
@@ -349,8 +351,10 @@
   .st:focus-visible, .mini:focus-visible, .srow:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
   .st .tx { min-width: 0; display: flex; flex-direction: column; gap: 2px; line-height: 1.25; }
   .l1 { display: flex; align-items: baseline; gap: 6px; min-width: 0; white-space: nowrap; }
-  .l1 b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
-  .st .n { flex: none; font: 700 10.5px var(--mono); color: var(--c); }
+  /* The role name has priority: the status word gives way first (a much larger shrink factor), and the name keeps about 6 characters
+     before it is cut. The full text is the tooltip of the button. */
+  .l1 b { flex: 0 1 auto; min-width: 6ch; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 600; }
+  .st .n { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; font: 700 10.5px var(--mono); color: var(--c); }
   .l2 { min-width: 0; font: 10.5px var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
   .st.on .l2 { color: var(--c); }
   .chev { width: 18px; height: 18px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
@@ -415,7 +419,10 @@
   .cav::before, .cav::after { content: ""; position: absolute; top: 6px; width: 2.5px; height: 2.5px; background: var(--bg); }
   .cav::before { left: 4px; }
   .cav::after { right: 4px; }
-  .cavs { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: column; gap: 5px; }
+  /* Several agents on one card sit side by side, and the title row keeps the width they take (`--cav` is how many), so they never cover text. */
+  .cavs { position: absolute; top: 8px; right: 8px; display: flex; flex-direction: row; gap: 5px; }
+  .card[style*="--cav"] .card-top { padding-right: calc(var(--cav) * 23px + 10px); }
+  .drawer-summary .card[style*="--cav"] .card-top { padding-right: 0; }
   .cavs .cav { position: relative; top: auto; right: auto; }
   .repos { display: flex; flex-direction: column; gap: 2px; margin: 4px -22px 0 0; padding: 6px 8px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); }
   /* A repository of the card: dot, name, status word. The word says where the repository is, so it never shrinks or gets cut: when the
