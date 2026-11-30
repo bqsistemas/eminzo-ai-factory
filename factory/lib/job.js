@@ -78,7 +78,7 @@ import { overlapReport, overlaps } from './overlap.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
-import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, repoBranch, repoWorktree } from './repos.js';
+import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBranch, repoWorktree, reportFile } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -204,6 +204,8 @@ function saveJob(c, job) {
 }
 
 const gateOf = (path) => firstLine(path)?.match(/^GATE: (PASS|FAIL)\b/)?.[1] ?? null;
+/** The `Checks:` kind a per-repository gate report names (factory, generated or none), or null. */
+const checksKindOf = (path) => readText(path)?.match(/^Repository: .* · Checks: (factory|generated|none)$/m)?.[1] ?? null;
 const verdictOf = (path) => firstLine(path)?.match(/^VERDICT: (PASS|CHANGES)\b/)?.[1] ?? null;
 
 // --- GitHub -----------------------------------------------------------------
@@ -624,6 +626,19 @@ function archive(folder, from, to) {
   } catch { /* nothing to archive */ }
 }
 
+/** `round-N/checks-<name>.md` of one repository of a multi-repository job (the report the gate writes next to the aggregate). */
+const repoReport = (c, job, entry, round = job.round) => reportFile(file(c, job, `round-${round}/checks.md`), entry.name);
+
+/** The report that decides the job's own repository: its per-repository report when the job has several, else checks.md. */
+function mainReport(c, job) {
+  if (!isMultiRepo(job)) return file(c, job, `round-${job.round}/checks.md`);
+  const main = jobRepos(job).find((r) => r.main);
+  return repoReport(c, job, main);
+}
+
+/** Names of the related repositories whose report says FAIL this round. */
+const failedRepos = (c, job) => jobRepos(job).filter((r) => !r.main && gateOf(repoReport(c, job, r)) === 'FAIL').map((r) => r.name);
+
 /**
  * A failed gate goes back to build inside the same round: the report and log are archived as
  * gate-fail-<k>.*, the build.md as build-gate-fail-<k>.md, and the gate is reset for the next attempt.
@@ -639,6 +654,14 @@ function retryGate(c, job) {
   archive(folder, 'checks.md', `gate-fail-${k}.md`);
   archive(folder, 'checks.log', `gate-fail-${k}.log`);
   archive(folder, 'visual.md', `gate-fail-${k}.visual.md`); // the gate's (or the builder's) visual result of the failed attempt
+  if (isMultiRepo(job)) {
+    for (const entry of jobRepos(job)) {
+      const slug = nameSlug(entry.name);
+      archive(folder, `checks-${slug}.md`, `gate-fail-${k}-${slug}.md`);
+      archive(folder, `checks-${slug}.log`, `gate-fail-${k}-${slug}.log`);
+    }
+    resetRepoGates(job);
+  }
   keepBuild(c, job, `build-gate-fail-${k}.md`);
   job.gate_retries = k;
   job.gate_retries_total = (job.gate_retries_total ?? used) + 1; // never reset: metrics see every retry, the budget is what a rework resets
@@ -650,8 +673,14 @@ function retryGate(c, job) {
   delete job.gated;
 }
 
+/** A new gate attempt starts: the related repositories have no result yet (the main one is the top level `gate`). */
+function resetRepoGates(job) {
+  for (const entry of job.repos ?? []) if (!entry.main) { entry.gate = null; delete entry.gated; }
+}
+
 function nextRound(c, job) {
   keepBuild(c, job);
+  if (isMultiRepo(job)) resetRepoGates(job);
   job.history.push({ gate: job.gate, reviews: job.reviews, ...(Object.keys(job.carried ?? {}).length ? { carried: job.carried } : {}) });
   job.round += 1;
   delete job.gate_fail;
@@ -794,6 +823,18 @@ function verdicts(c, job) {
 
 const carriedMarks = (carried) => Object.fromEntries(Object.entries(carried).map(([lens, { verdict, round }]) => [lens, { verdict, round }]));
 
+/** The head each other repository is reviewed at this round, and the gate that tested exactly that head (same rule as the main one). */
+function recordRepoHeads(c, job) {
+  for (const entry of job.repos) {
+    if (entry.main || entry.merged) continue;
+    const head = worktreeHead({ worktree: entry.worktree, round: job.round });
+    entry.heads = { ...entry.heads, [job.round]: head };
+    const tested = testedBy(readText(repoReport(c, job, entry)));
+    if (head && tested.head === head && tested.inputs) entry.gated = { round: job.round, head, inputs: tested.inputs };
+    else delete entry.gated;
+  }
+}
+
 /** The head of the worktree, or null (with a warning) when it cannot be read. */
 function worktreeHead(job) {
   const res = existsSync(job.worktree ?? '') ? run('git', ['rev-parse', 'HEAD'], { cwd: job.worktree }) : null;
@@ -922,6 +963,17 @@ function refreshFromFiles(c, job) {
   if (!(job.round >= 1)) return;
   const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
   if (g) job.gate = g;
+  if (isMultiRepo(job)) {
+    for (const entry of job.repos) {
+      if (entry.main) continue;
+      const report = repoReport(c, job, entry);
+      const result = gateOf(report);
+      if (!result) continue;
+      entry.gate = result;
+      const kind = checksKindOf(report);
+      if (kind) entry.checks = kind;
+    }
+  }
   for (const lens of Object.keys(job.reviews ?? {})) {
     const v = verdictOf(file(c, job, `round-${job.round}/review-${lens}.md`));
     if (v) job.reviews[lens] = v;
@@ -1483,7 +1535,9 @@ function failedGate(c, job) {
   if (!(job.round >= 1)) throw new Refused(`${job.id} has no build round yet`);
   const report = file(c, job, `round-${job.round}/checks.md`);
   if (gateOf(report) !== 'FAIL') throw new Refused(`round-${job.round}/checks.md does not start with GATE: FAIL`);
-  return gateFacts(readText(report));
+  // With several repositories the facts are the main repository's: only its checks say anything about this base.
+  const own = mainReport(c, job);
+  return { ...gateFacts(readText(own)), mainPassed: isMultiRepo(job) && gateOf(own) === 'PASS' };
 }
 
 /**
@@ -1499,7 +1553,9 @@ function assertBaseAnswered(c, job) {
   if (job.base_fix) return;
   const report = file(c, job, `round-${job.round}/checks.md`);
   if (gateOf(report) !== 'FAIL') return;
-  const { head } = gateFacts(readText(report));
+  // The base check is about the main repository: when it passed, only the other repositories failed and the base decides nothing.
+  if (isMultiRepo(job) && gateOf(mainReport(c, job)) !== 'FAIL') return;
+  const { head } = gateFacts(readText(mainReport(c, job)));
   if (!head || (job.base_check?.round === job.round && job.base_check.head === head)) return;
   throw new Refused(`run first: ${engineCommand('job')} ${job.id} base (it tells whether ${baseRef(c.config).base} fails the same checks)`);
 }
@@ -1586,6 +1642,8 @@ function baseCommand(c, id, fresh = false) {
 
   const again = job.base_check;
   if (!held && !fresh && again?.verdict === 'own' && again.round === job.round && again.head === facts.head) return `own: ${again.reason}`;
+  // The base of this repository says nothing about the checks of the others: only the main repository's failure is asked about it.
+  if (facts.mainPassed) return own(`${failedRepos(c, job).join(', ') || 'another repository'} failed; the base of this repository does not decide them`);
   if (job.base_fix) return own('this job fixes main (factory:base-fix)');
   if (facts.exit === 0) return own(ownChecksPassed(facts));
   if (!facts.head) return own('the gate report names no tested head');
@@ -1862,6 +1920,7 @@ export const TRANSITIONS = {
     if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
     job.pr = pr;
     job.gate = 'pending';
+    if (isMultiRepo(job)) resetRepoGates(job);
     delete job.gate_fail;
     delete job.building;
   },
@@ -1877,9 +1936,10 @@ export const TRANSITIONS = {
     else delete job.carried;
     job.round_heads = { ...job.round_heads, [job.round]: head };
     // The merge may reuse this gate only when it tested exactly the head now under review.
-    const tested = testedBy(readText(file(c, job, `round-${job.round}/checks.md`)));
+    const tested = testedBy(readText(mainReport(c, job)));
     if (head && tested.head === head && tested.inputs) job.gated = { round: job.round, head, inputs: tested.inputs };
     else delete job.gated;
+    if (isMultiRepo(job)) recordRepoHeads(c, job);
   },
   'gate>build'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));

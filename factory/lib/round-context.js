@@ -4,6 +4,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { isMultiRepo, jobRepos } from '../job-repos.js';
+import { repoBase } from './repos.js';
 import { sectionLines } from './section.js';
 import { baseRef, firstLine, jobDir, readText, run } from './util.js';
 
@@ -26,9 +28,8 @@ function nameStatus(cwd, from) {
   });
 }
 
-/** The head recorded for the newest round before the current one (see job.js `previousHead`). */
-function previousHead(job) {
-  const heads = job.round_heads ?? {};
+/** The head recorded for the newest round before the current one (see job.js `previousHead`). `heads` is `job.round_heads` or a repository's `heads`. */
+function previousHead(job, heads = job.round_heads ?? {}) {
   const rounds = Object.keys(heads).map(Number).filter((n) => n < job.round).sort((a, b) => b - a);
   return rounds.length ? heads[String(rounds[0])] : undefined;
 }
@@ -61,8 +62,71 @@ function openBlockers(root, job) {
   return out;
 }
 
+/**
+ * The two sections of one repository of a multi-repository job: the whole change and this round's, each headed by the command that
+ * prints the diff. A repository's base is its own (the main one's is the configured base).
+ */
+function repoSections(config, job, entry) {
+  const { base } = repoBase(config, entry);
+  const cwd = entry.worktree;
+  const branch = `factory/${job.id}`;
+  const mb = run('git', ['merge-base', base, 'HEAD'], { cwd });
+  const mergeBase = mb.status === 0 ? mb.stdout.trim() : null;
+  const head = run('git', ['rev-parse', 'HEAD'], { cwd });
+  const whole = mergeBase ? nameStatus(cwd, mergeBase) : null;
+  let from = base;
+  let roundLines;
+  let headLine = [];
+  if (job.round < 2) {
+    roundLines = [`Round ${job.round}: the whole change.`];
+  } else {
+    const prev = previousHead(job, entry.heads ?? {});
+    if (typeof prev === 'string') {
+      from = prev;
+      headLine = [`Previous round head: ${prev}`];
+      roundLines = nameStatus(cwd, prev) ?? ['unknown (the recorded head is not in this branch; review the full change)'];
+    } else {
+      headLine = ['Previous round head: unknown (review the full change)'];
+      roundLines = ['unknown (review the full change)'];
+    }
+  }
+  const diff = (ref) => `Diff: git -C ${cwd} diff ${ref}...${branch}`;
+  return [
+    `## ${entry.name}: changed files (whole change)`,
+    '',
+    diff(base),
+    `Base: ${base}${mergeBase ? ` (merge base ${mergeBase})` : ''}`,
+    `Branch head: ${head.status === 0 ? head.stdout.trim() : 'unknown'}`,
+    ...headLine,
+    '',
+    ...(whole ? capped(whole, 'None.') : ['unknown (git diff failed)']),
+    '',
+    `## ${entry.name}: changed this round`,
+    '',
+    diff(from),
+    '',
+    ...(roundLines.length ? capped(roundLines, 'None.') : ['None.']),
+    '',
+  ];
+}
+
 /** The markdown of round-N/context.md for `job` (job.json shape: id, round, worktree, lane, round_heads). */
 export function roundContext(root, config, job) {
+  if (isMultiRepo(job)) {
+    return [
+      `# Round context (round ${job.round})`,
+      '',
+      ...jobRepos(job).filter((r) => !r.merged).flatMap((entry) => repoSections(config, job, entry)),
+      '## Acceptance criteria',
+      '',
+      ...capped(acceptanceCriteria(root, job), 'None found.'),
+      '',
+      '## Open blockers from the previous round',
+      '',
+      ...capped(openBlockers(root, job), 'None.'),
+      '',
+    ].join('\n');
+  }
   const { base } = baseRef(config);
   const cwd = job.worktree;
   const mb = run('git', ['merge-base', base, 'HEAD'], { cwd });
