@@ -66,6 +66,7 @@ test('only an owner/name slug becomes a --repo flag', () => {
 
 test('refsForClosing turns closing words of this issue into Refs and leaves other text alone', () => {
   assert.equal(refsForClosing('Closes #312\nfixes: #312 and Resolved acme/tienda-web#312', 312), 'Refs #312\nRefs #312 and Refs acme/tienda-web#312');
+  assert.equal(refsForClosing('Closes https://github.com/acme/tienda-web/issues/312 and fixes: https://github.com/a/b/issues/3120', 312), 'Refs https://github.com/acme/tienda-web/issues/312 and fixes: https://github.com/a/b/issues/3120');
   assert.equal(refsForClosing('Closes #3120 and closes #31', 312), 'Closes #3120 and closes #31');
   assert.equal(refsForClosing('This closes the loop #312', 312), 'This closes the loop #312');
 });

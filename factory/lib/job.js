@@ -1921,9 +1921,9 @@ function prepareRepos(c, job, text) {
   routeRepos(c, job);
 }
 
-/** `Refs #n` instead of a closing word before `#n` (the issue closes only when the factory merges the last pull request). */
+/** `Refs #n` instead of a closing word before `#n`, `owner/repo#n` or the issue's full URL (the issue closes only when the factory merges the last pull request). */
 export function refsForClosing(body, issue) {
-  return String(body ?? '').replace(new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+((?:[\\w.-]+/[\\w.-]+)?#${issue})(?!\\d)`, 'gi'), 'Refs $1');
+  return String(body ?? '').replace(new RegExp(`\\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\\s*:?\\s+((?:https?://github\\.com/[\\w.-]+/[\\w.-]+/issues/${issue}|(?:[\\w.-]+/[\\w.-]+)?#${issue})(?!\\d))`, 'gi'), 'Refs $1');
 }
 
 /**
