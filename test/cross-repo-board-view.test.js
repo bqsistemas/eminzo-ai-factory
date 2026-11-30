@@ -3,7 +3,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { attentionOf, contextOf, impactOrder, kpisOf, statusOf, tasksViewHtml, trackOf } from '../factory/cross-repo-view.js';
+import { attentionOf, brandName, contextOf, impactOrder, kpisOf, statusOf, tasksViewHtml, trackOf } from '../factory/cross-repo-view.js';
 import { crossRepoTasks } from '../factory/lib/state/cross-repo.js';
 import { NOW, tiendaFixture } from './helpers/tienda-fixture.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
@@ -121,27 +121,34 @@ describe('impactOrder, kpisOf, attentionOf', () => {
   });
 });
 
-describe('contextOf: the title and the product line of the context row', () => {
-  test('the main repository and the product line, the same in every language', () => {
+describe('contextOf and brandName: the name the header shows', () => {
+  test('the main repository of the product, the same in every language and both scopes', () => {
     const view = real();
-    assert.deepEqual(contextOf(view.product, i18n.en), { name: 'web', subtitle: 'Product · web and 2 related repositories' });
-    assert.equal(contextOf(view.product, i18n.es).subtitle, 'Producto · web y 2 repositorios relacionados');
-    assert.equal(contextOf(view.product, i18n.pt).subtitle, 'Produto · web e 2 repositórios relacionados');
+    assert.deepEqual(contextOf(view.product), { name: 'web' });
+    assert.equal(brandName(view.product, 'https://github.com/other/thing', 'AI Software Factory'), 'web');
   });
-  test('one related repository reads in the singular; plain text, never markup', () => {
+  test('plain text, never markup', () => {
     const one = { main: 'acme/x<b>', repositories: [{ repo: 'acme/x<b>', role: 'main', checkout: 'ok' }, { repo: 'acme/api', role: 'related', checkout: 'ok' }] };
-    assert.equal(contextOf(one, i18n.en).subtitle, 'Product · x<b> and 1 related repository');
+    assert.equal(contextOf(one).name, 'x<b>');
   });
   test('no product: nothing to show', () => {
-    assert.equal(contextOf(null, i18n.en), null);
-    assert.equal(contextOf({}, i18n.en), null);
+    assert.equal(contextOf(null), null);
+    assert.equal(contextOf({}), null);
+  });
+  test('without a product the open repository names the page; without that, the fallback', () => {
+    assert.equal(brandName(null, 'https://github.com/example/shop', 'AI Software Factory'), 'shop');
+    assert.equal(brandName({}, 'https://github.com/example/shop.git/', 'AI Software Factory'), 'shop');
+    assert.equal(brandName(null, 'tienda/tienda-web', 'AI Software Factory'), 'tienda-web');
+    assert.equal(brandName(null, null, 'AI Software Factory'), 'AI Software Factory');
+    assert.equal(brandName(null, '', 'AI Software Factory'), 'AI Software Factory');
+    assert.equal(brandName(null, 42, 'AI Software Factory'), 'AI Software Factory');
   });
 });
 
 describe('tasksViewHtml, board B', () => {
   const T = i18n.en;
   const html = () => tasksViewHtml({ view: real(), T, live: 'Live · updated now' });
-  test('the view starts at the KPI strip: no title, no switches and no live text of its own (the context row and the header carry them)', () => {
+  test('the view starts at the KPI strip: no title, no switches and no live text of its own (the header carries them)', () => {
     const out = html();
     const order = ['class="kpi"', 'class="attn"', 'class="req"'].map((k) => out.indexOf(k));
     assert.ok(order.every((n) => n >= 0) && order.every((n, i) => i === 0 || n > order[i - 1]), String(order));

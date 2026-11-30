@@ -5,10 +5,11 @@ import { dashboardSource } from './helpers/dashboard-source.js';
 
 const html = dashboardSource();
 
-test('AC-1: the header h1 reads exactly "AI Software Factory"', () => {
-  const h1 = html.match(/<header class="top">\s*<h1>([^<]*)<\/h1>/);
+test('AC-1: the header h1 is the name of the page; it reads "AI Software Factory" until a repository names it', () => {
+  const h1 = html.match(/<header class="top"[^>]*>\s*<h1 class="brand" id="brand" title="AI Software Factory">[\s\S]*?<span class="brand-name" id="brand-name">([^<]*)<\/span><\/h1>/);
   assert.ok(h1, 'h1 is the first child of header.top');
   assert.equal(h1[1], 'AI Software Factory');
+  assert.match(html, /<header class="top" id="top" aria-label="AI Software Factory">/, 'the header keeps the product name for assistive technology');
 });
 
 test('AC-2: the document title reads exactly "Eminzo Factory"', () => {
@@ -28,8 +29,8 @@ test('AC-3: no "Factory Board" and no h1 reading exactly "Software Factory"', ()
   assert.ok(!/<h1>Software Factory<\/h1>/.test(html));
 });
 
-test('AC-4: "AI Software Factory" appears only in the header h1', () => {
-  const rest = html.replace(/<header class="top">\s*<h1>[^<]*<\/h1>/, '<header class="top">');
+test('AC-4: "AI Software Factory" appears only in the header (its label and the default name of the h1)', () => {
+  const rest = html.replace(/<header class="top" id="top" aria-label="AI Software Factory">\s*<h1[\s\S]*?<\/h1>/, '<header class="top">');
   assert.ok(!rest.includes('AI Software Factory'));
 });
 

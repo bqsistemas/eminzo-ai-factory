@@ -7,7 +7,7 @@ import { costStatParts, formatCost, headerStats } from './office.js';
 import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { createOffice } from './office-renderer.js';
-import { VIEW_KEY, contextOf, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
+import { VIEW_KEY, brandName, effectiveView, hasTasksView, tasksViewHtml } from './cross-repo-view.js';
 import { GROUP_KEY, SCOPE_KEY, effectiveGroup, effectiveScope, githubUrl, hasProduct, jobSource, parkedCounts, productBoardHtml, rawIdOf, scopedJobs, unavailableText, waitingForPerson, waitsOf } from './product-scope.js';
 import { drawerIdLine, drawerLinksHtml, drawerStrips, drawerSummaryHtml, drawerTitle, partTitle, relatedFileUrl, relatedFiles, relatedTabs, taskOf } from './job-drawer.js';
 import { crossChoices, crossPipelineHtml } from './cross-pipeline.js';
@@ -149,7 +149,7 @@ function renderMetrics() {
 function render() {
   setLanguage();
   renderMetrics();
-  renderContextRow();
+  renderHeader();
   if (renderTasksView()) return;
   renderGroupSwitch();
   const inProduct = scope() === 'product';
@@ -189,15 +189,15 @@ function render() {
   renderParked(jobs);
 }
 
-// The context row under the header: the main repository, the product line and both switches. It is one element for the Board and the
-// tasks view, so its place and size never change with the view or the scope; it shows only when a switch would.
-function renderContextRow() {
+// The header: one row for the Board and the tasks view, so its place and size never change with the view or the scope. The name is
+// the main repository of the product, else the open repository, else the page name; the switches show only when they would apply.
+const BRAND_DEFAULT = $('brand-name').textContent;
+function renderHeader() {
   const showScope = hasProduct(product); // without product.json the scope stays this repository, so "Product" could not take effect
   const showView = hasTasksView(tasks);
-  const info = contextOf(productInfo(), T);
-  $('context-row').hidden = !(showScope || showView);
-  $('context-name').textContent = info?.name ?? '';
-  $('context-sub').textContent = info?.subtitle ?? '';
+  const name = brandName(productInfo(), board.repo, BRAND_DEFAULT);
+  $('brand-name').textContent = name;
+  $('brand').title = name === BRAND_DEFAULT ? BRAND_DEFAULT : `${name} · ${BRAND_DEFAULT}`;
   $('scope-switch').hidden = !showScope;
   $('view-switch').hidden = !showView;
   // The tasks view always spans the product, so the product button is the one that is on while it is shown.
@@ -225,7 +225,7 @@ function renderGroupSwitch() {
   $('group-task').setAttribute('aria-pressed', String(group() === 'task'));
 }
 
-// The second view replaces the board, the office and the pipeline; the context row above it stays. Returns true when it is shown.
+// The second view replaces the board, the office and the pipeline; the header above it stays. Returns true when it is shown.
 function renderTasksView() {
   const shown = view() === 'tasks';
   document.body.classList.toggle('view-tasks', shown);
@@ -239,6 +239,16 @@ function renderTasksView() {
 }
 
 const liveText = () => T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+
+// The live status is a dot and one short word; the full sentence ("Live · updated 2 min ago", or the error) is its tooltip and its name.
+function setStatus(label, full, off = false) {
+  const status = $('status');
+  status.className = off ? 'status off' : 'status';
+  status.firstElementChild.textContent = label;
+  status.title = full;
+  status.setAttribute('aria-label', full);
+  fitHeader();
+}
 
 // The orange pill counts each kind of thing that waits for a person apart; its link goes to the first lane that has one. The
 // product board shows it in the bar above the rows (the header has no room for it beside the switches), the other views in the header.
@@ -261,8 +271,6 @@ async function poll() {
     const res = await fetch(BASE + 'board.json', { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 404 ? 'no board.json yet. Run /eminzo-factory run to create it' : `HTTP ${res.status}`);
     const text = await res.text();
-    const status = $('status');
-    status.className = 'status';
     if (text !== lastText) {
       board = JSON.parse(text);   // a half-written file throws and keeps the last good board
       lastText = text;
@@ -273,17 +281,16 @@ async function poll() {
       cache.clear(); // hits are dropped on every board change, whichever view reads them
       if (openJob) openDrawer(openJob, openFile, openRepo);
     }
-    status.textContent = liveText();
+    setStatus(T.statusLiveShort, liveText());
     retryMissing().catch(() => {});
     pollProduct().catch(() => {});
     pollTasks().catch(() => {});
   } catch (err) {
     if (err instanceof SyntaxError && lastText) return;   // mid-write; try again next poll
-    const status = $('status');
-    status.className = 'status off';
-    status.textContent = location.protocol === 'file:'
+    const failure = location.protocol === 'file:'
       ? 'serve this folder: factory/bin/dashboard'
       : String(err.message || err);
+    setStatus(failure, failure, true);
     if (!lastText) render();
   }
 }
@@ -794,23 +801,43 @@ function renderStats() {
     const tile = $(id);
     tile.querySelector('.v').textContent = loaded ? String(value) : '–';
     tile.querySelector('.l').textContent = label;
+    // When the label is hidden to make room, the tile still says what the number is.
+    tile.setAttribute('role', 'group');
+    tile.title = label;
+    tile.setAttribute('aria-label', `${loaded ? String(value) : '–'} ${label}`);
   }
   const byRepo = machine ? list(machine.by_repository).map((r) => `${String(r.repository).split('/').pop()} ${list(r.agents).length}`).join(' · ') : '';
-  $('stat-agents').title = inProduct && machine ? `${T.statAgentsTitle}${byRepo ? `: ${byRepo}` : ''}` : '';
+  if (inProduct && machine) $('stat-agents').title = `${T.statAgentsTitle}${byRepo ? `: ${byRepo}` : ''}`;
   const costTile = $('stat-cost');
   if (loaded && costParts) {
     // Keep the amount in the value and put the short suffix on the narrower label line.
     costTile.querySelector('.v').textContent = costParts.amount;
     costTile.querySelector('.l').textContent = `${T.statCost} · ${costParts.short}`;
-    costTile.setAttribute('role', 'group');
     costTile.setAttribute('title', costParts.title);
     costTile.setAttribute('aria-label', costParts.label);
-  } else {
-    costTile.removeAttribute('role');
-    costTile.removeAttribute('title');
-    costTile.removeAttribute('aria-label');
+  }
+  fitHeader();
+}
+
+// Never clip: the header is one row, so when it runs out of room it compacts in steps (data-fit on the row; the rules are in
+// dashboard.css): 1 hides the counter labels, 2 also the live text, 3 lets the row wrap. The first step that fits wins.
+function fitHeader() {
+  const top = $('top');
+  for (const level of ['0', '1', '2', '3']) {
+    top.dataset.fit = level;
+    if (top.scrollWidth <= top.clientWidth) break;
   }
 }
+let headerWidth = 0;
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    const width = $('top').clientWidth;
+    if (width === headerWidth) return;
+    headerWidth = width;
+    fitHeader();
+  }).observe($('top'));
+}
+document.fonts?.ready.then(fitHeader).catch(() => {});
 
 const officeView = createOffice({
   stage: $('office-stage'), canvas: $('office-canvas'), hits: $('office-hits'),

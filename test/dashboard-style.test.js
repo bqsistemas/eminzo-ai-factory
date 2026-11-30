@@ -164,7 +164,7 @@ test('theme: an unavailable localStorage does not break the page', () => {
 });
 
 test('theme: the toggle has an accessible, translated name and sits in the header', () => {
-  const header = html.match(/<header class="top">([\s\S]*?)<\/header>/)[1];
+  const header = html.match(/<header class="top"[^>]*>([\s\S]*?)<\/header>/)[1];
   assert.match(header, /<button[^>]*id="theme-toggle"[^>]*type="button"/);
   assert.match(script, /setAttribute\('aria-label', label\)/);
   const i18n = JSON.parse(html.match(/<script type="application\/json" id="i18n">([\s\S]*?)<\/script>/)[1]);

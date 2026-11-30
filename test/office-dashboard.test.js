@@ -11,7 +11,7 @@ const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
 
 test("dashboard keeps the office as an accessible, responsive board companion", () => {
   const positions = [
-    '<header class="top">',
+    '<header class="top"',
     'id="stat-jobs"',
     'id="stat-running"',
     'id="stat-agents"',

@@ -193,17 +193,26 @@ export function attentionOf(view) {
 // --- markup -----------------------------------------------------------------------------------------------------------------
 
 /**
- * What the context row under the header says, for a product (`info`: the `product` of an index answer): the main repository's name
- * and the product line, plain text. It is the same in both scopes and both views, so the row never changes when they do. Null when
- * there is no product to name.
+ * The name of the main repository of a product (`info`: the `product` of an index answer), plain text, or null when there is no
+ * product to name. The header shows it in both scopes and both views, so it never changes when they do.
  */
-export function contextOf(info, T) {
+export function contextOf(info) {
   const view = { product: info };
   const main = isObject(info) && typeof info.main === 'string' ? info.main : '';
   if (!main || !reposOf(view).length) return null;
-  const related = reposOf(view).filter((r) => r.role === 'related' && r.checkout === 'ok').length;
-  const template = related === 1 ? text(T, 'tasksSubtitleOne') : text(T, 'tasksSubtitle');
-  return { name: shortName(view, main), subtitle: sentence(template, { main: shortName(view, main), n: related }) };
+  return { name: shortName(view, main) };
+}
+
+/**
+ * What the header calls the page: the main repository of the product, else the name of the open repository (`repoUrl`: a GitHub
+ * URL or `owner/name`, from board.json), else `fallback`.
+ */
+export function brandName(info, repoUrl, fallback) {
+  const product = contextOf(info);
+  if (product) return product.name;
+  if (typeof repoUrl !== 'string') return fallback;
+  const last = repoUrl.trim().replace(/[/\\]+$/, '').replace(/\.git$/, '').split(/[/\\]/).pop();
+  return last || fallback;
 }
 
 function kpiHtml(view, T) {
@@ -410,7 +419,7 @@ function byRepoBoxHtml(view, T) {
 /**
  * The whole view, as the boards draw it: the KPI strip, the banners, the inbox when something waits
  * on a person, one card per task and the loose jobs, and a right column (the machine, who works, the repositories). The title, the switches and the
- * live status are not here: the context row and the header carry them. `now` is only a clock for an answer that has no `as_of`.
+ * live status are not here: the header carries them. `now` is only a clock for an answer that has no `as_of`.
  */
 export function tasksViewHtml({ view, T, now } = {}) {
   const tasks = tasksOf(view);

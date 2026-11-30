@@ -6,7 +6,7 @@ import { dashboardSource } from './helpers/dashboard-source.js';
 const html = dashboardSource();
 const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
 const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)[1];
-const header = html.match(/<header class="top">([\s\S]*?)<\/header>/)[1];
+const header = html.match(/<header class="top"[^>]*>([\s\S]*?)<\/header>/)[1];
 
 test('guide is reachable from an accessible header action', () => {
   assert.match(header, /<button[^>]+id="guide-toggle"[^>]+aria-label="[^"]+"[\s\S]*?<svg[\s\S]*?<\/svg>[\s\S]*?<\/button>/);

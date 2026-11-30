@@ -31,19 +31,25 @@
 <link rel="stylesheet" href="dashboard.css">
 </head>
 <body>
-<header class="top">
-  <h1>AI Software Factory</h1>
-  <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 21V9l6 3V9l6 3V4h3v8h3v9H3zm4-4h2v-2H7v2zm4 0h2v-2h-2v2zm4 0h2v-2h-2v2z"/></svg></span>
-  <p class="brand-sub">AI Agents · GitHub Issues → Production Ready PRs</p>
+<header class="top" id="top" aria-label="AI Software Factory">
+  <h1 class="brand" id="brand" title="AI Software Factory"><span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 21V9l6 3V9l6 3V4h3v8h3v9H3zm4-4h2v-2H7v2zm4 0h2v-2h-2v2zm4 0h2v-2h-2v2z"/></svg></span><span class="brand-name" id="brand-name">AI Software Factory</span></h1>
   <span class="stats">
-    <span class="stat" data-visual-check id="stat-jobs"><span class="ico ico-jobs" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.8c-2.8.6-3.4-1.2-3.4-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.8 1a9.5 9.5 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.8v2.7c0 .3.2.6.7.5A10 10 0 0 0 12 2z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-running"><span class="ico ico-running" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-agents"><span class="ico ico-agents" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm7 0a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9 13c-3 0-6 1.5-6 4v2h12v-2c0-2.5-3-4-6-4zm7 0c-.4 0-.8 0-1.2.1 1.2.9 2.2 2.2 2.2 3.9v2h5v-2c0-2.2-2.8-4-6-4z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-waiting" hidden><span class="ico ico-waiting" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm.5 5v5.2l4 2.4-.8 1.3-4.7-2.8V7h1.5z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
-    <span class="stat" data-visual-check id="stat-cost"><span class="ico ico-cost" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 15.5V19h-2v-1.5c-1.4-.2-2.5-1-2.8-2.3l1.8-.5c.2.8.9 1.3 1.9 1.3 1 0 1.6-.4 1.6-1.1 0-.7-.5-1-1.9-1.4-1.8-.5-3.2-1.1-3.2-2.9 0-1.3 1-2.2 2.6-2.5V6h2v1.5c1.2.2 2.1.9 2.5 2l-1.7.6c-.3-.7-.8-1-1.6-1-.9 0-1.4.4-1.4 1 0 .6.5.9 1.8 1.3 1.9.5 3.3 1.2 3.3 3 0 1.4-1 2.3-2.8 2.6z"/></svg></span><span class="txt"><span class="v">–</span><span class="l"></span></span></span>
+    <span class="stat" data-visual-check id="stat-jobs"><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-running"><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-agents"><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-waiting" hidden><span class="v">–</span> <span class="l"></span></span>
+    <span class="stat" data-visual-check id="stat-cost"><span class="v">–</span> <span class="l"></span></span>
   </span>
   <span class="top-end">
-    <span class="status" id="status">connecting…</span>
+    <span class="scope-switch" id="scope-switch" role="group" aria-label="Dashboard scope" hidden>
+      <button type="button" id="scope-repo" class="scope-btn" aria-pressed="true">This repo</button>
+      <button type="button" id="scope-product" class="scope-btn" aria-pressed="false">Product</button>
+    </span>
+    <span class="scope-switch" id="view-switch" role="group" aria-label="Dashboard view" hidden>
+      <button type="button" id="view-board" class="scope-btn" aria-pressed="true">Board</button>
+      <button type="button" id="view-tasks" class="scope-btn" aria-pressed="false">Cross-repo tasks</button>
+    </span>
+    <span class="status" id="status" role="status"><span class="status-text">connecting…</span></span>
     <button class="guide-toggle" id="guide-toggle" type="button" aria-label="Open factory guide" aria-controls="guide" aria-expanded="false" title="How the factory works">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16M8 7h8M8 11h8M8 15h5"/></svg>
     </button>
@@ -52,17 +58,6 @@
     <a class="parked" id="parked" href="#col-needs-human" hidden></a>
   </span>
 </header>
-<div class="context" id="context-row" hidden>
-  <div class="context-title"><div class="context-name" id="context-name"></div><div class="context-sub" id="context-sub"></div></div>
-  <span class="scope-switch" id="scope-switch" role="group" aria-label="Dashboard scope" hidden>
-    <button type="button" id="scope-repo" class="scope-btn" aria-pressed="true">This repository</button>
-    <button type="button" id="scope-product" class="scope-btn" aria-pressed="false">Product</button>
-  </span>
-  <span class="scope-switch" id="view-switch" role="group" aria-label="Dashboard view" hidden>
-    <button type="button" id="view-board" class="scope-btn" aria-pressed="true">Board</button>
-    <button type="button" id="view-tasks" class="scope-btn" aria-pressed="false">Cross-repo tasks</button>
-  </span>
-</div>
 <div class="panels">
   <section class="panel office" id="office" aria-label="Agent Office">
     <h2>Agent Office</h2>
@@ -258,6 +253,7 @@
     "parkedHuman": "{n} need{s} a human",
     "parkedInfo": "{n} waiting for info",
     "statusLive": "Live · updated {ago}",
+    "statusLiveShort": "Live",
     "themeToLight": "Switch to light theme",
     "themeToNavy": "Switch to navy theme",
     "olderMerged": "+{n} older",
@@ -265,8 +261,8 @@
     "statRunning": "Running",
     "statAgents": "Agents",
     "scopeAria": "Dashboard scope",
-    "scopeRepo": "This repository",
-    "scopeProduct": "Product · {n} repositories",
+    "scopeRepo": "This repo",
+    "scopeProduct": "Product · {n} repos",
     "rowMain": "main",
     "rowFactory": "factory active",
     "rowSlots": "{active} of {limit} jobs",
@@ -363,8 +359,6 @@
     "tasksFromComputer": "From this computer: only the factories that run here are counted.",
     "tasksEffort": "Effort, parts added together: {work} of work, {wait} waiting",
     "tasksHow": "Time is the clock time of the task: work while at least one part works, waiting while parts are parked for a person or for another repository and none works. Effort adds the parts together, so parts that run at the same time count twice.",
-    "tasksSubtitle": "Product · {main} and {n} related repositories",
-    "tasksSubtitleOne": "Product · {main} and 1 related repository",
     "tasksKpiOpen": "Multi-repo tasks in progress",
     "tasksKpiWorking": "Jobs working",
     "tasksKpiRepoWait": "Jobs waiting for another repository",
@@ -511,6 +505,7 @@
     "parkedHuman": "Necesitan una persona: {n}",
     "parkedInfo": "Esperando info: {n}",
     "statusLive": "En vivo · actualizado {ago}",
+    "statusLiveShort": "En vivo",
     "themeToLight": "Cambiar al tema claro",
     "themeToNavy": "Cambiar al tema navy",
     "olderMerged": "+{n} anteriores",
@@ -518,8 +513,8 @@
     "statRunning": "En curso",
     "statAgents": "Agentes",
     "scopeAria": "Alcance del dashboard",
-    "scopeRepo": "Este repositorio",
-    "scopeProduct": "Producto · {n} repositorios",
+    "scopeRepo": "Este repo",
+    "scopeProduct": "Producto · {n} repos",
     "rowMain": "principal",
     "rowFactory": "factory activa",
     "rowSlots": "{active} de {limit} jobs",
@@ -616,8 +611,6 @@
     "tasksFromComputer": "Desde esta computadora: solo cuentan las factories que corren acá.",
     "tasksEffort": "Esfuerzo, partes sumadas: {work} de trabajo, {wait} de espera",
     "tasksHow": "El tiempo es el tiempo de reloj de la tarea: trabajo mientras al menos una parte trabaja, espera mientras hay partes estacionadas para una persona o para otro repositorio y ninguna trabaja. El esfuerzo suma las partes, así que las que corren a la vez cuentan dos veces.",
-    "tasksSubtitle": "Producto · {main} y {n} repositorios relacionados",
-    "tasksSubtitleOne": "Producto · {main} y 1 repositorio relacionado",
     "tasksKpiOpen": "Tareas multi-repo en curso",
     "tasksKpiWorking": "Jobs trabajando",
     "tasksKpiRepoWait": "Jobs en espera de otro repositorio",
@@ -764,6 +757,7 @@
     "parkedHuman": "Precisam de uma pessoa: {n}",
     "parkedInfo": "Aguardando info: {n}",
     "statusLive": "Ao vivo · atualizado {ago}",
+    "statusLiveShort": "Ao vivo",
     "themeToLight": "Mudar para o tema claro",
     "themeToNavy": "Mudar para o tema navy",
     "olderMerged": "+{n} anteriores",
@@ -771,8 +765,8 @@
     "statRunning": "Em andamento",
     "statAgents": "Agentes",
     "scopeAria": "Escopo do dashboard",
-    "scopeRepo": "Este repositório",
-    "scopeProduct": "Produto · {n} repositórios",
+    "scopeRepo": "Este repo",
+    "scopeProduct": "Produto · {n} repos",
     "rowMain": "principal",
     "rowFactory": "factory ativa",
     "rowSlots": "{active} de {limit} jobs",
@@ -869,8 +863,6 @@
     "tasksFromComputer": "Deste computador: só contam as factories que rodam aqui.",
     "tasksEffort": "Esforço, partes somadas: {work} de trabalho, {wait} de espera",
     "tasksHow": "O tempo é o tempo de relógio da tarefa: trabalho enquanto ao menos uma parte trabalha, espera enquanto há partes paradas para uma pessoa ou para outro repositório e nenhuma trabalha. O esforço soma as partes, então as que rodam ao mesmo tempo contam duas vezes.",
-    "tasksSubtitle": "Produto · {main} e {n} repositórios relacionados",
-    "tasksSubtitleOne": "Produto · {main} e 1 repositório relacionado",
     "tasksKpiOpen": "Tarefas multi-repo em andamento",
     "tasksKpiWorking": "Jobs trabalhando",
     "tasksKpiRepoWait": "Jobs aguardando outro repositório",
