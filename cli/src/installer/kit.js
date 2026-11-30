@@ -13,7 +13,7 @@ export const KIT_FLAT = [
   { dir: '.codex/agents', match: /^eminzo-.*\.toml$/ },
 ];
 // factory/activity.js and avatars.js are imported by lib/job.js; package.json marks factory/ as ES modules.
-export const KIT_SINGLE = ['factory/pipeline.json', 'factory/package.json', 'factory/activity.js', 'factory/avatars.js'];
+export const KIT_SINGLE = ['factory/pipeline.json', 'factory/package.json', 'factory/activity.js', 'factory/avatars.js', 'factory/job-repos.js'];
 /** In a kit tree but not part of the kit: the dashboard server needs the dashboard page and assets, which the kit does not carry (Eminzo renders the dashboard itself). */
 export const KIT_EXCLUDE = ['factory/bin/dashboard', 'factory/lib/dashboard.js',
   // The agent generator's inputs: only `npm run sync-agents` in this repo reads them; the installer ships the generated agents.
