@@ -129,3 +129,12 @@ test('the main repository\'s own worktree is not affected', () => {
   assert.equal(t.call(join(t.worktree, 'src/app.js')).status, 0);
   assert.equal(t.call(join(t.root, 'src/app.js')).status, 2, 'main checkout rule intact');
 });
+
+test('without CLAUDE_PROJECT_DIR a session inside a related worktree still locks the other related checkouts', () => {
+  const t = setup();
+  const noEnv = { cwd: t.api_wt, env: { CLAUDE_PROJECT_DIR: undefined } };
+  const res = t.call(join(t.docs, 'src/a.js'), noEnv);
+  assert.equal(res.status, 2, res.stderr);
+  assert.match(res.stderr, /related repositories are read-only/);
+  assert.equal(t.call(join(t.docs_wt, 'src/a.js'), noEnv).status, 0, 'a listed worktree of this job stays open');
+});

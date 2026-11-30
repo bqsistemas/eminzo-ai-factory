@@ -138,8 +138,14 @@ function projectOf(cwd, env) {
     const repo = repoOf(dir);
     if (repo && !repo.error) return repo;
   }
+  // No project dir and the session is inside a worktree of a related repository: its own git says the project is that related
+  // checkout, which is not the project the factory runs for. The project is the main checkout that holds `.worktrees/repos`.
+  const inRepos = realOr(cwd).split(`${sep}.worktrees${sep}repos${sep}`);
+  if (inRepos.length > 1 && inRepos[0]) return repoOf(inRepos[0]) ?? { error: `${inRepos[0]} holds .worktrees/repos but is not a repository` };
   return repoOf(cwd);
 }
+
+const realOr = (path) => { try { return realpathSync(path); } catch { return resolve(path); } };
 
 /**
  * The verdict for one tool call: `{ deny: reason }` or `{ allow: true, note? }` (a note says why the hook could not decide).
