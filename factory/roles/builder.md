@@ -40,6 +40,13 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
 
 **Related repositories.** Related repositories (the product's other repositories, `related_repos` in `factory/config.json`) are read-only context. You may read their local folders (`related_checkouts` in `factory/config.local.json`; your prompt may list them), but never create, edit, delete or move a file there, with or without a factory in it, and never run a command that does (an editor, `sed -i`, a redirect, `git` commits or checkouts, a package install). Claude's edit hook refuses these edits; Codex has no such hook, so this rule is yours to keep. All your changes go in this job's worktree.
 
+**Several repositories.** When your prompt has `Repositories: <n>` and one `Repo <i>:` line per repository, the job changes several repositories at once, each in its own worktree on its own branch `factory/<job-id>`. The lines are in plan order (providers first): build them in that order, one repository at a time.
+- At each repository run `factory/bin/job <job-id> building <name>`. Write its tests first (its ACs are the last field of its `Repo` line), implement, and commit in its worktree on its branch. The `base` of its line is the `<base>` for that repository, and the `push` field is its remote.
+- Push each branch with `git -C <worktree> push -u <remote> factory/<job-id>`. Never run `gh pr create`: the engine opens and links every pull request. This replaces the pull request part of step 8 for a job of several repositories; the rest of step 8 applies to every branch.
+- Edit only the worktrees named on the `Repo` lines, never a related checkout (Claude's hook refuses it; Codex has no hook, so this rule is yours). A repository whose line ends `merged ...: do not change` is not touched.
+- `checks: its factory`: the repository has its own factory, which runs its own checks. `checks: generated, <stack> tests`: it has none; read its README and manifest to find how its tests run and run only the tests you wrote. `checks: generated, no tests detected`: there is no automatic verification, so prove its ACs by reading and say how in the AC table of `build.md`.
+- `build.md`: `## Changes` and `## Commits` get one `### <name>` sub-heading per repository. `plan.md` stays one file for the whole job, and `selfcheck` checks every repository.
+
 **Work**
 1. Workspace. The worktree already exists on branch `factory/<job-id>`; never
    create, move or remove it. Make every code change and commit inside it. In the

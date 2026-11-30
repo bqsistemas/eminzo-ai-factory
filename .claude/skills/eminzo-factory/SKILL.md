@@ -17,7 +17,7 @@ from an agent, and each agent writes exactly one file.
 ```
 intake (fable)     → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
-worktree           → factory/<job-id> from <base> (`base` in config.json)
+worktree           → factory/<job-id> from <base> (`base` in config.json); several repositories: one more worktree per plan repository under .worktrees/repos/<name>/<job-id>
 spec-writer (opus) → spec.md (sonnet on low risk; lane xs skips it)
 spec-review        → only when `spec_review` asks for the job's risk: parked until the developer runs approve-spec or revise-spec
 builder            → commits; first round pushes + opens draft PR "Closes #<n>"
@@ -266,6 +266,9 @@ the next `/eminzo-factory run` moves the job to `merged`.
    `concurrency` slot, and neither do `spec-review` and a job held at `gate` by a broken `<base>`. `run` never approves or revises a spec: it
    reports each job in `spec-review` as waiting for the developer (`approve-spec <n>` or
    `revise-spec <n> <notes>`) and moves on.
+   A `spec-review` job whose spec is approved (`spec_approval` in its `job.json`) gets `job <id> to build` tried on every
+   `run`: a refusal (a repository without a checkout on this machine) is reported to the person, naming the repository, and
+   the job stays parked; when it works, continue the job at **build**.
 <!-- rule: sync-after-worker -->
 4. Run `factory/bin/job <id> sync` after each agent finishes, so the dashboard shows
    chips and cost.
@@ -394,8 +397,12 @@ the plan names a repository other than this one, `to build` is refused even when
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
 `job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
-refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. For now this job still builds only this
-repository.
+refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
+included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
+branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
+builds only this repository, as before. With several repositories the builder builds them in plan order and says which one it is on with `job <id> building <name>`; its prompt
+(`job <id> prompt`) carries the `Repositories`, `Repo`, `Pull requests` and `Review scope` lines: never write them by hand, pass the whole prompt.
 
 <!-- rule: lane-xs -->
 **Lane xs.** A trivial change (text, style or configuration in 1 or 2 existing files) skips
@@ -424,6 +431,9 @@ follows the normal merge path (`needs-human` with a note). A Goal deviation stil
 goes to `needs-human` like any job. The script refuses `review → build` in lane xs and names `promote`.
 - **build**: the builder is one named agent per job, `eminzo-builder-<id>`, with
   `model` = `agents.builder`.
+  - **Several repositories.** When `job.json` has `repos`, the builder works repository by repository, in the order of the
+    `Repo` lines of its prompt, and runs `factory/bin/job <id> building <name>` at each; it pushes every branch and never
+    opens a pull request. Only those worktrees may be edited, never a related checkout.
   - Round 1, or a new session: spawn `eminzo-builder` with `name: "eminzo-builder-<id>"` and the
     prompt above plus `First build.` (or `Resume: read round-<round - 1>/build.md (## Notes for the next round)
     and the rest of round-<round - 1>/ first.` when `round` > 1).

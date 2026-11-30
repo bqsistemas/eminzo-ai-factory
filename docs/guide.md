@@ -452,7 +452,19 @@ missing `## Contract`, or acceptance criteria that are not grouped by repository
 
 A person must approve the spec of every plan that asks work from another repository, even when `spec_review` is off in
 `config.json` or `config.local.json`: `to build` is refused until `approve-spec` is recorded, and `to spec-review` is allowed
-whatever `spec_review` says. For now the job still builds only this repository.
+whatever `spec_review` says.
+
+When the spec is approved and the job moves to build, the factory makes one worktree per repository of the plan, under
+`.worktrees/repos/<name>/<job-id>` of this repository, on the branch `factory/<job-id>`, cut from the base of that
+repository (the `base` of its `factory/config.json` when it has one, else the default branch of its remote). It writes them in
+`job.json` (`repos`, in plan order, this repository included; a plan of one repository has no `repos`, and the job is
+the one it always was). It refuses, naming the repository and creating nothing, a repository without a checkout on this
+machine (`related_checkouts` in `config.local.json`), a checkout that is not that repository, or a branch
+`factory/<job-id>` that already exists on its remote; the spec stays approved and the next `run` tries again. The builder
+builds the repositories in plan order, writing only in those worktrees (a related checkout itself stays read-only), and
+says which one it is on with `job <id> building <name>`. A repository with a factory runs its own checks; one without
+gets checks generated from its files, or none when they show no way to run tests. When the job ends, the worktrees are
+removed and the branches stay.
 
 A job written by an older engine build that delegated or hosted parts is shown on the board but never moved again: close its
 pull request on GitHub, remove its worktree (`git worktree remove <path>`) and delete its `factory/jobs/<id>` folder.
