@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 import { STAGE_COLUMNS, laneTone } from '../factory/activity.js';
-import { derivePipeline } from '../factory/pipeline-canvas.js';
-import { areaForStage, headerStats } from '../factory/office.js';
+import { derivePipeline } from '../factory/job-files.js';
+import { headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
@@ -21,8 +21,7 @@ test('AC-8: the dashboard has a spec-review column with a parked tone, and the p
   assert.deepEqual(steps.map((s) => `${s.key}:${s.state}`).slice(0, 3), ['intake:complete', 'spec:blocked', 'build:pending']);
 });
 
-test('AC-8: the office shows a spec-review job on a parked shelf and does not count it as running', () => {
-  assert.equal(areaForStage('spec-review'), 'needs-info');
+test('AC-8: a spec-review job is not counted as running', () => {
   assert.equal(headerStats([{ stage: 'spec-review' }]).running, 0);
 });
 
@@ -47,7 +46,7 @@ test('AC-7: the guide lists approve-spec and revise-spec for both providers, des
     assert.ok(section.includes(`<code>${prefix} revise-spec 37 &lt;notes&gt;</code><span data-i18n="guideReviseSpec">`), `${prefix} revise-spec`);
   }
   const i18n = JSON.parse(html.match(/<script type="application\/json" id="i18n">([\s\S]*?)<\/script>/)[1]);
-  const keys = ['guideApproveSpec', 'guideReviseSpec', 'hintSpecReview', 'pipelineStageSpecReview'];
+  const keys = ['guideApproveSpec', 'guideReviseSpec', 'hintSpecReview'];
   for (const lang of ['en', 'es', 'pt']) {
     for (const key of keys) assert.ok(typeof i18n[lang][key] === 'string' && i18n[lang][key].trim(), `${lang}.${key}`);
   }

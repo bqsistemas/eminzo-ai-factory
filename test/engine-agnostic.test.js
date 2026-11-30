@@ -145,7 +145,7 @@ test('dashboard server: serves files, refuses traversal and non-GET, binds loopb
     assert.equal(page.status, 200);
     assert.match(page.type, /text\/html/);
     assert.equal((await get('/')).status, 200, '/ serves dashboard.html');
-    assert.equal((await get('/pipeline-canvas.js')).type.split(';')[0], 'text/javascript');
+    assert.equal((await get('/job-files.js')).type.split(';')[0], 'text/javascript');
     for (const bad of ['/../package.json', '/%2e%2e/package.json', '/..%2fpackage.json', '/%00', '/lib/../../package.json', '/missing.html']) {
       assert.ok([400, 403, 404].includes((await get(bad)).status), `${bad} must not be served`);
     }

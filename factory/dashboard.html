@@ -55,30 +55,6 @@
     <a class="parked" id="parked" href="#col-needs-human" hidden></a>
   </span>
 </header>
-<div class="panels">
-  <section class="panel office" id="office" aria-label="Agent Office">
-    <h2>Agent Office</h2>
-    <div class="office-stage" id="office-stage">
-      <canvas id="office-canvas" aria-hidden="true"></canvas>
-      <div id="office-hits"></div>
-    </div>
-    <div id="office-status" class="office-status" aria-label="Agent work and waiting jobs"></div>
-    <ul id="office-live" class="visually-hidden" aria-live="polite"></ul>
-  </section>
-  <section class="panel pipeline" id="pipeline" aria-label="Pipeline for task">
-    <h2>Pipeline for task</h2>
-    <div class="pipeline-layout">
-      <div class="pipeline-controls">
-        <label><span id="pipeline-job-label">Job</span><select id="pipeline-job" aria-label="Select job"></select></label>
-      </div>
-      <div class="pipeline-content">
-        <header class="pipeline-task-header" id="pipeline-task-header" aria-live="polite"></header>
-        <div class="pipeline-canvas" id="pipeline-canvas" aria-label="Pipeline stages"></div>
-        <section class="pipeline-inspector" id="pipeline-inspector" aria-live="polite"></section>
-      </div>
-    </div>
-  </section>
-</div>
 <details class="metrics" id="metrics" hidden>
   <summary id="metrics-title">Factory metrics</summary>
   <table class="metrics-table" id="metrics-table"></table>
@@ -218,12 +194,7 @@
     "costHint_no_associated_usage": "Run a dedicated job worker, then sync after usage is recorded.",
     "costHint_ambiguous_session": "Use a dedicated, unforked session for this job; shared usage cannot be priced safely.",
     "costHint_invalid_usage": "Check rollout usage counters, then sync with valid data.",
-    "pipelineJob": "Job", "pipelineStage": "Stage", "pipelineStages": "Pipeline stages", "pipelineNoJobs": "No jobs available",
-    "pipelineAvailable": "Available", "pipelineChecking": "Checking…", "pipelineUnavailable": "Not available", "pipelineNotWritten": "Not written yet",
-    "pipelineActive": "Active", "pipelinePending": "Pending", "pipelineSkipped": "Skipped", "pipelineComplete": "Complete", "pipelineBlocked": "Blocked", "pipelineStagesSuffix": "stages",
-    "stageIntake": "Intake", "stageSpec": "Spec", "stageBuild": "Build", "stageGate": "Gate", "stageReview": "Review", "stageApprove": "Approve", "stageMerge": "Merge",
-    "pipelineStageNeedsHuman": "Needs human", "pipelineStageNeedsInfo": "Needs info", "pipelineStageAwaitingMerge": "Awaiting merge", "pipelineStageMerging": "Merging", "pipelineStageMerged": "Merged", "pipelineStageRejected": "Rejected",
-    "pipelineOpenGithub": "Open on GitHub", "pipelineJobDetails": "Job details", "pipelineTotalDuration": "Total duration", "pipelineTitle": "Task", "pipelineProvider": "Provider", "pipelineIssue": "Issue", "pipelineStatus": "Status", "pipelineProgress": "Progress", "pipelineDuration": "Duration", "pipelineCost": "Cost", "pipelineAgentCost": "Agent cost", "pipelineBuilderTime": "Builder time", "timeCheck": "checks", "timeWait": "waits", "timeGit": "git", "timeOther": "other", "timeUnit": "min", "pipelineAgent": "Agent / model", "pipelineRound": "Round", "pipelineReviewers": "Reviewers", "pipelineBranch": "Branch", "pipelinePr": "PR", "pipelineNote": "Note", "pipelineArtifacts": "Job artifacts", "pipelineGithubUnavailable": "GitHub links not available",
+    "timeCheck": "checks", "timeWait": "waits", "timeGit": "git", "timeOther": "other", "timeUnit": "min",
     "hintNeedsHumanPr": "merge the PR to approve, or rework it:",
     "hintNeedsHumanNoPr": "no PR yet: fix the cause, then resume it:",
     "hintAwaitingMerge": "waiting for a reviewer to merge the PR",
@@ -231,7 +202,6 @@
     "guideApproveSpec": "Approve the spec posted on the issue (its SHA-256) and continue with the build. Only when spec_review asked for it.",
     "guideReviseSpec": "Ask for changes to the spec with your notes: the spec writer rewrites it and it is posted again for review.",
     "hintSpecReview": "the spec is on the issue: approve it, or ask for changes:",
-    "pipelineStageSpecReview": "Spec review",
     "emptyBoard": "No jobs yet. Label a GitHub issue <code>factory<\/code>, then run <code>/eminzo-factory run<\/code> in Claude Code or <code>$eminzo-factory run<\/code> in Codex. Start your agent in the repository terminal first.",
     "openTerminal": "Open repository terminal",
     "demoLink": "Or open the <a href=\"?demo\">demo board<\/a>.",
@@ -268,12 +238,7 @@
     "costHint_no_associated_usage": "Ejecute un worker dedicado al job y sincronice cuando se registre el uso.",
     "costHint_ambiguous_session": "Use una sesión dedicada sin fork para este job; el uso compartido no se puede valorar de forma segura.",
     "costHint_invalid_usage": "Revise los contadores de uso del rollout y sincronice con datos válidos.",
-    "pipelineJob": "Job", "pipelineStage": "Etapa", "pipelineStages": "Etapas del pipeline", "pipelineNoJobs": "No hay jobs disponibles",
-    "pipelineAvailable": "Disponible", "pipelineChecking": "Verificando…", "pipelineUnavailable": "No disponible", "pipelineNotWritten": "Todavía no está escrito",
-    "pipelineActive": "Activa", "pipelinePending": "Pendiente", "pipelineSkipped": "Omitida", "pipelineComplete": "Completada", "pipelineBlocked": "Bloqueada", "pipelineStagesSuffix": "etapas",
-    "stageIntake": "Intake", "stageSpec": "Spec", "stageBuild": "Build", "stageGate": "Gate", "stageReview": "Review", "stageApprove": "Approve", "stageMerge": "Merge",
-    "pipelineStageNeedsHuman": "Necesita intervención humana", "pipelineStageNeedsInfo": "Falta información", "pipelineStageAwaitingMerge": "Esperando merge", "pipelineStageMerging": "En proceso de merge", "pipelineStageMerged": "Integrado", "pipelineStageRejected": "Rechazado",
-    "pipelineOpenGithub": "Abrir en GitHub", "pipelineJobDetails": "Detalles del job", "pipelineTotalDuration": "Duración total", "pipelineTitle": "Tarea", "pipelineProvider": "Proveedor", "pipelineIssue": "Issue", "pipelineStatus": "Estado", "pipelineProgress": "Progreso", "pipelineDuration": "Duración", "pipelineCost": "Costo", "pipelineAgentCost": "Costo del agente", "pipelineBuilderTime": "Tiempo del builder", "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "otros", "timeUnit": "min", "pipelineAgent": "Agente / modelo", "pipelineRound": "Ronda", "pipelineReviewers": "Reviewers", "pipelineBranch": "Rama", "pipelinePr": "PR", "pipelineNote": "Nota", "pipelineArtifacts": "Artefactos del job", "pipelineGithubUnavailable": "Enlaces de GitHub no disponibles",
+    "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "otros", "timeUnit": "min",
     "hintNeedsHumanPr": "hacé merge del PR para aprobar, o pedí un rework:",
     "hintNeedsHumanNoPr": "todavía no hay PR: corregí la causa y reanudá el job:",
     "hintAwaitingMerge": "esperando que una persona haga merge del PR",
@@ -281,7 +246,6 @@
     "guideApproveSpec": "Aprueba el spec publicado en el issue (su SHA-256) y sigue con el build. Solo cuando spec_review lo pidió.",
     "guideReviseSpec": "Pide cambios al spec con tus notas: el spec writer lo reescribe y se vuelve a publicar para revisión.",
     "hintSpecReview": "el spec está en el issue: aprobalo o pedí cambios:",
-    "pipelineStageSpecReview": "Revisión del spec",
     "emptyBoard": "Todavía no hay jobs. Etiquetá un issue de GitHub con <code>factory<\/code> y ejecutá <code>/eminzo-factory run<\/code> en Claude Code o <code>$eminzo-factory run<\/code> en Codex. Primero iniciá tu agente en la terminal del repositorio.",
     "openTerminal": "Abrir terminal del repositorio",
     "demoLink": "O abrí el <a href=\"?demo\">tablero de demo<\/a>.",
@@ -318,12 +282,7 @@
     "costHint_no_associated_usage": "Execute um worker dedicado ao job e sincronize após o registro de uso.",
     "costHint_ambiguous_session": "Use uma sessão dedicada sem fork para este job; o uso compartilhado não pode ser calculado com segurança.",
     "costHint_invalid_usage": "Verifique os contadores de uso do rollout e sincronize com dados válidos.",
-    "pipelineJob": "Job", "pipelineStage": "Etapa", "pipelineStages": "Etapas do pipeline", "pipelineNoJobs": "Nenhum job disponível",
-    "pipelineAvailable": "Disponível", "pipelineChecking": "Verificando…", "pipelineUnavailable": "Indisponível", "pipelineNotWritten": "Ainda não foi escrito",
-    "pipelineActive": "Ativa", "pipelinePending": "Pendente", "pipelineSkipped": "Omitida", "pipelineComplete": "Concluída", "pipelineBlocked": "Bloqueada", "pipelineStagesSuffix": "etapas",
-    "stageIntake": "Intake", "stageSpec": "Spec", "stageBuild": "Build", "stageGate": "Gate", "stageReview": "Review", "stageApprove": "Approve", "stageMerge": "Merge",
-    "pipelineStageNeedsHuman": "Precisa de intervenção humana", "pipelineStageNeedsInfo": "Falta informação", "pipelineStageAwaitingMerge": "Aguardando merge", "pipelineStageMerging": "Em processo de merge", "pipelineStageMerged": "Integrado", "pipelineStageRejected": "Rejeitado",
-    "pipelineOpenGithub": "Abrir no GitHub", "pipelineJobDetails": "Detalhes do job", "pipelineTotalDuration": "Duração total", "pipelineTitle": "Tarefa", "pipelineProvider": "Provedor", "pipelineIssue": "Issue", "pipelineStatus": "Estado", "pipelineProgress": "Progresso", "pipelineDuration": "Duração", "pipelineCost": "Custo", "pipelineAgentCost": "Custo do agente", "pipelineBuilderTime": "Tempo do builder", "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "outros", "timeUnit": "min", "pipelineAgent": "Agente / modelo", "pipelineRound": "Rodada", "pipelineReviewers": "Reviewers", "pipelineBranch": "Branch", "pipelinePr": "PR", "pipelineNote": "Nota", "pipelineArtifacts": "Artefatos do job", "pipelineGithubUnavailable": "Links do GitHub indisponíveis",
+    "timeCheck": "checks", "timeWait": "esperas", "timeGit": "git", "timeOther": "outros", "timeUnit": "min",
     "hintNeedsHumanPr": "faça o merge do PR para aprovar, ou peça um rework:",
     "hintNeedsHumanNoPr": "ainda não há PR: corrija a causa e retome o job:",
     "hintAwaitingMerge": "aguardando uma pessoa fazer o merge do PR",
@@ -331,7 +290,6 @@
     "guideApproveSpec": "Aprova o spec publicado no issue (o seu SHA-256) e segue com o build. Só quando spec_review pediu.",
     "guideReviseSpec": "Pede mudanças no spec com as suas notas: o spec writer reescreve e ele é publicado de novo para revisão.",
     "hintSpecReview": "o spec está no issue: aprove-o ou peça mudanças:",
-    "pipelineStageSpecReview": "Revisão do spec",
     "emptyBoard": "Ainda não há jobs. Marque um issue do GitHub com <code>factory<\/code> e execute <code>/eminzo-factory run<\/code> no Claude Code ou <code>$eminzo-factory run<\/code> no Codex. Primeiro inicie seu agente no terminal do repositório.",
     "openTerminal": "Abrir terminal do repositório",
     "demoLink": "Ou abra o <a href=\"?demo\">quadro de demo<\/a>.",

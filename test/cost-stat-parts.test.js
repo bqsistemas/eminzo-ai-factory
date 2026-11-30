@@ -46,7 +46,7 @@ test('AC-4: dictionaries carry the new keys and keep the old ones', () => {
 });
 
 test('AC-5: dashboard wires costStatParts, title and aria-label', () => {
-  assert.match(html, /import \{[^}]*costStatParts[^}]*\} from '\.\/office\.js'/);
+  assert.match(html, /import \{[^}]*costStatParts[^}]*\} from '\.\/header-stats\.js'/);
   assert.match(html, /costStatParts\(s\.cost, s\.cost_unavailable, T\)/);
   assert.match(html, /setAttribute\('title', costParts\.title\)/);
   assert.match(html, /setAttribute\('aria-label', costParts\.label\)/);

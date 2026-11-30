@@ -254,13 +254,12 @@
     "ui": [
       "factory/dashboard.html",
       "factory/dashboard.js",
-      "factory/office*.js",
-      "factory/pipeline-canvas.js",
+      "factory/header-stats.js",
+      "factory/job-files.js",
+      "factory/metrics-table.js",
       "factory/product-scope.js",
       "factory/activity.js",
       "factory/avatars.js",
-      "factory/sprite-atlas.js",
-      "factory/assets/**",
       "public/**",
       "**/*.css",
       "**/*.html"
@@ -268,13 +267,12 @@
     "ux": [
       "factory/dashboard.html",
       "factory/dashboard.js",
-      "factory/office*.js",
-      "factory/pipeline-canvas.js",
+      "factory/header-stats.js",
+      "factory/job-files.js",
+      "factory/metrics-table.js",
       "factory/product-scope.js",
       "factory/activity.js",
       "factory/avatars.js",
-      "factory/sprite-atlas.js",
-      "factory/assets/**",
       "public/**",
       "**/*.css",
       "**/*.html"

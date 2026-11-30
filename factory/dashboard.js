@@ -3,12 +3,11 @@ import {
   STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
   roundsOf, splitMerged,
 } from './activity.js';
-import { costStatParts, formatCost, headerStats } from './office.js';
-import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
+import { costStatParts, formatCost, headerStats } from './header-stats.js';
+import { createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
-import { createOffice } from './office-renderer.js';
-import { SCOPE_KEY, canOpenJob, effectiveScope, githubUrl, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
-import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
+import { SCOPE_KEY, effectiveScope, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
+import { artifactFiles, isSafeJobId, laneChipHtml } from './job-files.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
@@ -18,14 +17,12 @@ const DONE = new Set(['merged', 'rejected']);
 
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, olderOpen = false;
-let selectedJobId = null, selectedStage = 'intake';
 // The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
 let product = null, lastProductText = '', productTick = 0;
 let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
 const scope = () => effectiveScope(scopeChoice, product);
-// The jobs every view (pipeline, office, stats) shows: this repository's board, or the whole product.
+// The jobs the header counters count: this repository's board, or the whole product.
 const viewJobs = () => (scope() === 'product' ? scopedJobs(product) : (board.jobs || []));
-const repoUrlOf = (job) => (scope() === 'product' && job?.repository ? githubUrl(job.repository) : board.repo);
 const cache = createArtifactCache((url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null)));
 // Board data only selects a dictionary key; it is never interpolated as markup.
 let T = I18N.en;
@@ -66,7 +63,7 @@ function card(job, opts = {}) {
   return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
     <div class="card-top">
       <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>
-        <span class="id">${esc(job.id)}${laneChip(job) ? `<span class="lane-chip">${esc(laneChip(job))}</span>` : ''}</span>
+        <span class="id">${esc(job.id)}${laneChipHtml(job)}</span>
         <span class="title">${esc(job.title || job.id)}</span>
       </button>
       ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
@@ -103,8 +100,6 @@ function render() {
   renderScopeSwitch();
   const inProduct = scope() === 'product';
   const jobs = viewJobs();
-  selectedJobId = pickJobId(jobs, selectedJobId);
-  renderPipeline();
   $('board').classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
   if (inProduct) {
     const ready = product.index?.available && jobs.length > 0;
@@ -169,7 +164,6 @@ async function poll() {
       render();
       loaded = true;
       renderStats();
-      renderOffice();
       cache.clear(); // hits are dropped on every board change, whichever view reads them
       if (openJob) openDrawer(openJob, openFile);
     }
@@ -211,7 +205,6 @@ async function pollProduct() {
 function rerender() {
   render();
   renderStats();
-  renderOffice();
 }
 
 function chooseScope(next) {
@@ -227,102 +220,21 @@ function filesOf(job) {
   return artifactFiles(job);
 }
 
-function escapeHTML(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-}
-
-function renderPipeline() {
-  const jobs = viewJobs();
-  const selectedJob = jobs.find((job) => job.id === selectedJobId);
-  $('pipeline-job-label').textContent = T.pipelineJob;
-  $('pipeline-job').setAttribute('aria-label', T.pipelineJob);
-  $('pipeline-canvas').setAttribute('aria-label', T.pipelineStages);
-  const jobSelect = $('pipeline-job');
-  jobSelect.innerHTML = jobsNewestFirst(jobs).map((job) => `<option value="${escapeHTML(job.id)}">${escapeHTML(job.title || job.id || 'Job')}</option>`).join('');
-  jobSelect.disabled = jobs.length === 0;
-  if (selectedJob) jobSelect.value = selectedJob.id;
-  const stageLabel = (stage) => T[`stage${stage.key[0].toUpperCase()}${stage.key.slice(1)}`] || stage.label;
-  const stateLabel = (state) => T[`pipeline${state[0].toUpperCase()}${state.slice(1)}`] || state;
-  const taskHeader = $('pipeline-task-header');
-  const stage = CANVAS_STAGES.some((s) => s.key === selectedStage) ? selectedStage : 'intake';
-  const pipelinePanel = $('pipeline');
-  const pipelineCanvas = $('pipeline-canvas');
-  const inspector = $('pipeline-inspector');
-  pipelinePanel.classList.toggle('is-empty', !selectedJob);
-  taskHeader.hidden = !selectedJob;
-  pipelineCanvas.hidden = !selectedJob;
-  inspector.classList.toggle('pipeline-empty', !selectedJob);
-  pipelineCanvas.innerHTML = stageCardsHtml(selectedJob, stage, T);
-  if (!selectedJob) {
-    taskHeader.innerHTML = `<h3 class="pipeline-task-title">${escapeHTML(T.pipelineNoJobs)}</h3>`;
-    inspector.innerHTML = `<p class="pipeline-missing">${escapeHTML(T.pipelineNoJobs)}</p>`;
-    return;
-  }
-  const details = stageDetails(selectedJob, stage, undefined, T);
-  const localizedStatus = stateLabel(details.status.toLowerCase());
-  const localizedProgress = details.progress.replace(/ stages$/, ` ${T.pipelineStagesSuffix}`).replace('Not available', T.pipelineUnavailable);
-  const stageValueKey = `pipelineStage${details.stage.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
-  const stageValue = T[stageValueKey] || details.stage;
-  taskHeader.innerHTML = taskHeaderHtml(selectedJob, { repo: repoUrlOf(selectedJob), text: T });
-  const fields = [[T.pipelineIssue, details.issue], [T.pipelineStage, stageValue], [T.pipelineStatus, localizedStatus], [T.pipelineProgress, localizedProgress],
-    [T.pipelineTitle, details.title], [T.pipelineProvider, details.provider], [T.pipelineDuration, taskDuration(selectedJob)], [T.pipelineCost, details.cost], ...(details.agentCost ? [[T.pipelineAgentCost, details.agentCost]] : []), ...(details.builderTime ? [[T.pipelineBuilderTime, details.builderTime]] : []), [T.pipelineAgent, details.agent], [T.pipelineRound, details.round],
-    [T.pipelineReviewers, details.reviewers], [T.pipelineBranch, details.branch], [T.pipelinePr, details.pr], [T.pipelineNote, details.note]]
-    .map(([label, value]) => [label, value === 'Not available' ? T.pipelineUnavailable : value]);
-  const links = githubLinks(selectedJob, repoUrlOf(selectedJob));
-  const files = filesOf(selectedJob);
-  const branch = branchLink(selectedJob, repoUrlOf(selectedJob));
-  inspector.dataset.jobId = selectedJob.id;
-  const selectedStageDef = CANVAS_STAGES.find((stage) => stage.key === details.key) || CANVAS_STAGES[0];
-  inspector.innerHTML = `<h3>${escapeHTML(T.pipelineJobDetails)} · ${escapeHTML(stageLabel(selectedStageDef))}</h3>
-    <dl class="pipeline-fields">${fields.map(([label, value]) => `<div class="pipeline-field"><dt>${escapeHTML(label)}</dt><dd class="${value === T.pipelineUnavailable ? 'pipeline-missing' : ''}">${label === T.pipelineBranch && branch ? `<a href="${escapeHTML(branch.href)}" target="_blank" rel="noopener">${escapeHTML(branch.label)}</a>` : escapeHTML(value)}</dd></div>`).join('')}</dl>
-    <div class="pipeline-links">${links.length ? links.map((link) => `<a href="${escapeHTML(link.href)}" target="_blank" rel="noopener">${escapeHTML(link.label)}</a>`).join('') : `<span class="pipeline-missing">${escapeHTML(T.pipelineGithubUnavailable)}</span>`}</div>
-    <div class="pipeline-artifacts" aria-label="${escapeHTML(T.pipelineArtifacts)}">${files.map((artifact) => `<button type="button" class="pipeline-artifact" data-artifact="${escapeHTML(artifact)}" disabled aria-disabled="true"><span>${escapeHTML(artifact)}</span> <span class="artifact-status">${escapeHTML(T.pipelineChecking)}</span></button>`).join('')}</div>`;
-  updatePipelineArtifacts(selectedJob, files);
-}
-
-async function updatePipelineArtifacts(job, files) {
-  const results = await Promise.all(files.map((file) => load(job, file)));
-  const inspector = $('pipeline-inspector');
-  if (selectedJobId !== job.id || inspector.dataset.jobId !== job.id) return;
-  inspector.querySelectorAll('[data-artifact]').forEach((button) => {
-    const index = files.indexOf(button.dataset.artifact);
-    const available = index >= 0 && results[index] !== null;
-    button.disabled = !available;
-    button.setAttribute('aria-disabled', String(!available));
-    button.querySelector('.artifact-status').textContent = available ? T.pipelineAvailable : T.pipelineNotWritten;
-    button.classList.toggle('pipeline-missing', !available);
-  });
-}
-
-bindPipelineControls({
-  jobSelect: $('pipeline-job'), canvas: $('pipeline-canvas'),
-  getSelection: () => ({ jobId: selectedJobId, stage: selectedStage }),
-  setSelection: ({ jobId, stage }) => { selectedJobId = jobId; selectedStage = stage; },
-  render: renderPipeline,
-});
-$('pipeline-inspector').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-artifact]');
-  if (!button || !selectedJobId) return;
-  const selectedJob = (board.jobs || []).find((job) => job.id === selectedJobId);
-  if (selectedJob && artifactFiles(selectedJob).includes(button.dataset.artifact)) openDrawer(selectedJob.id, button.dataset.artifact);
-});
-
 async function load(job, file) {
   if (!isSafeJobId(job?.id) || !filesOf(job).includes(file)) return null;
   const key = `${job.id}/${file}`;
   return cache.load(key, `${BASE}jobs/${encodeURIComponent(job.id)}/${file}`);
 }
 
-// A stage writes its files while board.json stays the same: look again for the files the open drawer or the selected job's
-// inspector marked as not written (a few small reads of the open job, only while one is missing).
+// A stage writes its files while board.json stays the same: look again for the files the open drawer marked as not written
+// (a few small reads of the open job, only while one is missing).
 let retrying = false;
 async function retryMissing() {
   if (retrying || document.hidden) return;
   const find = (id) => (board.jobs || []).find((j) => j.id === id);
   const missingButtons = openJob ? [...$('files').querySelectorAll('.file.missing')] : [];
   const drawerJob = missingButtons.length ? find(openJob) : null;
-  const inspectorJob = $('pipeline-inspector').querySelector('.pipeline-artifact.pipeline-missing') ? find(selectedJobId) : null;
-  if (!drawerJob && !inspectorJob) return;
+  if (!drawerJob) return;
   retrying = true;
   try {
     if (drawerJob) {
@@ -338,9 +250,6 @@ async function retryMissing() {
         }
       }
     }
-    const inspectorDue = inspectorJob && !FINAL_STAGES.has(inspectorJob.stage)
-      && [...$('pipeline-inspector').querySelectorAll('.pipeline-artifact.pipeline-missing')].filter((b) => cache.due(`${inspectorJob.id}/${b.dataset.artifact}`)).length > 0;
-    if (inspectorDue && selectedJobId === inspectorJob.id) await updatePipelineArtifacts(inspectorJob, filesOf(inspectorJob));
   } finally { retrying = false; }
 }
 
@@ -509,9 +418,8 @@ function md(src) {
   return out.join('\n');
 }
 
-// ---- header stats and the pixel-art Agent Office --------------------------------------
-// Board data only reaches the canvas through fillText and the hotspots through
-// setAttribute; nothing here is interpolated into markup.
+// ---- header counters -----------------------------------------------------------------
+// Board data only reaches the page through textContent and setAttribute; nothing here is interpolated into markup.
 function renderStats() {
   const s = headerStats(viewJobs());
   const costParts = costStatParts(s.cost, s.cost_unavailable, T);
@@ -537,14 +445,7 @@ function renderStats() {
   }
 }
 
-const officeView = createOffice({
-  stage: $('office-stage'), canvas: $('office-canvas'), hits: $('office-hits'),
-  live: $('office-live'), status: $('office-status'),
-  openJob: (id) => { if (scope() !== 'product' || canOpenJob(viewJobs().find((j) => j.id === id), product)) openDrawer(id); },
-});
-function renderOffice() { officeView.update(viewJobs()); }
 renderStats();
-renderOffice();
 
 $('theme-toggle').addEventListener('click', () => {
   window.factoryTheme?.set(window.factoryTheme.current() === 'light' ? 'navy' : 'light');

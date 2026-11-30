@@ -59,3 +59,41 @@ test('the lane chip: XS and promoted jobs only, as marked, escaped markup', () =
   assert.equal(laneChipHtml({ stage: 'build' }), '');
   assert.equal(laneChipHtml({ lane: 'xs' }), '<span class="lane-chip" data-visual-check>XS</span>');
 });
+
+// Per-agent cost: shown only when job.cost_by_agent has data for the stage.
+const costJob = {
+  id: '009-x', stage: 'review', provider: 'claude', cost_usd: 4, cost_status: 'available',
+  cost_by_agent: {
+    by_role: { builder: 2.5, intake: 0.25, 'review-code': 0.75, 'review-ui': 0.5 },
+    by_round: { 1: 3, 2: 1 },
+  },
+};
+
+test('the stage shows the cost of its own agent', () => {
+  assert.equal(stageDetails(costJob, 'build').agentCost, 'builder $2.50');
+  assert.equal(stageDetails(costJob, 'intake').agentCost, 'intake $0.25');
+});
+
+test('the review stage lists every reviewer lens that has a cost', () => {
+  assert.equal(stageDetails(costJob, 'review').agentCost, 'ui $0.50, code $0.75');
+});
+
+test('no agent cost when there is no data for the stage', () => {
+  assert.equal(stageDetails(costJob, 'spec').agentCost, null);
+  assert.equal(stageDetails(costJob, 'gate').agentCost, null);
+  assert.equal(stageDetails({ ...costJob, cost_by_agent: undefined }, 'build').agentCost, null);
+  assert.equal(stageDetails({ ...costJob, cost_by_agent: { by_role: {}, by_round: {} } }, 'build').agentCost, null);
+  assert.equal(stageDetails({ ...costJob, cost_by_agent: 'junk' }, 'build').agentCost, null);
+});
+
+test('an unavailable job cost never shows an agent cost', () => {
+  const unavailable = { ...costJob, provider: 'codex', cost_usd: null, cost_status: 'unavailable', cost_reason: 'ambiguous_session' };
+  assert.equal(stageDetails(unavailable, 'build').agentCost, null);
+});
+
+test('malformed amounts are ignored', () => {
+  const bad = { ...costJob, cost_by_agent: { by_role: { builder: 'x', intake: -1, 'review-ui': Infinity } } };
+  assert.equal(stageDetails(bad, 'build').agentCost, null);
+  assert.equal(stageDetails(bad, 'intake').agentCost, null);
+  assert.equal(stageDetails(bad, 'review').agentCost, null);
+});

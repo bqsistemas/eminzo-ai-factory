@@ -101,7 +101,7 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   is `type: module`), built-in HTTP/fs/test APIs; no runtime dependencies (engine and CLI).
   Exact dev pin: `puppeteer-core` 24.43.1 for visual checks (requires a compatible local Chrome).
 - POSIX `sh` entrypoints in `factory/bin/` and `factory/checks.sh`; `gh` and `git` are required
-  at run time. Python + Pillow only to regenerate the office atlas.
+  at run time.
 - CI: only `.github/workflows/keep-desktop-latest.yml` (release safety net); tests are not run
   in CI, the gate runs `checks.sh` locally.
 
@@ -119,7 +119,6 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 - Engine graph: `factory/bin/job graph > factory/pipeline.json`; regenerate when
   transitions change (`test/pipeline-graph.test.js` detects drift).
 - Labels: `factory/bin/setup` creates every label in `factory/lib/labels.js`.
-- Atlas: `python3 factory/assets/pixel-office-2/build_atlas.py` (requires Pillow).
 - Release (human steps, see Conventions): `npm run release:cli` creates the CLI GitHub Release.
 
 ## Module map
@@ -205,7 +204,7 @@ eminzo CLI (npm package `@eminzo/factory` 0.2.3; this repo runs its own committe
   `remote.js`, `checks.js` (stack detection, via `factory/lib/stacks.js`), `plan.js` (`.gitignore` lines), `kit.js` (the engine
   file list).
 
-Dashboard and office (plain browser ESM, no build):
+Dashboard (plain browser ESM, no build):
 
 - `factory/dashboard.html`, `factory/dashboard.css`, `factory/dashboard.js`: shell,
   theme/i18n data, polling board and drawer rendering.
@@ -214,12 +213,9 @@ Dashboard and office (plain browser ESM, no build):
 - `factory/product-scope.js`: the dashboard's Product scope (pure helpers: rows per repository, scoped job list, board
   markup) over `/product.json`, served by `lib/dashboard.js` from `lib/product-view.js` and the local index.
 - `factory/metrics-table.js`: rows and DOM-free table renderer for `board.metrics` (`job metrics`).
-- `factory/pipeline-canvas.js`, `factory/activity.js`, `factory/avatars.js`: stage
-  inspector/job links, agent/card projections and constant-built octopus SVGs.
-- `factory/office*.js`: pure board-to-room projection, 768x500 geometry, canvas,
-  navigation, wandering/work/bubble state machines; clock/rng injected for tests.
-- `factory/sprite-atlas.js`, `factory/assets/`, `factory/OFFICE.md`: generated sprite
-  coordinates, source art/Python generator and design notes; edit generator, not atlas.
+- `factory/header-stats.js`: the header counters (jobs, running, agents, cost), the cost formatting and the page name.
+- `factory/job-files.js`: stage derivation and details of a job, the allowlisted job files, GitHub links and the lane chip.
+- `factory/activity.js`, `factory/avatars.js`: agent/card projections and constant-built octopus SVGs.
 - `factory/demo/`: fixture board and example stage artifacts (neutral example repository).
 
 ## UI contract
@@ -232,8 +228,7 @@ Dashboard and office (plain browser ESM, no build):
 - **i18n:** dashboard `#i18n` JSON has en/es/pt, selected by `board.language` from
   config (this repo: `es`); es/pt can be longer, so wrap/truncate safely. All keys must exist
   in all three. Protocol tokens/headings/notes stay English.
-- **Stable ids/routes:** dashboard `#board`, `#office`, `#office-canvas`, `#pipeline`,
-  `#pipeline-job`, `#pipeline-inspector`, `#drawer`, `#guide`, `#status`, `#theme-toggle`.
+- **Stable ids/routes:** dashboard `#board`, `#metrics`, `#drawer`, `#guide`, `#status`, `#theme-toggle`.
 - **Security/CSP:** the dashboard stays local-only (loopback server, GET/HEAD, no traversal,
   no dotfiles, never a job's `design/` folder of downloaded HTML); no remote resources. Under the CLI the page comes from the engine and only
   `board.json` and `jobs/` from the repository.

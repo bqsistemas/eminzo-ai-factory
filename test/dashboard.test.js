@@ -278,17 +278,13 @@ describe('job 012: factory v2 board', () => {
     }
   });
 
-  test('empty board and pipeline states are centered on subtle surfaces', () => {
+  test('the empty board state is centered on a subtle surface', () => {
     const html = dashboardSource();
     assert.match(html, /\/__eminzo\/go\/terminal/);
     assert.match(html, /\$eminzo-factory run/);
     assert.match(html, /openTerminal/);
-    assert.match(html, /classList\.toggle\('is-empty', !selectedJob\)/);
-    assert.match(html, /taskHeader\.hidden = !selectedJob/);
     assert.match(html, /\.board\.empty-board\s*\{[^}]*place-items:\s*center/s);
     assert.match(html, /\.empty-board\s+\.empty\s*\{[^}]*background:\s*color-mix/s);
-    assert.match(html, /\.pipeline-inspector\.pipeline-empty\s*\{[^}]*place-items:\s*center/s);
-    assert.match(html, /\.pipeline-inspector\.pipeline-empty\s*\{[^}]*background:\s*color-mix/s);
   });
 
   test('AC-7: the demo board has the v2 shape, a gate-FAIL round, an escalated PR and a code-only job', async () => {
