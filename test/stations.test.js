@@ -329,6 +329,7 @@ describe('the behaviour of the lists, over stub elements', () => {
     p.row.fire('click');
     assert.deepEqual(p.state.opened, ['312-pay']);
     assert.equal(p.state.open, null);
+    assert.deepEqual(p.state.focused, ['build'], 'the station has the focus when the drawer opens, so closing the drawer returns to it');
     p.state.open = 'build';
     p.closedRow.fire('click');
     assert.deepEqual(p.state.opened, ['312-pay']);

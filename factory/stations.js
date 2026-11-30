@@ -307,7 +307,9 @@ export function bindStationLists({ board, doc, get, set, openJob, focus }) {
     if (row) {
       const id = row.dataset.id;
       const openable = row.dataset.openable !== 'false';
-      set(null);
+      const stage = get();
+      set(null); // the list is drawn again, and the row the focus was on goes with it
+      if (stage) focus?.(stage); // the station is where the drawer returns the focus on close
       if (openable && id) openJob(id);
       return;
     }

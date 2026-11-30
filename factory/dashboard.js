@@ -90,7 +90,25 @@ function checksFor(inProduct) {
   return { ...checks, holder: { ...checks.holder, job: null } };
 }
 
+// A render draws the board again, so the element that had the keyboard focus is gone. Its identity is the first data attribute it
+// carries (a station, a card's open button, a ref): after the render the same element gets the focus back.
+function focusKeyOf(node) {
+  if (!node || !$('board').contains(node)) return null;
+  for (const attr of ['data-station', 'data-ref', 'data-id', 'data-expand']) {
+    const value = node.getAttribute?.(attr);
+    if (value) return `${node.tagName.toLowerCase()}${node.classList[0] ? `.${CSS.escape(node.classList[0])}` : ''}[${attr}="${CSS.escape(value)}"]`;
+  }
+  return null;
+}
+
 function render() {
+  const focused = focusKeyOf(document.activeElement);
+  drawBoard();
+  const again = focused ? $('board').querySelector(focused) : null;
+  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
+}
+
+function drawBoard() {
   setLanguage();
   renderMetrics();
   renderHeader();
