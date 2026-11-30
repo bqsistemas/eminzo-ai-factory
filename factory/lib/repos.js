@@ -78,7 +78,7 @@ export function dropLocalBranch(checkout, id) {
 /**
  * The worktree of one repository of a job: the remote of the related checkout that is `repo` is fetched, then `git worktree add`
  * on `factory/<id>` cut from `<remote>/<branch>` (an existing local branch of that name is used as it is). An existing folder is
- * left alone.
+ * left alone when it is a worktree of that checkout, and refused otherwise.
  * @param {{ checkout: string, worktree: string, id: string, repo: string, branch: string }} args `branch` is the base branch
  *   (the repository's factory base, or its default branch), already resolved by the caller
  * @returns {{ base: string, base_branch: string, remote: string }} what job.json `repos` records
@@ -90,13 +90,31 @@ export function createRepoWorktree({ checkout, worktree, id, repo, branch }) {
   const fetched = git(checkout, ['fetch', remote]);
   if (fetched.status !== 0) throw new Refused(`could not fetch ${remote} in ${checkout} (${why(fetched)}); nothing was created`);
   const recorded = { base: `${remote}/${branch}`, base_branch: branch, remote };
-  if (existsSync(worktree)) return recorded;
+  if (existsSync(worktree)) {
+    if (!sameRepository(checkout, worktree)) {
+      throw new Refused(`${worktree} already exists but is not a worktree of ${checkout}; remove or move that folder and run this again; nothing was created`);
+    }
+    return recorded;
+  }
   const exists = git(checkout, ['rev-parse', '--verify', '--quiet', `refs/heads/factory/${id}`]).status === 0;
   const args = exists ? [worktree, `factory/${id}`] : ['--no-track', '-b', `factory/${id}`, worktree, recorded.base];
   mkdirSync(join(worktree, '..'), { recursive: true });
   const added = git(checkout, ['worktree', 'add', ...args]);
   if (added.status !== 0) throw new Refused(`could not create the worktree ${worktree} (${why(added)}); nothing was created`);
   return recorded;
+}
+
+/** The real path of the git common dir of `cwd`, or null when `cwd` is not in a git repository. */
+function commonDir(cwd) {
+  const res = git(cwd, ['rev-parse', '--git-common-dir']);
+  if (res.status !== 0) return null;
+  try { return realpathSync(resolve(cwd, res.stdout.trim())); } catch { return null; }
+}
+
+/** True when `worktree` is a worktree (or the checkout itself) of the repository at `checkout`: both share one git common dir. */
+function sameRepository(checkout, worktree) {
+  const theirs = commonDir(worktree);
+  return theirs !== null && theirs === commonDir(checkout);
 }
 
 /** realpath of `path`, or, when it does not exist (yet), of its deepest existing folder with the rest appended. */

@@ -260,6 +260,18 @@ test('createRepoWorktree reuses an existing local branch and leaves an existing 
   assert.equal(again.base_branch, 'main');
 });
 
+test('createRepoWorktree refuses an existing folder that is not a worktree of the checkout', () => {
+  const c = own({ name: 'docs' });
+  const other = own({ name: 'docs' });
+  const root = temp();
+  const plain = repoWorktree(root, 'docs', '001-x');
+  mkdirSync(plain, { recursive: true });
+  assert.throws(() => createRepoWorktree({ checkout: c.path, worktree: plain, id: '001-x', repo: c.slug, branch: 'main' }), /not a worktree of .*nothing was created/);
+  const foreign = repoWorktree(root, 'docs', '002-y');
+  createRepoWorktree({ checkout: other.path, worktree: foreign, id: '002-y', repo: other.slug, branch: 'main' });
+  assert.throws(() => createRepoWorktree({ checkout: c.path, worktree: foreign, id: '002-y', repo: c.slug, branch: 'main' }), /not a worktree of/);
+});
+
 test('defaultBranch reads <remote>/HEAD, else asks the remote, else is null', () => {
   const set = own({ name: 'docs', base: 'trunk' });
   assert.equal(defaultBranch(set.path, 'origin'), 'trunk');
