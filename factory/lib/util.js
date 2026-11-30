@@ -168,6 +168,9 @@ export function effectiveConfig(root, { tracked = localTracked, warn = (text) =>
   return { config, team, local, overrides, localOnly };
 }
 
+/** The default `selfcheck.ac_pattern`: how a test names the acceptance criterion it proves. */
+export const DEFAULT_AC_PATTERN = 'AC-\\d+';
+
 /**
  * The base ref of the factory: `base` in config.json, shaped `<remote>/<branch>`.
  * There is no default: a repo must say where its jobs start from.
