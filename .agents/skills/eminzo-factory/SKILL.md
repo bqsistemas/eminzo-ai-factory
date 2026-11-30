@@ -214,6 +214,7 @@ Use the scripts for every transition. The stage contract is:
    Only lenses that are keys of `job.json.agents.reviewers` participate (a job with no `ui`, `interaction` or
    `security` surface gets only `code`; never spawn a lens that is not a key just because a
    profile exists).
+   With several repositories the prompt's `Review scope:` line says which repositories each lens reviews; reviewers read one diff with a section per repository (`round-N/context.md`). A carried lens reruns when any repository in its scope changed since its previous head.
    <!-- rule: incremental-review -->
    **Incremental re-review.** Round 1 runs every routed lens. From round 2, only the lenses
    whose latest verdict was `CHANGES` rerun, plus `code` (it always reruns and focuses on the
@@ -230,7 +231,7 @@ Use the scripts for every transition. The stage contract is:
    build (in lane xs: `job <id> promote`); every lens's latest verdict `PASS` moves to approve.
    <!-- rule: approver-script -->
 7. **approve**: when `job.models.approver` is `script`, run `factory/bin/approve <id>` first: no
-   agent. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote `APPROVE` with
+   agent. With several repositories it checks each one in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote `APPROVE` with
    `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such as a merge conflict or
    a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive: <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`).
    Check `head -1 decision.md` for the first two. On `inconclusive`: in lane xs run

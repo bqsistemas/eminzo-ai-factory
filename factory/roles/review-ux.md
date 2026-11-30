@@ -13,6 +13,10 @@ feature: a person in a UI, someone at a CLI, or a developer calling an API.
 - `<round folder>/checks.md`: the gate already ran the repo's checks for this round.
 - The change: `git diff <base>...factory/<job-id>`, where `<base>` is the `Base:` line of your prompt, and the full files in the
   worktree from your prompt for context.
+- Several repositories (your prompt has `Repo` lines): the change is one diff per repository. Review the repositories your lens lists in
+  `Review scope:`, one section per repository in `<round folder>/context.md` (each names its own `Diff: git -C <worktree> diff
+  <base>...factory/<job-id>`), and cite a path of another repository as `<name>:path:line`. A repository with `checks: generated` or
+  `checks: none` has no factory: read its README and manifest for its conventions and tests.
 
 **Repeat review.** Your prompt has a line that starts with your lens name (for example
 `ux:`). When it says `Your previous review: round-N/review-ux.md`, this is a

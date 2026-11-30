@@ -20,11 +20,11 @@ route (script)     → reviewers + models from risk/surfaces via config.json
 worktree           → factory/<job-id> from <base> (`base` in config.json); several repositories: one more worktree per plan repository under .worktrees/repos/<name>/<job-id>
 spec-writer (opus) → spec.md (sonnet on low risk; lane xs skips it)
 spec-review        → only when `spec_review` asks for the job's risk: parked until the developer runs approve-spec or revise-spec
-builder            → commits; first round pushes + opens draft PR "Closes #<n>"
+builder            → commits; first round pushes + opens draft PR "Closes #<n>" (several repositories: pushes every branch; at gate the engine opens one linked draft PR per other repository and the main PR says "Refs #<n>")
 gate (script)      → checks.sh (+ visual check for ui); FAIL → builder gets the log, no reviewers spawned
 spec-writer (amend)→ only when build.md deviates from an AC (`job <id> amend`), before the reviewers
 reviewers (routed) → parallel, WAIT FOR ALL; round 2+: only CHANGES lenses, code, security; CHANGES → builder → gate → reviewers (max rounds)
-approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
+approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive; several repositories: always inconclusive, the LLM decides), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
                      APPROVE: sync <base>, gate, gh pr merge (auto_merge: false → PR ready + comment, awaiting-merge)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
 ```
@@ -547,10 +547,11 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   - Any lens with `CHANGES`: `job <id> to build`, then resume the builder. If refused
     because it was the last round, `job <id> to approve`; the approver will escalate. In lane
     xs run `job <id> promote` instead.
+  - Several repositories: the prompt's `Review scope:` line says which repositories each lens reviews; give reviewers and the approver the whole prompt. A carried lens reruns when any repository in its scope changed since its previous head.
   - Every lens's latest verdict `PASS`: `job <id> to approve`.
 <!-- rule: approver-script -->
 - **approve**: when `job.json` `models.approver` is `script`, run `factory/bin/approve <id>`
-  first: no agent. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote
+  first: no agent. With several repositories it checks each repository in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote
   `APPROVE` with `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such
   as a merge conflict or a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive:
   <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`). Check `head -1 decision.md` for the first two. On
