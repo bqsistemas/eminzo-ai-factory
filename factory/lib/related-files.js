@@ -60,7 +60,7 @@ export async function relatedJobFile(root, rawPath) {
     const folder = await realpath(join(jobs, request.id));
     if (folder !== join(jobs, request.id)) return null; // the job folder is a link, or sits below one
     const real = await realpath(join(folder, request.file));
-    if (dirname(real) !== folder || !(await stat(real)).isFile()) return null; // a link may only name another file of this very folder
+    if (dirname(real) !== folder || !real.endsWith('.md') || !(await stat(real)).isFile()) return null; // a link may only name another Markdown file of this very folder
     const bytes = await readFile(real);
     return bytes.length <= MAX_BYTES ? bytes : null;
   } catch {

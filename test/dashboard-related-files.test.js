@@ -162,6 +162,13 @@ describe('what is never served', () => {
     assert.equal((await get(root, url('plan.md'))).status, 200);
   });
 
+  test('a .md link to a file of the folder that is not Markdown (job.json) is not served', async () => {
+    const { root, pagos } = fixture();
+    writeFileSync(join(pagos, 'factory/jobs', JOB, 'job.json'), '{"secret":true}');
+    symlinkSync(join(pagos, 'factory/jobs', JOB, 'job.json'), join(pagos, 'factory/jobs', JOB, 'x.md'));
+    await NOT_FOUND(root, url('x.md'), 'x.md -> job.json');
+  });
+
   test('anything that is not a Markdown file', async () => {
     const { root } = fixture();
     for (const file of ['job.json', 'board.json', 'spec.md.txt', 'spec', 'spec.MD.html', 'spec.markdown']) await NOT_FOUND(root, url(file), file);
