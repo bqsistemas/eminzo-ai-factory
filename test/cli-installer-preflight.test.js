@@ -2,12 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { preflight } from '../cli/src/installer/preflight.js';
 
-const ok = { isGitRepo: true, clean: true, branch: 'main', defaultBranch: 'main', remoteUrl: 'https://github.com/acme/web', ghAuthed: true, nodeMajor: 20 };
+const ok = { isGitRepo: true, clean: true, branch: 'main', defaultBranch: 'main', remoteUrl: 'https://github.com/acme/web', ghAuthed: true, nodeVersion: '22.13.0' };
 const codes = (facts) => preflight({ ...ok, ...facts }).map((p) => p.code);
 
-test('a clean GitHub repo on its default branch with gh and Node 20 has no problems', () => {
+test('a clean GitHub repo on its default branch with gh and Node 22.13 has no problems', () => {
   assert.deepEqual(preflight(ok), []);
-  assert.deepEqual(preflight({ ...ok, remoteUrl: 'git@github.com:acme/web.git', nodeMajor: 22 }), []);
+  assert.deepEqual(preflight({ ...ok, remoteUrl: 'git@github.com:acme/web.git', nodeVersion: '23.9.0' }), []);
 });
 
 test('each missing prerequisite is its own blocking problem with a readable message', () => {
@@ -17,8 +17,8 @@ test('each missing prerequisite is its own blocking problem with a readable mess
   assert.deepEqual(codes({ remoteUrl: null }), ['no-remote']);
   assert.deepEqual(codes({ remoteUrl: 'https://gitlab.com/a/b.git' }), ['not-github']);
   assert.deepEqual(codes({ ghAuthed: false }), ['gh-auth']);
-  assert.deepEqual(codes({ nodeMajor: 18 }), ['node-version']);
-  assert.deepEqual(codes({ nodeMajor: null }), ['node-version']);
+  assert.deepEqual(codes({ nodeVersion: '20.19.5' }), ['node-version']);
+  assert.deepEqual(codes({ nodeVersion: null }), ['node-version']);
   for (const p of preflight({ ...ok, clean: false, ghAuthed: false })) assert.ok(p.message.length > 20 && p.message.endsWith(".") && !p.message.includes(p.code), p.code);
 });
 
@@ -27,12 +27,12 @@ test('not a git repo is reported alone, since every other fact is meaningless th
 });
 
 test('several problems are all reported in a stable order', () => {
-  assert.deepEqual(codes({ clean: false, ghAuthed: false, nodeMajor: 16 }), ['dirty', 'gh-auth', 'node-version']);
+  assert.deepEqual(codes({ clean: false, ghAuthed: false, nodeVersion: '16.0.0' }), ['dirty', 'gh-auth', 'node-version']);
 });
 
 test('messages name the branch and the node version', () => {
   assert.match(preflight({ ...ok, branch: 'feat/x' })[0].message, /feat\/x.*main/);
-  assert.match(preflight({ ...ok, nodeMajor: 18 })[0].message, /18/);
+  assert.match(preflight({ ...ok, nodeVersion: '22.12.0' })[0].message, /22\.13.*22\.12\.0/);
 });
 
 test('planned paths that .gitignore ignores block the install, naming them, instead of being force-added', () => {

@@ -16,7 +16,7 @@ engine code.
 
 | You need | Check it with | Why |
 |---|---|---|
-| Node.js 20 or newer | `node -v` | the engine and the CLI run on Node |
+| Node.js 22.13 or newer | `node -v` | the engine and the CLI run on Node |
 | git | `git --version` | worktrees, branches and commits for every job |
 | GitHub CLI, signed in | `gh auth status` (sign in with `gh auth login`) | issues, labels, pull requests and merges |
 | Claude Code or Codex | `claude --version` or `codex --version` | the session that runs the factory |
@@ -99,7 +99,7 @@ In Claude Code, inside the repository:
 
 (Codex: `$eminzo-factory enable`. In a plain terminal: `eminzo enable`, and `eminzo enable --dry-run`
 lists the files first.) It checks the repository (clean tree, default branch, GitHub origin, gh signed
-in, Node 20+) and opens a pull request from the branch `chore/enable-factory` with:
+in, Node 22.13+) and opens a pull request from the branch `chore/enable-factory` with:
 
 ```
 factory/config.json      "engine" (the engine version every developer runs, e.g. "0.1.x"), repo, base and settings
@@ -272,7 +272,7 @@ reach the builder.
 |---|---|
 | `eminzo install [--dry-run] [--force] [--no-mcp]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds |
 | `eminzo uninstall [--dry-run]` | removes what `install` added (files you changed and MCP entries you added yourself are kept) |
-| `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup) |
+| `eminzo doctor` | checks Node (22.13 or newer), that `node:sqlite` loads, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
 | `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base` after the prepare step (`checks.prepare` in `config.json`, else the one the lockfile names, `""` turns it off). Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and the report path; exit 0, 1 or 3. UNKNOWN means it could not run and is never a failure. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`: `fix: #<n> created` or `fix: #<n> open`. The issue holds the sha, the failing command and its exit code, and how to reproduce it, never log lines; the public command shows only known words (check tools, verbs, a script name that package.json defines, a few binaries after exec), anything else is dropped and the full command stays in the local report |
 | `eminzo init checks` | writes `factory/checks.sh` when it is missing; in an Nx or Turborepo repo whose file checks every project, prints the affected-only script as a `suggestion:` and never overwrites |
@@ -280,6 +280,7 @@ reach the builder.
 | `eminzo mcp` | the factory's state (jobs, rounds, waits, cost, queue) as read-only tools for Claude Code, Codex and the desktop's Ask Eminzo, over stdin/stdout; see [eminzo mcp](https://github.com/bqsistemas/eminzo-ai-factory/blob/main/docs/mcp.md) |
 | `eminzo job summary` | one line per job (issue, stage, cost, time) and the total |
 | `eminzo job lessons [--last N]` | collects the `## Lessons` of the last N job decisions (default 20), drops duplicates (case and punctuation ignored), writes the 15 most repeated into `## Things the builder gets wrong` of `factory/project.md` on a branch and opens a PR for a human to merge; the PR touches only `project.md` |
+| `eminzo job index rebuild` | Rebuilds this repository's rows of the local job index (`~/.eminzo/index.sqlite`, or `EMINZO_INDEX_PATH`; `off` disables it) from the job folders and prints how many jobs it indexed. The index is derived data: `factory/jobs` stays the source of truth. `eminzo job index status` prints its path, schema version, change counter and job count |
 | `eminzo job metrics [--last N] [--json]` | over the last N jobs (default 20): the `GATE: PASS` rate in round 1 and rounds per job (median), both over finished jobs only (`merged` or `rejected`), the `CHANGES` rate per lens, minutes per kind of work (from `time_by_kind` when a job has it) and repeated lessons; `--json` prints the same as JSON. The dashboard shows it as a collapsible table (`board.json` carries it as `metrics`) |
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | the delivery metrics (DORA), cost and work in progress of a period, from the jobs on this machine only (never GitHub): deployments per week, change lead time, failures caused by a broken base branch and their recovery, change fail rate, rework rate, first-pass rate, cost (jobs without cost data are counted apart, never as 0) and the jobs in progress now. The period is the last 30 days by default (`--days` 1 to 365, or `--from` and `--to`, a date alone meaning the whole local day), with the period before it and `--weeks` weekly blocks (default 4, 0 to 12). `--json` prints one line of JSON (schema 1); without it, a short summary. Invalid arguments exit 2. Ask Eminzo reads the same numbers with the `delivery_metrics` tool |
 | `eminzo job config [<key>]` | the effective configuration, and whether each key comes from `config.json` or `config.local.json` |
@@ -348,7 +349,7 @@ for tools such as the Eminzo desktop app. The exit status is the same as without
 }
 ```
 
-- `checks[].id` is stable: `node`, `git`, `gh`, `path`, `adapters`, `repository` (only when the
+- `checks[].id` is stable: `node`, `sqlite`, `git`, `gh`, `path`, `adapters`, `repository` (only when the
   repository is not enabled), `engine`, `setup`. `level` is `ok`, `warn` or `fail`; `ok` is false when
   any check fails.
 - `repository` is `null` outside a git repository; `engine` is the range in `factory/config.json`.

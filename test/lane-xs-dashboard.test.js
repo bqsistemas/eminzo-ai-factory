@@ -1,14 +1,11 @@
-// Plan P0-6, dashboard: the XS chip and the pipeline canvas that shows skipped stages dimmed.
+// Plan P0-6, dashboard: the XS chip on the card and the stages an XS job skips.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
-import { derivePipeline, laneChip, stageCardsHtml, stageDetails, taskHeaderHtml } from '../factory/pipeline-canvas.js';
+import { derivePipeline, laneChip, laneChipHtml, stageDetails } from '../factory/job-files.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
-const repo = fileURLToPath(new URL('..', import.meta.url));
 const html = dashboardSource();
 const states = (job) => Object.fromEntries(derivePipeline(job).map((s) => [s.key, s.state]));
 
@@ -31,11 +28,7 @@ test('a normal job, and a promoted job, skip nothing', () => {
   assert.ok(!Object.values(states({ lane: 'normal', promoted_from: 'xs', stage: 'spec' })).includes('skipped'));
 });
 
-test('skipped stages render dimmed with their own label and glyph, and count as passed over', () => {
-  const out = stageCardsHtml({ lane: 'xs', stage: 'build' }, 'build');
-  assert.match(out, /data-stage="spec" data-state="skipped"[^>]*aria-label="Spec: Skipped"/);
-  assert.match(out, /data-stage="approve" data-state="skipped"/);
-  assert.match(stageCardsHtml({ lane: 'xs', stage: 'build' }, 'build', { pipelineSkipped: 'Omitida' }), /aria-label="Spec: Omitida"/);
+test('skipped stages count as passed over and say Skipped', () => {
   assert.equal(stageDetails({ lane: 'xs', stage: 'merged' }, 'spec').status, 'Skipped');
   assert.equal(stageDetails({ lane: 'xs', stage: 'merged' }, 'merge').progress, '7/7 stages');
 });
@@ -46,15 +39,13 @@ test('the chip says XS, or XS→normal after a promotion, and nothing for normal
   assert.equal(laneChip({ lane: 'normal' }), null);
   assert.equal(laneChip({}), null);
   assert.equal(laneChip(null), null);
-  assert.match(taskHeaderHtml({ id: '001-a', lane: 'xs', stage: 'build' }), /<span class="pipeline-chip">XS<\/span>/);
-  assert.match(taskHeaderHtml({ id: '001-a', lane: 'normal', promoted_from: 'xs', stage: 'spec' }), /XS→normal/);
-  assert.doesNotMatch(taskHeaderHtml({ id: '001-a', lane: 'normal', stage: 'spec' }), />XS/);
+  assert.equal(laneChipHtml({ lane: 'xs' }), '<span class="lane-chip" data-visual-check>XS</span>');
+  assert.equal(laneChipHtml({ lane: 'normal', promoted_from: 'xs' }), '<span class="lane-chip" data-visual-check>XS→normal</span>');
+  assert.equal(laneChipHtml({ lane: 'normal' }), '');
 });
 
-test('the dashboard styles the skipped stage and the lane chip, and localizes Skipped', () => {
+test('the dashboard styles the lane chip and puts it on the card', () => {
   const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
-  assert.match(css, /\.pipeline-node\[data-state="skipped"\][^{]*\{[^}]*opacity/);
   assert.match(css, /\.lane-chip\s*\{/);
-  assert.equal((html.match(/"pipelineSkipped"\s*:/g) ?? []).length, 3, 'one entry per language');
-  assert.match(html, /laneChip/);
+  assert.match(readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8'), /laneChipHtml\(job\)/);
 });

@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 import {
   AGENTS, STAGE_COLUMNS, activeAgents, agentsHtml, costTimeHtml, linksHtml, roundChipsHtml,
@@ -124,12 +125,14 @@ test('AC-7: dashboard loads activity.js as a module and honours reduced motion',
 
   const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'has a <script type="module">');
-  assert.match(script, /import\s*\{[^}]*\bagentsHtml\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
-  assert.match(script, /import\s*\{[^}]*\bactiveAgents\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
-
-  const cardBody = script.match(/function card\(job\)\s*\{([\s\S]*?)\n\}/)?.[1];
+  assert.match(script, /import\s*\{[^}]*\bSTAGE_COLUMNS\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
+  // The card is job-card.js: an avatar in the corner of an agent that works (A3), not the text chip.
+  const cardSource = readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8');
+  assert.match(cardSource, /import\s*\{[^}]*\bactiveAgents\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
+  assert.match(cardSource, /cornerAvatarsHtml\(job, T, \{ checking \}\)/);
+  const cardBody = script.match(/function card\(job(?:, opts = \{\})?\)\s*\{([\s\S]*?)\n\}/)?.[1];
   assert.ok(cardBody, 'card(job) exists');
-  assert.match(cardBody, /agentsHtml\(job\)/, 'card calls agentsHtml(job)');
+  assert.match(cardBody, /cardHtml\(job,/, 'card calls cardHtml');
 
   const reduced = html.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n {2}\}/)?.[1];
   assert.ok(reduced, 'has a prefers-reduced-motion: reduce block');
@@ -265,8 +268,9 @@ describe('job 012: factory v2 board', () => {
     const html = dashboardSource();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
     assert.ok(script, 'has a <script type="module">');
-    for (const name of ['STAGE_COLUMNS', 'roundChipsHtml', 'linksHtml', 'costTimeHtml']) {
-      assert.match(script, new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"]\\./activity\\.js['"]`), name);
+    const cardSource = readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8');
+    for (const [name, src] of [['STAGE_COLUMNS', script], ['linksHtml', script], ['roundChipsHtml', cardSource], ['costTimeHtml', cardSource]]) {
+      assert.match(src, new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"]\\./activity\\.js['"]`), name);
     }
     assert.ok(!/\/eminzo-factory approve(?!-spec)/.test(html), 'no /eminzo-factory approve (approve-spec approves a spec, not a PR)');
     assert.ok(html.includes('/eminzo-factory rework'), 'offers /eminzo-factory rework');
@@ -278,21 +282,20 @@ describe('job 012: factory v2 board', () => {
     }
   });
 
-  test('empty board and pipeline states are centered on subtle surfaces', () => {
+  test('the empty board state is centered on a subtle surface', () => {
     const html = dashboardSource();
     assert.match(html, /\/__eminzo\/go\/terminal/);
     assert.match(html, /\$eminzo-factory run/);
     assert.match(html, /openTerminal/);
-    assert.match(html, /classList\.toggle\('is-empty', !selectedJob\)/);
-    assert.match(html, /taskHeader\.hidden = !selectedJob/);
     assert.match(html, /\.board\.empty-board\s*\{[^}]*place-items:\s*center/s);
     assert.match(html, /\.empty-board\s+\.empty\s*\{[^}]*background:\s*color-mix/s);
-    assert.match(html, /\.pipeline-inspector\.pipeline-empty\s*\{[^}]*place-items:\s*center/s);
-    assert.match(html, /\.pipeline-inspector\.pipeline-empty\s*\{[^}]*background:\s*color-mix/s);
   });
 
   test('AC-7: the demo board has the v2 shape, a gate-FAIL round, an escalated PR and a code-only job', async () => {
-    const demo = JSON.parse(await readFile(new URL('../factory/demo/board.json', import.meta.url), 'utf8'));
+    // The demo board is the A3 story; the jobs that wait for a person (needs-human, spec-review) are in its `waiting` scenario.
+    const main = JSON.parse(await readFile(new URL('../factory/demo/board.json', import.meta.url), 'utf8'));
+    const waiting = JSON.parse(await readFile(new URL('../factory/demo/board.waiting.json', import.meta.url), 'utf8'));
+    const demo = { ...main, jobs: [...main.jobs, ...waiting.jobs.filter((j) => !main.jobs.some((m) => m.id === j.id))] };
     assert.match(demo.repo, /^https:\/\/github\.com\//);
     const stages = new Set(STAGE_COLUMNS.map(([stage]) => stage));
     for (const job of demo.jobs) {

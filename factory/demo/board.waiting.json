@@ -1,0 +1,388 @@
+{
+  "updated": "2026-11-30T06:30:00Z",
+  "repo": "https://github.com/example/tienda-web",
+  "language": "es",
+  "auto_merge": true,
+  "config_overrides": [],
+  "jobs": [
+    {
+      "id": "301-search-bar",
+      "issue": 301,
+      "title": "Agregar la barra de búsqueda",
+      "branch": "factory/301-search-bar",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "sonnet"
+        }
+      },
+      "models": {
+        "builder": "sonnet"
+      },
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "decision": "APPROVE",
+      "note": "merged PR #300",
+      "cost_usd": 0.5,
+      "started": "2026-11-29T15:30:00.000Z",
+      "finished": "2026-11-29T17:10:00.000Z",
+      "updated": "2026-11-29T17:10:00.000Z",
+      "pr": 300,
+      "port": 3001
+    },
+    {
+      "id": "302-empty-cart",
+      "issue": 302,
+      "title": "Mostrar el carrito vacío",
+      "branch": "factory/302-empty-cart",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "sonnet"
+        }
+      },
+      "models": {
+        "builder": "sonnet"
+      },
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "decision": "APPROVE",
+      "note": "merged PR #301",
+      "cost_usd": 0.5,
+      "started": "2026-11-29T16:30:00.000Z",
+      "finished": "2026-11-29T18:10:00.000Z",
+      "updated": "2026-11-29T18:10:00.000Z",
+      "pr": 301,
+      "port": 3002
+    },
+    {
+      "id": "003-rate-limiting",
+      "issue": 6,
+      "title": "Limitar la tasa de pedidos",
+      "pr": 9,
+      "branch": "factory/003-rate-limiting",
+      "stage": "needs-human",
+      "round": 3,
+      "max_rounds": 3,
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": true,
+        "risk": "high",
+        "surfaces": [
+          "security"
+        ]
+      },
+      "agents": {
+        "builder": "opus",
+        "reviewers": {
+          "code": "sonnet",
+          "security": "opus"
+        }
+      },
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS",
+        "security": "PASS"
+      },
+      "history": [
+        {
+          "gate": "FAIL",
+          "reviews": {}
+        },
+        {
+          "gate": "PASS",
+          "reviews": {
+            "code": "CHANGES",
+            "security": "CHANGES"
+          }
+        }
+      ],
+      "decision": "ESCALATE",
+      "note": "Adds a new runtime dependency (express-rate-limit); a human should accept it.",
+      "cost_usd": 6.91,
+      "started": "2026-11-30T02:20:00.000Z",
+      "finished": null,
+      "updated": "2026-11-30T05:12:00.000Z",
+      "worktree": "/home/demo/tienda-web/.worktrees/003-rate-limiting",
+      "port": 3006
+    },
+    {
+      "id": "335-wishlist",
+      "issue": 335,
+      "title": "Guardar productos en una lista de deseos",
+      "branch": "factory/335-wishlist",
+      "stage": "spec-review",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": [
+          "ui"
+        ]
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "sonnet"
+        }
+      },
+      "models": {
+        "builder": "sonnet"
+      },
+      "gate": null,
+      "reviews": {},
+      "history": [],
+      "decision": null,
+      "note": "spec ready for review",
+      "cost_usd": 0.22,
+      "started": "2026-11-30T05:20:00.000Z",
+      "finished": null,
+      "updated": "2026-11-30T05:55:00.000Z",
+      "plan": {
+        "repositories": [
+          {
+            "name": "tienda-web",
+            "role": "main",
+            "changes": "Lista de deseos en la ficha del producto"
+          },
+          {
+            "name": "pagos-api",
+            "role": "related",
+            "changes": "Endpoint de favoritos"
+          }
+        ]
+      },
+      "worktree": "/home/demo/tienda-web/.worktrees/335-wishlist"
+    },
+    {
+      "id": "329-shipping-status",
+      "issue": 329,
+      "title": "Mostrar el estado del envío en el pedido",
+      "branch": "factory/329-shipping-status",
+      "stage": "awaiting-merge",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "medium",
+        "surfaces": [
+          "ui",
+          "api"
+        ]
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "sonnet",
+          "ui": "haiku"
+        }
+      },
+      "models": {
+        "builder": "sonnet"
+      },
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS",
+        "ui": "PASS"
+      },
+      "history": [],
+      "decision": "APPROVE",
+      "note": "approved; waiting for the pull requests of the other repositories",
+      "cost_usd": 1.21,
+      "started": "2026-11-30T05:08:00.000Z",
+      "finished": null,
+      "updated": "2026-11-30T06:00:00.000Z",
+      "pr": 330,
+      "repos": [
+        {
+          "name": "pagos-api",
+          "slug": "example/pagos-api",
+          "main": false,
+          "role": "related",
+          "changes": "GET /orders/{id}/shipping",
+          "surfaces": [
+            "api"
+          ],
+          "acs": [
+            "AC-1",
+            "AC-2"
+          ],
+          "pr": 76,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "Guía del estado del envío",
+          "surfaces": [],
+          "acs": [
+            "AC-5"
+          ],
+          "pr": 24,
+          "gate": "PASS",
+          "checks": "generated",
+          "merged": false
+        },
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "Estado del envío en el pedido",
+          "surfaces": [
+            "ui"
+          ],
+          "acs": [
+            "AC-3",
+            "AC-4"
+          ],
+          "pr": 330,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        }
+      ],
+      "worktree": "/home/demo/tienda-web/.worktrees/329-shipping-status",
+      "port": 3029
+    },
+    {
+      "id": "325-checkout-copy",
+      "issue": 325,
+      "title": "Revisar los textos del checkout",
+      "branch": "factory/325-checkout-copy",
+      "stage": "awaiting-merge",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "intake": {
+        "decision": "ACCEPT",
+        "rescoped": false,
+        "risk": "low",
+        "surfaces": []
+      },
+      "agents": {
+        "builder": "sonnet",
+        "reviewers": {
+          "code": "sonnet"
+        }
+      },
+      "models": {
+        "builder": "sonnet"
+      },
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "decision": "APPROVE",
+      "note": "approved; auto_merge is off for this one",
+      "cost_usd": 0.7,
+      "started": "2026-11-30T05:00:00.000Z",
+      "finished": null,
+      "updated": "2026-11-30T06:05:00.000Z",
+      "pr": 326,
+      "worktree": "/home/demo/tienda-web/.worktrees/325-checkout-copy",
+      "port": 3025
+    }
+  ],
+  "metrics": {
+    "version": 1,
+    "last": 20,
+    "jobs": 20,
+    "gate_pass_round1": {
+      "passed": 17,
+      "total": 20,
+      "rate": 0.85
+    },
+    "rounds_per_job": {
+      "median": 1,
+      "jobs": 20
+    },
+    "changes_by_lens": {
+      "code": {
+        "changes": 4,
+        "total": 20,
+        "rate": 0.2
+      },
+      "ui": {
+        "changes": 2,
+        "total": 12,
+        "rate": 0.167
+      },
+      "security": {
+        "changes": 0,
+        "total": 20,
+        "rate": 0
+      },
+      "ux": {
+        "changes": 0,
+        "total": 6,
+        "rate": 0
+      }
+    },
+    "minutes_by_kind": {
+      "feature": {
+        "total": 412,
+        "jobs": 9
+      },
+      "fix": {
+        "total": 96,
+        "jobs": 8
+      },
+      "xs": {
+        "total": 21,
+        "jobs": 3
+      }
+    },
+    "repeated_lessons": [
+      {
+        "text": "Run the formatter before the gate.",
+        "count": 3
+      },
+      {
+        "text": "Do not touch the protected tests.",
+        "count": 2
+      }
+    ]
+  }
+}

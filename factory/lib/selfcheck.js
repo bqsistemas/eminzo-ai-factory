@@ -16,6 +16,11 @@
 // 2. Protected tests. No path of `config.protected_tests` changed against the base (gate.js' rule).
 // 3. plan.md. <job folder>/plan.md exists and has the four headings the builder role asks for.
 // 4. Uncommitted changes. The worktree holds none (gate.js' rule).
+// A job of 2 or more repositories (job.json `repos`) runs 1, 2 and 4 once per repository that is not merged, in its own worktree
+// against its own base, and prefixes each finding with the repository's name. The ACs of a repository are the ones the plan
+// lists for it (`### <name>` of the spec); they must be named in a test ITS diff adds. A repository whose files show no way to
+// run tests only gets a warning, unless build.md names the AC. A repository with a factory uses its own protected tests and
+// `ac_pattern`; one without uses none and the stack's pattern. plan.md and the Module map stay with the main repository.
 // Warnings
 // - Module map. factory/project.md does not mention the paths the branch added or moved
 //   (project-map.js). The gate reports the same finding as informational and never fails on it, so
@@ -23,13 +28,15 @@
 // - plan.md is longer than 30 lines.
 import { join } from 'node:path';
 
+import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { isTestFile } from './diff.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
+import { generatedChecks, repoBase } from './repos.js';
 import { sectionLines } from './section.js';
-import { baseRef, jobDir, readText, run } from './util.js';
+import { DEFAULT_AC_PATTERN, baseRef, jobDir, loadConfig, readText, run } from './util.js';
 
-export const DEFAULT_AC_PATTERN = 'AC-\\d+';
+export { DEFAULT_AC_PATTERN };
 export const MAX_LINE = 2000;
 export const PLAN_MAX_LINES = 30;
 export const PLAN_HEADINGS = Object.freeze(['Files that change', 'Order of work', 'Risks', 'Proof']);
@@ -170,6 +177,7 @@ export function planFindings(root, job) {
  * @returns {{problems: string[], warnings: string[]}} problems fail the check; warnings and notes are only printed
  */
 export function selfcheckFindings(root, job, config) {
+  if (isMultiRepo(job)) return multiRepoFindings(root, job, config);
   const { base } = baseRef(config);
   const worktree = job.worktree;
   if (!worktree) return { problems: ['the job has no worktree'], warnings: [] };
@@ -186,5 +194,85 @@ export function selfcheckFindings(root, job, config) {
     warnings.push(`Module map in factory/project.md does not mention: ${map.paths.slice(0, 20).join(', ')}${map.paths.length > 20 ? `, and ${map.paths.length - 20} more` : ''} (the gate reports it too, without failing)`);
   }
   problems.push(...uncommitted(worktree));
+  return { problems, warnings };
+}
+
+/** The regular expression that finds an AC in a test of a repository: its own `ac_pattern`, else the stack's, else the default. */
+function patternOf(source) {
+  try {
+    return { pattern: new RegExp(source, 'gi'), source };
+  } catch {
+    return { error: `the AC pattern is not a valid regular expression: ${JSON.stringify(source)}` };
+  }
+}
+
+/** The config a related repository's own factory has, or null (no factory, or one that cannot be read). */
+function ownConfigOf(entry) {
+  if (entry.factory !== 'installed' || typeof entry.checkout !== 'string') return null;
+  try {
+    return loadConfig(entry.checkout);
+  } catch {
+    return null;
+  }
+}
+
+/** The findings of one repository of a multi-repository job: its ACs, its protected tests and its uncommitted files. */
+function repoFindings(root, job, config, entry) {
+  const problems = [];
+  const warnings = [];
+  const say = (text) => `${entry.name}: ${text}`;
+  const worktree = entry.worktree;
+  if (typeof worktree !== 'string' || !worktree) return { problems: [say('the repository has no worktree')], warnings };
+  const { base } = repoBase(config, entry);
+  const own = entry.main ? config : ownConfigOf(entry);
+  const generated = entry.main || own ? null : generatedChecks(worktree);
+  const noTests = generated?.verification === 'none';
+  let source = own?.selfcheck?.ac_pattern;
+  if (typeof source !== 'string' || !source) source = generated?.acPattern ?? DEFAULT_AC_PATTERN;
+  const compiled = patternOf(source);
+  if (compiled.error) {
+    problems.push(say(compiled.error));
+  } else if (entry.acs?.length) {
+    const added = addedTestLines(worktree, base);
+    if (added.error) {
+      problems.push(say(`AC coverage not checked: ${added.error}`));
+    } else {
+      const seen = referenced(added.files, compiled.pattern);
+      const notes = readText(join(jobDir(root, job.id), 'build.md')) ?? '';
+      for (const id of entry.acs) {
+        const n = Number(/\d+/.exec(id)?.[0]);
+        if (seen.has(n)) continue;
+        if (!noTests) problems.push(say(`${id} has no test: no test added or changed in the diff against ${base} references it (pattern ${source})`));
+        else if (!new RegExp(`\\b${id}\\b`, 'i').test(notes)) warnings.push(say(`${id} is not named in a test (no tests detected there); say how you proved it in build.md`));
+      }
+    }
+  }
+  if (own) {
+    const guard = protectedChanges(worktree, base, own.protected_tests ?? []);
+    if (guard.error) problems.push(say(`protected tests not checked: ${guard.error}`));
+    problems.push(...guard.paths.map((p) => say(`protected test changed (the gate fails the round): ${p}`)));
+  }
+  problems.push(...uncommitted(worktree).map(say));
+  return { problems, warnings };
+}
+
+/** selfcheckFindings for a job of 2 or more repositories (see the header). */
+function multiRepoFindings(root, job, config) {
+  const problems = [];
+  const warnings = [];
+  for (const entry of jobRepos(job)) {
+    if (entry.merged) continue;
+    const found = repoFindings(root, job, config, entry);
+    problems.push(...found.problems);
+    warnings.push(...found.warnings);
+  }
+  const plan = planFindings(root, job);
+  problems.push(...plan.problems);
+  warnings.push(...plan.warnings);
+  const mainEntry = jobRepos(job).find((r) => r.main);
+  const map = mainEntry?.worktree ? projectMapStatus(mainEntry.worktree, baseRef(config).base) : { status: 'fresh', paths: [] };
+  if (map.status === 'stale') {
+    warnings.push(`Module map in factory/project.md does not mention: ${map.paths.slice(0, 20).join(', ')}${map.paths.length > 20 ? `, and ${map.paths.length - 20} more` : ''} (the gate reports it too, without failing)`);
+  }
   return { problems, warnings };
 }

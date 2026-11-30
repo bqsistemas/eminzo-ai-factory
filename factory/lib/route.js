@@ -80,6 +80,7 @@ export function laneRule(config, lane) {
  */
 export function decideLane(config, intake, provider = config?.default_provider ?? DEFAULT_PROVIDER, { requested = false } = {}) {
   const normal = (reason) => ({ lane: 'normal', reason: requested || intake?.size === 'xs' ? reason : null });
+  if ((intake?.repositories ?? []).some((r) => r.access === 'change')) return normal('xs never applies when another repository has to change');
   if (intake?.size !== 'xs') return normal(`intake sized the change ${intake?.size ?? 'unspecified'}, not xs`);
   if (intake.risk !== 'low') return normal(`xs needs risk low, got ${intake.risk}`);
   if ((intake.surfaces ?? []).some((s) => s !== 'ui')) return normal(`xs allows surfaces none or ui, got ${intake.surfaces.join(', ')}`);
@@ -122,6 +123,22 @@ export function route(config, { risk, surfaces } = {}, provider = config?.defaul
     if (rule.always || effective.includes(rule.surface)) routed[lens] = pick(rule.model, `review-${lens}`);
   }
   return { builder: pick(builder, 'builder'), reviewers: routed };
+}
+
+/**
+ * Which repositories each routed lens reviews, in a job of several: `{ <lens>: [<name>, ...] }`. A lens reviews a repository when it is
+ * `always` routed or when its surface applies to the repository's surfaces (`surfaces` of its plan line, else `fallback`, intake's).
+ * A lens that no repository calls for (it was routed for the job as a whole) reviews all of them.
+ * @param {{ name: string, surfaces?: string[] }[]} repos the repositories still open, in plan order
+ */
+export function reviewScope(config, provider, lenses, repos, fallback = []) {
+  const rules = providerConfig(config, provider).routing.reviewers;
+  const all = repos.map((r) => r.name);
+  return Object.fromEntries(lenses.map((lens) => {
+    const rule = rules[lens];
+    const names = rule ? repos.filter((r) => rule.always || withImplied(r.surfaces ?? fallback).includes(rule.surface)).map((r) => r.name) : [];
+    return [lens, names.length ? names : all];
+  }));
 }
 
 function main(args) {

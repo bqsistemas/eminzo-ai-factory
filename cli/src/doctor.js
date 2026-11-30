@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkEngineRange } from './engine.js';
+import { nodeSupported } from './semver.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
 
 // The engine's pure helpers for related repositories: this repo's source first, the packaged engine after.
@@ -18,8 +19,8 @@ async function engineModule(name) {
 }
 const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
+const { probeSqlite } = await engineModule('index-db.js');
 
-const MIN_NODE = 20;
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 function onPath(name, env) {
@@ -52,18 +53,22 @@ function addRelatedRepos(add, configFile) {
 }
 
 /**
- * Every check, with a stable `id` for tools that read `eminzo doctor --json` (node, git, gh, path, adapters,
+ * Every check, with a stable `id` for tools that read `eminzo doctor --json` (node, sqlite, git, gh, path, adapters,
  * repository, engine, setup), and the state of the repository of `cwd` (null outside a repository).
  * @returns {{ results: { id: string, level: 'ok'|'warn'|'fail', name: string, detail: string }[],
  *   repository: { root: string, enabled: boolean, committedEngine: boolean, engine: string | null, engineOk: boolean | null, setup: boolean } | null }}
  */
-export function checks({ version, home, env = process.env, cwd = process.cwd() }) {
+export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite }) {
   const out = [];
   const add = (id, level, name, detail) => out.push({ id, level, name, detail });
   const done = (repository = null) => ({ results: out, repository });
 
-  const major = Number(process.versions.node.split('.')[0]);
-  add('node', major >= MIN_NODE ? 'ok' : 'fail', 'node', major >= MIN_NODE ? process.versions.node : `${process.versions.node}; the factory needs Node.js ${MIN_NODE} or newer`);
+  const nodeOk = nodeSupported(process.versions.node);
+  add('node', nodeOk ? 'ok' : 'fail', 'node', nodeOk ? process.versions.node : `${process.versions.node}; the factory needs Node.js 22.13 or newer`);
+
+  const sqlite = probe();
+  add('sqlite', sqlite.ok ? 'ok' : 'fail', 'node:sqlite', sqlite.ok ? 'loads (the local job index)'
+    : `does not load (${sqlite.error}); install Node.js 22.13 or newer and run eminzo again`);
 
   const git = spawnSync('git', ['--version'], { env, encoding: 'utf8' });
   add('git', git.status === 0 ? 'ok' : 'fail', 'git', git.status === 0 ? git.stdout.trim() : 'not found; install git');

@@ -4,7 +4,7 @@
 // (cli/src/installer/checks.js) both use it. Reads only the template files; no network.
 import { readFileSync } from 'node:fs';
 
-import { DEFAULT_AC_PATTERN } from './selfcheck.js';
+import { DEFAULT_AC_PATTERN } from './util.js';
 
 const template = (name) => readFileSync(new URL(`../templates/${name}`, import.meta.url), 'utf8');
 

@@ -103,7 +103,7 @@ test('this repo declares a visual block the runner accepts, covering the dashboa
 
 test('the dashboard marks its key tiles for the overlap check', () => {
   assert.ok((dashboardSource().replace(/\s+/g, ' ').match(/data-visual-check/g) ?? []).length >= 1);
-  assert.match(read('factory/pipeline-canvas.js'), /data-visual-check/);
+  assert.match(read('factory/job-files.js'), /data-visual-check/, 'the lane chip of a card is marked too');
 });
 
 test('the engine files name no widths or locales of this repo', () => {

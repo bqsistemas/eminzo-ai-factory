@@ -199,7 +199,7 @@ test('a Codex job says profile is not supported and writes nothing', () => {
   assert.equal(t.job().time_by_kind, undefined);
 });
 
-import { builderTime, stageDetails } from '../factory/pipeline-canvas.js';
+import { builderTime, stageDetails } from '../factory/job-files.js';
 
 test('AC-4: the dashboard shows the builder time on the build stage, localized', () => {
   const job = { id: ID, stage: 'build', time_by_kind: { wait: 2, check: 3, git: 0.5, other: 0.2 } };
@@ -211,6 +211,5 @@ test('AC-4: the dashboard shows the builder time on the build stage, localized',
   assert.equal(stageDetails(job, 'build').builderTime, 'checks 3.0 · waits 2.0 · git 0.5 · other 0.2 min');
   assert.equal(stageDetails(job, 'gate').builderTime, null, 'only on the build stage');
   const html = readFileSync(join(repo, 'factory/dashboard.html'), 'utf8');
-  assert.equal(html.match(/"pipelineBuilderTime":/g).length, 3, 'en, es and pt');
-  assert.equal(html.match(/"timeUnit":/g).length, 3);
+  assert.equal(html.match(/"timeUnit":/g).length, 3, 'en, es and pt');
 });

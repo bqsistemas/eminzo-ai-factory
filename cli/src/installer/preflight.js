@@ -1,12 +1,11 @@
 // Pure: the facts gathered about a target repo -> the problems that block the install, each with a message for a person.
 import { normalizeGithubRemote } from './remote.js';
-
-export const MIN_NODE = 20;
+import { MIN_NODE, nodeSupported } from '../semver.js';
 
 /**
  * `ignoredPaths` (optional): planned install paths that `git check-ignore` reports as ignored.
  * `installing` (optional): a previous process left the install marker behind.
- * @param {{ isGitRepo: boolean, clean: boolean, branch: string | null, defaultBranch: string | null, remoteUrl: string | null, ghAuthed: boolean, nodeMajor: number | null }} facts
+ * @param {{ isGitRepo: boolean, clean: boolean, branch: string | null, defaultBranch: string | null, remoteUrl: string | null, ghAuthed: boolean, nodeVersion: string | null }} facts
  * @returns {{ code: string, message: string }[]}
  */
 export function preflight(facts) {
@@ -32,8 +31,8 @@ export function preflight(facts) {
   if (!facts.remoteUrl) problems.push({ code: 'no-remote', message: 'There is no "origin" remote. The factory needs a GitHub repository to open its pull request on.' });
   else if (!normalizeGithubRemote(facts.remoteUrl)) problems.push({ code: 'not-github', message: `The "origin" remote (${facts.remoteUrl}) is not a GitHub repository. The factory only supports GitHub.` });
   if (!facts.ghAuthed) problems.push({ code: 'gh-auth', message: 'The GitHub CLI is not signed in. Run "gh auth login" and try again.' });
-  if (!Number.isInteger(facts.nodeMajor) || facts.nodeMajor < MIN_NODE) {
-    problems.push({ code: 'node-version', message: `The factory needs Node.js ${MIN_NODE} or newer on your PATH${Number.isInteger(facts.nodeMajor) ? ` (found ${facts.nodeMajor})` : ' (not found)'}.` });
+  if (!nodeSupported(facts.nodeVersion)) {
+    problems.push({ code: 'node-version', message: `The factory needs Node.js 22.13 or newer on your PATH${facts.nodeVersion ? ` (found ${facts.nodeVersion})` : ' (not found)'}.` });
   }
   return problems;
 }

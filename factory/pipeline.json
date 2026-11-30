@@ -217,6 +217,12 @@
     },
     {
       "from": "awaiting-merge",
+      "to": "merging",
+      "kind": "happy",
+      "label": "the pull requests listed before it are merged (several repositories)"
+    },
+    {
+      "from": "awaiting-merge",
       "to": "merged",
       "kind": "human",
       "label": "a human merged the PR"

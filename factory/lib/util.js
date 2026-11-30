@@ -1,5 +1,5 @@
 // Shared helpers for the factory scripts: paths, config, files and child processes.
-// Node 20 ESM, no dependencies.
+// Node 22.13 ESM, no dependencies.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -167,6 +167,9 @@ export function effectiveConfig(root, { tracked = localTracked, warn = (text) =>
   for (const key of [...overrides, ...localOnly]) config[key] = local[key];
   return { config, team, local, overrides, localOnly };
 }
+
+/** The default `selfcheck.ac_pattern`: how a test names the acceptance criterion it proves. */
+export const DEFAULT_AC_PATTERN = 'AC-\\d+';
 
 /**
  * The base ref of the factory: `base` in config.json, shaped `<remote>/<branch>`.

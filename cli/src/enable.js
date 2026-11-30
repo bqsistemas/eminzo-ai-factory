@@ -134,7 +134,7 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
     defaultBranch,
     remoteUrl: remote.code === 0 ? firstLine(remote.stdout) || null : null,
     ghAuthed: run(gh, ['auth', 'status']).code === 0,
-    nodeMajor: Number(process.versions.node.split('.')[0]),
+    nodeVersion: process.versions.node,
     ignoredPaths: ignored.code === 0 ? ignored.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : [],
     installing: existsSync(join(root, 'factory', '.installing')),
   };

@@ -2,10 +2,13 @@
 // dependencies. Serves the factory/ folder on loopback, GET and HEAD only, and never a
 // path outside it (no traversal, no dotfiles). Under the installed CLI the page comes from
 // the engine and only board.json and jobs/ come from the repo's factory/ folder.
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { readFile, realpath } from 'node:fs/promises';
 import { extname, join, relative, resolve, sep } from 'node:path';
 
+import { productJobs } from './product-view.js';
+import { relatedJobFile } from './related-files.js';
 import { Usage, factoryRoot, installedEngine, isMain, runCli } from './util.js';
 
 const TYPES = {
@@ -82,9 +85,12 @@ function folderFor(root, data, rawPath) {
 
 /**
  * An unstarted http.Server that serves `root`. With `data`, board.json and jobs/ come from
- * `data` instead (and are never served from `root`).
+ * `data` instead (and are never served from `root`). With `repoRoot` (the repository's checkout),
+ * GET /product.json answers the product view (the jobs of this repository and its related ones, from
+ * the local index), computed on every request, and GET /related/<owner>/<name>/jobs/<id>/<file> the Markdown files of a related
+ * repository's own factory, read from its checkout (read only, see related-files.js); `env` picks the index (tests).
  */
-export function createDashboardServer(root, { data } = {}) {
+export function createDashboardServer(root, { data, repoRoot, env = process.env } = {}) {
   return createServer(async (req, res) => {
     const send = (status, text) => {
       res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
@@ -92,6 +98,30 @@ export function createDashboardServer(root, { data } = {}) {
     };
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(405, 'method not allowed');
     if (!hostAllowed(req.headers.host, req.socket.localPort)) return send(403, 'forbidden host');
+    if (repoRoot && (req.url ?? '').split('?')[0] === '/product.json') {
+      let status = 200;
+      let body;
+      try {
+        body = JSON.stringify(productJobs(repoRoot, { env }));
+      } catch (err) {
+        status = 500;
+        body = JSON.stringify({ error: String(err?.message ?? err).split('\n')[0] });
+      }
+      const etag = `"${createHash('sha1').update(body).digest('hex').slice(0, 16)}"`;
+      if (status === 200 && req.headers['if-none-match'] === etag) {
+        res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        return res.end();
+      }
+      res.writeHead(status, { 'Content-Type': TYPES['.json'], 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...(status === 200 ? { ETag: etag } : {}) });
+      return res.end(req.method === 'HEAD' ? undefined : body);
+    }
+    if (repoRoot && (req.url ?? '').startsWith('/related/')) {
+      // A job file of a related repository's own factory, read from its checkout (see related-files.js); anything else is a plain 404.
+      const bytes = await relatedJobFile(repoRoot, req.url);
+      if (!bytes) return send(404, 'not found');
+      res.writeHead(200, { 'Content-Type': TYPES['.md'], 'Content-Length': bytes.length, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      return res.end(req.method === 'HEAD' ? undefined : bytes);
+    }
     const file = await resolveRequest(folderFor(root, data, req.url ?? '/'), req.url ?? '/');
     if (!file) return send(404, 'not found');
     try {
@@ -116,7 +146,8 @@ function main(args) {
   if (port < 1 || port > 65535) throw new Usage('dashboard [port]  (port is an integer from 1 to 65535)');
   const repoFactory = join(factoryRoot(), 'factory');
   const engine = installedEngine();
-  const server = engine ? createDashboardServer(engine, { data: repoFactory }) : createDashboardServer(repoFactory);
+  const repoRoot = factoryRoot();
+  const server = engine ? createDashboardServer(engine, { data: repoFactory, repoRoot }) : createDashboardServer(repoFactory, { repoRoot });
   server.on('error', (err) => {
     process.stderr.write(`error: ${err.message}\n`);
     process.exitCode = 1;

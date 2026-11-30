@@ -1,23 +1,38 @@
 // The dashboard's module: renders board.json into factory/dashboard.html.
-import {
-  STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
-  roundsOf, splitMerged,
-} from './activity.js';
-import { costStatParts, formatCost, headerStats } from './office.js';
-import { FINAL_STAGES, createArtifactCache, newlyWritten } from './artifact-cache.js';
+import { STAGE_COLUMNS, ago, linksHtml } from './activity.js';
+import { brandName, costStatParts, formatCost, headerStats, waitingStats } from './header-stats.js';
+import { createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
-import { createOffice } from './office-renderer.js';
-import { CANVAS_STAGES, artifactFiles, bindPipelineControls, branchLink, derivePipeline, githubLinks, isSafeJobId, jobsNewestFirst, laneChip, pickJobId, stageCardsHtml, stageDetails, taskDuration, taskHeaderHtml } from './pipeline-canvas.js';
+import { bindQualityPopover } from './quality-popover.js';
+import { SCOPE_KEY, boardHtml, effectiveScope, hasProduct, jobsOf, nameOf, productRows, repoRows, revealGhost, scopedJobs, unavailableText } from './product-scope.js';
+import { artifactFiles, isSafeJobId, jobFiles, repoFiles } from './job-files.js';
+import { isMultiRepo, jobRepos } from './job-repos.js';
+import {
+  drawerIdLine, drawerLinksHtml, relatedFileUrl, relatedFiles, relatedIdLine, relatedLinksHtml, relatedStripHtml, relatedSummaryHtml, relatedTabs,
+  repoSummaryHtml, repoTabHtml, repoTabsHtml,
+} from './job-drawer.js';
+import { cardHtml } from './job-card.js';
+import { bindStationLists, jobRef, placeStationList, stationsOf } from './stations.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
-const REVIEWERS = ['security', 'ux', 'ui', 'code'];
-const ALERT = new Set(['needs-human', 'needs-info']);
-const DONE = new Set(['merged', 'rejected']);
+// `?demo&scenario=waiting` reads board.waiting.json and product.waiting.json: the same product, seen when people are the ones it waits for.
+const SCENARIO = DEMO ? new URLSearchParams(location.search).get('scenario') ?? '' : '';
+const VARIANT = /^[a-z]{1,20}$/.test(SCENARIO) ? `.${SCENARIO}` : '';
 
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, olderOpen = false;
-let selectedJobId = null, selectedStage = 'intake';
+// The drawer: `openRef` is set for a job of another factory (read only, from its checkout), `openTab` is the tab of a job with several repositories.
+let openRef = null, openTab = 'summary';
+// The station whose list is open (a stage), and the history lanes (Merged, Rejected) the person opened.
+let openStation = null;
+const expandedLanes = new Set();
+// The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
+let product = null, lastProductText = '', productTick = 0;
+let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
+const scope = () => effectiveScope(scopeChoice, product);
+// The jobs the header counters count: this repository's board, or the whole product.
+const viewJobs = () => (scope() === 'product' ? scopedJobs(product) : (board.jobs || []));
 const cache = createArtifactCache((url) => fetch(url, { cache: 'no-store' }).then((r) => (r.ok ? r.text() : null)));
 // Board data only selects a dictionary key; it is never interpolated as markup.
 let T = I18N.en;
@@ -31,6 +46,9 @@ function setLanguage() {
     if (Object.hasOwn(T, key)) node.textContent = T[key];
   }
   syncToggle();
+  $('scope-switch').setAttribute('aria-label', T.scopeAria);
+  $('scope-repo').textContent = T.scopeRepo;
+  $('scope-product').textContent = T.scopeProduct.replace('{n}', () => (product?.product?.repositories ?? []).length);
 }
 // Label names the action; the icon shows the theme you would switch to.
 function syncToggle() {
@@ -45,258 +63,264 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function card(job) {
-  const alert = job.stage === 'needs-human';
-  const running = activeAgents(job).length > 0;
-  const rows = roundsOf(job).map((r, i) =>
-    `<div class="round"><span class="n">R${i + 1}</span>${roundChipsHtml(r)}</div>`).join('');
-  const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
-  return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
-    <div class="card-top">
-      <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}">
-        <span class="id">${esc(job.id)}${laneChip(job) ? `<span class="lane-chip">${esc(laneChip(job))}</span>` : ''}</span>
-        <span class="title">${esc(job.title || job.id)}</span>
-      </button>
-      ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
-    </div>
-    ${linksHtml(job, board.repo)}
-    ${agentsHtml(job)}
-    ${rows ? `<div class="rounds">${rows}</div>` : ''}
-    ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
-    ${alert ? `<span class="hint">${job.pr ? T.hintNeedsHumanPr : T.hintNeedsHumanNoPr}</span>
-      ${issue ? `<code class="cmd">/eminzo-factory rework ${esc(issue)}</code>` : ''}` : ''}
-    ${job.stage === 'spec-review' ? `<span class="hint">${T.hintSpecReview}</span>
-      ${issue ? `<code class="cmd">/eminzo-factory approve-spec ${esc(issue)}</code>
-      <code class="cmd">/eminzo-factory revise-spec ${esc(issue)} &lt;notes&gt;</code>` : ''}` : ''}
-    ${job.stage === 'awaiting-merge' ? `<span class="hint">${T.hintAwaitingMerge}</span>` : ''}
-    ${job.stage === 'needs-info' && !job.note ? `<span class="hint">${T.hintNeedsInfo}</span>` : ''}
-    <div class="meta"><span class="cost-time">${costTimeHtml(job, undefined, T)}</span>
-      <span class="when">${job.round ? `round ${esc(job.round)}/${esc(job.max_rounds ?? 3)} · ` : ''}${ago(job.updated)}</span></div>
-  </article>`;
+// The markup is in job-card.js (pure, tested); this binds it to the page's language and repository.
+function card(job, opts = {}) {
+  return cardHtml(job, { T, autoMerge: board.auto_merge !== false, ...opts, repoUrl: opts.repoUrl ?? board.repo });
 }
 
-// The metrics table: values come from board.metrics (numbers and lesson text); metrics-table.js sets text only.
+// The Calidad popover: the button shows only when the board has metrics. Values come from board.metrics (numbers and lesson text);
+// metrics-table.js sets text only.
 function renderMetrics() {
   const m = board.metrics;
-  const box = $('metrics');
-  box.hidden = !hasMetrics(m);
-  if (box.hidden) return;
-  $('metrics-title').textContent = T.metricsTitle.replace('{n}', () => m.last);
+  $('quality').hidden = !hasMetrics(m);
+  if ($('quality').hidden) { quality?.close({ restoreFocus: false }); return; }
+  const title = T.qualityTitle.replace('{n}', () => m.last);
+  $('quality').title = title;
+  $('quality').setAttribute('aria-label', T.qualityLabel);
+  $('quality-title').textContent = title;
+  $('quality-close').setAttribute('aria-label', T.qualityClose);
   renderMetricsTable(document, $('metrics-table'), m, T);
 }
 
+// The slot of the checks as the product index sees it. In "This repo" a holder from another repository is not one of the jobs shown.
+function checksFor(inProduct) {
+  const checks = product?.checks ?? null;
+  const main = product?.product?.main;
+  if (!checks?.holder || inProduct || !main || !checks.holder.repository || checks.holder.repository === main) return checks;
+  return { ...checks, holder: { ...checks.holder, job: null } };
+}
+
+// A render draws the board again, so the element that had the keyboard focus is gone. Its identity is the first data attribute it
+// carries (a station, a card's open button, a ref): after the render the same element gets the focus back.
+function focusKeyOf(node) {
+  if (!node || !$('board').contains(node)) return null;
+  for (const attr of ['data-station', 'data-ref', 'data-id', 'data-expand']) {
+    const value = node.getAttribute?.(attr);
+    if (value) return `${node.tagName.toLowerCase()}${node.classList[0] ? `.${CSS.escape(node.classList[0])}` : ''}[${attr}="${CSS.escape(value)}"]`;
+  }
+  return null;
+}
+
 function render() {
+  const focused = focusKeyOf(document.activeElement);
   setLanguage();
   renderMetrics();
-  const jobs = board.jobs || [];
-  selectedJobId = pickJobId(jobs, selectedJobId);
-  renderPipeline();
-  $('board').classList.toggle('empty-board', !jobs.length);
-  if (!jobs.length) {
-    $('board').innerHTML = `<div class="empty">${T.emptyBoard}
+  renderHeader();
+  const inProduct = scope() === 'product';
+  const jobs = viewJobs();
+  const $board = $('board');
+  $board.classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
+  const ready = inProduct ? product.index?.available && jobs.length > 0 : jobs.length > 0;
+  $board.classList.toggle('empty-board', !ready);
+  if (!ready) {
+    openStation = null;
+    $board.classList.remove('focus');
+    $board.innerHTML = inProduct
+      ? `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`
+      : `<div class="empty">${T.emptyBoard}
       ${DEMO ? '' : `<a class="empty-action" href="/__eminzo/go/terminal">${T.openTerminal}</a>`}
       ${DEMO ? '' : `<br><br>${T.demoLink}`}</div>`;
     return;
   }
-  const known = new Set(STAGE_COLUMNS.map(s => s[0]));
-  $('board').innerHTML = STAGE_COLUMNS.map(([key, label]) => {
-    const list = jobs.filter(j => (known.has(j.stage) ? j.stage : 'intake') === key);
-    let body = list.map(card).join('');
-    if (key === 'merged') {
-      const { recent, older } = splitMerged(list);
-      body = recent.map(card).join('') + olderMergedHtml(older, T.olderMerged.replace('{n}', older.length), olderOpen, undefined, T);
-    }
-    return `<section class="col tone-${laneTone(key)} ${ALERT.has(key) && list.length ? 'alert' : ''} ${list.length ? '' : 'quiet'}" id="col-${esc(key)}" aria-label="${esc(label)}">
-      <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${label}</span><span class="count">${list.length}</span></h2>
-      ${list.length ? `<div class="lane">${body}</div>` : ''}</section>`;
-  }).join('');
-  const human = jobs.filter(j => j.stage === 'needs-human').length;
-  const info = jobs.filter(j => j.stage === 'needs-info').length;
-  const parked = $('parked');
-  parked.hidden = !(human + info);
-  parked.href = human ? '#col-needs-human' : '#col-needs-info';
-  parked.textContent = [human && T.parkedHuman.replace('{n}', human).replace('{s}', human === 1 ? 's' : ''), info && T.parkedInfo.replace('{n}', info)]
-    .filter(Boolean).join(' · ');
+  const shown = inProduct ? jobsOf(product) : jobs;
+  const stations = stationsOf(shown, { checks: checksFor(inProduct), nameOf: inProduct ? (slug) => nameOf(product, slug) : null, autoMerge: board.auto_merge !== false });
+  if (openStation && !stations[openStation]) openStation = null;
+  const rows = inProduct ? productRows(product, STAGE_COLUMNS) : repoRows(shown, STAGE_COLUMNS);
+  $board.classList.toggle('focus', openStation !== null);
+  $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen, autoMerge: board.auto_merge !== false });
+  if (openStation) placeStationList($board);
+  const again = focused ? $board.querySelector(focused) : null;
+  if (again && again !== document.activeElement) again.focus({ preventScroll: true });
+}
+
+// The header: one row in both scopes. The name is the main repository of the product, else the open repository, else the page
+// name; the scope switch shows only with a product (without product.json the scope stays this repository, so "Product" could not
+// take effect).
+const BRAND_DEFAULT = $('brand-name').textContent;
+function renderHeader() {
+  const name = brandName(product?.product, board.repo, BRAND_DEFAULT);
+  $('brand-name').textContent = name;
+  $('brand').title = name === BRAND_DEFAULT ? BRAND_DEFAULT : `${name} · ${BRAND_DEFAULT}`;
+  $('scope-switch').hidden = !hasProduct(product);
+  const inProduct = scope() === 'product';
+  $('scope-repo').setAttribute('aria-pressed', String(!inProduct));
+  $('scope-product').setAttribute('aria-pressed', String(inProduct));
+}
+
+const liveText = () => T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+
+// The live status is a dot and one short word; the full sentence ("Live · updated 2 min ago", or the error) is its tooltip and its name.
+function setStatus(label, full, off = false) {
+  const status = $('status');
+  status.className = off ? 'status off' : 'status';
+  status.firstElementChild.textContent = label;
+  status.title = full;
+  status.setAttribute('aria-label', full);
+  fitHeader();
 }
 
 async function poll() {
   cache.beginPoll(); // the back-off counts polls, however many views look at the same file in one
   try {
-    const res = await fetch(BASE + 'board.json', { cache: 'no-store' });
+    const res = await fetch(BASE + 'board' + VARIANT + '.json', { cache: 'no-store' });
     if (!res.ok) throw new Error(res.status === 404 ? 'no board.json yet. Run /eminzo-factory run to create it' : `HTTP ${res.status}`);
     const text = await res.text();
-    const status = $('status');
-    status.className = 'status';
     if (text !== lastText) {
       board = JSON.parse(text);   // a half-written file throws and keeps the last good board
       lastText = text;
       render();
       loaded = true;
       renderStats();
-      renderOffice();
       cache.clear(); // hits are dropped on every board change, whichever view reads them
-      if (openJob) openDrawer(openJob, openFile);
+      if (openJob && !openRef) openDrawer(openJob, openFile);
     }
-    status.textContent = T.statusLive.replace('{ago}', ago(board.updated) || 'just now');
+    setStatus(T.statusLiveShort, liveText());
     retryMissing().catch(() => {});
+    pollProduct().catch(() => {});
   } catch (err) {
     if (err instanceof SyntaxError && lastText) return;   // mid-write; try again next poll
-    const status = $('status');
-    status.className = 'status off';
-    status.textContent = location.protocol === 'file:'
+    const failure = location.protocol === 'file:'
       ? 'serve this folder: factory/bin/dashboard'
       : String(err.message || err);
+    setStatus(failure, failure, true);
     if (!lastText) render();
   }
+}
+
+// The product view is read every poll while it is shown, and now and then otherwise (to know whether the switch applies).
+// An engine or desktop without the route answers 404: the switch stays hidden.
+async function pollProduct() {
+  const due = scopeChoice === 'product' || productTick % 15 === 0;
+  productTick += 1;
+  if (!due) return;
+  try {
+    const res = await fetch(BASE + 'product' + VARIANT + '.json', { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    if (text !== lastProductText) {
+      product = JSON.parse(text);
+      lastProductText = text;
+      rerender();
+      if (openRef) openDrawer(openJob, openFile, openRef);
+    }
+  } catch {
+    if (product) { product = null; lastProductText = ''; rerender(); }
+  }
+}
+
+function rerender() {
+  render();
+  renderStats();
+}
+
+function chooseScope(next) {
+  scopeChoice = next;
+  try { window.localStorage.setItem(SCOPE_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
+  rerender();
 }
 
 // --- drawer -----------------------------------------------------------------
 
 function filesOf(job) {
-  // Allowlisted Markdown artifacts: issue.md, intake.md, spec.md, plan.md, build.md (and round-N/build.md of finished rounds), checks.md, reviews, decision.md, and merge-checks.md.
+  // Allowlisted Markdown artifacts: issue.md, intake.md, spec.md, plan.md, build.md (and round-N/build.md of finished rounds), checks.md and, for a job with several repositories, checks-<repo>.md per round (and the gate-fail and merge-checks ones), reviews, decision.md, and merge-checks.md.
   return artifactFiles(job);
 }
 
-function escapeHTML(value) {
-  return String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
-}
+/** The job of another factory a card names (`owner/name:id`), from the product view, or null. */
+const relatedJob = (ref) => jobsOf(product).find((j) => jobRef(j) === ref) ?? null;
 
-function renderPipeline() {
-  const jobs = Array.isArray(board.jobs) ? board.jobs : [];
-  const selectedJob = jobs.find((job) => job.id === selectedJobId);
-  $('pipeline-job-label').textContent = T.pipelineJob;
-  $('pipeline-job').setAttribute('aria-label', T.pipelineJob);
-  $('pipeline-canvas').setAttribute('aria-label', T.pipelineStages);
-  const jobSelect = $('pipeline-job');
-  jobSelect.innerHTML = jobsNewestFirst(jobs).map((job) => `<option value="${escapeHTML(job.id)}">${escapeHTML(job.title || job.id || 'Job')}</option>`).join('');
-  jobSelect.disabled = jobs.length === 0;
-  if (selectedJob) jobSelect.value = selectedJob.id;
-  const stageLabel = (stage) => T[`stage${stage.key[0].toUpperCase()}${stage.key.slice(1)}`] || stage.label;
-  const stateLabel = (state) => T[`pipeline${state[0].toUpperCase()}${state.slice(1)}`] || state;
-  const taskHeader = $('pipeline-task-header');
-  const stage = CANVAS_STAGES.some((s) => s.key === selectedStage) ? selectedStage : 'intake';
-  const pipelinePanel = $('pipeline');
-  const pipelineCanvas = $('pipeline-canvas');
-  const inspector = $('pipeline-inspector');
-  pipelinePanel.classList.toggle('is-empty', !selectedJob);
-  taskHeader.hidden = !selectedJob;
-  pipelineCanvas.hidden = !selectedJob;
-  inspector.classList.toggle('pipeline-empty', !selectedJob);
-  pipelineCanvas.innerHTML = stageCardsHtml(selectedJob, stage, T);
-  if (!selectedJob) {
-    taskHeader.innerHTML = `<h3 class="pipeline-task-title">${escapeHTML(T.pipelineNoJobs)}</h3>`;
-    inspector.innerHTML = `<p class="pipeline-missing">${escapeHTML(T.pipelineNoJobs)}</p>`;
-    return;
-  }
-  const details = stageDetails(selectedJob, stage, undefined, T);
-  const localizedStatus = stateLabel(details.status.toLowerCase());
-  const localizedProgress = details.progress.replace(/ stages$/, ` ${T.pipelineStagesSuffix}`).replace('Not available', T.pipelineUnavailable);
-  const stageValueKey = `pipelineStage${details.stage.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
-  const stageValue = T[stageValueKey] || details.stage;
-  taskHeader.innerHTML = taskHeaderHtml(selectedJob, { repo: board.repo, text: T });
-  const fields = [[T.pipelineIssue, details.issue], [T.pipelineStage, stageValue], [T.pipelineStatus, localizedStatus], [T.pipelineProgress, localizedProgress],
-    [T.pipelineTitle, details.title], [T.pipelineProvider, details.provider], [T.pipelineDuration, taskDuration(selectedJob)], [T.pipelineCost, details.cost], ...(details.agentCost ? [[T.pipelineAgentCost, details.agentCost]] : []), ...(details.builderTime ? [[T.pipelineBuilderTime, details.builderTime]] : []), [T.pipelineAgent, details.agent], [T.pipelineRound, details.round],
-    [T.pipelineReviewers, details.reviewers], [T.pipelineBranch, details.branch], [T.pipelinePr, details.pr], [T.pipelineNote, details.note]]
-    .map(([label, value]) => [label, value === 'Not available' ? T.pipelineUnavailable : value]);
-  const links = githubLinks(selectedJob, board.repo);
-  const files = filesOf(selectedJob);
-  const branch = branchLink(selectedJob, board.repo);
-  inspector.dataset.jobId = selectedJob.id;
-  const selectedStageDef = CANVAS_STAGES.find((stage) => stage.key === details.key) || CANVAS_STAGES[0];
-  inspector.innerHTML = `<h3>${escapeHTML(T.pipelineJobDetails)} · ${escapeHTML(stageLabel(selectedStageDef))}</h3>
-    <dl class="pipeline-fields">${fields.map(([label, value]) => `<div class="pipeline-field"><dt>${escapeHTML(label)}</dt><dd class="${value === T.pipelineUnavailable ? 'pipeline-missing' : ''}">${label === T.pipelineBranch && branch ? `<a href="${escapeHTML(branch.href)}" target="_blank" rel="noopener">${escapeHTML(branch.label)}</a>` : escapeHTML(value)}</dd></div>`).join('')}</dl>
-    <div class="pipeline-links">${links.length ? links.map((link) => `<a href="${escapeHTML(link.href)}" target="_blank" rel="noopener">${escapeHTML(link.label)}</a>`).join('') : `<span class="pipeline-missing">${escapeHTML(T.pipelineGithubUnavailable)}</span>`}</div>
-    <div class="pipeline-artifacts" aria-label="${escapeHTML(T.pipelineArtifacts)}">${files.map((artifact) => `<button type="button" class="pipeline-artifact" data-artifact="${escapeHTML(artifact)}" disabled aria-disabled="true"><span>${escapeHTML(artifact)}</span> <span class="artifact-status">${escapeHTML(T.pipelineChecking)}</span></button>`).join('')}</div>`;
-  updatePipelineArtifacts(selectedJob, files);
-}
-
-async function updatePipelineArtifacts(job, files) {
-  const results = await Promise.all(files.map((file) => load(job, file)));
-  const inspector = $('pipeline-inspector');
-  if (selectedJobId !== job.id || inspector.dataset.jobId !== job.id) return;
-  inspector.querySelectorAll('[data-artifact]').forEach((button) => {
-    const index = files.indexOf(button.dataset.artifact);
-    const available = index >= 0 && results[index] !== null;
-    button.disabled = !available;
-    button.setAttribute('aria-disabled', String(!available));
-    button.querySelector('.artifact-status').textContent = available ? T.pipelineAvailable : T.pipelineNotWritten;
-    button.classList.toggle('pipeline-missing', !available);
-  });
-}
-
-bindPipelineControls({
-  jobSelect: $('pipeline-job'), canvas: $('pipeline-canvas'),
-  getSelection: () => ({ jobId: selectedJobId, stage: selectedStage }),
-  setSelection: ({ jobId, stage }) => { selectedJobId = jobId; selectedStage = stage; },
-  render: renderPipeline,
-});
-$('pipeline-inspector').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-artifact]');
-  if (!button || !selectedJobId) return;
-  const selectedJob = (board.jobs || []).find((job) => job.id === selectedJobId);
-  if (selectedJob && artifactFiles(selectedJob).includes(button.dataset.artifact)) openDrawer(selectedJob.id, button.dataset.artifact);
-});
-
-async function load(job, file) {
+// `ref` is set for a job of another factory: its files are read from that checkout through /related/..., never from this folder.
+async function load(job, file, ref = null) {
+  if (ref) return relatedFiles(job).includes(file) ? cache.load(`related/${ref}/${file}`, relatedFileUrl(BASE, job, file)) : null;
   if (!isSafeJobId(job?.id) || !filesOf(job).includes(file)) return null;
   const key = `${job.id}/${file}`;
   return cache.load(key, `${BASE}jobs/${encodeURIComponent(job.id)}/${file}`);
 }
 
-// A stage writes its files while board.json stays the same: look again for the files the open drawer or the selected job's
-// inspector marked as not written (a few small reads of the open job, only while one is missing).
+// A stage writes its files while board.json stays the same: look again for the files the open drawer marked as not written
+// (a few small reads of the open job, only while one is missing).
 let retrying = false;
 async function retryMissing() {
   if (retrying || document.hidden) return;
   const find = (id) => (board.jobs || []).find((j) => j.id === id);
   const missingButtons = openJob ? [...$('files').querySelectorAll('.file.missing')] : [];
-  const drawerJob = missingButtons.length ? find(openJob) : null;
-  const inspectorJob = $('pipeline-inspector').querySelector('.pipeline-artifact.pipeline-missing') ? find(selectedJobId) : null;
-  if (!drawerJob && !inspectorJob) return;
+  const drawerJob = missingButtons.length ? (openRef ? relatedJob(openRef) : find(openJob)) : null;
+  if (!drawerJob) return;
   retrying = true;
   try {
-    if (drawerJob) {
-      const urlOf = (f) => `${BASE}jobs/${encodeURIComponent(drawerJob.id)}/${f}`;
-      const found = await newlyWritten(drawerJob, missingButtons.map((b) => b.dataset.file).filter((f) => filesOf(drawerJob).includes(f)), cache, urlOf);
-      if (openJob === drawerJob.id) {
-        for (const { file, text } of found) {
-          // Only that button changes; the pane is filled only when it is the file being read, so scroll and focus stay put.
-          const button = [...$('files').querySelectorAll('.file.missing')].find((b) => b.dataset.file === file);
-          if (!button) continue;
-          button.classList.remove('missing');
-          if (button.getAttribute('aria-selected') === 'true') $('doc').innerHTML = md(text);
-        }
+    const urlOf = (f) => (openRef ? relatedFileUrl(BASE, drawerJob, f) : `${BASE}jobs/${encodeURIComponent(drawerJob.id)}/${f}`);
+    const allowed = openRef ? relatedFiles(drawerJob) : filesOf(drawerJob);
+    // A job of another factory has its own cache keys, so its files never meet the ones of a job with the same id here.
+    const keyed = openRef ? { ...drawerJob, id: `related/${openRef}` } : drawerJob;
+    const found = await newlyWritten(keyed, missingButtons.map((b) => b.dataset.file).filter((f) => allowed.includes(f)), cache, urlOf);
+    if (openJob === drawerJob.id) {
+      for (const { file, text } of found) {
+        // Only that button changes; the pane is filled only when it is the file being read, so scroll and focus stay put.
+        const button = [...$('files').querySelectorAll('.file.missing')].find((b) => b.dataset.file === file);
+        if (!button) continue;
+        button.classList.remove('missing');
+        if (button.getAttribute('aria-selected') === 'true') $('doc').innerHTML = md(text);
       }
     }
-    const inspectorDue = inspectorJob && !FINAL_STAGES.has(inspectorJob.stage)
-      && [...$('pipeline-inspector').querySelectorAll('.pipeline-artifact.pipeline-missing')].filter((b) => cache.due(`${inspectorJob.id}/${b.dataset.artifact}`)).length > 0;
-    if (inspectorDue && selectedJobId === inspectorJob.id) await updatePipelineArtifacts(inspectorJob, filesOf(inspectorJob));
   } finally { retrying = false; }
 }
 
 let returnFocus = null;
 let guideReturnFocus = null;
 
-async function openDrawer(id, file) {
-  const job = (board.jobs || []).find(j => j.id === id);
+function setStrip(strip) {
+  const node = $('d-strip');
+  node.hidden = !strip;
+  node.className = strip ? `strip ${strip.tone}` : 'strip';
+  node.innerHTML = strip ? strip.html : '';
+}
+
+// `ref` (owner/name:id) opens a job of another factory read only; `tab` is the tab of a job with several repositories ('summary' or a
+// repository name). Polling opens the same drawer again with neither, so it keeps its tab.
+async function openDrawer(id, file, ref = null, tab) {
+  const job = ref ? relatedJob(ref) : (board.jobs || []).find(j => j.id === id);
   if (!job) return closeDrawer();
   const opening = !$('drawer').classList.contains('open');
   if (opening) returnFocus = document.activeElement;
+  if (id !== openJob || ref !== openRef) openTab = 'summary';
+  if (tab !== undefined) openTab = tab;
   openJob = id;
-  $('d-id').textContent = `${job.id} · ${job.branch || ''} · ${job.stage}`;
+  openRef = ref;
+  const autoMerge = board.auto_merge !== false;
+  const multi = !ref && isMultiRepo(job);
+  if (!multi || !jobRepos(job).some((r) => r.name === openTab)) openTab = 'summary';
+  const info = product?.product ?? null;
+  $('d-id').textContent = ref ? relatedIdLine(job, info) : drawerIdLine(job, T);
   $('d-title').textContent = job.title || job.id;
-  $('d-links').innerHTML = linksHtml(job, board.repo);
-  $('d-summary').innerHTML = card(job);
-  const files = filesOf(job);
-  const texts = await Promise.all(files.map(f => load(job, f)));
-  if (openJob !== id) return;
+  $('d-links').innerHTML = ref ? relatedLinksHtml(job) : drawerLinksHtml(job, board.repo, T);
+  setStrip(ref ? relatedStripHtml(job, info, T) : null);
+  $('d-tabs').innerHTML = multi ? repoTabsHtml(job, T, { active: openTab, autoMerge }) : '';
+  $('d-summary').innerHTML = ref ? relatedSummaryHtml(job, info, T)
+    : multi ? (openTab === 'summary' ? repoSummaryHtml(job, T, { autoMerge }) + card(job, { detail: true, repos: false }) : repoTabHtml(job, openTab, T, { autoMerge }))
+      : card(job, { detail: true });
+  let files;
+  let texts;
+  if (ref) {
+    // Only the files that exist (the route serves the .md files directly in the job folder); build.md shows dashed while it is written.
+    const names = relatedFiles(job);
+    const read = await Promise.all(names.map((f) => load(job, f, ref)));
+    if (openJob !== id || openRef !== ref) return;
+    const tabs = relatedTabs(job, (f) => read[names.indexOf(f)] !== null);
+    files = tabs.map((t) => t.file);
+    texts = tabs.map((t) => (t.missing ? null : read[names.indexOf(t.file)]));
+  } else {
+    files = !multi ? filesOf(job) : openTab === 'summary' ? jobFiles(job) : repoFiles(job, openTab);
+    texts = await Promise.all(files.map(f => load(job, f)));
+    if (openJob !== id || openRef !== ref) return;
+  }
   const existing = files.filter((f, i) => texts[i] !== null);
-  openFile = file && files.includes(file) ? file : existing[existing.length - 1] || files[0];
+  // A job of another factory opens on its spec; an own job on its newest file.
+  openFile = file && files.includes(file) ? file : ref && existing.includes('spec.md') ? 'spec.md' : existing[existing.length - 1] || files[0];
   $('files').innerHTML = files.map((f, i) =>
     `<button class="file ${texts[i] === null ? 'missing' : ''}" role="tab" data-file="${esc(f)}" aria-controls="doc"
       aria-selected="${f === openFile}" tabindex="${f === openFile ? 0 : -1}">${esc(f)}</button>`).join('');
   const text = texts[files.indexOf(openFile)];
-  $('doc').innerHTML = text === null ? `<p class="missing-doc">${T.notWritten}</p>` : md(text);
+  $('doc').innerHTML = text === null || text === undefined ? `<p class="missing-doc">${T.notWritten}</p>` : md(text);
   $('drawer').classList.add('open');
   $('drawer').setAttribute('aria-hidden', 'false');
   $('scrim').classList.add('open');
@@ -305,7 +329,8 @@ async function openDrawer(id, file) {
 
 function closeDrawer() {
   const wasOpen = $('drawer').classList.contains('open');
-  openJob = openFile = null;
+  openJob = openFile = openRef = null;
+  openTab = 'summary';
   $('drawer').classList.remove('open');
   $('drawer').setAttribute('aria-hidden', 'true');
   $('scrim').classList.remove('open');
@@ -334,10 +359,46 @@ function closeGuide() {
   guideReturnFocus = null;
 }
 
+// Bound before the Escape handler below: an Escape the popover handles is marked (defaultPrevented), so it does not also close the drawer.
+const quality = bindQualityPopover({ button: $('quality'), pop: $('quality-pop'), close: $('quality-close'), doc: document, onOpen: renderMetrics });
+
+$('scope-repo').addEventListener('click', () => chooseScope('repo'));
+$('scope-product').addEventListener('click', () => chooseScope('product'));
+// The stations: a click on one (or on the avatar of a thin lane) opens its list under it, a click on a row opens that job, Escape or
+// a click outside closes it. The page keeps the open stage across polls (render draws the list again).
+bindStationLists({
+  board: $('board'),
+  doc: document,
+  get: () => openStation,
+  set: (stage) => { openStation = stage; if (stage) quality?.close({ restoreFocus: false }); rerender(); },
+  openJob: (id, ref, readOnly) => (readOnly ? openDrawer(id, null, ref) : openDrawer(id)),
+  focus: (stage) => $('board').querySelector(`[data-station="${CSS.escape(stage)}"]`)?.focus(),
+});
+// An open list keeps inside the board when the window changes size (render places it after every draw).
+addEventListener('resize', () => placeStationList($('board')));
+// The history lanes (Merged, Rejected) stay thin with their count until a person opens them.
+function toggleLane(lane) {
+  const key = lane.dataset.expand;
+  if (expandedLanes.has(key)) expandedLanes.delete(key); else expandedLanes.add(key);
+  rerender();
+  $('board').querySelector(`[data-expand="${CSS.escape(key)}"] h2`)?.focus();
+}
 $('board').addEventListener('click', e => {
-  if (e.target.closest('a')) return;   // issue and PR links open GitHub
+  if (e.target.closest('a, [data-station], .spop')) return;   // issue and PR links open GitHub; stations are bound above
+  const ghost = e.target.closest('.ghost');
+  if (ghost) { revealGhost($('board'), ghost); return; }   // a marker of a job of another row: go to its card
+  const lane = e.target.closest('[data-expand]');
+  if (lane && !e.target.closest('.cell')) { toggleLane(lane); return; }
   const c = e.target.closest('.card, .row');
-  if (c) openDrawer(c.dataset.id);
+  if (!c || c.querySelector?.('.open[disabled]')) return;   // a job of a repository with no factory here has nothing to open
+  if (c.matches?.('.card.ro')) openDrawer(c.dataset.id, null, c.dataset.ref);   // another factory's job: its files are read only, from its checkout
+  else openDrawer(c.dataset.id);
+});
+$('board').addEventListener('keydown', e => {
+  const head = e.target.closest?.('h2[role="button"]');
+  if (!head || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  toggleLane(head.closest('[data-expand]'));
 });
 // toggle does not bubble, so listen in the capture phase; keeps "+N older" open across polls.
 $('board').addEventListener('toggle', e => {
@@ -345,7 +406,21 @@ $('board').addEventListener('toggle', e => {
 }, true);
 $('files').addEventListener('click', e => {
   const f = e.target.closest('.file');
-  if (f) openDrawer(openJob, f.dataset.file);
+  if (f) openDrawer(openJob, f.dataset.file, openRef);
+});
+$('d-tabs').addEventListener('click', e => {
+  const t = e.target.closest('.repo-tab');
+  if (t) openDrawer(openJob, null, openRef, t.dataset.tab);
+});
+$('d-tabs').addEventListener('keydown', async e => {   // arrow keys move between the repository tabs
+  if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+  const tabs = [...$('d-tabs').querySelectorAll('.repo-tab')];
+  const i = tabs.indexOf(document.activeElement);
+  if (i < 0) return;
+  e.preventDefault();
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.tab;
+  await openDrawer(openJob, null, openRef, next);
+  $('d-tabs').querySelector(`[data-tab="${CSS.escape(next)}"]`)?.focus();
 });
 $('files').addEventListener('keydown', async e => {   // arrow keys move between tabs
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
@@ -354,7 +429,7 @@ $('files').addEventListener('keydown', async e => {   // arrow keys move between
   if (i < 0) return;
   e.preventDefault();
   const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length].dataset.file;
-  await openDrawer(openJob, next);
+  await openDrawer(openJob, next, openRef);
   $('files').querySelector(`[data-file="${CSS.escape(next)}"]`)?.focus();
 });
 $('close').addEventListener('click', closeDrawer);
@@ -365,7 +440,7 @@ $('scrim').addEventListener('click', () => {
   else closeDrawer();
 });
 document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
+  if (e.key !== 'Escape' || e.defaultPrevented) return;
   if ($('guide').classList.contains('open')) closeGuide();
   else closeDrawer();
 });
@@ -435,41 +510,54 @@ function md(src) {
   return out.join('\n');
 }
 
-// ---- header stats and the pixel-art Agent Office --------------------------------------
-// Board data only reaches the canvas through fillText and the hotspots through
-// setAttribute; nothing here is interpolated into markup.
+// ---- header counters -----------------------------------------------------------------
+// Board data only reaches the page through textContent and setAttribute; nothing here is interpolated into markup.
 function renderStats() {
-  const s = headerStats(board.jobs);
+  const jobs = viewJobs();
+  const s = headerStats(jobs);
+  const { count, lane } = waitingStats(jobs);
+  // The total cost is not a counter of the row: it is the tooltip of the jobs counter ("214 jobs · $91.58 + 4 N/A").
   const costParts = costStatParts(s.cost, s.cost_unavailable, T);
-  const tiles = { 'stat-jobs': [s.total, T.statJobs], 'stat-running': [s.running, T.statRunning],
-    'stat-agents': [s.agents, T.statAgents], 'stat-cost': [costParts ? costParts.amount : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable), T.statCost] };
-  for (const [id, [value, label]] of Object.entries(tiles)) {
+  const cost = costParts ? costParts.value : s.cost_unavailable ? formatCost(s.cost, s.cost_unavailable, T) : formatCost(s.cost, s.cost_unavailable);
+  const tiles = { 'stat-jobs': [s.total, T.statJobs, ` · ${cost}`], 'stat-running': [s.running, T.statRunning, ''],
+    'stat-agents': [s.agents, T.statAgents, ''], 'stat-waiting': [count, T.statWaiting, ''] };
+  for (const [id, [value, label, note]] of Object.entries(tiles)) {
     const tile = $(id);
     tile.querySelector('.v').textContent = loaded ? String(value) : '–';
     tile.querySelector('.l').textContent = label;
+    // When the label is hidden to make room, the tile still says what the number is.
+    tile.title = `${label}${loaded ? note : ''}`;
+    tile.setAttribute('aria-label', `${loaded ? String(value) : '–'} ${label}${loaded ? note : ''}`);
   }
-  const costTile = $('stat-cost');
-  if (loaded && costParts) {
-    // Keep the amount in the value and put the short suffix on the narrower label line.
-    costTile.querySelector('.v').textContent = costParts.amount;
-    costTile.querySelector('.l').textContent = `${T.statCost} · ${costParts.short}`;
-    costTile.setAttribute('role', 'group');
-    costTile.setAttribute('title', costParts.title);
-    costTile.setAttribute('aria-label', costParts.label);
-  } else {
-    costTile.removeAttribute('role');
-    costTile.removeAttribute('title');
-    costTile.removeAttribute('aria-label');
-  }
+  // Orange above 0, and a link to the first lane that waits for a person.
+  const waiting = $('stat-waiting');
+  waiting.classList.toggle('waiting', count > 0);
+  if (count > 0) waiting.setAttribute('href', `#col-${lane}`);
+  else waiting.removeAttribute('href');
+  fitHeader();
 }
 
-const officeView = createOffice({
-  stage: $('office-stage'), canvas: $('office-canvas'), hits: $('office-hits'),
-  live: $('office-live'), status: $('office-status'), openJob: (id) => openDrawer(id),
-});
-function renderOffice() { officeView.update(board.jobs); }
+// Never clip: the header is one row, so when it runs out of room it compacts in steps (data-fit on the row; the rules are in
+// dashboard.css): 1 hides the counter labels, 2 also the live text, 3 lets the row wrap. The first step that fits wins.
+function fitHeader() {
+  const top = $('top');
+  for (const level of ['0', '1', '2', '3']) {
+    top.dataset.fit = level;
+    if (top.scrollWidth <= top.clientWidth) break;
+  }
+}
+let headerWidth = 0;
+if (typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => {
+    const width = $('top').clientWidth;
+    if (width === headerWidth) return;
+    headerWidth = width;
+    fitHeader();
+  }).observe($('top'));
+}
+document.fonts?.ready.then(fitHeader).catch(() => {});
+
 renderStats();
-renderOffice();
 
 $('theme-toggle').addEventListener('click', () => {
   window.factoryTheme?.set(window.factoryTheme.current() === 'light' ? 'navy' : 'light');

@@ -13,7 +13,7 @@ engine code.
 
 | You need | Check it with | Why |
 |---|---|---|
-| Node.js 20 or newer | `node -v` | the engine and the CLI run on Node |
+| Node.js 22.13 or newer | `node -v` | the engine and the CLI run on Node |
 | git | `git --version` | worktrees, branches and commits for every job |
 | GitHub CLI, signed in | `gh auth status` (sign in with `gh auth login`) | issues, labels, pull requests and merges |
 | Claude Code or Codex | `claude --version` or `codex --version` | the session that runs the factory |
@@ -96,7 +96,7 @@ In Claude Code, inside the repository:
 
 (Codex: `$eminzo-factory enable`. In a plain terminal: `eminzo enable`, and `eminzo enable --dry-run`
 lists the files first.) It checks the repository (clean tree, default branch, GitHub origin, gh signed
-in, Node 20+) and opens a pull request from the branch `chore/enable-factory` with:
+in, Node 22.13+) and opens a pull request from the branch `chore/enable-factory` with:
 
 ```
 factory/config.json      "engine" (the engine version every developer runs, e.g. "0.1.x"), repo, base and settings
@@ -127,7 +127,7 @@ Before merging, check two files:
   - `auto_merge` is `true` by default: the factory merges a pull request it approved. Set it to
     `false` to merge every pull request yourself.
   - `lessons.required` (`false`): when `true`, moving a job to `merging` is refused unless its `decision.md` has a `## Lessons` section (lines, or `None`). The default is `false` on purpose and is a pending human decision: turning it on by default means updating the protected job test fixtures, which write a `decision.md` without `## Lessons`.
-  - `concurrency` (3 jobs at a time), `max_rounds` (3 build rounds per job; a failed gate going back to build does not use one), `checks.max_gate_retries` (3: how many times a job may go back from a failed gate to build, in total; past it `to build` is refused and the job goes to `needs-human`; an invalid value falls back to 3), `checks.max_runs_per_round` (6 manual nudge runs per round; an invalid value falls back to 6), `checks.suite_commands` (a list of full-suite command strings, for example `"npm test"`: the builder's Bash hook `guard-tests` refuses exactly these, plus `factory/checks.sh` and the nudge, because the full suite runs only in the gate; the same command followed by a path, a test name or a test-selection option (`-k`, `--tests`, `-Dtest`...) is targeted and allowed; `eminzo setup` and `eminzo enable` write it for the `checks.sh` they generate and never overwrite it; for a `checks.sh` that already exists, setup only prints a `suggestion:` with the exact line and the team adds it; Claude only, Codex has no hooks; not a `config.local.json` key), `checks.prepare` (the command `eminzo base` runs in `.worktrees/.base` to install the dependencies before the checks; by default the one the lockfile names, `""` turns it off), `checks.base_timeout_minutes` (how long `eminzo base` lets `factory/checks.sh` run before it kills it and answers UNKNOWN; 30), `selfcheck.ac_pattern` (regex that finds an `AC-n` in the test lines a branch adds; default `AC-\d+`, Python `(?:AC-|test_ac_)\d+`; `job <id> selfcheck` uses it), `spec_review` (off) and the
+  - `concurrency` (3 jobs at a time), `max_rounds` (3 build rounds per job; a failed gate going back to build does not use one), `checks.max_gate_retries` (3: how many times a job may go back from a failed gate to build, in total; past it `to build` is refused and the job goes to `needs-human`; an invalid value falls back to 3), `checks.max_runs_per_round` (6 manual nudge runs per round; an invalid value falls back to 6), `checks.suite_commands` (a list of full-suite command strings, for example `"npm test"`: the builder's Bash hook `guard-tests` refuses exactly these, plus `factory/checks.sh` and the nudge, because the full suite runs only in the gate; the same command followed by a path, a test name or a test-selection option (`-k`, `--tests`, `-Dtest`...) is targeted and allowed; `eminzo setup` and `eminzo enable` write it for the `checks.sh` they generate and never overwrite it; for a `checks.sh` that already exists, setup only prints a `suggestion:` with the exact line and the team adds it; Claude only, Codex has no hooks; not a `config.local.json` key), `checks.prepare` (the command `eminzo base` runs in `.worktrees/.base` to install the dependencies before the checks; by default the one the lockfile names, `""` turns it off), `checks.base_timeout_minutes` (how long `eminzo base` lets `factory/checks.sh` run before it kills it and answers UNKNOWN; 30), `checks.slot_wait_minutes` (how long the gate and `eminzo base` wait for the machine-wide checks slot before giving up for now; 5, see "Checks run one at a time per machine"), `selfcheck.ac_pattern` (regex that finds an `AC-n` in the test lines a branch adds; default `AC-\d+`, Python `(?:AC-|test_ac_)\d+`; `job <id> selfcheck` uses it), `spec_review` (off) and the
     models per risk level can stay as they are to start.
   - `related_repos` (optional, at most 20): the repositories related to this one, each `{ "repo": "owner/name", "description": "..." }` with a plain-text description of 1 to 500 characters. The main repository and duplicates (any case) are invalid. `/eminzo-factory setup` describes these repositories in `factory/project.md` (see "Run setup"); `eminzo doctor` warns about invalid entries and about related repositories that are not in setup.
   - Before `STATUS: READY` the builder runs `selfcheck`: it fails when an `AC-n` has no test, a protected test changed or something is uncommitted (a Module map that misses new modules is only a warning, as in the gate). The Claude builder also has a `PreToolUse` hook (`protect-tests`) that denies Edit/Write/MultiEdit/NotebookEdit on protected tests and on the main checkout (except the job's `build.md`/`plan.md`). Bash is out of scope and the gate is the backstop. With the installed CLI, a stale or partial install makes `eminzo` exit 1, which Claude treats as non-blocking: that protection is off until you run `eminzo install`.
@@ -185,6 +185,13 @@ go in `factory/config.local.json`, which is gitignored.
 The folder where you cloned each related repository is also personal: `related_checkouts` lives in `factory/config.local.json`
 (`git` ignores it), as `{ "owner/name": { "path": "/absolute/path", "account": "login" } }` with `account` optional; a slug
 that is not in `related_repos` is ignored. It is not an override of a team value.
+Related checkouts are read-only for jobs: agents may read them as context, but the builder's edit hook refuses any
+Edit, Write, MultiEdit or NotebookEdit inside a related checkout (with or without a factory there), and the roles tell
+every agent never to write in one. `eminzo related` also reports `factory` (`installed` or `not-installed`) for each
+checkout it finds. A different worktree of a related repository is not that checkout and is not covered by this rule.
+`account` is the `gh` login the factory uses for the `gh` calls on that repository (listing, opening and merging its pull
+requests). The `git fetch` of a related checkout and the `git push` of its branch use the credentials git already has on this
+machine (SSH key, credential helper), never `account`: make sure those can push to the repository.
 
 ### Other developers of the same repository
 
@@ -210,6 +217,25 @@ engine refuses with `engine 0.2.0 does not satisfy "0.1.x" in factory/config.jso
 `npm rm -g @eminzo/factory` removes the command. To remove the factory from a repository, delete
 `factory/config.json`, `factory/checks.sh` and `factory/project.md`, the factory lines in
 `.gitignore` and `Bash(eminzo:*)` in `.claude/settings.json`.
+
+### Checks run one at a time per machine
+
+Several factories (one per repository of a product) can run on the same computer, and the full checks (`factory/checks.sh`, in the gate and in `eminzo base`) are the heaviest thing they do. So they take turns: one checks run at a time on the whole machine, across every repository. Agents are not capped, and the builder's focused tests never wait.
+
+- A gate that finds the slot busy waits for it (`checks.slot_wait_minutes` in `factory/config.json`, 5 by default; `EMINZO_CHECKS_WAIT_MS` overrides it). If it is still busy it runs nothing, leaves the job at `gate` and prints `<id> GATE: WAITING for the checks slot held by <repository> <job> since <time>` with exit status 4. That is not a failure and uses no gate retry: the next `/eminzo-factory run` tries again. A base check that cannot get the slot prints `base: WAITING ...` (exit 3, nothing recorded or cached), and `job <id> base` prints `slot: waiting for the checks slot ...` and leaves the job untouched.
+- See who holds it: `eminzo job checks-lock` (`free`, or the repository, job and time).
+- The slot is the file `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK` moves it, `off` turns it off). A lock whose process is gone is taken over by the next run by itself, and a live one is never taken before four hours. If a run is truly gone and the lock stays, delete the file.
+
+### The product view
+
+A product is the open repository plus its `related_repos`. Each repository's factory runs on your computer and writes its jobs into one shared local index (`~/.eminzo/index.sqlite`, schema version 2; `EMINZO_INDEX_PATH` moves it, `off` turns it off). The product view reads that index, read-only, to show the jobs of all the repositories together, the agents running on the machine and who has the checks slot. It does not group jobs into cross-repository tasks.
+
+- **Dashboard.** When the product has more than one repository, the header shows a switch, "This repository" / "Product" (remembered in your browser). The Product scope shows one row per repository across the same lanes: every job that is not done, and the latest 30 merged or rejected ones of each repository. A repository without a factory, or without a checkout on this computer, says so next to its name. The header counters cover the whole product.
+- **One job, many repositories.** A job whose plan lists several repositories is one card, in the row of this repository, with the list of its repositories and what each one is doing (building, checks, its pull request, whose turn it is to merge). In the row of every other repository of the job there is a dashed marker in the same lane ("#312 · building here", "continues later", "checks ✓", "in review · PR #23", "your turn · PR #76", "merged"); a click goes to the job's card and flashes it. At spec review the markers come from the plan. Its drawer has a Summary tab (stage, merge order, agents, cost, and a table Repo / Changes / Checks / PR that says who merges each pull request) and one tab per repository with its checks report (`round-N/checks-<name>.md`, plus `gate-fail-<k>-<name>.md` and `merge-checks-<name>.md` when they exist), what it changes, its pull request and its diff on GitHub. A job of one repository keeps the drawer it had.
+- **Jobs of another factory.** A card of a related repository that has its own factory, with its checkout on this computer, opens a read-only drawer: "Documents of <repo>, read from its checkout. Read only." The files come from `GET /related/<owner>/<name>/jobs/<id>/<file>` of the local dashboard, which serves only the `.md` files directly inside `factory/jobs/<id>/` of a repository listed in `related_repos` whose checkout is in place; anything else is a plain 404. The "Open <repo>" link in the strip opens that repository in the desktop app, or on GitHub in a browser. The other repositories' cards link to their issue and PR on GitHub and say to open that repository.
+- **Demo.** `?demo` shows a product with this story (one job of three repositories in Build, one in Review, one holding the checks slot, one waiting for people to merge, and a read-only job of another factory); `?demo&scenario=waiting` shows the same product when the factory waits for people. `board.json` carries `auto_merge` from the configuration, which says who merges the main repository.
+- **Ask.** Two read-only tools of `eminzo mcp`: `product_jobs` (the same data as the dashboard: `product.repositories`, `index` and `jobs`, each job with its `repository`) and `machine_activity` (the agents running on this computer, over every repository of the index and not only this product, and the state of the checks slot). They read the machine-wide index, so an answer can include other repositories on this computer.
+- **A repository fills in by itself** the next time its factory saves a job. To fill in one that has not run since the upgrade, run `eminzo job index rebuild` in it. When the index is missing, was written by another schema version or this Node has no `node:sqlite`, the Product scope says so and asks for that command (Node.js 22.13 or newer).
 
 ### Troubleshooting
 
@@ -300,10 +326,11 @@ reach the builder.
 | `eminzo uninstall [--dry-run]` | removes what `install` wrote (files you changed are kept) |
 | `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
-| `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base`: fetches, checks out the tip, runs the prepare step (installs the dependencies; `checks.prepare` in `config.json` overrides it, `""` turns it off) and the checks. Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and `report: factory/jobs/.base/<key>/checks.md`; exit 0, 1 or 3. UNKNOWN means it could not run (install failed, git error, exit 126 or 127, a signal, a busy lock): it is never a failure and nothing waits for it. The last answer is in `factory/jobs/.base/state.json`. The check runs without the machine's `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or the factory's own variables (registry tokens such as `NPM_TOKEN` stay), stops `checks.sh` after `checks.base_timeout_minutes` (30) with SIGKILL (only the direct process: a grandchild that ignores it can outlive it), and reuses a FAIL for an hour at most. A lock is taken over when its process is gone, when it is older than the prepare and checks timeouts plus ten minutes (a reused pid), or, if it is empty, after a minute. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`, in the repository's language: `fix: #<n> created` or `fix: #<n> open`. The issue holds the base sha, the failing command and its exit code, and how to reproduce it, never log lines. The public command comes from an allowlist and shows only what can be checked: a known check tool (`pnpm`, `go`, `cargo`...), known verbs (`run`, `test`, `lint`...), after `run` of npm, pnpm, yarn or bun a script name only when the base's `package.json` defines it, after `exec` or `npx` only one of nx, turbo, tsc, eslint, jest, vitest, prettier or biome, and after `run` of any other tool no free word; at most three words, `…` for the rest (`pnpm run lint`, `pnpm exec nx …`). A command whose program is not on the list is not shown and the issue says `factory/checks.sh exited <code>`, because a trace shows the command after the shell expanded it, so no filter can promise to catch every secret; this one shows only known words. The full command stays in the local report. A second issue created by a racing machine is closed as `Duplicate of #n` |
+| `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base`: fetches, checks out the tip, runs the prepare step (installs the dependencies; `checks.prepare` in `config.json` overrides it, `""` turns it off) and the checks. Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and `report: factory/jobs/.base/<key>/checks.md`; exit 0, 1 or 3. UNKNOWN means it could not run (install failed, git error, exit 126 or 127, a signal, a busy lock): it is never a failure and nothing waits for it. The last answer is in `factory/jobs/.base/state.json`. The check runs without the machine's `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_CLIENT_SECRET` or the factory's own variables (registry tokens such as `NPM_TOKEN` stay; dropping variables is defense in depth only, because a script that runs on your machine can still read your credential files, so do not run the checks of a repository you do not trust), stops `checks.sh` after `checks.base_timeout_minutes` (30) with SIGKILL (only the direct process: a grandchild that ignores it can outlive it), and reuses a FAIL for an hour at most. A lock is taken over when its process is gone, when it is older than the prepare and checks timeouts plus ten minutes (a reused pid), or, if it is empty, after a minute. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`, in the repository's language: `fix: #<n> created` or `fix: #<n> open`. The issue holds the base sha, the failing command and its exit code, and how to reproduce it, never log lines. The public command comes from an allowlist and shows only what can be checked: a known check tool (`pnpm`, `go`, `cargo`...), known verbs (`run`, `test`, `lint`...), after `run` of npm, pnpm, yarn or bun a script name only when the base's `package.json` defines it, after `exec` or `npx` only one of nx, turbo, tsc, eslint, jest, vitest, prettier or biome, and after `run` of any other tool no free word; at most three words, `…` for the rest (`pnpm run lint`, `pnpm exec nx …`). A command whose program is not on the list is not shown and the issue says `factory/checks.sh exited <code>`, because a trace shows the command after the shell expanded it, so no filter can promise to catch every secret; this one shows only known words. The full command stays in the local report. A second issue created by a racing machine is closed as `Duplicate of #n` |
 | `eminzo init checks` | writes `factory/checks.sh` when it is missing; when it exists in an Nx or Turborepo repo that checks every project, prints the affected-only script as a `suggestion:` and leaves the file byte-identical |
-| `eminzo related` | for each `related_repos` entry, a JSON object with `repo`, `name`, `description`, `path` and `state` (`ok`, `mismatch`, `missing`) from the local `related_checkouts`; read-only, no network. `[]` without related repositories |
+| `eminzo related` | for each `related_repos` entry, a JSON object with `repo`, `name`, `description`, `path` and `state` (`ok`, `mismatch`, `missing`) from the local `related_checkouts`, plus `factory` (`installed` or `not-installed`: the checkout has `factory/config.json` or `factory/.manifest.json` and no `factory/.installing`) when `state` is `ok`; read-only, no network. `[]` without related repositories |
 | `eminzo dashboard [port]` | serves the dashboard of the current repository (default port 8000) |
+| `eminzo job checks-lock [--json]` | who has the checks slot right now: `free`, or the repository, job and start time of the run that holds it. Read-only |
 | `eminzo job summary` | one line per job (issue, stage, cost, time) and the total |
 | `eminzo job lessons [--last N]` | collects the `## Lessons` of the last N job decisions (default 20), drops duplicates (case and punctuation ignored), writes the 15 most repeated into `## Things the builder gets wrong` of `factory/project.md` on a branch and opens a PR for a human to merge; the PR touches only `project.md` |
 | `eminzo job metrics [--last N] [--json]` | over the last N jobs (default 20): the `GATE: PASS` rate in round 1 and rounds per job (median), both over finished jobs only (`merged` or `rejected`), the `CHANGES` rate per lens, minutes per kind of work (from `time_by_kind` when a job has it) and repeated lessons; `--json` prints the same as JSON. The dashboard shows it as a collapsible table (`board.json` carries it as `metrics`) |
@@ -390,6 +417,72 @@ whole `spec.md` with its SHA-256. Then:
 this feature has no `factory:spec-review` label yet. Setup creates or updates every label (the
 factory's and Ask Eminzo's): run it again after an update, or let the desktop do it. The old
 `factory/bin/setup-spec-review` still works and creates only that label.
+
+### Cross-repository tasks
+
+A product is this repository plus its `related_repos`. A cross-repository task is one issue in this repository whose work
+also needs changes in related repositories. Intake marks them in an optional `## Repositories` section of `intake.md`, one
+line per related repository, with the name `eminzo related` prints (this repository is implicit): `- api: change` or
+`- api: read`. A `change` line means lane `xs` never applies. When any repository changes, the spec writer adds the plan to
+`spec.md`:
+
+```
+## Repositories
+1. api: provides; add the `GET /things` endpoint; surfaces: security
+2. web: consumes; list the things; surfaces: ui
+
+## Contract
+What the provider adds and what the consumer uses.
+
+## Acceptance criteria
+### api
+- AC-1: ...
+### web
+- AC-2: ...
+```
+
+- Each line is `<n>. <name>: provides|consumes|independent; <what changes>`, with an optional `; surfaces: none|ui, security, interaction`
+  that says which surfaces that repository touches (without it, the task's surfaces apply). The lines go in plan order and
+  providers come first: build order and merge order are the same. This repository is always listed. A spec written with the
+  older `; built by: ...` suffix or a `## Wait` section still reads: the suffix is ignored and the section is not read.
+- Contracts between repositories are additive only: the provider adds, the consumer uses what was added. A breaking change
+  becomes three tasks (add the new shape, move the consumers, remove the old one); the plan covers the first.
+- When the plan lists two or more repositories, the acceptance criteria sit under one `### <name>` sub-heading per
+  repository, numbered across the whole spec (ids are unique), and every repository has at least one.
+- Design paths in another repository carry its name: `api:src/routes.js:10-20`. They never count in this repository's
+  overlap check.
+
+The factory checks the plan when the spec moves on (`job <id> to build` or `to spec-review`) and refuses an invalid one
+with every problem: an unknown repository or surface, a missing main repository, a consumer listed before a provider, a
+missing `## Contract`, or acceptance criteria that are not grouped by repository. It stores the plan in `job.json` (`plan`).
+
+A person must approve the spec of every plan that asks work from another repository, even when `spec_review` is off in
+`config.json` or `config.local.json`: `to build` is refused until `approve-spec` is recorded, and `to spec-review` is allowed
+whatever `spec_review` says.
+
+When the spec is approved and the job moves to build, the factory makes one worktree per repository of the plan, under
+`.worktrees/repos/<name>/<job-id>` of this repository, on the branch `factory/<job-id>`, cut from the base of that
+repository (the `base` of its `factory/config.json` when it has one, else the default branch of its remote). It writes them in
+`job.json` (`repos`, in plan order, this repository included; a plan of one repository has no `repos`, and the job is
+the one it always was). It refuses, naming the repository and creating nothing, a repository without a checkout on this
+machine (`related_checkouts` in `config.local.json`), a checkout that is not that repository, or a branch
+`factory/<job-id>` that already exists on its remote; the spec stays approved and the next `run` tries again. The builder
+builds the repositories in plan order, writing only in those worktrees (a related checkout itself stays read-only), and
+says which one it is on with `job <id> building <name>`. A repository with a factory runs its own checks; one without
+gets checks generated from its files, or none when they show no way to run tests. When the job ends, the worktrees are
+removed and the branches stay.
+
+Merging goes in plan order. At approval (`to merging`) the factory syncs every repository with its base, reuses each gate that
+still holds (otherwise it runs it again), readies every pull request and comments the order on the related ones. People merge
+the other repositories' pull requests; the factory merges the main one (when `auto_merge` is on) once every repository listed
+before it is merged, and closes the issue when the last pull request is merged. `eminzo job <id> merges` reads the pull requests
+and prints `waiting:`, `ready:`, `merged`, `closed:` or `unknown:` (GitHub could not be read: nothing was recorded). Merging out
+of order is reported and never blocked. A related pull request merged before the approval, or closed without merging, sends the
+job to `needs-human` (someone may reopen it); the plan cannot change once pull requests exist, so reject the job and open a new
+issue. The factory never closes another repository's pull request, even when the job is rejected.
+
+A job written by an older engine build that delegated or hosted parts is shown on the board but never moved again: close its
+pull request on GitHub, remove its worktree (`git worktree remove <path>`) and delete its `factory/jobs/<id>` folder.
 
 ### Run mode and issue claims
 

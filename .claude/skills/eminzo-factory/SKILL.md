@@ -17,14 +17,14 @@ from an agent, and each agent writes exactly one file.
 ```
 intake (fable)     → ACCEPT (scope possibly changed) | NEEDS-INFO | REJECT, posted as an issue comment
 route (script)     → reviewers + models from risk/surfaces via config.json
-worktree           → factory/<job-id> from <base> (`base` in config.json)
+worktree           → factory/<job-id> from <base> (`base` in config.json); several repositories: one more worktree per plan repository under .worktrees/repos/<name>/<job-id>
 spec-writer (opus) → spec.md (sonnet on low risk; lane xs skips it)
 spec-review        → only when `spec_review` asks for the job's risk: parked until the developer runs approve-spec or revise-spec
-builder            → commits; first round pushes + opens draft PR "Closes #<n>"
+builder            → commits; first round pushes + opens draft PR "Closes #<n>" (several repositories: pushes every branch; at gate the engine opens one linked draft PR per other repository and the main PR says "Refs #<n>")
 gate (script)      → checks.sh (+ visual check for ui); FAIL → builder gets the log, no reviewers spawned
 spec-writer (amend)→ only when build.md deviates from an AC (`job <id> amend`), before the reviewers
 reviewers (routed) → parallel, WAIT FOR ALL; round 2+: only CHANGES lenses, code, security; CHANGES → builder → gate → reviewers (max rounds)
-approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
+approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive; several repositories: always inconclusive, the LLM decides), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
                      APPROVE: sync <base>, gate, gh pr merge (auto_merge: false → PR ready + comment, awaiting-merge)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
 ```
@@ -251,7 +251,15 @@ the next `/eminzo-factory run` moves the job to `merged`.
    `pr`, try `job <id> to merged`. If that is refused, try `job <id> to rejected` (the
    PR was closed without merging). If that is also refused and the stage is `approve` or
    `awaiting-merge`, try `job <id> to needs-human` with no `--note` (a trusted
-   "Request changes" review on the PR). A refusal just means "still waiting". A job at `gate` whose
+   "Request changes" review on the PR). A refusal just means "still waiting". A job whose `job.json`
+   has `repos` (several repositories) and is at `awaiting-merge` runs `job <id> merges` first and acts on its
+   first word: `waiting:` (people still merge the listed pull requests, in that order: nothing to do), `ready:`
+   (every repository before the main one is merged and `auto_merge` is on: `job <id> to merging`, the factory merges the
+   main pull request), `merged` (`job <id> to merged`), `closed: <name> #<n>` (a related pull request was closed without
+   merging: `job <id> to needs-human --note "<name> #<n> closed without merging"`; the main one: `job <id> to rejected`) and
+   `unknown:` (GitHub could not be read, nothing was recorded: try again on the next run); a second line
+   `merged out of order: ...` is reported to the person, never acted on. Its other stages keep the rules above. Skip a
+   job refused as an older cross-repository job. A job at `gate` whose
    `job.json` has `base_wait` is held by a broken `<base>` (**red-base**): it needs no PR check beyond
    `to merged`: on every `run`, after the PR checks, run `factory/bin/job <id> base` for each such job (it
    re-runs the checks only when `<base>` has a new commit; otherwise it prints `wait:` at once), act on its
@@ -266,6 +274,9 @@ the next `/eminzo-factory run` moves the job to `merged`.
    `concurrency` slot, and neither do `spec-review` and a job held at `gate` by a broken `<base>`. `run` never approves or revises a spec: it
    reports each job in `spec-review` as waiting for the developer (`approve-spec <n>` or
    `revise-spec <n> <notes>`) and moves on.
+   A `spec-review` job whose spec is approved (`spec_approval` in its `job.json`) gets `job <id> to build` tried on every
+   `run`: a refusal (a repository without a checkout on this machine) is reported to the person, naming the repository, and
+   the job stays parked; when it works, continue the job at **build**.
 <!-- rule: sync-after-worker -->
 4. Run `factory/bin/job <id> sync` after each agent finishes, so the dashboard shows
    chips and cost.
@@ -358,6 +369,13 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
   or `job <id> to spec` for `normal` (it comments on the issue, routes the agents and creates
   the worktree; the wrong one is refused with the right command in the reason), or `to
   needs-info` or `to rejected`. `rejected` also comes from a PR closed without merging.
+<!-- rule: related-context -->
+- **Related repositories** (intake and spec prompts). Run `factory/bin/related` from the main checkout before spawning `eminzo-intake` or
+  `eminzo-spec-writer`. When it prints `[]`, add nothing. If the command fails or does not print a JSON list, add nothing and continue: intake and spec still run. Otherwise append, after the prompt block and any role
+  line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
+  `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
+  ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
+  every agent: the builder's edit hook refuses writes there and the roles say so. Never paste a remote or an account.
 - **spec**: spawn `eminzo-spec-writer`. Then `job <id> to build`. A job in lane xs never has this
   stage; a promoted job comes back to it (see **xs-promotion**). When `to build` is refused
   naming the spec review (`spec_review` asks for it at the job's risk), run `job <id> to spec-review`
@@ -378,6 +396,21 @@ refused and `job <id> to spec-review` adds the `factory:spec-review` label and p
 and only the user's `approve-spec <n>` (then `to build`) or `revise-spec <n> <notes>` moves it on.
 A job already parked there stays parked when the developer turns `spec_review` off. Lane xs
 never has it.
+
+<!-- rule: repo-plan -->
+**Cross-repo plan.** When `intake.md` has a `## Repositories` section with a related repository marked `change`, the spec writer
+adds the plan to `spec.md` (`## Repositories`, one line per repository, providers first, with an optional `; surfaces: <list|none>`; `## Contract`; and the `## Acceptance criteria` grouped under one `### <name>` sub-heading per repository; no `built by`, no `## Wait`; the grammar is in its role). `job <id> to build` and
+`job <id> to spec-review` read it and refuse an invalid plan with every problem: respawn the spec writer once with those problems. When
+the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
+allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
+`approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
+`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
+refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
+included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
+branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
+builds only this repository, as before. With several repositories the builder builds them in plan order and says which one it is on with `job <id> building <name>`; its prompt
+(`job <id> prompt`) carries the `Repositories`, `Repo`, `Pull requests` and `Review scope` lines: never write them by hand, pass the whole prompt.
 
 <!-- rule: lane-xs -->
 **Lane xs.** A trivial change (text, style or configuration in 1 or 2 existing files) skips
@@ -406,6 +439,9 @@ follows the normal merge path (`needs-human` with a note). A Goal deviation stil
 goes to `needs-human` like any job. The script refuses `review → build` in lane xs and names `promote`.
 - **build**: the builder is one named agent per job, `eminzo-builder-<id>`, with
   `model` = `agents.builder`.
+  - **Several repositories.** When `job.json` has `repos`, the builder works repository by repository, in the order of the
+    `Repo` lines of its prompt, and runs `factory/bin/job <id> building <name>` at each; it pushes every branch and never
+    opens a pull request. Only those worktrees may be edited, never a related checkout.
   - Round 1, or a new session: spawn `eminzo-builder` with `name: "eminzo-builder-<id>"` and the
     prompt above plus `First build.` (or `Resume: read round-<round - 1>/build.md (## Notes for the next round)
     and the rest of round-<round - 1>/ first.` when `round` > 1).
@@ -450,6 +486,16 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
     changed (a Bash hook, `guard-tests`, refuses `factory/checks.sh`, the nudge and the full suite), so the full checks run only in the gate,
     do not run `factory/checks.sh` or `factory/bin/nudge` yourself first.
 - **gate**: run `factory/bin/gate <id>`. No reviewer starts before it passes.
+  <!-- rule: checks-slot -->
+  - **Checks slot.** The full checks run one at a time on the whole machine, across every repository: the gate
+    first waits (a few minutes, `checks.slot_wait_minutes`) for the slot. If it stays busy the gate runs nothing,
+    does not touch the job and prints `<id> GATE: WAITING for the checks slot held by <repository> <job> since <time>`
+    with exit status 4. That is not a failure: the job stays at **gate**, spawn nothing for it, never count it as a gate retry
+    and never run `job <id> base` for it; go on to the other jobs and run the gate again on the next pass. The same holds
+    for `job <id> to merging` refused with `waiting for the checks slot`: the job stays at **approve** and is merged on a later pass.
+    `job <id> base` can meet the same busy slot: it prints `slot: waiting for the checks slot ...` and changes nothing, which is
+    neither `own:` nor `wait:`: leave the job at **gate** and run it again on the next pass.
+    `factory/bin/job checks-lock` says who has the slot.
   <!-- rule: round-context -->
   - **Round context.** The gate also writes `round-N/context.md`: the changed files, what changed
     this round, the acceptance criteria and the blockers still open. Every reviewer and the
@@ -509,10 +555,11 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   - Any lens with `CHANGES`: `job <id> to build`, then resume the builder. If refused
     because it was the last round, `job <id> to approve`; the approver will escalate. In lane
     xs run `job <id> promote` instead.
+  - Several repositories: the prompt's `Review scope:` line says which repositories each lens reviews; give reviewers and the approver the whole prompt. A carried lens reruns when any repository in its scope changed since its previous head.
   - Every lens's latest verdict `PASS`: `job <id> to approve`.
 <!-- rule: approver-script -->
 - **approve**: when `job.json` `models.approver` is `script`, run `factory/bin/approve <id>`
-  first: no agent. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote
+  first: no agent. With several repositories it checks each repository in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote
   `APPROVE` with `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such
   as a merge conflict or a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive:
   <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`). Check `head -1 decision.md` for the first two. On
@@ -531,6 +578,14 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   once the PR is merged, to `rejected` when it is closed without merging, and to
   `needs-human` when a trusted reviewer requested changes. A human can also park it with
   `job <id> to needs-human --note "<reason>"`.
+  Several repositories: `to merging` syncs every repository with its base, reuses each gate that still holds (else runs it,
+  through the machine slot), readies every pull request, tells the related ones the order and binds the heads it merged
+  (`merge_heads`). People merge the pull requests in plan order; the factory merges the main one (`auto_merge` on) when every
+  repository listed before it is merged, and closes the issue when the last one is merged. Run `job <id> merges` each
+  pass and act on its first word as in the run steps. A merge out of order is reported, never blocked; a related pull request
+  merged before the approval, or closed without merging, goes to `needs-human`, and a plan cannot change once pull requests
+  exist (reject the job and open a new issue). The factory never closes another repository's pull request, not even when the
+  job is rejected.
 - **merging** left over from a crash: `job <id> to needs-human --note "merge interrupted"`.
 
 Report each job that reaches `merged`, `awaiting-merge`, `needs-human`, `needs-info`, `spec-review` or `rejected` in

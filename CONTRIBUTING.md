@@ -33,7 +33,7 @@ Releases follow [docs/releasing.md](docs/releasing.md). The one rule to remember
 | `factory/bin/init` | Writes a first `factory/project.md` from the repo when it is missing; never overwrites. |
 | `factory/bin/dashboard` | Serves the dashboard with Node (no dependencies), on loopback. |
 | `factory/templates/project.md` | The `project.md` template: Snapshot, Stack, Commands, Module map, UI contract, Conventions. |
-| `factory/lib/*.js` | The scripts' code (Node 20 ESM, no dependencies), imported by the tests. |
+| `factory/lib/*.js` | The scripts' code (Node 22.13 ESM, no dependencies), imported by the tests. |
 | `factory/project.md` | Language, test command, and conventions. Every agent reads it. |
 | `factory/board.json` | Every `job.json`; the dashboard polls it. |
 | `factory/jobs/<id>/` | `job.json`, `issue.md`, `intake.md`, `spec.md`, `build.md` (the engine moves it to `round-N/build.md` when the next round starts), `round-N/checks.md`, `round-N/review-*.md`, `decision.md`, `merge-checks.md`. |

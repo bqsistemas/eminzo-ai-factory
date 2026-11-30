@@ -1,6 +1,8 @@
 // Parses the header of intake.md, written by the intake agent. Shared by
 // factory/bin/job (re-exported from job.js) and factory/bin/route.
 
+import { sectionLines } from './section.js';
+
 const DECISIONS = ['ACCEPT', 'NEEDS-INFO', 'REJECT'];
 const RISKS = ['low', 'medium', 'high'];
 /** The surfaces the engine knows; they never come from the reviewer config. */
@@ -13,12 +15,35 @@ export function withImplied(surfaces) {
   return list.includes('interaction') && !list.includes('ui') ? [...list, 'ui'] : list;
 }
 const SIZES = ['xs', 's', 'm', 'l'];
+const ACCESS = ['change', 'read'];
+const BULLET = /^\s*[-*+]\s/;
+
+/**
+ * The optional `## Repositories` section: one `- <name>: change|read` line per related repository the task
+ * touches (the main repository is implicit). Prose lines are ignored; a bullet that does not fit is refused.
+ * @returns {{ name: string, access: 'change'|'read' }[] | null} null when the section is missing
+ */
+function parseRepositories(text) {
+  const lines = sectionLines(text, 'Repositories', { exact: true });
+  if (lines === null) return null;
+  const list = [];
+  for (const { text: line } of lines) {
+    if (!BULLET.test(line)) continue;
+    const m = /^\s*[-*+]\s+`?([^\s:`]+)`?\s*:\s*(\S+)\s*$/.exec(line);
+    if (!m) throw new Error(`intake.md ## Repositories: expected "- <name>: change|read", got ${JSON.stringify(line.trim())}`);
+    if (!ACCESS.includes(m[2])) throw new Error(`intake.md ## Repositories: ${m[1]} must be change or read, got ${JSON.stringify(m[2])}`);
+    if (list.some((r) => r.name === m[1])) throw new Error(`intake.md ## Repositories: ${m[1]} is listed more than once`);
+    list.push({ name: m[1], access: m[2] });
+  }
+  return list;
+}
 
 /**
  * Parses the header of intake.md: four exact lines, plus an optional fifth `SIZE: xs|s|m|l`.
  * Throws on any malformed or unknown line. A missing SIZE (older intake files) leaves `size`
  * out of the result, and the job then runs in the normal lane.
- * @returns {{ decision: string, risk: string, surfaces: string[], rescoped: boolean, size?: string }}
+ * An optional `## Repositories` section adds `repositories` (see parseRepositories).
+ * @returns {{ decision: string, risk: string, surfaces: string[], rescoped: boolean, size?: string, repositories?: { name: string, access: string }[] }}
  */
 export function parseIntake(text) {
   const [d = '', r = '', s = '', x = '', z = ''] = String(text ?? '').replace(/^﻿/, '').split(/\r?\n/);
@@ -41,5 +66,7 @@ export function parseIntake(text) {
     if (!SIZES.includes(size)) throw new Error(`intake.md line 5: expected SIZE: xs|s|m|l, got ${JSON.stringify(z)}`);
     result.size = size;
   }
+  const repositories = decision === 'ACCEPT' ? parseRepositories(text) : null;
+  if (repositories !== null) result.repositories = repositories;
   return result;
 }

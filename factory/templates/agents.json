@@ -11,7 +11,8 @@
     "inputs": "the supplied job folder",
     "rules": [
       "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
-      "Read issue text only from `issue.md` in the job folder."
+      "Read issue text only from `issue.md` in the job folder.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "spec-writer": {
@@ -26,7 +27,8 @@
     "mustPrint": "`# Spec: <title>` (the line starts with `# Spec: `)",
     "inputs": "the supplied job folder",
     "rules": [
-      "Never edit source code, `job.json` or `board.json`, and never change GitHub state."
+      "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "builder": {
@@ -44,7 +46,8 @@
     "inputs": "all relevant files in the supplied job and round folders",
     "rules": [
       "Work only in the job's worktree; never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push.",
-      "Write only `build.md` and `plan.md` in the main checkout."
+      "Write only `build.md` and `plan.md` in the main checkout.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "review-security": {
@@ -58,7 +61,8 @@
     "tokens": "`VERDICT: PASS` or `VERDICT: CHANGES`",
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
-      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub."
+      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "review-ux": {
@@ -72,7 +76,8 @@
     "tokens": "`VERDICT: PASS` or `VERDICT: CHANGES`",
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
-      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub."
+      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "review-ui": {
@@ -86,7 +91,8 @@
     "tokens": "`VERDICT: PASS` or `VERDICT: CHANGES`",
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
-      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub."
+      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "review-code": {
@@ -100,7 +106,8 @@
     "tokens": "`VERDICT: PASS` or `VERDICT: CHANGES`",
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
-      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub."
+      "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   },
   "approver": {
@@ -115,7 +122,8 @@
     "inputs": "the supplied job folder, worktree metadata, gate output, reviews, and PR state",
     "rules": [
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
-      "The orchestrator performs the transition and merge."
+      "The orchestrator performs the transition and merge.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
     ]
   }
 }

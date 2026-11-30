@@ -79,7 +79,7 @@ test('a file that keeps missing is asked for less and less often', async () => {
 test('the drawer retry updates only the button, selects with a literal comparison and is caught', () => {
   assert.doesNotMatch(dashboard, /\.file\.missing\[data-file=/);
   assert.match(dashboard, /retryMissing\(\)\.catch\(/);
-  assert.match(dashboard, /cache\.clear\(\);[^\n]*\n\s*if \(openJob\) openDrawer/);
+  assert.match(dashboard, /cache\.clear\(\);[^\n]*\n\s*if \(openJob && !openRef\) openDrawer/);
 });
 
 test('two views asking about the same file in one poll advance its back-off once', async () => {

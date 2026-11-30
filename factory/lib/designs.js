@@ -2,7 +2,7 @@
 // for each one (design/index.json) and the `## Designs` section of issue.md. The engine never fetches anything: a
 // Claude Code session downloads with its Artifact tool into <job folder>/design/claude-<id>/ and records each result
 // with `job <id> design-done | design-failed`. job.js imports this module, and handoff.js only for the link detection
-// (`designLinks`). Node 20, no dependencies.
+// (`designLinks`). Node 22.13, no dependencies.
 //
 // Everything here is untrusted input: the issue text (the links) and every file the session saved from an artifact
 // (names, HTML, canvas.json). So: linear scans with bounded regexes; lstat on every step, a symlink is removed and

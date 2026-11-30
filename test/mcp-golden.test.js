@@ -578,12 +578,31 @@ test('golden: product_map with an oversize file says why it is missing', async (
 test('golden: tools/list offers exactly the read-only tools', async () => {
   const res = await client.call('tools/list', {});
   const tools = res.result.tools;
-  assert.deepEqual(tools.map((t) => t.name), ['factory_overview', 'list_jobs', 'job_detail', 'waiting_on_people', 'changes_since', 'period_summary', 'factory_diagnosis', 'delivery_metrics', 'estimate_work', 'discovery_methods', 'check_brief', 'brief_template', 'import_egm_brief', 'brief_review_prompts', 'merge_brief_review', 'brief_status', 'approve_brief', 'product_map', 'setup_status', 'handoff_drafts', 'initiative', 'initiative_report', 'factory_config', 'factory_queue']);
+  assert.deepEqual(tools.map((t) => t.name), ['factory_overview', 'list_jobs', 'job_detail', 'waiting_on_people', 'changes_since', 'period_summary', 'factory_diagnosis', 'delivery_metrics', 'estimate_work', 'discovery_methods', 'check_brief', 'brief_template', 'import_egm_brief', 'brief_review_prompts', 'merge_brief_review', 'brief_status', 'approve_brief', 'product_map', 'setup_status', 'handoff_drafts', 'initiative', 'initiative_report', 'factory_config', 'factory_queue', 'product_jobs', 'machine_activity']);
   for (const t of tools) {
     assert.equal(t.annotations.readOnlyHint, true, `${t.name} is read-only`);
     assert.equal(t.annotations.destructiveHint, false);
     assert.equal(t.inputSchema.type, 'object');
   }
+});
+
+test('golden: product_jobs and machine_activity answer, read-only and local, with no index on this machine', async () => {
+  const jobs = await ask('product_jobs');
+  assert.notEqual(jobs.isError, true);
+  assert.equal(jobs.structuredContent.source, 'local');
+  assert.equal(jobs.structuredContent.schema, 1);
+  assert.equal(jobs.structuredContent.index.available, false);
+  assert.deepEqual(jobs.structuredContent.jobs, []);
+  assert.ok(['free', 'busy', 'stale'].includes(jobs.structuredContent.checks.state), 'the slot state is part of the answer');
+  assert.equal(jobs.structuredContent.product.repositories[0].role, 'main');
+  assert.match(jobs.structuredContent.summary, /index/);
+  const activity = await ask('machine_activity');
+  assert.notEqual(activity.isError, true);
+  assert.equal(activity.structuredContent.source, 'local');
+  assert.equal(activity.structuredContent.agents_total, 0);
+  assert.equal(activity.structuredContent.index.available, false);
+  assert.match(activity.structuredContent.summary, /index/);
+  assert.equal((await ask('product_jobs', { x: 1 })).isError, true, 'no arguments');
 });
 
 test('AC-8: delivery_metrics refuses days together with from, and answers a plain call with schema 1', async () => {

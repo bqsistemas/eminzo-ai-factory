@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { costAvailable } from '../../activity.js';
+import { mergeOrder, publicRepos } from '../../job-repos.js';
 import { buildGraph } from '../job.js';
 import { compareJobIds } from '../lessons.js';
 import { JOB_ID, readText } from '../util.js';
@@ -57,6 +58,15 @@ export function waitingFor(job) {
   const kind = WAITING_KINDS[job.stage];
   if (!kind) return null;
   return { kind, reason: textOrNull(job.note), since: job.updated ?? null };
+}
+
+/**
+ * The pull requests a person merges for a job waiting at awaiting-merge, in plan order (the next one first): one
+ * `{ repo, pr, order }` per repository not merged yet that a person merges. Empty for a single-repository job. With `auto_merge`
+ * on (the default) the factory merges the main one; with it off, a person merges every repository, the main one included.
+ */
+export function mergesFor(job, { autoMerge = true } = {}) {
+  return mergeOrder(job, { autoMerge }).filter((r) => r.state === 'open' && r.by === 'person').map((r) => ({ repo: r.name, pr: r.pr, order: r.order }));
 }
 
 /**
@@ -201,6 +211,7 @@ export function jobDetail(root, job, now = Date.now()) {
   return {
     ...view,
     intake: { decision: intakeLine?.match(/^(ACCEPT|NEEDS-INFO|REJECT)\b/)?.[1] ?? textOrNull(job.intake?.decision), rescoped: job.intake?.rescoped === true },
+    ...(publicRepos(job).length ? { repos: publicRepos(job) } : {}),
     rounds,
     extra_rounds: Math.max(0, view.round - 1),
     approval: decisionText === null ? null : {

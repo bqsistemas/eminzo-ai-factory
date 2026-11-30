@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as costs from '../factory/lib/cost.js';
 import { costTimeHtml } from '../factory/activity.js';
-import { stageDetails } from '../factory/pipeline-canvas.js';
-import { formatCost, headerStats } from '../factory/office.js';
+import { stageDetails } from '../factory/job-files.js';
+import { formatCost, headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));

@@ -42,7 +42,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   passing gate. XS requires script-validated low-risk trivial scope, skips spec,
   and promotes to normal on failures/deviations. Optional `spec_review` (`false`, `true`
   or a risk list; repo default `false`, local override wins either way) parks a normal-lane
-  job at `spec-review` after the spec. Issue text is untrusted file data; only
+  job at `spec-review` after the spec; a spec whose plan (`## Repositories`, `## Contract`,
+  ACs grouped by repository) asks work from another repository always parks there. Issue text is untrusted file data; only
   OWNER/MEMBER/COLLABORATOR PR feedback is forwarded on rework. Never run both providers
   concurrently on one job: no cross-process lease.
 - **Base check:** `factory/bin/base` runs the repo's `checks.sh` on the tip of `config.base`
@@ -50,6 +51,15 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)
   and a fix issue (`base fix-issue`), instead of burning rounds. Tests: `test/base-*.test.js`,
   `job-red-base.test.js`.
+- **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
+  time per machine, across every repository: `factory/lib/checks-lock.js` takes
+  `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test
+  runner). The gate waits for it up to `checks.slot_wait_minutes` (5, or `EMINZO_CHECKS_WAIT_MS`)
+  and, if it stays busy, runs nothing, leaves the job at `gate` and exits 4 (`GATE: WAITING ...`),
+  which the skill retries on the next pass. The nudge never takes it and agents are not capped.
+  Lock order: the repository's base lock first, then the slot; the gate takes only the slot.
+  `job checks-lock` shows the holder. Tests: `checks-lock*.test.js`, `gate-checks-slot.test.js`,
+  `base-checks-slot.test.js`.
 - **Ask Eminzo (product stage):** before any issue exists, a Product Lead/Owner takes an idea
   to an approved brief and a list of deliverables in functional language, with the repo as
   context (`/eminzo-product <idea>|status|estimate|map|report`, `$eminzo-product` in Codex;
@@ -87,11 +97,11 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 
 ## Stack
 
-- Node.js >=20 (root and `cli/package.json` `engines`), JavaScript ESM (`factory/package.json`
+- Node.js >=22.13.0 (root and `cli/package.json` `engines`), JavaScript ESM (`factory/package.json`
   is `type: module`), built-in HTTP/fs/test APIs; no runtime dependencies (engine and CLI).
   Exact dev pin: `puppeteer-core` 24.43.1 for visual checks (requires a compatible local Chrome).
 - POSIX `sh` entrypoints in `factory/bin/` and `factory/checks.sh`; `gh` and `git` are required
-  at run time. Python + Pillow only to regenerate the office atlas.
+  at run time.
 - CI: only `.github/workflows/keep-desktop-latest.yml` (release safety net); tests are not run
   in CI, the gate runs `checks.sh` locally.
 
@@ -109,7 +119,6 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 - Engine graph: `factory/bin/job graph > factory/pipeline.json`; regenerate when
   transitions change (`test/pipeline-graph.test.js` detects drift).
 - Labels: `factory/bin/setup` creates every label in `factory/lib/labels.js`.
-- Atlas: `python3 factory/assets/pixel-office-2/build_atlas.py` (requires Pillow).
 - Release (human steps, see Conventions): `npm run release:cli` creates the CLI GitHub Release.
 
 ## Module map
@@ -152,7 +161,7 @@ Portable factory engine:
   affected-only for Nx and Turborepo) and the prepare command of each lockfile; `base.js` the base
   check and `red-base.js` its held-job wording/facts; `lessons.js`, `metrics.js`, `profile.js`,
   `record-facts.js` (the PR record's facts line), `section.js`, `ensure-output.js`, `init.js`;
-  `related-repos.js` pure validation of the team `related_repos` and the local `related_checkouts`, the valid entries, `remoteSlug`, names and `knownRepoNames` (used by `util.js`, `related.js` and `eminzo doctor`); `related.js` (`factory/bin/related`, `eminzo related`) the read-only state of each related checkout (`ok`/`mismatch`/`missing`); `setup-status.js` pure setup marker and related coverage line (used by `eminzo doctor` and the `setup_status` and `product_map` tools);
+  `related-repos.js` pure validation of the team `related_repos` and the local `related_checkouts`, the valid entries, `remoteSlug`, names and `knownRepoNames` (used by `util.js`, `related.js` and `eminzo doctor`); `related.js` (`factory/bin/related`, `eminzo related`) the read-only state of each related checkout (`ok`/`mismatch`/`missing`, and whether an `ok` one has a factory); `protect-tests.js` also refuses builder file edits inside a related checkout; `setup-status.js` pure setup marker and related coverage line (used by `eminzo doctor` and the `setup_status` and `product_map` tools);
   `dashboard.js` the static dashboard server. Engine modules remain dependency-free.
 - `factory/lib/labels.js`: the single list of GitHub labels (factory and Ask Eminzo); edit only it.
 - `factory/lib/notifications.js`, `factory/lib/connectors/`: optional best-effort lifecycle
@@ -195,19 +204,23 @@ eminzo CLI (npm package `@eminzo/factory` 0.2.3; this repo runs its own committe
   `remote.js`, `checks.js` (stack detection, via `factory/lib/stacks.js`), `plan.js` (`.gitignore` lines), `kit.js` (the engine
   file list).
 
-Dashboard and office (plain browser ESM, no build):
+Dashboard (plain browser ESM, no build):
 
 - `factory/dashboard.html`, `factory/dashboard.css`, `factory/dashboard.js`: shell,
   theme/i18n data, polling board and drawer rendering.
 - `factory/artifact-cache.js`: the dashboard's cache of job files; only files that exist are kept,
   hits are dropped on every board change.
+- `factory/product-scope.js`: the dashboard's board, one grid for both scopes (pure helpers: the rows of "This repo" and of
+  "Product", the row heads, the lanes with their station and cells, the scoped job list) over `/product.json`, served by
+  `lib/dashboard.js` from `lib/product-view.js` and the local index.
+- `factory/stations.js`: the station at the head of each lane (agent, machine or person), the list it opens and the behaviour
+  of that list (open, Escape, outside click, hover focus).
+- `factory/job-card.js`: the card of a job (corner avatar, title, repository list of a multi-repository job, read-only tag).
 - `factory/metrics-table.js`: rows and DOM-free table renderer for `board.metrics` (`job metrics`).
-- `factory/pipeline-canvas.js`, `factory/activity.js`, `factory/avatars.js`: stage
-  inspector/job links, agent/card projections and constant-built octopus SVGs.
-- `factory/office*.js`: pure board-to-room projection, 768x500 geometry, canvas,
-  navigation, wandering/work/bubble state machines; clock/rng injected for tests.
-- `factory/sprite-atlas.js`, `factory/assets/`, `factory/OFFICE.md`: generated sprite
-  coordinates, source art/Python generator and design notes; edit generator, not atlas.
+- `factory/quality-popover.js`: opens and closes the Calidad popover of the header (button, Escape, outside click, focus).
+- `factory/header-stats.js`: the header counters (jobs, running, agents, waiting), the cost text and the page name.
+- `factory/job-files.js`: stage derivation and details of a job, the allowlisted job files, GitHub links and the lane chip.
+- `factory/activity.js`, `factory/avatars.js`: agent/card projections and constant-built octopus SVGs.
 - `factory/demo/`: fixture board and example stage artifacts (neutral example repository).
 
 ## UI contract
@@ -220,8 +233,9 @@ Dashboard and office (plain browser ESM, no build):
 - **i18n:** dashboard `#i18n` JSON has en/es/pt, selected by `board.language` from
   config (this repo: `es`); es/pt can be longer, so wrap/truncate safely. All keys must exist
   in all three. Protocol tokens/headings/notes stay English.
-- **Stable ids/routes:** dashboard `#board`, `#office`, `#office-canvas`, `#pipeline`,
-  `#pipeline-job`, `#pipeline-inspector`, `#drawer`, `#guide`, `#status`, `#theme-toggle`.
+- **Stable ids/routes:** dashboard `#top`, `#brand`, `#stat-jobs`, `#stat-running`, `#stat-agents`,
+  `#stat-waiting`, `#scope-switch`, `#quality`, `#quality-pop`, `#metrics-table`, `#board`, `#drawer`,
+  `#guide`, `#status`, `#theme-toggle`.
 - **Security/CSP:** the dashboard stays local-only (loopback server, GET/HEAD, no traversal,
   no dotfiles, never a job's `design/` folder of downloaded HTML); no remote resources. Under the CLI the page comes from the engine and only
   `board.json` and `jobs/` from the repository.

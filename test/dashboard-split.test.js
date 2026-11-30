@@ -21,7 +21,7 @@ test('dashboard.html links dashboard.css and loads dashboard.js, with no inline 
 test('the styles and the module live in their own files', () => {
   assert.match(read('dashboard.css'), /:root/);
   assert.match(read('dashboard.js'), /from '\.\/activity\.js'/);
-  assert.match(read('dashboard.js'), /from '\.\/pipeline-canvas\.js'/);
+  assert.match(read('dashboard.js'), /from '\.\/job-files\.js'/);
 });
 
 test('the reassembled source holds the markup, the styles and the module once each', () => {

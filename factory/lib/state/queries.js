@@ -3,7 +3,7 @@
 // and how it is configured. Each answer carries `summary`, one plain sentence a person can read as is.
 // Read-only and local: GitHub data comes from github.js.
 import { effectiveConfig } from '../util.js';
-import { GROUPS, findJob, jobDetail, jobView, readJobs } from './jobs.js';
+import { GROUPS, findJob, jobDetail, jobView, mergesFor, readJobs } from './jobs.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -56,19 +56,37 @@ export function listJobs(root, { stage, group, lane, risk, size, since, limit = 
 
 /** What every waiting job needs from a person, oldest wait first. A job held by a broken base is listed apart: it waits for the base, not for a person. */
 export function waitingOnPeople(root, { now = Date.now() } = {}) {
-  const all = readJobs(root).map((j) => jobView(j, now)).filter((v) => v.waiting).map((v) => ({
+  const raw = readJobs(root);
+  // Read only when a multi-repository job waits for a merge; with no readable config.json, auto_merge keeps its default (on).
+  let autoMergeValue;
+  const autoMerge = () => {
+    if (autoMergeValue === undefined) {
+      try { autoMergeValue = effectiveConfig(root, { warn: () => {} }).config.auto_merge !== false; } catch { autoMergeValue = true; }
+    }
+    return autoMergeValue;
+  };
+  const item = (v, extra = {}) => ({
     ...brief(v),
     kind: v.waiting.kind,
     reason: v.waiting.reason,
     ...(v.waiting.kind === 'fix-base' ? { fix_issue: v.waiting.fix_issue ?? null } : {}),
     since: v.waiting.since,
     hours: v.waiting.since && at(v.waiting.since) !== null ? Math.round(((now - at(v.waiting.since)) / 3_600_000) * 10) / 10 : null,
-  })).sort((a, b) => (at(a.since) ?? 0) - (at(b.since) ?? 0));
+    ...extra,
+  });
+  // A job of several repositories that waits to be merged gives one item per pull request a person merges, the next first.
+  const all = raw.flatMap((j) => {
+    const v = jobView(j, now);
+    if (!v.waiting) return [];
+    const merges = v.waiting.kind === 'merge' && Array.isArray(j.repos) && j.repos.length > 1 ? mergesFor(j, { autoMerge: autoMerge() }) : [];
+    return merges.length ? merges.map((m) => item(v, { repo: m.repo, pr: m.pr, order: m.order })) : [item(v)];
+  }).sort((a, b) => (at(a.since) ?? 0) - (at(b.since) ?? 0) || (a.order ?? 0) - (b.order ?? 0));
   const items = all.filter((i) => i.kind !== 'fix-base');
   const onBase = all.filter((i) => i.kind === 'fix-base');
   const kinds = {};
-  for (const item of items) kinds[item.kind] = (kinds[item.kind] ?? 0) + 1;
-  const people = items.length ? `${plural(items.length, 'job')} wait for a person: ${Object.entries(kinds).map(([k, n]) => `${n} to ${k}`).join(', ')}` : 'Nothing waits for a person';
+  const jobsWaiting = new Set(items.map((i) => i.id)).size;
+  for (const id of new Set(items.map((i) => i.id))) { const kind = items.find((i) => i.id === id).kind; kinds[kind] = (kinds[kind] ?? 0) + 1; }
+  const people = items.length ? `${plural(jobsWaiting, 'job')} wait for a person: ${Object.entries(kinds).map(([k, n]) => `${n} to ${k}`).join(', ')}` : 'Nothing waits for a person';
   const summary = `${people}${onBase.length ? ` · ${plural(onBase.length, 'job')} waiting for the base branch to be fixed` : ''}.`;
   return { summary, total: items.length, by_kind: kinds, items, ...(onBase.length ? { waiting_for_base: onBase } : {}) };
 }
@@ -160,7 +178,7 @@ export function configView(root) {
     run_mode: pick('run_mode', 'own'),
     concurrency: pick('concurrency'),
     max_rounds: pick('max_rounds', 3),
-    auto_merge: pick('auto_merge', false),
+    auto_merge: pick('auto_merge', true),
     spec_review: pick('spec_review', false),
     default_provider: pick('default_provider', 'claude'),
     providers: Object.keys(config.providers ?? {}),

@@ -7,6 +7,7 @@
 // Three answers, and only one of them is a verdict about the base:
 //   PASS     checks.sh exited 0.
 //   FAIL     checks.sh exited with another code.
+//   WAITING  (not an answer) the machine-wide checks slot stayed busy: nothing ran, nothing is recorded or cached, exit 3
 //   UNKNOWN  the check could not run: a git or worktree step failed, the prepare step failed, checks.sh
 //            exited 126 or 127, a signal killed it, it did not start, another check held the lock too long.
 //            Nobody is ever blamed or held for an UNKNOWN, and it is never cached.
@@ -30,13 +31,15 @@
 //                             fix: #<n> created | fix: #<n> open
 //                             refused: the last check of <base> did not fail | <base> moved since; run base again
 import { createHash } from 'node:crypto';
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { checksInputs } from './check-stamp.js';
-import { runChecks } from './gate.js';
+import { SECRET_ENV, runChecks } from './gate.js';
 import { BASE_FIX_LABEL } from './labels.js';
+import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
+import { takeFileLock } from './lock.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
 import { prepareCommand, span } from './stacks.js';
 import { Refused, Usage, baseRef, configLanguage, engineCommand, engineVersion, factoryRoot, isMain, loadConfig, now, readText, run, runCli, tail, writeAtomic } from './util.js';
@@ -53,12 +56,8 @@ const TRACE = /^\++\[factory\] (.*)$/;
 const COMMAND_MAX = 300;
 const CHECKS_TIMEOUT_MINUTES = 30;
 const FAIL_TTL_MS = 60 * 60 * 1000; // a FAIL may be a flaky or environment-only failure: it holds jobs for an hour, not for ever
-const EMPTY_LOCK_MS = 60 * 1000;
 const FETCH_TTL_MS = 60 * 1000;
 const LOCK_MARGIN_MS = 10 * 60 * 1000;
-// Secrets of the machine that neither the prepare step nor checks.sh of the base check may inherit. Registry tokens such as
-// NPM_TOKEN stay: an install may need them.
-const SECRET_ENV = ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'FACTORY_DISCORD_WEBHOOK_URL'];
 
 /** How long checks.sh may run in the base check, in minutes. */
 const checksTimeoutMinutes = (config) => {
@@ -82,7 +81,6 @@ const git = (cwd, args, opts = {}) => run('git', args, { cwd, env: gitEnv(), ...
 const why = (res) => (res.stderr || res.error?.message || '').trim().split('\n').slice(-1)[0] || `exit ${res.status}`;
 /** Display text from a log: no control characters, one line, bounded. */
 const clean = (text, max = COMMAND_MAX) => String(text ?? '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, max);
-const sleep = (ms) => { if (ms > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
 // ---- the state folder -------------------------------------------------------------------------------
 
@@ -153,70 +151,18 @@ export function recordResult(state, record) {
 
 // ---- the lock -------------------------------------------------------------------------------------
 
-const alive = (pid) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (err) {
-    return err.code === 'EPERM';
-  }
-};
-
-/**
- * Whether the lock is a dead holder's, and which file that judgment is about (its inode). A live holder is never robbed, however
- * old its lock is: the checks and the prepare step have a timeout, so a live pid is a check that is still running. An empty or
- * unreadable file is a holder that died while writing it: it ages out after a minute by its mtime.
- */
-function lockStaleness(file, maxAgeMs) {
-  try {
-    const st = lstatSync(file);
-    if (!st.isFile()) return { stale: true, ino: st.ino }; // a link or a folder is never a lock this engine wrote
-    let held = null;
-    try { held = JSON.parse(readFileSync(file, 'utf8')); } catch { /* empty or half written */ }
-    if (!Number.isInteger(held?.pid)) return { stale: Date.now() - st.mtimeMs > EMPTY_LOCK_MS, ino: st.ino };
-    // A live pid can be a different process that reused the number: the holder's own run is bounded by its timeouts, so a lock older
-    // than that (plus a margin) is over whatever the pid says.
-    const started = Date.parse(held.started);
-    const tooOld = Number.isFinite(started) && Date.now() - started > maxAgeMs;
-    return { stale: !alive(held.pid) || tooOld, ino: st.ino, pid: held.pid };
-  } catch {
-    return { stale: false };
-  }
-}
-
 /** The oldest a live holder's lock may be: its prepare timeout plus its checks timeout plus a margin. */
-const lockAge = (config) => envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS) + checksTimeoutMinutes(config) * 60 * 1000 + LOCK_MARGIN_MS;
+/** How long a check may wait for the machine-wide checks slot while it holds this repository's lock. */
+const slotWaitMs = (config) => checksSlotWaitMs(config, process.env, envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000));
+export const lockAge = (config) => envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS) + slotWaitMs(config) + checksTimeoutMinutes(config) * 60 * 1000 + LOCK_MARGIN_MS;
 const defaultLockAge = () => lockAge(null);
 
 /** Takes factory/jobs/.base/lock, waiting for a live holder. @returns {{ok: true, release: () => void}|{ok: false, reason: string}} */
 function takeLock(dir, waitMs, pollMs, maxAgeMs = defaultLockAge()) {
-  const file = join(dir, 'lock');
-  const deadline = Date.now() + waitMs;
-  for (;;) {
-    try {
-      writeFileSync(file, JSON.stringify({ pid: process.pid, started: now() }), { flag: 'wx', mode: 0o600 });
-      return { ok: true, release: () => { try { if (JSON.parse(readFileSync(file, 'utf8')).pid === process.pid) unlinkSync(file); } catch { /* gone */ } } };
-    } catch (err) {
-      if (err.code !== 'EEXIST') return { ok: false, reason: `cannot take the lock: ${err.message}` };
-    }
-    const judged = lockStaleness(file, maxAgeMs);
-    if (judged.stale) {
-      // Take over only the file that was judged: the same inode before and after the rename, or give it back and give up.
-      const away = `${file}.stale.${process.pid}`;
-      try {
-        if (lstatSync(file).ino !== judged.ino) continue;
-        renameSync(file, away);
-        if (lstatSync(away).ino !== judged.ino) {
-          if (!existsSyncNoFollow(file)) renameSync(away, file); // it was somebody's fresh lock: put it back
-          return { ok: false, reason: 'another base check is still running' };
-        }
-        rmSync(away, { force: true });
-      } catch { /* someone else took it over */ }
-      continue;
-    }
-    if (Date.now() >= deadline) return { ok: false, reason: `another base check is still running${judged.pid ? ` (pid ${judged.pid}; if it is gone, remove factory/jobs/.base/lock)` : ''}` };
-    sleep(pollMs);
-  }
+  const taken = takeFileLock(join(dir, 'lock'), { waitMs, pollMs, maxAgeMs });
+  if (taken.ok) return taken;
+  if (taken.error) return { ok: false, reason: `cannot take the lock: ${taken.error}` };
+  return { ok: false, reason: `another base check is still running${taken.pid ? ` (pid ${taken.pid}; if it is gone, remove factory/jobs/.base/lock)` : ''}` };
 }
 
 // ---- git and the worktree -------------------------------------------------------------------------
@@ -472,10 +418,23 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
     }
   }
 
-  const started = Date.now();
   const limit = checksTimeoutMinutes(config);
-  const checks = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
-  const spanMs = Date.now() - started;
+  // The machine-wide checks slot (one full checks run at a time across every repository), taken after this repository's own lock
+  // (which the caller holds): that order everywhere, and the gate takes only the slot.
+  let checks;
+  try {
+    checks = withChecksSlot(slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), maxAgeMs: lockAge(config) }), () => {
+      const began = Date.now(); // the wait for the slot is not part of the run
+      const result = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
+      return { result, began };
+    });
+  } catch (err) {
+    if (!(err instanceof ChecksBusy)) throw err;
+    // Not a verdict and not an UNKNOWN: nothing is written, recorded or cached, and the caller tries again later.
+    return { ...record({ status: 'WAITING', reason: clean(`the checks slot is held by ${holderSentence(err.holder)}`) }), report: null, holder: err.holder, fromCache: false };
+  }
+  const spanMs = Date.now() - checks.began;
+  checks = checks.result;
   const log = withoutTrace(checks.output);
   const base_ = { span_ms: spanMs };
   if (checks.timedOut) return finish(record({ ...base_, status: 'UNKNOWN', reason: `factory/checks.sh did not finish in ${limit} minutes and was stopped` }), { log, prepareRun });
@@ -719,6 +678,7 @@ export function answerLine(r, base) {
   const where = r.sha ? short(r.sha) : base;
   if (r.status === 'PASS') return `base: PASS ${where}`;
   if (r.status === 'FAIL') return `base: FAIL ${where}: ${r.command ?? `factory/checks.sh exited ${r.exit}`}`;
+  if (r.status === 'WAITING') return `base: WAITING ${where}: ${r.reason}`;
   return `base: UNKNOWN ${where}: ${r.reason}`;
 }
 

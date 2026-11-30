@@ -1,0 +1,551 @@
+{
+  "schema": 1,
+  "product": {
+    "main": "example/tienda-web",
+    "repositories": [
+      {
+        "repo": "example/tienda-web",
+        "name": "tienda-web",
+        "role": "main",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "example/pagos-api",
+        "name": "pagos-api",
+        "role": "related",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "example/docs",
+        "name": "docs",
+        "role": "related",
+        "description": null,
+        "checkout": "ok",
+        "factory": "not-installed"
+      }
+    ]
+  },
+  "index": {
+    "available": true,
+    "change_counter": 1
+  },
+  "jobs": [
+    {
+      "id": "301-search-bar",
+      "issue": 301,
+      "title": "Agregar la barra de búsqueda",
+      "pr": 300,
+      "branch": "factory/301-search-bar",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "merged PR #300",
+      "gate": "PASS",
+      "cost_usd": 0.5,
+      "started": "2026-11-29T15:30:00.000Z",
+      "finished": "2026-11-29T17:10:00.000Z",
+      "updated": "2026-11-29T17:10:00.000Z",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-29T17:10:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "302-empty-cart",
+      "issue": 302,
+      "title": "Mostrar el carrito vacío",
+      "pr": 301,
+      "branch": "factory/302-empty-cart",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "merged PR #301",
+      "gate": "PASS",
+      "cost_usd": 0.5,
+      "started": "2026-11-29T16:30:00.000Z",
+      "finished": "2026-11-29T18:10:00.000Z",
+      "updated": "2026-11-29T18:10:00.000Z",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-29T18:10:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "303-invoice-pdf",
+      "issue": 303,
+      "title": "Descargar la factura en PDF",
+      "pr": 302,
+      "branch": "factory/303-invoice-pdf",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "merged PR #302; closed #303",
+      "gate": "PASS",
+      "cost_usd": 1.34,
+      "started": "2026-11-29T13:00:00.000Z",
+      "finished": "2026-11-29T15:05:00.000Z",
+      "updated": "2026-11-29T15:05:00.000Z",
+      "reviews": {
+        "code": "PASS",
+        "ui": "PASS"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "repos": [
+        {
+          "name": "pagos-api",
+          "slug": "example/pagos-api",
+          "main": false,
+          "role": "related",
+          "changes": "GET /invoices/{id}.pdf",
+          "surfaces": [
+            "api"
+          ],
+          "acs": [
+            "AC-1"
+          ],
+          "pr": 70,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": true
+        },
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "Botón de descarga",
+          "surfaces": [
+            "ui"
+          ],
+          "acs": [
+            "AC-2"
+          ],
+          "pr": 302,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": true
+        }
+      ],
+      "stage_since": "2026-11-29T15:05:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "304-footer-links",
+      "issue": 304,
+      "title": "Revisar los enlaces del pie",
+      "pr": 303,
+      "branch": "factory/304-footer-links",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "merged PR #303",
+      "gate": "PASS",
+      "cost_usd": 0.41,
+      "started": "2026-11-29T15:00:00.000Z",
+      "finished": "2026-11-29T16:20:00.000Z",
+      "updated": "2026-11-29T16:20:00.000Z",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [
+        {
+          "gate": "FAIL",
+          "reviews": {}
+        }
+      ],
+      "models": {
+        "builder": "haiku"
+      },
+      "stage_since": "2026-11-29T16:20:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "305-order-export",
+      "issue": 305,
+      "title": "Exportar los pedidos a CSV",
+      "pr": 302,
+      "branch": "factory/305-order-export",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "merged PR #302",
+      "gate": "PASS",
+      "cost_usd": 0.5,
+      "started": "2026-11-29T17:30:00.000Z",
+      "finished": "2026-11-29T19:10:00.000Z",
+      "updated": "2026-11-29T19:10:00.000Z",
+      "reviews": {
+        "code": "PASS"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-29T19:10:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "312-payment-history",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial",
+      "branch": "factory/312-payment-history",
+      "stage": "build",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "cost_usd": 0.85,
+      "started": "2026-11-30T05:59:00.000Z",
+      "updated": "2026-11-30T06:28:00.000Z",
+      "reviews": {},
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "repos": [
+        {
+          "name": "pagos-api",
+          "slug": "example/pagos-api",
+          "main": false,
+          "role": "related",
+          "changes": "GET /payments/{id}/detail",
+          "surfaces": [
+            "api"
+          ],
+          "acs": [
+            "AC-1",
+            "AC-2"
+          ],
+          "pr": null,
+          "gate": null,
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "Detalle del pago en el historial",
+          "surfaces": [
+            "ui"
+          ],
+          "acs": [
+            "AC-3",
+            "AC-4"
+          ],
+          "pr": null,
+          "gate": null,
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "Guía del historial",
+          "surfaces": [],
+          "acs": [
+            "AC-5"
+          ],
+          "pr": null,
+          "gate": null,
+          "checks": "generated",
+          "merged": false
+        }
+      ],
+      "building": {
+        "repo": "pagos-api"
+      },
+      "stage_since": "2026-11-30T06:28:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "medium"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "320-cart-button",
+      "issue": 320,
+      "title": "Corregir el botón del carrito",
+      "branch": "factory/320-cart-button",
+      "stage": "gate",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "gate": "pending",
+      "cost_usd": 0.29,
+      "started": "2026-11-30T06:16:00.000Z",
+      "updated": "2026-11-30T06:29:00.000Z",
+      "reviews": {},
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-30T06:29:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "321-cart-total",
+      "issue": 321,
+      "title": "Redondear el total del carrito al centavo",
+      "branch": "factory/321-cart-total",
+      "stage": "gate",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "gate": "pending",
+      "cost_usd": 0.31,
+      "started": "2026-11-30T06:10:00.000Z",
+      "updated": "2026-11-30T06:26:00.000Z",
+      "reviews": {},
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-30T06:26:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "318-email-receipt",
+      "issue": 318,
+      "title": "Enviar el comprobante de pago por email",
+      "pr": 319,
+      "branch": "factory/318-email-receipt",
+      "stage": "review",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "gate": "PASS",
+      "cost_usd": 1.49,
+      "started": "2026-11-30T05:46:00.000Z",
+      "updated": "2026-11-30T06:27:00.000Z",
+      "reviews": {
+        "code": "pending",
+        "ui": "pending"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "repos": [
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "Plantilla del email",
+          "surfaces": [
+            "ui"
+          ],
+          "acs": [
+            "AC-1",
+            "AC-2"
+          ],
+          "pr": 319,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "Cómo se envía el comprobante",
+          "surfaces": [],
+          "acs": [
+            "AC-3"
+          ],
+          "pr": 23,
+          "gate": "PASS",
+          "checks": "generated",
+          "merged": false
+        }
+      ],
+      "stage_since": "2026-11-30T06:27:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "medium"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "329-shipping-status",
+      "issue": 329,
+      "title": "Mostrar el estado del envío en el pedido",
+      "pr": 330,
+      "branch": "factory/329-shipping-status",
+      "stage": "awaiting-merge",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "note": "approved; waiting for the pull requests of the other repositories",
+      "gate": "PASS",
+      "cost_usd": 1.21,
+      "started": "2026-11-30T05:08:00.000Z",
+      "updated": "2026-11-30T06:00:00.000Z",
+      "reviews": {
+        "code": "PASS",
+        "ui": "PASS"
+      },
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "repos": [
+        {
+          "name": "pagos-api",
+          "slug": "example/pagos-api",
+          "main": false,
+          "role": "related",
+          "changes": "GET /orders/{id}/shipping",
+          "surfaces": [
+            "api"
+          ],
+          "acs": [
+            "AC-1",
+            "AC-2"
+          ],
+          "pr": 76,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "Guía del estado del envío",
+          "surfaces": [],
+          "acs": [
+            "AC-5"
+          ],
+          "pr": 24,
+          "gate": "PASS",
+          "checks": "generated",
+          "merged": false
+        },
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "Estado del envío en el pedido",
+          "surfaces": [
+            "ui"
+          ],
+          "acs": [
+            "AC-3",
+            "AC-4"
+          ],
+          "pr": 330,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        }
+      ],
+      "stage_since": "2026-11-30T06:00:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "medium"
+      },
+      "repository": "example/tienda-web"
+    },
+    {
+      "id": "081-merchant-tax-id",
+      "issue": 81,
+      "title": "Validar el CUIT del comercio",
+      "branch": "factory/081-merchant-tax-id",
+      "stage": "spec",
+      "round": 1,
+      "max_rounds": 3,
+      "provider": "claude",
+      "lane": "normal",
+      "cost_usd": 0.09,
+      "started": "2026-11-30T06:27:00.000Z",
+      "updated": "2026-11-30T06:30:00.000Z",
+      "reviews": {},
+      "history": [],
+      "models": {
+        "builder": "sonnet"
+      },
+      "stage_since": "2026-11-30T06:30:00.000Z",
+      "intake": {
+        "decision": "ACCEPT",
+        "risk": "low"
+      },
+      "repository": "example/pagos-api"
+    }
+  ],
+  "checks": {
+    "state": "busy",
+    "holder": {
+      "repository": "example/tienda-web",
+      "job": "320-cart-button",
+      "kind": "gate",
+      "started": "2026-11-30T06:29:00.000Z"
+    }
+  }
+}

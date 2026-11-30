@@ -114,6 +114,9 @@ Use the scripts for every transition. The stage contract is:
    at once), act on its first word as above, and run it again after any job of this run merges. `run` never
    approves or revises a spec: it reports each job in `spec-review` as waiting for the developer
    (`approve-spec <n>` or `revise-spec <n> <notes>`) and moves on.
+   A `spec-review` job whose spec is approved (`spec_approval` in its `job.json`) gets `job <id> to build` tried on every
+   `run`: a refusal (a repository without a checkout on this machine) is reported to the person, naming the repository, and
+   the job stays parked; when it works, continue the job at **build**.
 2. **intake**: spawn one `eminzo-intake` per job using `job.models.intake`. On `ACCEPT`, run
    `factory/bin/job <id> lane`: it prints `xs` or `normal: <reason>` (the script decides, see
    **lane-xs**). Then run `factory/bin/job <id> to build` for `xs` or `factory/bin/job <id> to spec`
@@ -126,6 +129,13 @@ Use the scripts for every transition. The stage contract is:
      comes back to `intake`), run `factory/bin/job <id> designs` and record each `<url> <folder>` line it prints with
      `factory/bin/job <id> design-failed '<url>' no-tool`. A design that was not downloaded never stops the job.
      Never edit `issue.md` or anything under `design/`: the engine writes them.
+<!-- rule: related-context -->
+  - **Related repositories** (intake and spec prompts). Run `factory/bin/related` from the main checkout before spawning `eminzo-intake` or
+    `eminzo-spec-writer`. When it prints `[]`, add nothing. If the command fails or does not print a JSON list, add nothing and continue: intake and spec still run. Otherwise append, after the prompt block and any role
+    line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
+    `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
+    ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
+    every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
    `job <id> to build`. A job in lane xs never has this stage; a promoted job comes back to it
    (see **xs-promotion**). When `to build` is refused naming the spec review (`spec_review` asks
@@ -142,6 +152,9 @@ Use the scripts for every transition. The stage contract is:
    with `needs-human` (in lane xs, run `job <id> promote` instead). In lane xs, `to gate`
    also checks the xs limits in the branch diff (at most 2 non-test files, none added or
    deleted, no manifest, engine or CI path, no protected test) and refuses with `promote`.
+   **Several repositories.** When `job.json` has `repos`, the builder works repository by repository, in the order of the
+   `Repo` lines of its prompt, and runs `factory/bin/job <id> building <name>` at each; it pushes every branch and never
+   opens a pull request. Only those worktrees may be edited, never a related checkout (Codex has no hook: the role says so).
    Codex starts a fresh builder every round: for round > 1 add `Resume: read round-<round - 1>/build.md
    (## Notes for the next round) and the rest of round-<round - 1>/ first.` to its prompt.
    <!-- rule: overlap-wait -->
@@ -156,6 +169,16 @@ Use the scripts for every transition. The stage contract is:
      it to `round-<n>/build.md`. A fresh builder for a later round reads those notes
      (`round-<round - 1>/build.md`) and the findings first, and opens only the files they name.
 5. **gate**: run `factory/bin/gate <id>`. A pass moves to review. Never spawn reviews before this step.
+   <!-- rule: checks-slot -->
+   The full checks run one at a time on the whole machine, across every repository: the gate first waits
+   (a few minutes, `checks.slot_wait_minutes`) for the slot. If it stays busy the gate runs nothing, does not touch
+   the job and prints `<id> GATE: WAITING for the checks slot held by <repository> <job> since <time>` with exit
+   status 4. That is not a failure: the job stays at gate, never count it as a gate retry and never run
+   `job <id> base` for it; go on to the other jobs and run the gate again on the next pass. The same holds for
+   `job <id> to merging` refused with `waiting for the checks slot` (the job stays at approve).
+   `job <id> base` can meet the same busy slot: it prints `slot: waiting for the checks slot ...` and changes nothing
+   (neither `own:` nor `wait:`): leave the job at gate and run it again on the next pass.
+   `factory/bin/job checks-lock` says who has the slot.
    <!-- rule: red-base -->
    On `GATE: FAIL` first run `factory/bin/job <id> base` (foreground, long timeout: it may install
    dependencies and run the checks on `<base>`) and act on its first word. `own:` returns the job to build with
@@ -191,6 +214,7 @@ Use the scripts for every transition. The stage contract is:
    Only lenses that are keys of `job.json.agents.reviewers` participate (a job with no `ui`, `interaction` or
    `security` surface gets only `code`; never spawn a lens that is not a key just because a
    profile exists).
+   With several repositories the prompt's `Review scope:` line says which repositories each lens reviews; reviewers read one diff with a section per repository (`round-N/context.md`). A carried lens reruns when any repository in its scope changed since its previous head.
    <!-- rule: incremental-review -->
    **Incremental re-review.** Round 1 runs every routed lens. From round 2, only the lenses
    whose latest verdict was `CHANGES` rerun, plus `code` (it always reruns and focuses on the
@@ -207,7 +231,7 @@ Use the scripts for every transition. The stage contract is:
    build (in lane xs: `job <id> promote`); every lens's latest verdict `PASS` moves to approve.
    <!-- rule: approver-script -->
 7. **approve**: when `job.models.approver` is `script`, run `factory/bin/approve <id>` first: no
-   agent. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote `APPROVE` with
+   agent. With several repositories it checks each one in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote `APPROVE` with
    `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such as a merge conflict or
    a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive: <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`).
    Check `head -1 decision.md` for the first two. On `inconclusive`: in lane xs run
@@ -215,7 +239,14 @@ Use the scripts for every transition. The stage contract is:
    `job.models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
    `job.models.approver` is a model, spawn `eminzo-approver` with it. `APPROVE` transitions to merging,
    where `job` syncs, gates and merges according to `auto_merge`; `ESCALATE`
-   transitions to `needs-human`. A human merge is observed on the next run.
+   transitions to `needs-human`. A human merge is observed on the next run. With several repositories (`repos` in
+   `job.json`), `to merging` syncs and gates every repository, readies every pull request and parks the job at
+   `awaiting-merge`: people merge the other pull requests in plan order and the factory merges the main one last,
+   then closes the issue. On every run, for an `awaiting-merge` job with `repos`, run `factory/bin/job <id> merges`
+   first and act on its first word: `waiting:` (nothing to do), `ready:` (`to merging`), `merged` (`to merged`),
+   `closed: <name> #<n>` (a related pull request: `to needs-human --note "<name> #<n> closed without merging"`; the main one:
+   `to rejected`) or `unknown:` (try again next run). A merge out of order is reported, never blocked. The factory never
+   closes another repository's pull request.
 8. **rework**: for a needs-human job, use `factory/bin/job <id> to build` when
    a PR exists (the script quotes trusted review comments), otherwise resume
    from the recorded parked stage. With a provider (`$eminzo-factory rework <n> codex` or
@@ -232,6 +263,21 @@ refused and `job <id> to spec-review` adds the `factory:spec-review` label and p
 and only the user's `approve-spec <n>` (then `to build`) or `revise-spec <n> <notes>` moves it on.
 A job already parked there stays parked when the developer turns `spec_review` off. Lane xs
 never has it.
+
+<!-- rule: repo-plan -->
+**Cross-repo plan.** When `intake.md` has a `## Repositories` section with a related repository marked `change`, the spec writer
+adds the plan to `spec.md` (`## Repositories`, one line per repository, providers first, with an optional `; surfaces: <list|none>`; `## Contract`; and the `## Acceptance criteria` grouped under one `### <name>` sub-heading per repository; no `built by`, no `## Wait`; the grammar is in its role). `job <id> to build` and
+`job <id> to spec-review` read it and refuse an invalid plan with every problem: respawn the spec writer once with those problems. When
+the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
+allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
+`approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
+`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
+refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
+included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
+branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
+builds only this repository, as before. With several repositories the builder builds them in plan order and says which one it is on with `job <id> building <name>`; its prompt
+(`job <id> prompt`) carries the `Repositories`, `Repo`, `Pull requests` and `Review scope` lines: never write them by hand, pass the whole prompt.
 
 <!-- rule: lane-xs -->
 **Lane xs.** A trivial change (text, style or configuration in 1 or 2 existing files) skips

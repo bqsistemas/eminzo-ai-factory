@@ -9,6 +9,18 @@ merged into the base branch. You decide; the factory script does the merge.
 - The change: `git diff <base>...factory/<job-id>`, in the worktree from your
   prompt. `<base>` is the `Base:` line of your prompt.
 
+**Several repositories.** When your prompt has `Repo` lines the job changes more than one
+repository, and you decide once for the whole job. The script never concludes such a job (it
+adds `several repositories (<n>)`), so you always decide. Read the diff of every
+repository (`git -C <worktree> diff <base>...factory/<job-id>`, one section each in the last
+`context.md`), the aggregate `checks.md` and each `checks-<name>.md`. The six checks hold for
+every repository: a lens passes only if it passed for the repositories it reviewed
+(`Review scope:`), every repository's diff matches the spec's scope (`<name>:path` lines in
+`## Design`), and every branch merges cleanly into its own base. `Verification: none` in a
+repository's report means nobody verified it: approve it only when it carries no behavior
+(docs, text) and the reviewers read it. The factory merges the main PR last; people merge the
+others, so approving also means those PRs are ready for a person.
+
 Read-only. Don't edit code, commit, push, merge, comment on GitHub, or switch
 branches. `git fetch origin` is fine. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding.
 
