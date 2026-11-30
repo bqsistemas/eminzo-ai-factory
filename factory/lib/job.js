@@ -63,6 +63,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
+import { isLegacyCrossRepo } from '../job-repos.js';
 import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
@@ -1255,7 +1256,7 @@ function mainName(config) {
 }
 
 /**
- * The plan of spec.md (`## Repositories`, `## Contract`, `## Wait`), or null when the spec has none. Refused with every
+ * The plan of spec.md (`## Repositories`, `## Contract`, the ACs grouped by repository), or null when the spec has none. Refused with every
  * problem when the plan is not valid, or when intake marked a repository `change` and the plan does not list it.
  * `others` lists the repositories other than the main one: while there are any, a person must approve the spec.
  */
@@ -1264,7 +1265,7 @@ function specPlan(c, text, job) {
   const changing = (job.intake?.repositories ?? []).filter((r) => r.access === 'change').map((r) => r.name);
   if (!parsed) {
     if (changing.length) {
-      throw new Refused(`intake marked ${changing.join(', ')} to change, but spec.md has no plan: the spec writer adds ## Repositories (and ## Contract, ## Wait)`);
+      throw new Refused(`intake marked ${changing.join(', ')} to change, but spec.md has no plan: the spec writer adds ## Repositories (and ## Contract, ## Acceptance criteria grouped by repository)`);
     }
     return null;
   }
@@ -2058,8 +2059,18 @@ function toNeedsHuman(c, job, note) {
   escalate(c, job, note.trim());
 }
 
+/**
+ * A job an older engine build wrote with delegations, a hosted part or a repository wait is shown but never moved:
+ * those features no longer exist, so nothing here can finish it. Refused before anything is written.
+ */
+function assertNotLegacy(job) {
+  if (!isLegacyCrossRepo(job)) return;
+  throw new Refused(`job ${job.id} was made by an engine build that delegated or hosted parts, which no longer exist; nothing was changed: close its pull request on GitHub, remove its worktree (\`git worktree remove <path>\`) and delete \`factory/jobs/${job.id}\``);
+}
+
 function transition(c, id, to, note) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   if (!STAGES.includes(to)) throw new Refused(`unknown stage ${JSON.stringify(to)}; stages: ${STAGES.join(', ')}`);
   const from = job.stage;
   if (to === 'needs-human') {
@@ -2131,6 +2142,7 @@ function newJob(c, n, requestedProvider) {
 
 function sync(c, id) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   refreshFromFiles(c, job);
   const before = { cost_usd: job.cost_usd, cost_status: job.cost_status, cost_reason: job.cost_reason, cost_by_agent: job.cost_by_agent };
   delete job.cost_by_agent; // rebuilt below; an unavailable cost must not keep a stale breakdown
@@ -2233,6 +2245,7 @@ function reviewLines(c, job) {
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
+  assertNotLegacy(job);
   const { base, branch } = baseRef(c.config);
   return [
     `Job folder: factory/jobs/${job.id}/`,
