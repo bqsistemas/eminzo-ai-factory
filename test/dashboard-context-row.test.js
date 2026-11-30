@@ -27,6 +27,9 @@ test('the context row follows the header, hidden until there is a product, with 
 });
 
 test('the tasks container is outside the row and the tasks view no longer binds its own switches', () => {
+  assert.ok(context, 'the context row follows the header');
+  assert.ok(!context[1].includes('id="tasks-view"'), 'the tasks view is not inside the row');
+  assert.ok(html.indexOf('id="tasks-view"') > html.indexOf('id="context-row"'), 'the tasks view comes after the row');
   assert.ok(!script.includes("'[data-view], [data-scope]'"));
   assert.ok(!script.includes('tasks-live-text'));
 });
@@ -37,8 +40,14 @@ test('the module fills the row from one place and shows it when a switch would s
   assert.match(script, /contextOf\(/);
 });
 
-test('choosing "This repository" while the tasks view is shown goes back to the board', () => {
-  assert.match(script, /\$\('scope-repo'\)\.addEventListener\('click', \(\) => \{[^}]*view\(\) === 'tasks'[^}]*chooseView\('board'\)/);
+test('the scope switch shows only with a product, so "Product" is never a button that cannot take effect', () => {
+  // effectiveScope falls back to the repository without product.json: a switch shown on tasks.json alone would ignore the click.
+  assert.match(script, /const showScope = hasProduct\(product\);/);
+});
+
+test('choosing "This repository" while the tasks view is shown goes back to the board in one render', () => {
+  assert.match(script, /\$\('scope-repo'\)\.addEventListener\('click', \(\) => \{[^}]*view\(\) === 'tasks'[^}]*storeView\('board'\)[^}]*chooseScope\('repo'\)/);
+  assert.match(script, /function chooseView\(next\) \{\s*storeView\(next\);\s*rerender\(\);/);
 });
 
 test('the tasks view leaves the status, the switches and the context row on screen', () => {

@@ -192,7 +192,7 @@ function render() {
 // The context row under the header: the main repository, the product line and both switches. It is one element for the Board and the
 // tasks view, so its place and size never change with the view or the scope; it shows only when a switch would.
 function renderContextRow() {
-  const showScope = hasProduct(product) || hasTasksView(tasks);
+  const showScope = hasProduct(product); // without product.json the scope stays this repository, so "Product" could not take effect
   const showView = hasTasksView(tasks);
   const info = contextOf(productInfo(), T);
   $('context-row').hidden = !(showScope || showView);
@@ -341,9 +341,13 @@ function chooseScope(next) {
   rerender();
 }
 
-function chooseView(next) {
+function storeView(next) {
   viewChoice = next;
   try { window.localStorage.setItem(VIEW_KEY, next); } catch { /* storage unavailable: keep the choice for this visit */ }
+}
+
+function chooseView(next) {
+  storeView(next);
   rerender();
   pollTasks().catch(() => {});
 }
@@ -621,7 +625,8 @@ function closeGuide() {
 $('view-board').addEventListener('click', () => chooseView('board'));
 $('view-tasks').addEventListener('click', () => chooseView('tasks'));
 $('scope-repo').addEventListener('click', () => {
-  if (view() === 'tasks') chooseView('board');   // "This repository" has no cross-repo tasks: leave that view too
+  // "This repository" has no cross-repo tasks: leave that view too, in the same render, so the product board never flashes
+  if (view() === 'tasks') storeView('board');
   chooseScope('repo');
 });
 function chooseGroup(next) {
