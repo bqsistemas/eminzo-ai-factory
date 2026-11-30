@@ -95,6 +95,15 @@ test('validatePlan: the main repository must be listed', () => {
   assert.match(problems(spec).join('\n'), /main repository web-app is not listed/);
 });
 
+test('validatePlan: names that collide after the folder name (pagos-api and pagos_api, or a related name like the main one)', () => {
+  const two = ['1. pagos-api: provides; a', '2. pagos_api: consumes; b', '3. web-app: consumes; c'];
+  const spec = ['## Repositories', ...two, '', '## Contract', 'c', '', '## Acceptance criteria', '### pagos-api', '- AC-1: a', '### pagos_api', '- AC-2: b', '### web-app', '- AC-3: c', ''].join('\n');
+  const related = [{ name: 'pagos-api', factory: 'installed' }, { name: 'pagos_api', factory: 'installed' }];
+  assert.match(problems(spec, { related }).join('\n'), /pagos-api and pagos_api would share the folder name pagos-api/);
+  const likeMain = ['## Repositories', '1. Web_App: provides; a', '2. web-app: consumes; c', '', '## Contract', 'c', '', '## Acceptance criteria', '### Web_App', '- AC-1: a', '### web-app', '- AC-2: c', ''].join('\n');
+  assert.match(problems(likeMain, { related: [{ name: 'Web_App', factory: 'installed' }] }).join('\n'), /would share the folder name web-app/);
+});
+
 test('validatePlan: a repository listed twice', () => {
   assert.match(problems(SPEC.replace('2. docs', '2. api')).join('\n'), /api is listed more than once/);
 });

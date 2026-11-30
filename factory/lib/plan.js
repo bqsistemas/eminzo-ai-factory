@@ -16,6 +16,7 @@
 // An older spec may still end a line with `; built by: ...` and carry a `## Wait` section: the suffix is accepted and
 // ignored and the section is never read.
 import { KNOWN_SURFACES } from './intake.js';
+import { nameSlug } from './repos.js';
 import { sectionLines } from './section.js';
 
 export const ROLES = Object.freeze(['provides', 'consumes', 'independent']);
@@ -120,6 +121,11 @@ export function validatePlan(raw, { main, related }) {
     }
     const unknown = (repo.surfaces ?? []).filter((s) => !KNOWN_SURFACES.includes(s));
     if (unknown.length) problems.push(`## Repositories: ${repo.name} has an unknown surface ${unknown.join(', ')} (known: none, ${KNOWN_SURFACES.join(', ')})`);
+  }
+  const slugs = new Map();
+  for (const name of listed) slugs.set(nameSlug(name), [...(slugs.get(nameSlug(name)) ?? []), name]);
+  for (const [slug, names] of slugs) {
+    if (names.length > 1) problems.push(`## Repositories: ${names.join(' and ')} would share the folder name ${slug} (worktrees, reports and branches are named by it); rename one of them`);
   }
   if (main && plan.repositories.length && !listed.has(main)) problems.push(`the main repository ${main} is not listed in ## Repositories (it is part of every plan)`);
   if (plan.repositories.some((r) => r.role !== 'independent') && !plan.contract) problems.push('## Contract is missing: a provider and a consumer need the contract between them (additive only)');
