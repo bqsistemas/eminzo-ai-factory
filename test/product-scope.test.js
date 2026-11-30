@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 import { STAGE_COLUMNS } from '../factory/activity.js';
 import {
-  SCOPE_KEY, canOpenJob, effectiveScope, emptyLanes, hasProduct, productBoardHtml, productRows, repoNote, scopedJobs, unavailableText,
+  SCOPE_KEY, boardHtml, canOpenJob, effectiveScope, emptyLanes, hasProduct, productRows, repoNote, scopedJobs, unavailableText,
 } from '../factory/product-scope.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
@@ -78,29 +78,29 @@ describe('rows and lanes', () => {
 });
 
 describe('product board markup', () => {
-  const card = (j, { openable }) => `<article class="card" data-id="${j.id}" data-openable="${openable}">${j.id}</article>`;
-  const html = productBoardHtml({ view: view(), columns: STAGE_COLUMNS, T, card });
+  const card = (j, { openable, roTag }) => `<article class="card" data-id="${j.id}" data-openable="${openable}" data-ro="${roTag ?? ''}">${j.id}</article>`;
+  const rows = productRows(view(), STAGE_COLUMNS);
+  const html = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: view() });
 
-  test('a row per repository with its name and its note; all 13 lanes in each row', () => {
-    assert.equal((html.match(/<section class="prow"/g) ?? []).length, 4);
-    assert.equal((html.match(/class="col /g) ?? []).length, 4 * STAGE_COLUMNS.length);
-    assert.match(html, /<h2 class="prow-head">[^]*?web[^]*?<\/h2>/);
+  test('one grid: a head per repository with its name and its note; every lane once, spanning all the rows', () => {
+    assert.equal((html.match(/<div class="prow-head"/g) ?? []).length, 4);
+    assert.equal((html.match(/<section class="col /g) ?? []).length, STAGE_COLUMNS.length);
+    assert.match(html, /<b class="prow-name" title="web">web<\/b>/);
     assert.match(html, /no factory/);
     assert.match(html, /not on this computer/);
   });
 
-  test('cards of the open repository can open the drawer; the others cannot and say to open that repository', () => {
-    const rows = html.split('<section class="prow"').slice(1);
-    assert.match(rows[0], /data-openable="true"/);
-    assert.doesNotMatch(rows[0], /data-openable="false"/);
-    assert.match(rows[1], /data-openable="false"/);
-    assert.match(rows[0], /class="prow-lanes"(?![^>]*title=)/);
-    assert.match(rows[1], new RegExp(`class="prow-lanes"[^>]*title="${T.productOpenRepo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  test('cards of the open repository can open the drawer; the others cannot and carry the read-only tag', () => {
+    const own = html.match(/<article class="card" data-id="001-a" data-openable="(\w+)" data-ro="([^"]*)">/g);
+    assert.equal(own.length, 2, 'the same id in two repositories');
+    assert.ok(own.some((c) => /data-openable="true" data-ro=""/.test(c)));
+    assert.ok(own.some((c) => /data-openable="false" data-ro="api · own factory · read-only"/.test(c)));
+    assert.match(html, /<div class="prow-head" data-repo="acme\/api" data-openable="false" title="/);
   });
 
   test('every value is escaped', () => {
     const evil = view({ product: { main: 'acme/web', repositories: [repo('web', { role: 'main', name: '<img src=x onerror=1>' }), repo('api')] }, jobs: [] });
-    const out = productBoardHtml({ view: evil, columns: STAGE_COLUMNS, T, card });
+    const out = boardHtml({ rows: productRows(evil, STAGE_COLUMNS), columns: STAGE_COLUMNS, T, card, view: evil });
     assert.doesNotMatch(out, /<img/);
     assert.match(out, /&lt;img/);
   });
@@ -132,7 +132,7 @@ test('the unavailable message names the rebuild command and Node 22.13', () => {
 });
 
 describe('i18n and wiring', () => {
-  const KEYS = ['scopeAria', 'scopeRepo', 'scopeProduct', 'productNoFactory', 'productNotOnComputer', 'productOpenRepo', 'productNeedsIndex', 'productNoJobs'];
+  const KEYS = ['scopeAria', 'scopeRepo', 'scopeProduct', 'productNoFactory', 'productNotOnComputer', 'productOpenRepo', 'productNeedsIndex', 'productNoJobs', 'rowMain', 'rowFactory', 'roTag'];
   test('en, es and pt all have the product keys', () => {
     for (const lang of ['en', 'es', 'pt']) for (const key of KEYS) assert.ok(typeof i18n[lang][key] === 'string' && i18n[lang][key].length > 0, `${lang}.${key}`);
   });
@@ -148,7 +148,7 @@ describe('i18n and wiring', () => {
     assert.match(script, /text !== lastProductText/);
   });
 
-  test('the drawer click guard ignores cards of rows that are not the open repository', () => {
-    assert.match(script, /dataset\.openable === 'false'/);
+  test('the click guard leaves the read-only cards of another factory alone', () => {
+    assert.match(script, /matches\?\.\('\.card\.ro'\)/);
   });
 });

@@ -53,7 +53,7 @@ test('the waiting counter turns orange above 0 and links to the first waiting la
   assert.match(rule('.stat.waiting .v'), /color:\s*var\(--alert\)/);
   assert.match(script, /waitingStats\(jobs\)/);
   assert.match(script, /classList\.toggle\('waiting', count > 0\)/);
-  assert.match(script, /setAttribute\('href', href \|\| `#col-\$\{lane\}`\)|\.href = href \|\| `#col-\$\{lane\}`/);
+  assert.match(script, /setAttribute\('href', `#col-\$\{lane\}`\)/);
   assert.match(script, /removeAttribute\('href'\)/);
   assert.ok(!/renderParked|parkedHuman|parkedInfo/.test(script + html));
   for (const l of ['en', 'es', 'pt']) assert.ok(i18n[l].statWaiting, l);

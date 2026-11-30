@@ -1,0 +1,264 @@
+{
+  "schema": 1,
+  "product": {
+    "main": "example/tienda-web",
+    "repositories": [
+      {
+        "repo": "example/tienda-web",
+        "name": "tienda-web",
+        "role": "main",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "example/pagos-api",
+        "name": "pagos-api",
+        "role": "related",
+        "description": null,
+        "checkout": "ok",
+        "factory": "installed"
+      },
+      {
+        "repo": "example/docs",
+        "name": "docs",
+        "role": "related",
+        "description": null,
+        "checkout": "ok",
+        "factory": "not-installed"
+      }
+    ]
+  },
+  "index": {
+    "available": true,
+    "change_counter": 1
+  },
+  "jobs": [
+    {
+      "id": "312-payment-history",
+      "issue": 312,
+      "title": "Mostrar el detalle del pago en el historial",
+      "stage": "build",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/312-payment-history",
+      "started": "2026-11-30T05:59:00.000Z",
+      "updated": "2026-11-30T06:28:00.000Z",
+      "stage_since": "2026-11-30T06:28:00.000Z",
+      "cost_usd": 0.85,
+      "repository": "example/tienda-web",
+      "building": {
+        "repo": "pagos-api"
+      },
+      "repos": [
+        {
+          "name": "pagos-api",
+          "slug": "example/pagos-api",
+          "main": false,
+          "role": "related",
+          "changes": "",
+          "surfaces": [],
+          "acs": [],
+          "pr": null,
+          "gate": null,
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "",
+          "surfaces": [],
+          "acs": [],
+          "pr": null,
+          "gate": null,
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "",
+          "surfaces": [],
+          "acs": [],
+          "pr": null,
+          "gate": null,
+          "checks": "generated",
+          "merged": false
+        }
+      ]
+    },
+    {
+      "id": "318-email-receipt",
+      "issue": 318,
+      "title": "Enviar el comprobante de pago por email",
+      "stage": "review",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/318-email-receipt",
+      "started": "2026-11-30T05:46:00.000Z",
+      "updated": "2026-11-30T06:27:00.000Z",
+      "stage_since": "2026-11-30T06:27:00.000Z",
+      "cost_usd": 1.49,
+      "repository": "example/tienda-web",
+      "pr": 319,
+      "gate": "PASS",
+      "reviews": {
+        "code": "pending",
+        "ui": "pending"
+      },
+      "repos": [
+        {
+          "name": "tienda-web",
+          "slug": "example/tienda-web",
+          "main": true,
+          "role": "main",
+          "changes": "",
+          "surfaces": [],
+          "acs": [],
+          "pr": 319,
+          "gate": "PASS",
+          "checks": "factory",
+          "merged": false
+        },
+        {
+          "name": "docs",
+          "slug": "example/docs",
+          "main": false,
+          "role": "related",
+          "changes": "",
+          "surfaces": [],
+          "acs": [],
+          "pr": 23,
+          "gate": "PASS",
+          "checks": "generated",
+          "merged": false
+        }
+      ]
+    },
+    {
+      "id": "320-cart-button",
+      "issue": 320,
+      "title": "Corregir el botón del carrito",
+      "stage": "gate",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/320-cart-button",
+      "started": "2026-11-30T06:16:00.000Z",
+      "updated": "2026-11-30T06:29:00.000Z",
+      "stage_since": "2026-11-30T06:29:00.000Z",
+      "cost_usd": 0.29,
+      "repository": "example/tienda-web",
+      "gate": "pending"
+    },
+    {
+      "id": "321-cart-total",
+      "issue": 321,
+      "title": "Redondear el total del carrito al centavo",
+      "stage": "gate",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/321-cart-total",
+      "started": "2026-11-30T06:10:00.000Z",
+      "updated": "2026-11-30T06:26:00.000Z",
+      "stage_since": "2026-11-30T06:26:00.000Z",
+      "cost_usd": 0.31,
+      "repository": "example/tienda-web",
+      "gate": "pending"
+    },
+    {
+      "id": "325-checkout-copy",
+      "issue": 325,
+      "title": "Revisar los textos del checkout",
+      "stage": "awaiting-merge",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/325-checkout-copy",
+      "started": "2026-11-30T05:00:00.000Z",
+      "updated": "2026-11-30T06:05:00.000Z",
+      "stage_since": "2026-11-30T06:05:00.000Z",
+      "cost_usd": 0.7,
+      "repository": "example/tienda-web",
+      "pr": 326,
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS"
+      }
+    },
+    {
+      "id": "081-merchant-tax-id",
+      "issue": 81,
+      "title": "Validar el CUIT del comercio",
+      "stage": "spec",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/081-merchant-tax-id",
+      "started": "2026-11-30T06:27:00.000Z",
+      "updated": "2026-11-30T06:30:00.000Z",
+      "stage_since": "2026-11-30T06:27:00.000Z",
+      "cost_usd": 0.09,
+      "repository": "example/pagos-api"
+    },
+    {
+      "id": "301-search-bar",
+      "issue": 301,
+      "title": "Tarea 301-search-bar",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/301-search-bar",
+      "started": "2026-11-29T15:30:00.000Z",
+      "updated": "2026-11-29T17:10:00.000Z",
+      "stage_since": "2026-11-30T06:28:00.000Z",
+      "cost_usd": 0.5,
+      "repository": "example/tienda-web",
+      "finished": "2026-11-29T17:10:00.000Z",
+      "pr": 300
+    },
+    {
+      "id": "302-empty-cart",
+      "issue": 302,
+      "title": "Tarea 302-empty-cart",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/302-empty-cart",
+      "started": "2026-11-29T15:29:00.000Z",
+      "updated": "2026-11-29T17:09:00.000Z",
+      "stage_since": "2026-11-30T06:28:00.000Z",
+      "cost_usd": 0.5,
+      "repository": "example/tienda-web",
+      "finished": "2026-11-29T17:09:00.000Z",
+      "pr": 301
+    },
+    {
+      "id": "303-footer-links",
+      "issue": 303,
+      "title": "Tarea 303-footer-links",
+      "stage": "merged",
+      "round": 1,
+      "max_rounds": 3,
+      "branch": "factory/303-footer-links",
+      "started": "2026-11-29T15:28:00.000Z",
+      "updated": "2026-11-29T17:08:00.000Z",
+      "stage_since": "2026-11-30T06:28:00.000Z",
+      "cost_usd": 0.5,
+      "repository": "example/tienda-web",
+      "finished": "2026-11-29T17:08:00.000Z",
+      "pr": 302
+    }
+  ],
+  "checks": {
+    "state": "busy",
+    "holder": {
+      "repository": "example/tienda-web",
+      "job": "320-cart-button",
+      "kind": "gate",
+      "started": "2026-11-30T06:29:00.000Z"
+    }
+  }
+}

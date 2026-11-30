@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir, readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 
 import {
   AGENTS, STAGE_COLUMNS, activeAgents, agentsHtml, costTimeHtml, linksHtml, roundChipsHtml,
@@ -124,12 +125,14 @@ test('AC-7: dashboard loads activity.js as a module and honours reduced motion',
 
   const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script, 'has a <script type="module">');
-  assert.match(script, /import\s*\{[^}]*\bagentsHtml\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
-  assert.match(script, /import\s*\{[^}]*\bactiveAgents\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
-
+  assert.match(script, /import\s*\{[^}]*\bSTAGE_COLUMNS\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
+  // The card is job-card.js: an avatar in the corner of an agent that works (A3), not the text chip.
+  const cardSource = readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8');
+  assert.match(cardSource, /import\s*\{[^}]*\bactiveAgents\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
+  assert.match(cardSource, /cornerAvatarsHtml\(job, T, \{ checking \}\)/);
   const cardBody = script.match(/function card\(job(?:, opts = \{\})?\)\s*\{([\s\S]*?)\n\}/)?.[1];
   assert.ok(cardBody, 'card(job) exists');
-  assert.match(cardBody, /agentsHtml\(job\)/, 'card calls agentsHtml(job)');
+  assert.match(cardBody, /cardHtml\(job,/, 'card calls cardHtml');
 
   const reduced = html.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n {2}\}/)?.[1];
   assert.ok(reduced, 'has a prefers-reduced-motion: reduce block');
@@ -265,8 +268,9 @@ describe('job 012: factory v2 board', () => {
     const html = dashboardSource();
     const script = html.match(/<script type="module">([\s\S]*?)<\/script>/)?.[1];
     assert.ok(script, 'has a <script type="module">');
-    for (const name of ['STAGE_COLUMNS', 'roundChipsHtml', 'linksHtml', 'costTimeHtml']) {
-      assert.match(script, new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"]\\./activity\\.js['"]`), name);
+    const cardSource = readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8');
+    for (const [name, src] of [['STAGE_COLUMNS', script], ['linksHtml', script], ['roundChipsHtml', cardSource], ['costTimeHtml', cardSource]]) {
+      assert.match(src, new RegExp(`import\\s*\\{[^}]*\\b${name}\\b[^}]*\\}\\s*from\\s*['"]\\./activity\\.js['"]`), name);
     }
     assert.ok(!/\/eminzo-factory approve(?!-spec)/.test(html), 'no /eminzo-factory approve (approve-spec approves a spec, not a PR)');
     assert.ok(html.includes('/eminzo-factory rework'), 'offers /eminzo-factory rework');

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
 import { STAGE_COLUMNS, laneTone } from '../factory/activity.js';
@@ -56,19 +57,20 @@ test('AC-3: column and card shapes plus dot, count and done-check rules', () => 
 });
 
 test('AC-4: render() uses laneTone and the new header markup', () => {
-  assert.match(script, /import\s*\{[^}]*\blaneTone\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
-  const body = fnBody('render');
-  assert.match(body, /tone-\$\{laneTone\(key\)\}/);
-  assert.match(body, /class="dot" aria-hidden="true"/);
-  assert.match(body, /class="lane-title"/);
-  assert.match(body, /class="count">\$\{list\.length\}/);
-  assert.match(body, /STAGE_COLUMNS/);
-  assert.match(body, /known\.has\(j\.stage\) \? j\.stage : 'intake'/);
+  const scope = readFileSync(new URL('../factory/product-scope.js', import.meta.url), 'utf8');
+  assert.match(scope, /import\s*\{[^}]*\blaneTone\b[^}]*\}\s*from\s*['"]\.\/activity\.js['"]/);
+  assert.match(scope, /tone-\$\{laneTone\(key\)\}/);
+  assert.match(scope, /class="dot" aria-hidden="true"/);
+  assert.match(scope, /class="lane-title"/);
+  assert.match(scope, /class="count">\$\{total\}/);
+  assert.match(fnBody('render'), /STAGE_COLUMNS/);
+  assert.match(scope, /known\.has\(job\.stage\) \? job\.stage : columns\[0\]\[0\]/);
 });
 
 test('AC-5: card() keeps its content and only checks merged cards', () => {
-  const body = fnBody('card');
-  for (const s of ['linksHtml(', 'agentsHtml(job)', 'roundChipsHtml(', 'costTimeHtml(job, undefined, T)', 'esc(job.note)', 'ago(job.updated)',
+  const cardSource = readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8');
+  const body = cardSource.match(/export function cardHtml\(job, ctx\)\s*\{([\s\S]*?)\n\}/)[1];
+  for (const s of ['linksHtml(', 'cornerAvatarsHtml(', 'roundChipsHtml(', 'costTimeHtml(job, undefined, T)', 'esc(job.note)', 'ago(job.updated)',
     'T.hintNeedsHumanPr', 'T.hintNeedsHumanNoPr', 'T.hintAwaitingMerge', 'T.hintNeedsInfo', '/eminzo-factory rework']) {
     assert.ok(body.includes(s), s);
   }
@@ -86,9 +88,9 @@ test('AC-6: no reference sample content leaks into card() or render()', () => {
 });
 
 test('AC-7: responsive, scroll, focus and i18n are intact', () => {
-  assert.match(css, /@media \(max-width: 640px\)\s*\{[^@]*\.board\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(css, /@media \(max-width: 640px\)\s*\{[^@]*\.board\s*\{[^}]*overflow-x:\s*auto/);
   assert.ok(rule('.col.quiet'));
-  assert.match(rule('.board'), /overflow-x:\s*auto/);
+  assert.match(rule('.board'), /overflow:\s*auto/);
   assert.match(rule('.card .open:focus-visible'), /outline/);
   const i18n = JSON.parse(html.match(/<script type="application\/json" id="i18n">([\s\S]*?)<\/script>/)[1]);
   const keys = Object.keys(i18n.en).sort();

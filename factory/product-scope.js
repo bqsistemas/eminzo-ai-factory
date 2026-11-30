@@ -1,7 +1,9 @@
-// The dashboard's "Product" scope: the jobs of the open repository and of its related repositories on one board, one
-// row per repository, read from /product.json (the local job index; see lib/product-view.js). Pure helpers: they run in
-// the browser (imported by dashboard.js) and in Node (the tests). Every value that reaches markup is escaped.
+// The board of the dashboard, one grid for both scopes (design A3): every lane is a column that spans all the rows, with the station of
+// its stage at the head and a cell per row. "This repo" has one row and no row heads; "Product" has one row per repository of
+// /product.json (the local job index; see lib/product-view.js). Pure helpers: they run in the browser (imported by dashboard.js) and in
+// Node (the tests). Every value that reaches markup is escaped.
 import { laneTone, olderMergedHtml, splitMerged } from './activity.js';
+import { jobRef, stationHtml, stationListHtml, stationMiniHtml } from './stations.js';
 
 export const SCOPE_KEY = 'eminzo-dashboard-scope';
 const ALERT = new Set(['needs-human', 'needs-info']);
@@ -9,7 +11,7 @@ const SEPARATOR = '~'; // not part of a job id, so a foreign job id can never eq
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const list = (value) => (Array.isArray(value) ? value : []);
-const jobsOf = (view) => list(view?.jobs).filter((j) => j && typeof j === 'object' && typeof j.id === 'string');
+export const jobsOf = (view) => list(view?.jobs).filter((j) => j && typeof j === 'object' && typeof j.id === 'string');
 const entriesOf = (view) => list(view?.product?.repositories).filter((e) => e && typeof e.repo === 'string');
 
 /** True when the product has more than one repository (otherwise there is nothing to switch to). */
@@ -30,7 +32,7 @@ export function repoNote(entry) {
 /** The GitHub address of a repository slug (owner/name). */
 export const githubUrl = (slug) => `https://github.com/${slug}`;
 
-const nameOf = (view, slug) => entriesOf(view).find((e) => e.repo === slug)?.name ?? String(slug).split('/').pop();
+export const nameOf = (view, slug) => entriesOf(view).find((e) => e.repo === slug)?.name ?? String(slug).split('/').pop();
 
 /**
  * The product's jobs for the views that take one flat list (the pipeline select, the office, the header stats), labelled
@@ -62,30 +64,90 @@ export const emptyLanes = (rows, columns) => new Set(columns.map(([key]) => key)
 
 export const unavailableText = (T) => T.productNeedsIndex;
 
+
+const fill = (template, values) => String(template ?? '').replace(/\{(\w+)\}/g, (m, k) => (Object.hasOwn(values, k) ? String(values[k]) : m));
+/** The lanes of history: thin, with their count, until a person opens them. */
+export const COLLAPSIBLE = new Set(['merged', 'rejected']);
+/** From this lane on, a thin lane opens its list towards the left (there is no room at its right). */
+const FLIP_FROM = 6;
+
+/** One row for "This repo": every job of the board, no entry and no head. */
+export function repoRows(jobs, columns) {
+  const known = new Set(columns.map(([key]) => key));
+  const lanes = Object.fromEntries(columns.map(([key]) => [key, []]));
+  const own = list(jobs).filter((j) => j && typeof j === 'object' && typeof j.id === 'string');
+  for (const job of own) lanes[known.has(job.stage) ? job.stage : columns[0][0]].push(job);
+  return [{ entry: null, note: null, openable: true, lanes, total: own.length }];
+}
+
+/** The pull requests a row's repository is part of: the multi-repository jobs of other rows that list it. */
+function partOf(entry, jobs) {
+  return jobs.filter((j) => j.repository !== entry.repo && (list(j.repos).some((r) => r?.slug === entry.repo || r?.name === entry.name) || list(j.plan_repos).includes(entry.name)));
+}
+
+/** The head of a row of the Product scope: the name (two lines, tooltip), its role chip, "not on this computer" and a short line. */
+export function rowHeadHtml(row, jobs, T) {
+  const entry = row.entry;
+  const chip = entry.role === 'main' ? ['info', T.rowMain] : entry.factory === 'installed' ? ['ok', T.rowFactory] : entry.factory === 'not-installed' ? ['warn', T.productNoFactory] : null;
+  const note = row.note && row.note !== 'productNoFactory' ? `<span class="prow-note">${esc(T[row.note])}</span>` : '';
+  const ids = partOf(entry, jobs).map((j) => (Number.isInteger(j.issue) && j.issue > 0 ? `#${j.issue}` : j.id));
+  const own = row.total ? fill(row.total === 1 ? T.rowJobsOne : T.rowJobs, { n: row.total }) : '';
+  const line = [own, ids.length ? fill(T.rowIn, { ids: ids.join(', ') }) : ''].filter(Boolean).join(' · ');
+  const hint = row.openable ? '' : ` title="${esc(T.productOpenRepo)}"`;
+  return `<div class="prow-head" data-repo="${esc(entry.repo)}" data-openable="${row.openable}"${hint}><b class="prow-name" title="${esc(entry.name)}">${esc(entry.name)}</b>`
+    + `${chip ? `<span class="chip t-${chip[0]}">${esc(chip[1])}</span>` : ''}${note}${line ? `<span class="prow-note">${esc(line)}</span>` : ''}</div>`;
+}
+
 /**
- * The board of the Product scope: a row per repository across the same lanes as the repository board.
- * `card(job, { openable, repoUrl })` renders one card.
+ * The board of both scopes, as design A3 draws it: ONE grid whose columns are the lanes (each spans every row, thin when no row has a
+ * job in it) and whose rows are the repositories of the product (one row and no head column for "This repo"). A lane has its station at
+ * the head (`stations`, from `stationsOf`) and a cell per row. `rows` come from `repoRows` or `productRows`.
+ * `card(job, { openable, repoUrl, roTag, hit, checking })` renders one card. `open` is the stage whose station list is open: its cards
+ * are lit and the others dim. `expanded` holds the history lanes the person opened.
  */
-export function productBoardHtml({ view, columns, T, card, olderOpen = false, now = Date.now() }) {
-  const rows = productRows(view, columns);
+export function boardHtml({ rows, columns, T, card, view = null, stations = {}, open = null, expanded = new Set(), olderOpen = false, now = Date.now() }) {
+  const product = rows.some((r) => r.entry);
   const quiet = emptyLanes(rows, columns);
-  return rows.map((row) => {
-    const note = row.note ? `<span class="prow-note">${esc(T[row.note])}</span>` : '';
-    const cols = columns.map(([key, label]) => {
+  const all = rows.flatMap((r) => columns.flatMap(([key]) => r.lanes[key]));
+  const totalOf = (key) => rows.reduce((n, r) => n + r.lanes[key].length, 0);
+  const shut = (key) => quiet.has(key) || (COLLAPSIBLE.has(key) && !expanded.has(key) && totalOf(key) > 0);
+  const hits = new Set(open && stations[open] ? stations[open].hits : []);
+  const checking = new Set((stations.gate?.working ?? []).map((w) => w.ref));
+  const cardOf = (job) => {
+    const mine = !product || canOpenJob(job, view);
+    const name = product ? nameOf(view, job.repository) : null;
+    return card(job, { openable: mine, repoUrl: product ? githubUrl(job.repository) : undefined, roTag: mine ? null : fill(T.roTag, { name }), hit: hits.has(jobRef(job)), checking: checking.has(jobRef(job)) });
+  };
+  const lanes = columns.map(([key, label], index) => {
+    const total = totalOf(key);
+    const thin = shut(key);
+    const toggle = COLLAPSIBLE.has(key) && total > 0 ? ` data-expand="${esc(key)}" aria-expanded="${!thin}"` : '';
+    const station = stations[key];
+    const isOpen = open === key && Boolean(station);
+    const flip = index >= FLIP_FROM;
+    const list = isOpen ? stationListHtml(station, T, { now, flip, openable: (job) => !product || canOpenJob(job, view) }) : '';
+    const cells = thin ? '' : rows.map((row) => {
       const jobs = row.lanes[key];
-      const cardOf = (job) => card(job, { openable: row.openable, repoUrl: githubUrl(job.repository) });
       let body = jobs.map(cardOf).join('');
       if (key === 'merged') {
         const { recent, older } = splitMerged(jobs);
         body = recent.map(cardOf).join('') + olderMergedHtml(older, T.olderMerged.replace('{n}', older.length), olderOpen, now, T);
       }
-      return `<section class="col tone-${laneTone(key)} ${ALERT.has(key) && jobs.length ? 'alert' : ''} ${quiet.has(key) ? 'quiet' : ''}" data-stage="${esc(key)}" aria-label="${esc(label)}">
-        <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${jobs.length}</span></h2>
-        ${jobs.length ? `<div class="lane">${body}</div>` : ''}</section>`;
+      return `<div class="cell"${row.entry ? ` data-repo="${esc(row.entry.repo)}"` : ''}>${body}</div>`;
     }).join('');
-    const hint = row.openable ? '' : ` title="${esc(T.productOpenRepo)}"`;
-    return `<section class="prow" data-repo="${esc(row.entry.repo)}" data-openable="${row.openable}" aria-label="${esc(row.entry.name)}">
-      <h2 class="prow-head"><span class="prow-name">${esc(row.entry.name)}</span>${note}<span class="prow-count">${row.total}</span></h2>
-      <div class="prow-lanes"${hint}>${cols}</div></section>`;
+    const head = `<span class="dot" aria-hidden="true"></span><span class="lane-title">${esc(label)}</span><span class="count">${total}</span>`;
+    const cls = `col tone-${laneTone(key)} ${ALERT.has(key) && total ? 'alert' : ''} ${thin ? 'quiet' : ''}${thin && toggle ? ' collapsed' : ''}${isOpen ? ' raise' : ''}`;
+    const attrs = `class="${cls.replace(/\s+/g, ' ').trim()}" id="col-${esc(key)}" data-stage="${esc(key)}"${toggle} aria-label="${esc(label)}"`;
+    if (thin) {
+      const mini = stationMiniHtml(station, T, { open });
+      return `<section ${attrs}><h2${toggle ? ' role="button" tabindex="0"' : ''}><span class="dot" aria-hidden="true"></span>${mini}<span class="lane-title">${esc(label)}</span><span class="count">${total}</span></h2>${list}</section>`;
+    }
+    return `<section ${attrs}><div class="hd"><h2${toggle ? ' role="button" tabindex="0"' : ''}>${head}</h2>${station ? stationHtml(station, T, { open }) : ''}${list}</div>${cells}</section>`;
   }).join('');
+  const template = columns.map(([key]) => (shut(key) ? '30px' : 'minmax(180px, 1fr)')).join(' ');
+  const heads = product ? `<div class="prows"><div></div>${rows.map((r) => rowHeadHtml(r, all, T)).join('')}</div>` : '';
+  const style = product
+    ? `grid-template-columns: 132px ${template}; grid-template-rows: auto repeat(${rows.length}, minmax(140px, auto))`
+    : `grid-template-columns: ${template}; grid-template-rows: auto minmax(120px, 1fr)`;
+  return `<div class="pgrid${product ? ' product' : ''}" style="${style}">${heads}${lanes}</div>`;
 }

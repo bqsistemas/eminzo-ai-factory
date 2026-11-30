@@ -256,7 +256,8 @@ test('AC-6: dashboard cost labels, reason hints, pipeline and totals follow en/e
     assert.match(costTimeHtml({ provider: 'claude', cost_usd: 0 }, 0, text), /title="cost">\$0\.00/);
     assert.equal(formatCost(0, 0, text), '$0.00');
   }
-  assert.match(html, /costTimeHtml\(job, undefined, T\)/);
-  assert.match(html, /olderMergedHtml\(older, T.olderMerged.replace\('\{n\}', older.length\), olderOpen, undefined, T\)/);
+  const source = (name) => readFileSync(new URL(`../factory/${name}`, import.meta.url), 'utf8');
+  assert.match(source('job-card.js'), /costTimeHtml\(job, undefined, T\)/);
+  assert.match(source('product-scope.js'), /olderMergedHtml\(older, T.olderMerged.replace\('\{n\}', older.length\), olderOpen, now, T\)/);
   assert.match(html, /formatCost\(s.cost, s.cost_unavailable, T\)/);
 });

@@ -56,14 +56,14 @@ test('AC-4: dashboard markup wires the drawer summary and imports ago/roundsOf',
   assert.ok(head > -1 && head < sum && sum < files);
   const imp = html.match(/import \{[^}]*\} from '\.\/activity\.js'/)[0];
   assert.match(imp, /\bago\b/);
-  assert.match(imp, /\broundsOf\b/);
+  assert.match(readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8'), /import \{[^}]*\broundsOf\b[^}]*\} from '\.\/activity\.js'/);
   assert.ok(!html.includes('function ago('));
   assert.ok(!html.includes('function roundsOf('));
-  assert.match(html, /\$\('d-summary'\)\.innerHTML = card\(job\)/);
+  assert.match(html, /\$\('d-summary'\)\.innerHTML = card\(job, \{ detail: true \}\)/);
 });
 
 test('AC-5: CSS hides redundant summary parts and collapses row meta by container width', () => {
-  assert.match(html, /\.drawer-summary \.card-top,\s*\.drawer-summary \.links\s*\{\s*display: none;/);
+  assert.match(html, /\.drawer-summary \.card-top,\s*\.drawer-summary \.links[^{]*\{\s*display: none;/);
   assert.match(html, /\.drawer-summary \{[^}]*flex: none/);
   assert.match(html, /\.drawer-summary \{[^}]*overflow-y: auto/);
   assert.match(html, /\.older\s*\{[^}]*container-type: inline-size/);

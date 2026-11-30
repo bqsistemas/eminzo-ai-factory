@@ -26,7 +26,7 @@ test('AC-8: a spec-review job is not counted as running', () => {
 });
 
 test('AC-8: a spec-review card shows the hint and both commands with the issue number, escaped', () => {
-  const js = read('factory/dashboard.js');
+  const js = read('factory/job-card.js');
   assert.match(js, /job\.stage === 'spec-review'/);
   assert.match(js, /T\.hintSpecReview/);
   assert.match(js, /\/eminzo-factory approve-spec \$\{esc\(issue\)\}/);

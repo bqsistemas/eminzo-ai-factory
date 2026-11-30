@@ -210,8 +210,12 @@ Dashboard (plain browser ESM, no build):
   theme/i18n data, polling board and drawer rendering.
 - `factory/artifact-cache.js`: the dashboard's cache of job files; only files that exist are kept,
   hits are dropped on every board change.
-- `factory/product-scope.js`: the dashboard's Product scope (pure helpers: rows per repository, scoped job list, board
-  markup) over `/product.json`, served by `lib/dashboard.js` from `lib/product-view.js` and the local index.
+- `factory/product-scope.js`: the dashboard's board, one grid for both scopes (pure helpers: the rows of "This repo" and of
+  "Product", the row heads, the lanes with their station and cells, the scoped job list) over `/product.json`, served by
+  `lib/dashboard.js` from `lib/product-view.js` and the local index.
+- `factory/stations.js`: the station at the head of each lane (agent, machine or person), the list it opens and the behaviour
+  of that list (open, Escape, outside click, hover focus).
+- `factory/job-card.js`: the card of a job (corner avatar, title, repository list of a multi-repository job, read-only tag).
 - `factory/metrics-table.js`: rows and DOM-free table renderer for `board.metrics` (`job metrics`).
 - `factory/quality-popover.js`: opens and closes the Calidad popover of the header (button, Escape, outside click, focus).
 - `factory/header-stats.js`: the header counters (jobs, running, agents, waiting), the cost text and the page name.

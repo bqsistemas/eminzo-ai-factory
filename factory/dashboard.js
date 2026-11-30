@@ -1,23 +1,22 @@
 // The dashboard's module: renders board.json into factory/dashboard.html.
-import {
-  STAGE_COLUMNS, activeAgents, ago, agentsHtml, costTimeHtml, laneTone, linksHtml, olderMergedHtml, roundChipsHtml,
-  roundsOf, splitMerged,
-} from './activity.js';
+import { STAGE_COLUMNS, ago, linksHtml } from './activity.js';
 import { brandName, costStatParts, formatCost, headerStats, waitingStats } from './header-stats.js';
 import { createArtifactCache, newlyWritten } from './artifact-cache.js';
 import { hasMetrics, renderMetricsTable } from './metrics-table.js';
 import { bindQualityPopover } from './quality-popover.js';
-import { SCOPE_KEY, effectiveScope, hasProduct, productBoardHtml, scopedJobs, unavailableText } from './product-scope.js';
-import { artifactFiles, isSafeJobId, laneChipHtml } from './job-files.js';
+import { SCOPE_KEY, boardHtml, effectiveScope, hasProduct, jobsOf, nameOf, productRows, repoRows, scopedJobs, unavailableText } from './product-scope.js';
+import { artifactFiles, isSafeJobId } from './job-files.js';
+import { cardHtml } from './job-card.js';
+import { bindStationLists, stationsOf } from './stations.js';
 
 const DEMO = new URLSearchParams(location.search).has('demo');
 const BASE = DEMO ? 'demo/' : '';
-const REVIEWERS = ['security', 'ux', 'ui', 'code'];
-const ALERT = new Set(['needs-human', 'needs-info']);
-const DONE = new Set(['merged', 'rejected']);
 
 const I18N = JSON.parse(document.getElementById('i18n').textContent);
 let board = { jobs: [] }, loaded = false, lastText = '', openJob = null, openFile = null, olderOpen = false;
+// The station whose list is open (a stage), and the history lanes (Merged, Rejected) the person opened.
+let openStation = null;
+const expandedLanes = new Set();
 // The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
 let product = null, lastProductText = '', productTick = 0;
 let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
@@ -54,35 +53,9 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+// The markup is in job-card.js (pure, tested); this binds it to the page's language and repository.
 function card(job, opts = {}) {
-  const openable = opts.openable !== false; // a card of another repository has no drawer here
-  const alert = job.stage === 'needs-human';
-  const running = activeAgents(job).length > 0;
-  const rows = roundsOf(job).map((r, i) =>
-    `<div class="round"><span class="n">R${i + 1}</span>${roundChipsHtml(r)}</div>`).join('');
-  const issue = Number.isInteger(job.issue) && job.issue > 0 ? job.issue : '';
-  return `<article class="card ${alert ? 'alert' : ''} ${DONE.has(job.stage) ? 'merged' : ''} ${running ? 'running' : ''}" data-id="${esc(job.id)}">
-    <div class="card-top">
-      <button class="open" data-id="${esc(job.id)}" aria-label="Open ${esc(job.id)}"${openable ? '' : ' disabled'}>
-        <span class="id">${esc(job.id)}${laneChipHtml(job)}</span>
-        <span class="title">${esc(job.title || job.id)}</span>
-      </button>
-      ${job.stage === 'merged' ? '<span class="done-check" aria-hidden="true"></span>' : ''}
-    </div>
-    ${linksHtml(job, opts.repoUrl ?? board.repo)}
-    ${agentsHtml(job)}
-    ${rows ? `<div class="rounds">${rows}</div>` : ''}
-    ${job.note ? `<div class="note">${esc(job.note)}</div>` : ''}
-    ${alert ? `<span class="hint">${job.pr ? T.hintNeedsHumanPr : T.hintNeedsHumanNoPr}</span>
-      ${issue ? `<code class="cmd">/eminzo-factory rework ${esc(issue)}</code>` : ''}` : ''}
-    ${job.stage === 'spec-review' ? `<span class="hint">${T.hintSpecReview}</span>
-      ${issue ? `<code class="cmd">/eminzo-factory approve-spec ${esc(issue)}</code>
-      <code class="cmd">/eminzo-factory revise-spec ${esc(issue)} &lt;notes&gt;</code>` : ''}` : ''}
-    ${job.stage === 'awaiting-merge' ? `<span class="hint">${T.hintAwaitingMerge}</span>` : ''}
-    ${job.stage === 'needs-info' && !job.note ? `<span class="hint">${T.hintNeedsInfo}</span>` : ''}
-    <div class="meta"><span class="cost-time">${costTimeHtml(job, undefined, T)}</span>
-      <span class="when">${job.round ? `round ${esc(job.round)}/${esc(job.max_rounds ?? 3)} · ` : ''}${ago(job.updated)}</span></div>
-  </article>`;
+  return cardHtml(job, { T, autoMerge: board.auto_merge !== false, ...opts, repoUrl: opts.repoUrl ?? board.repo });
 }
 
 // The Calidad popover: the button shows only when the board has metrics. Values come from board.metrics (numbers and lesson text);
@@ -99,40 +72,40 @@ function renderMetrics() {
   renderMetricsTable(document, $('metrics-table'), m, T);
 }
 
+// The slot of the checks as the product index sees it. In "This repo" a holder from another repository is not one of the jobs shown.
+function checksFor(inProduct) {
+  const checks = product?.checks ?? null;
+  const main = product?.product?.main;
+  if (!checks?.holder || inProduct || !main || !checks.holder.repository || checks.holder.repository === main) return checks;
+  return { ...checks, holder: { ...checks.holder, job: null } };
+}
+
 function render() {
   setLanguage();
   renderMetrics();
   renderHeader();
   const inProduct = scope() === 'product';
   const jobs = viewJobs();
-  $('board').classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
-  if (inProduct) {
-    const ready = product.index?.available && jobs.length > 0;
-    $('board').classList.toggle('empty-board', !ready);
-    $('board').innerHTML = ready
-      ? productBoardHtml({ view: product, columns: STAGE_COLUMNS, T, card, olderOpen })
-      : `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`;
-    return;
-  }
-  $('board').classList.toggle('empty-board', !jobs.length);
-  if (!jobs.length) {
-    $('board').innerHTML = `<div class="empty">${T.emptyBoard}
+  const $board = $('board');
+  $board.classList.toggle('product-board', Boolean(inProduct && product.index?.available && jobs.length > 0));
+  const ready = inProduct ? product.index?.available && jobs.length > 0 : jobs.length > 0;
+  $board.classList.toggle('empty-board', !ready);
+  if (!ready) {
+    openStation = null;
+    $board.classList.remove('focus');
+    $board.innerHTML = inProduct
+      ? `<div class="empty">${esc(product.index?.available ? T.productNoJobs : unavailableText(T))}</div>`
+      : `<div class="empty">${T.emptyBoard}
       ${DEMO ? '' : `<a class="empty-action" href="/__eminzo/go/terminal">${T.openTerminal}</a>`}
       ${DEMO ? '' : `<br><br>${T.demoLink}`}</div>`;
     return;
   }
-  const known = new Set(STAGE_COLUMNS.map(s => s[0]));
-  $('board').innerHTML = STAGE_COLUMNS.map(([key, label]) => {
-    const list = jobs.filter(j => (known.has(j.stage) ? j.stage : 'intake') === key);
-    let body = list.map(card).join('');
-    if (key === 'merged') {
-      const { recent, older } = splitMerged(list);
-      body = recent.map(card).join('') + olderMergedHtml(older, T.olderMerged.replace('{n}', older.length), olderOpen, undefined, T);
-    }
-    return `<section class="col tone-${laneTone(key)} ${ALERT.has(key) && list.length ? 'alert' : ''} ${list.length ? '' : 'quiet'}" id="col-${esc(key)}" aria-label="${esc(label)}">
-      <h2><span class="dot" aria-hidden="true"></span><span class="lane-title">${label}</span><span class="count">${list.length}</span></h2>
-      ${/* the station of the lane goes here, between its title and its cards */ ''}${list.length ? `<div class="lane">${body}</div>` : ''}</section>`;
-  }).join('');
+  const shown = inProduct ? jobsOf(product) : jobs;
+  const stations = stationsOf(shown, { checks: checksFor(inProduct), nameOf: inProduct ? (slug) => nameOf(product, slug) : null, autoMerge: board.auto_merge !== false });
+  if (openStation && !stations[openStation]) openStation = null;
+  const rows = inProduct ? productRows(product, STAGE_COLUMNS) : repoRows(shown, STAGE_COLUMNS);
+  $board.classList.toggle('focus', openStation !== null);
+  $board.innerHTML = boardHtml({ rows, columns: STAGE_COLUMNS, T, card, view: product, stations, open: openStation, expanded: expandedLanes, olderOpen });
 }
 
 // The header: one row in both scopes. The name is the main repository of the product, else the open repository, else the page
@@ -192,7 +165,6 @@ async function poll() {
 // The product view is read every poll while it is shown, and now and then otherwise (to know whether the switch applies).
 // An engine or desktop without the route answers 404: the switch stays hidden.
 async function pollProduct() {
-  if (DEMO) return;
   const due = scopeChoice === 'product' || productTick % 15 === 0;
   productTick += 1;
   if (!due) return;
@@ -273,7 +245,7 @@ async function openDrawer(id, file) {
   $('d-id').textContent = `${job.id} · ${job.branch || ''} · ${job.stage}`;
   $('d-title').textContent = job.title || job.id;
   $('d-links').innerHTML = linksHtml(job, board.repo);
-  $('d-summary').innerHTML = card(job);
+  $('d-summary').innerHTML = card(job, { detail: true });
   const files = filesOf(job);
   const texts = await Promise.all(files.map(f => load(job, f)));
   if (openJob !== id) return;
@@ -326,12 +298,35 @@ const quality = bindQualityPopover({ button: $('quality'), pop: $('quality-pop')
 
 $('scope-repo').addEventListener('click', () => chooseScope('repo'));
 $('scope-product').addEventListener('click', () => chooseScope('product'));
+// The stations: a click on one (or on the avatar of a thin lane) opens its list under it, a click on a row opens that job, Escape or
+// a click outside closes it. The page keeps the open stage across polls (render draws the list again).
+bindStationLists({
+  board: $('board'),
+  doc: document,
+  get: () => openStation,
+  set: (stage) => { openStation = stage; if (stage) quality?.close({ restoreFocus: false }); rerender(); },
+  openJob: (id) => openDrawer(id),
+  focus: (stage) => $('board').querySelector(`[data-station="${CSS.escape(stage)}"]`)?.focus(),
+});
+// The history lanes (Merged, Rejected) stay thin with their count until a person opens them.
+function toggleLane(lane) {
+  const key = lane.dataset.expand;
+  if (expandedLanes.has(key)) expandedLanes.delete(key); else expandedLanes.add(key);
+  rerender();
+  $('board').querySelector(`[data-expand="${CSS.escape(key)}"] h2`)?.focus();
+}
 $('board').addEventListener('click', e => {
-  if (e.target.closest('a')) return;   // issue and PR links open GitHub
-  const prow = e.target.closest('.prow');
-  if (prow?.dataset.openable === 'false') return;   // another repository's job: its files are not in this factory folder
+  if (e.target.closest('a, [data-station], .spop')) return;   // issue and PR links open GitHub; stations are bound above
+  const lane = e.target.closest('[data-expand]');
+  if (lane && !e.target.closest('.cell')) { toggleLane(lane); return; }
   const c = e.target.closest('.card, .row');
-  if (c) openDrawer(c.dataset.id);
+  if (c && !c.querySelector?.('.open[disabled]') && !c.matches?.('.card.ro')) openDrawer(c.dataset.id);   // another factory's job has no files in this folder
+});
+$('board').addEventListener('keydown', e => {
+  const head = e.target.closest?.('h2[role="button"]');
+  if (!head || (e.key !== 'Enter' && e.key !== ' ')) return;
+  e.preventDefault();
+  toggleLane(head.closest('[data-expand]'));
 });
 // toggle does not bubble, so listen in the capture phase; keeps "+N older" open across polls.
 $('board').addEventListener('toggle', e => {
@@ -448,11 +443,10 @@ function renderStats() {
     tile.title = `${label}${loaded ? note : ''}`;
     tile.setAttribute('aria-label', `${loaded ? String(value) : '–'} ${label}${loaded ? note : ''}`);
   }
-  // Orange above 0, and a link to the first lane that waits for a person (the board in the Product scope, which has no lane ids).
+  // Orange above 0, and a link to the first lane that waits for a person.
   const waiting = $('stat-waiting');
-  const href = scope() === 'product' ? '#board' : '';
   waiting.classList.toggle('waiting', count > 0);
-  if (count > 0) waiting.setAttribute('href', href || `#col-${lane}`);
+  if (count > 0) waiting.setAttribute('href', `#col-${lane}`);
   else waiting.removeAttribute('href');
   fitHeader();
 }

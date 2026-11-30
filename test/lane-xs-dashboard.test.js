@@ -1,6 +1,7 @@
 // Plan P0-6, dashboard: the XS chip on the card and the stages an XS job skips.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 import { derivePipeline, laneChip, laneChipHtml, stageDetails } from '../factory/job-files.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
@@ -46,5 +47,5 @@ test('the chip says XS, or XS→normal after a promotion, and nothing for normal
 test('the dashboard styles the lane chip and puts it on the card', () => {
   const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
   assert.match(css, /\.lane-chip\s*\{/);
-  assert.match(html, /laneChipHtml\(job\)/);
+  assert.match(readFileSync(new URL('../factory/job-card.js', import.meta.url), 'utf8'), /laneChipHtml\(job\)/);
 });
