@@ -374,7 +374,7 @@ bindStationLists({
   doc: document,
   get: () => openStation,
   set: (stage) => { openStation = stage; if (stage) quality?.close({ restoreFocus: false }); rerender(); },
-  openJob: (id) => openDrawer(id),
+  openJob: (id, ref, readOnly) => (readOnly ? openDrawer(id, null, ref) : openDrawer(id)),
   focus: (stage) => $('board').querySelector(`[data-station="${CSS.escape(stage)}"]`)?.focus(),
 });
 // The history lanes (Merged, Rejected) stay thin with their count until a person opens them.

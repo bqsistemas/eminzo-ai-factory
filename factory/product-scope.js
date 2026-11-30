@@ -172,13 +172,17 @@ export function boardHtml({ rows, columns, T, card, view = null, stations = {}, 
   const laneOf = (job) => (known.has(job.stage) ? job.stage : columns[0][0]);
   const hits = new Set(open && stations[open] ? stations[open].hits : []);
   const checking = new Set((stations.gate?.working ?? []).map((w) => w.ref));
+  // A job of another factory opens read only when its checkout is here and its factory installed (the route serves nothing else).
+  const readableOf = (job) => {
+    if (!product || canOpenJob(job, view)) return false;
+    const entry = entriesOf(view).find((e) => e.repo === job.repository);
+    return Boolean(entry) && entry.factory === 'installed' && (entry.checkout ?? 'ok') === 'ok';
+  };
+  const openableOf = (job) => !product || canOpenJob(job, view) || readableOf(job);
   const cardOf = (job) => {
     const mine = !product || canOpenJob(job, view);
     const name = product ? nameOf(view, job.repository) : null;
-    // A job of another factory opens read only when its checkout is here and its factory installed (the route serves nothing else).
-    const entry = mine ? null : entriesOf(view).find((e) => e.repo === job.repository);
-    const readable = Boolean(entry) && entry.factory === 'installed' && (entry.checkout ?? 'ok') === 'ok';
-    return card(job, { openable: mine || readable, repoUrl: product ? githubUrl(job.repository) : undefined, roTag: mine ? null : fill(T.roTag, { name }), hit: hits.has(jobRef(job)), checking: checking.has(jobRef(job)) });
+    return card(job, { openable: openableOf(job), repoUrl: product ? githubUrl(job.repository) : undefined, roTag: mine ? null : fill(T.roTag, { name }), hit: hits.has(jobRef(job)), checking: checking.has(jobRef(job)) });
   };
   const lanes = columns.map(([key, label], index) => {
     const total = totalOf(key);
@@ -187,7 +191,7 @@ export function boardHtml({ rows, columns, T, card, view = null, stations = {}, 
     const station = stations[key];
     const isOpen = open === key && Boolean(station);
     const flip = index >= FLIP_FROM;
-    const list = isOpen ? stationListHtml(station, T, { now, flip, openable: (job) => !product || canOpenJob(job, view) }) : '';
+    const list = isOpen ? stationListHtml(station, T, { now, flip, openable: openableOf, readOnly: readableOf }) : '';
     const cells = thin ? '' : rows.map((row) => {
       const jobs = row.lanes[key];
       let body = jobs.map(cardOf).join('');

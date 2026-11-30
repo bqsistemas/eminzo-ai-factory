@@ -235,6 +235,12 @@ describe('the list a station opens (A3-E)', () => {
     assert.match(html, /data-id="330-cup"[^>]*data-openable="false"/);
   });
 
+  test('a job of another factory that can be read here is openable and its row says it opens read only', () => {
+    const html = stationListHtml(stationsOf(jobs, { nameOf }).build, T, { now: NOW, openable: () => true, readOnly: (j) => j.id === '330-cup' });
+    assert.match(html, /data-id="330-cup"[^>]*data-openable="true" data-ro="true"/);
+    assert.doesNotMatch(html, /data-id="312-pay"[^>]*data-ro/);
+  });
+
   test('the checks list has what runs and the queue of the slot, which is one per machine', () => {
     const gate = (id, repository) => job(id, 'gate', { repository, gate: 'pending' });
     const checks = { state: 'busy', holder: { repository: 'acme/web', job: '320-cart', started: ago(1) } };
@@ -305,13 +311,14 @@ describe('the behaviour of the lists, over stub elements', () => {
     const button = el('station', { dataset: { station: 'build', hits: 'a b' }, parent: board, matches: { '[data-station]': true } });
     const inside = el('inside', { parent: el('spop', { parent: board, matches: { '.spop': true } }) });
     const row = el('row', { dataset: { id: '312-pay', openable: 'true' }, parent: board, matches: { '.srow': true } });
+    const roRow = el('ro', { dataset: { id: '330-cup', ref: 'acme/api:330-cup', openable: 'true', ro: 'true' }, parent: board, matches: { '.srow': true } });
     const closedRow = el('closed', { dataset: { id: 'x-1', openable: 'false' }, parent: board, matches: { '.srow': true } });
     const outside = el('outside', { parent: doc });
-    const state = { open: null, opened: [], focused: [] };
+    const state = { open: null, opened: [], focused: [], how: [] };
     bindStationLists({
-      board, doc, get: () => state.open, set: (stage) => { state.open = stage; }, openJob: (id) => state.opened.push(id), focus: (stage) => state.focused.push(stage),
+      board, doc, get: () => state.open, set: (stage) => { state.open = stage; }, openJob: (id, ref, ro) => { state.opened.push(id); state.how.push([ref, ro]); }, focus: (stage) => state.focused.push(stage),
     });
-    return { doc, board, cards, button, inside, row, closedRow, outside, state };
+    return { doc, board, cards, button, inside, row, roRow, closedRow, outside, state };
   }
 
   test('a click on a station opens its list, a second click closes it, and the focus returns to the station', () => {
@@ -334,6 +341,14 @@ describe('the behaviour of the lists, over stub elements', () => {
     p.closedRow.fire('click');
     assert.deepEqual(p.state.opened, ['312-pay']);
     assert.equal(p.state.open, null);
+  });
+
+  test('a click on the row of a job of another factory opens its read-only drawer', () => {
+    const p = page();
+    p.state.open = 'build';
+    p.roRow.fire('click');
+    assert.deepEqual(p.state.opened, ['330-cup']);
+    assert.deepEqual(p.state.how, [['acme/api:330-cup', true]]);
   });
 
   test('Escape closes it, is marked as handled so the drawer behind stays, and returns the focus; closed, it is left alone', () => {

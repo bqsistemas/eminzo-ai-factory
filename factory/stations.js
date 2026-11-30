@@ -224,7 +224,7 @@ export function stationMiniHtml(model, T, { open = null } = {}) {
   return `<button type="button" class="mini" data-station="${esc(model.stage)}" data-hits="${esc(model.hits.join(' '))}" aria-haspopup="dialog" aria-expanded="${open === model.stage}" aria-label="${esc(text)}" title="${esc(text)}">${glyph}</button>`;
 }
 
-function rowHtml(item, T, now, { color, openable }) {
+function rowHtml(item, T, now, { color, openable, readOnly }) {
   const job = item.job;
   const where = item.repo ?? '';
   const sub = [where, job.id].filter(Boolean).join(' · ');
@@ -232,15 +232,15 @@ function rowHtml(item, T, now, { color, openable }) {
   const round = item.round ? `<small>${esc(fill(T.stRound, { r: item.round, m: item.max }))}</small>` : '';
   const since = minutes(item.since, now);
   const title = job.title || job.id;
-  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"><span class="av s on" style="--c: ${color}"></span>`
+  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"${readOnly(job) ? ' data-ro="true"' : ''}><span class="av s on" style="--c: ${color}"></span>`
     + `<span class="t"><b title="${esc(title)}">${esc(item.lens ? `${item.lens} · ${title}` : title)}</b><small title="${esc(rest)}">${esc(rest)}</small></span><span class="tm">${esc(since)}${round}</span></button>`;
 }
 
-function waitingRowHtml(item, T, now, openable) {
+function waitingRowHtml(item, T, now, openable, readOnly) {
   const job = item.job;
   const sub = [issueOf(job), item.note].filter(Boolean).join(' · ');
   const since = item.since ? esc(T.stSince.replace('{ago}', minutes(item.since, now))) : '';
-  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"><span class="av s" style="--c: #fb923c"></span>`
+  return `<button type="button" class="srow" data-id="${esc(job.id)}" data-ref="${esc(item.ref)}" data-openable="${openable(job)}"${readOnly(job) ? ' data-ro="true"' : ''}><span class="av s" style="--c: #fb923c"></span>`
     + `<span class="t"><b title="${esc(job.title || job.id)}">${esc(job.title || job.id)}</b><small title="${esc(sub)}">${esc(sub)}</small></span><span class="tm">${since}</span></button>`;
 }
 
@@ -248,9 +248,9 @@ function waitingRowHtml(item, T, now, openable) {
  * The list a station opens (A3-E): one row per working agent or job (title, repository, id, minutes, round), for the checks what runs
  * and the queue of the slot, for Review one row per lens (a lens that is free is dim), for a person the cards that wait for them.
  * Every row is a button that opens the job (`data-id`); `flip` opens the list towards the left (the lanes at the right edge).
- * `openable(job)` says whether the job has a drawer in this factory.
+ * `openable(job)` says whether the job has a drawer here; `readOnly(job)` whether that drawer is the read-only one of another factory's job.
  */
-export function stationListHtml(model, T, { now = Date.now(), flip = false, openable = () => true } = {}) {
+export function stationListHtml(model, T, { now = Date.now(), flip = false, openable = () => true, readOnly = () => false } = {}) {
   const role = stationRole(model, T);
   const working = model.working.length;
   const head = model.kind === 'machine' && model.role === 'checks'
@@ -259,7 +259,7 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
       : model.kind === 'agents' ? fill(T.stReviewersHead, { n: working })
         : working ? fill(T.stHead, { role, n: working }) : fill(T.stHeadFree, { role });
   const look = (w) => (w.agent === 'checks' || w.agent === 'factory' ? { color: model.color } : { color: AGENT_LOOK[w.agent].color });
-  const rows = (items) => items.map((w) => rowHtml({ ...w, lens: model.kind === 'agents' ? T[AGENT_LOOK[w.agent].label] : null }, T, now, { ...look(w), openable })).join('');
+  const rows = (items) => items.map((w) => rowHtml({ ...w, lens: model.kind === 'agents' ? T[AGENT_LOOK[w.agent].label] : null }, T, now, { ...look(w), openable, readOnly })).join('');
   let body = '';
   let foot = '';
   if (model.kind === 'machine' && model.role === 'checks') {
@@ -273,10 +273,10 @@ export function stationListHtml(model, T, { now = Date.now(), flip = false, open
     }).join('');
     foot = T.spopReviewNote;
   } else if (model.kind === 'person') {
-    body = model.waiting.length ? model.waiting.map((w) => waitingRowHtml(w, T, now, openable)).join('') : `<p class="empty">${esc(T.spopNothing)}</p>`;
+    body = model.waiting.length ? model.waiting.map((w) => waitingRowHtml(w, T, now, openable, readOnly)).join('') : `<p class="empty">${esc(T.spopNothing)}</p>`;
   } else {
     body = working ? rows(model.working) : `<p class="empty">${esc(T.spopNothing)}</p>`;
-    if (model.waiting.length) body += model.waiting.map((w) => waitingRowHtml(w, T, now, openable)).join('');
+    if (model.waiting.length) body += model.waiting.map((w) => waitingRowHtml(w, T, now, openable, readOnly)).join('');
     if (working) foot = fill(new Set(model.hits).size === 1 ? T.spopFocusNoteOne : T.spopFocusNote, { n: new Set(model.hits).size });
   }
   const title = esc(head);
@@ -307,7 +307,7 @@ export function bindStationLists({ board, doc, get, set, openJob, focus }) {
       const stage = get();
       set(null); // the list is drawn again, and the row the focus was on goes with it
       if (stage) focus?.(stage); // the station is where the drawer returns the focus on close
-      if (openable && id) openJob(id);
+      if (openable && id) openJob(id, row.dataset.ref, row.dataset.ro === 'true');
       return;
     }
     const station = stationOf(e.target);
