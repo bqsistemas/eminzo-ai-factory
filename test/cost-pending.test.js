@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { costAvailable, costLabel, costTimeHtml } from '../factory/activity.js';
-import { headerStats } from '../factory/office.js';
-import { stageDetails } from '../factory/pipeline-canvas.js';
+import { headerStats } from '../factory/header-stats.js';
+import { stageDetails } from '../factory/job-files.js';
 import { jobView } from '../factory/lib/state/jobs.js';
 import { periodSummary } from '../factory/lib/state/queries.js';
 import { diagnosis } from '../factory/lib/state/diagnosis.js';

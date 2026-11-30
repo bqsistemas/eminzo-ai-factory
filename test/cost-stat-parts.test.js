@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { costStatParts } from '../factory/office.js';
+import { costStatParts } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
 const html = dashboardSource();

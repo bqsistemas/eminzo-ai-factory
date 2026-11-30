@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codexJobCost, readCodexRollouts } from '../factory/lib/cost.js';
 import { costLabel, costTimeHtml, olderMergedHtml } from '../factory/activity.js';
-import { formatCost, headerStats } from '../factory/office.js';
-import { stageDetails } from '../factory/pipeline-canvas.js';
+import { formatCost, headerStats } from '../factory/header-stats.js';
+import { stageDetails } from '../factory/job-files.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 
 const root = '/repo';
