@@ -128,6 +128,14 @@ stores nothing; give the person the returned text to keep.
 
 - Propose deliverables that each deliver value on their own and say which criteria they cover (`covers: BC-1`). A
   deliverable covers 3 to 8 criteria, and every criterion has exactly one deliverable that owns it.
+- When the product has related repositories (the related repositories your prompt lists, or `eminzo related` in a
+  terminal), the factory builds a deliverable as one job that changes every repository it needs, with one pull request
+  per repository. Cut deliverables by value, by who confirms or merges each part, and by size, never by repository:
+  one deliverable across several repositories is the normal cut when the parts only make sense together. Cut per
+  repository, or per group of repositories, when each part delivers value on its own, when different teams confirm or
+  merge each part, or when the single deliverable would be size l. When both cuts are reasonable, call `estimate_work`
+  for each, show them side by side (range, base and warnings), say which one you recommend and why, and the person
+  chooses. Each deliverable's title says in plain words which parts of the product it changes.
 - For each `after`, propose `uses:` with the criteria of the awaited deliverable that this one relies on
   (`after: D1 | uses: BC-1, BC-3`). The issue shows them in full under "Builds on", so the person who builds it knows
   what it will find. Once `uses` names any criterion it is exhaustive: an awaited deliverable none of whose criteria are
