@@ -85,8 +85,9 @@ ignores them), what not to touch, and 1 to 3 acceptance criteria as
 `- AC-1 [test]: Given ..., when ..., then ...`, each tagged with how it is verified: `[test]` (behavior in code,
 one automated test each), `[demo]` (a purely visual result the UI lens looks at) or `[inspect]` (docs, copy, comments,
 styles or a config value: the code reviewer reads the diff). Never `[demo]` or `[inspect]` for something that changes
-how code behaves, and never a criterion that only asserts the text of a doc or label. A change to a code or config file
-needs at least one `[test]` criterion, and so does every `RISK: high` one; no tag means `[test]`. No
+how code behaves, and never a criterion that only asserts the text of a doc or label. A change to a code file
+needs at least one `[test]` criterion (a change to config files only does not), and every criterion of a `RISK: high`
+one is `[test]`; no tag means `[test]`. No
 spec-writer runs for an `xs` job; the builder works from this section.
 
 **Write** `<job folder>/intake.md` and nothing else. The first five lines are

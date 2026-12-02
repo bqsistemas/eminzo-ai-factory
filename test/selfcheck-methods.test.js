@@ -148,10 +148,33 @@ test('the guard also counts the default documentation when checks.docs_paths is 
   assert.equal(t.selfcheck().status, 0);
 });
 
-test('config and manifests are behavior files: a package.json change needs a test criterion', () => {
-  const t = setup({ acs: ['- AC-1 [inspect]: b'] });
-  t.commit({ 'package.json': '{}\n' });
-  assert.match(t.selfcheck().stdout, /changes behavior files \(package\.json\)/);
+test('config and lock files alone are not behavior files: a config value is [inspect]', () => {
+  const t = setup({ acs: ['- AC-1 [inspect]: the default page size is 50'] });
+  t.commit({
+    'config/app.json': '{}\n', 'package.json': '{}\n', 'deploy.yaml': 'a: 1\n', 'ci.yml': 'a: 1\n', 'pyproject.toml': 'a = 1\n', 'setup.ini': 'a=1\n',
+    'setup.cfg': 'a=1\n', 'app.conf': 'a 1\n', 'app.properties': 'a=1\n', '.env': 'A=1\n', '.npmrc': 'a=1\n', '.editorconfig': 'root = true\n',
+    'package-lock.json': '{}\n', 'yarn.lock': 'x\n', 'pnpm-lock.yaml': 'x: 1\n', 'go.sum': 'x\n', 'Cargo.lock': 'x\n', 'poetry.lock': 'x\n', 'Gemfile.lock': 'x\n',
+    'sub/dir/settings.JSON': '{}\n',
+  });
+  const res = t.selfcheck();
+  assert.equal(res.status, 0, res.stdout);
+});
+
+test('config plus code still needs a [test] criterion, and the message names only the code', () => {
+  const t = setup({ acs: ['- AC-1 [inspect]: the default page size is 50'] });
+  t.commit({ 'config/app.json': '{}\n', 'src/card.js': 'export {};\n' });
+  const res = t.selfcheck();
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /changes behavior files \(src\/card\.js\) but no criterion is \[test\]/);
+  assert.doesNotMatch(res.stdout, /behavior files \([^)]*app\.json/);
+});
+
+test('risk high keeps strict TDD even for a config-only change', () => {
+  const t = setup({ risk: 'high', acs: ['- AC-1 [inspect]: the flag defaults to off'] });
+  t.commit({ 'config/flags.json': '{}\n' });
+  const res = t.selfcheck();
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /AC-1 is \[inspect\] but the risk is high/);
 });
 
 test('a branch with no change at all passes the behavior rule', () => {

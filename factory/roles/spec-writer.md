@@ -127,7 +127,8 @@ and `- Why: <one sentence>`. Omit the section otherwise.
   - Never tag `[demo]` or `[inspect]` for anything that changes how code behaves, and never write a criterion
     that only asserts the text of a doc or a label (a test of that kind breaks on every wording change and
     protects nothing). A risk `high` task has only `[test]` criteria. A task that changes code needs at
-    least one `[test]` criterion: `selfcheck` fails otherwise, config files included. No tag means `[test]`.
+    least one `[test]` criterion: `selfcheck` fails otherwise. A change to config files only (`.json`, `.yaml`,
+    `.toml`, `.ini`, `.env`, dotfiles, lock files) may be all `[inspect]`, unless the risk is `high`. No tag means `[test]`.
 - Write the smallest spec that delivers the request. Don't invent requirements. Keep sections
   short; the Design may be a table of files. Acceptance criteria stay `- AC-n [method]:` lines (the
   engine reads them), never table rows.
