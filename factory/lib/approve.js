@@ -7,11 +7,14 @@
 //
 // The repo-specific parts come from the job and factory/config.json (`base`, `protected_tests`); nothing here
 // names a stack, a file or a command of any one repo.
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
+import { acCriteria } from './selfcheck.js';
+import { sectionLines } from './section.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
 const SENSITIVE = /auth|secret|credential|permission|migration|\.env/i;
@@ -49,6 +52,32 @@ function designFiles(tokens, target) {
   return new Set([...(target.main ? tokens.files : []), ...own]);
 }
 
+/** The bullets of the `## Criteria` section of this round's review by `lens`, or [] (no file, no section). An older round's review never counts. */
+function criteriaBullets(dir, lens, round) {
+  const file = join(dir, `round-${round}`, `review-${lens}.md`);
+  if (!existsSync(file)) return [];
+  return (sectionLines(readFileSync(file, 'utf8'), 'Criteria', { exact: true }) ?? []).map((l) => l.text).filter((t) => /^[-*]\s/.test(t));
+}
+
+/**
+ * The `demo` and `inspect` criteria no reviewer confirmed, as sentences. Every `test` criterion rides on the gate (selfcheck made the
+ * branch name a test for it, and the gate passed); these two have no test, so the reviewer says they checked it by a bullet `- AC-n ...` under `## Criteria` of THIS round's review:
+ * `inspect` in review-code.md; `demo` in review-ui.md and/or review-ux.md when routed, else in review-code.md.
+ */
+function unconfirmedCriteria(facts, job) {
+  const xs = job.lane === 'xs';
+  const lines = xs ? (sectionLines(facts.intake ?? '', 'Scope') ?? []).map((l) => l.text) : (facts.spec ?? '').split('\n');
+  const visual = Object.keys(facts.lenses).filter((lens) => lens === 'ui' || lens === 'ux');
+  const out = [];
+  for (const c of acCriteria(lines)) {
+    if (c.method === 'test') continue;
+    const wanted = c.method === 'demo' && visual.length ? visual : ['code'];
+    const named = new RegExp(`^[-*]\\s+(?:\\*\\*|\\x60)?AC-${c.n}(?!\\d)`, 'i');
+    if (!wanted.some((lens) => criteriaBullets(facts.dir, lens, job.round).some((b) => named.test(b)))) out.push(`AC-${c.n} [${c.method}] is not confirmed in ${wanted.map((lens) => `review-${lens}.md`).join(' or ')}`);
+  }
+  return out;
+}
+
 /** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout, or in each repository's worktree for a job of several. */
 export function inspect(root, id) {
   const facts = approvalFacts(id, root);
@@ -71,6 +100,10 @@ export function inspect(root, id) {
 
   // 2. the last round's gate
   check('Last gate PASS', facts.gate === 'PASS', 'the last gate is not PASS');
+
+  // 2b. a demo or inspect criterion has no test: a reviewer must say they checked it
+  const unconfirmed = unconfirmedCriteria(facts, job);
+  check('Every demo and inspect criterion is confirmed by a reviewer', !unconfirmed.length, unconfirmed.join('; '));
 
   const tokens = multi ? scopeTokens(facts.spec ?? '', 'Design') : null;
   const found = [];

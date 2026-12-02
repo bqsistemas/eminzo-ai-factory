@@ -82,7 +82,12 @@ For `xs`, make `## Scope` the whole spec: the goal in one sentence, the 1 or 2 f
 to change, one list item per file, each an exact repo-relative path in backticks (`src/a.js`; no
 directories, globs, prose paths or negated lines such as "do not touch `x`", the script
 ignores them), what not to touch, and 1 to 3 acceptance criteria as
-`- AC-1: Given ..., when ..., then ...`, each checkable by an automated test. No
+`- AC-1 [test]: Given ..., when ..., then ...`, each tagged with how it is verified: `[test]` (behavior in code,
+one automated test each), `[demo]` (a purely visual result the UI lens looks at) or `[inspect]` (docs, copy, comments,
+styles or a config value: the code reviewer reads the diff). Never `[demo]` or `[inspect]` for something that changes
+how code behaves, and never a criterion that only asserts the text of a doc or label. A change to a code file
+needs at least one `[test]` criterion (a change to tooling, manifest or lock files only, such as `package.json` or `yarn.lock`, does not; app config and data do), and every criterion of a `RISK: high`
+one is `[test]`; no tag means `[test]`. No
 spec-writer runs for an `xs` job; the builder works from this section.
 
 **Write** `<job folder>/intake.md` and nothing else. The first five lines are

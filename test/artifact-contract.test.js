@@ -35,6 +35,7 @@ test('contract: build.md status line and headings', () => {
 
 test('contract: spec acceptance criteria lines', () => {
   assert.deepEqual(acNumbers(['- AC-1: a', '- **AC-2**: b']), [1, 2]);
+  assert.deepEqual(acNumbers(['- AC-1 [test]: a', '- **AC-2 [demo]**: b', '| AC-3 [inspect] | c |']), [1, 2, 3], 'the [method] tag after the id');
 });
 
 test('contract: review and decision first lines, lessons', () => {

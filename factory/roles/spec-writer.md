@@ -50,9 +50,9 @@ The API adds `GET /things` returning `{ id, name }` items. The web app reads it.
 
 ## Acceptance criteria
 ### api
-- AC-1: Given a signed-in user, when they call `GET /things`, then the items come back.
+- AC-1 [test]: Given a signed-in user, when they call `GET /things`, then the items come back.
 ### web
-- AC-2: Given the home page, when it loads, then the things are listed.
+- AC-2 [test]: Given the home page, when it loads, then the things are listed.
 ```
 
 **Promoted from the xs lane.** When your prompt says `Promoted from: xs`, an XS round
@@ -95,8 +95,8 @@ Files or modules to add or change, one list item (or table row) per file, each a
 the public interface (signatures, CLI flags, endpoints, UI states), and data shapes.
 
 ## Acceptance criteria
-- AC-1: Given ..., when ..., then ...
-- AC-2: ...
+- AC-1 [test]: Given ..., when ..., then ...
+- AC-2 [demo]: Given ..., when ..., then ...
 (a cross-repo task groups them under `### <name>`, one sub-heading per repository)
 
 ## Repositories
@@ -116,14 +116,28 @@ and `- Why: <one sentence>`. Omit the section otherwise.
 ```
 
 **Rules**
-- 3 to 8 acceptance criteria. Each one must be checkable by an automated test.
+- 3 to 8 acceptance criteria, each `Given ..., when ..., then ...` and each tagged with HOW it is verified:
+  `- AC-n [test]: ...`, `[demo]` or `[inspect]`. Choose the method by what the criterion protects:
+  - `[test]`: behavior in code: logic, data, an API, permissions or auth, state, calculations, errors, CLI output,
+    and UI behavior (clicking X does Y). Each one gets one automated test, written first.
+  - `[demo]`: a purely visual result (layout, spacing, colour, visual hierarchy) that the UI or UX review lens
+    looks at. It needs no test.
+  - `[inspect]`: documentation, copy or text, comments, style-only changes, renames, and the values of
+    a config: the code reviewer reads the diff and says so. It needs no test.
+  - Never tag `[demo]` or `[inspect]` for anything that changes how code behaves, and never write a criterion
+    that only asserts the text of a doc or a label (a test of that kind breaks on every wording change and
+    protects nothing). A risk `high` task has only `[test]` criteria. A task that changes code needs at
+    least one `[test]` criterion: `selfcheck` fails otherwise. A change to tooling, manifest or lock files only
+    (`package.json`, `tsconfig*.json`, `.eslintrc*`, `.github/**`, `yarn.lock`, `go.mod`, ...) may be all `[inspect]`, unless the risk
+    is `high`. App config and data (`data/*.json`, i18n files, `config/app.yaml`, an OpenAPI spec, Helm values, `.env`) change what the
+    program does: they need a `[test]` criterion. No tag means `[test]`.
 - Write the smallest spec that delivers the request. Don't invent requirements. Keep sections
-  short; the Design may be a table of files. Acceptance criteria stay `- AC-n:` lines (the
+  short; the Design may be a table of files. Acceptance criteria stay `- AC-n [method]:` lines (the
   engine reads them), never table rows.
 - If the request is still ambiguous, pick the simplest reading and record it under
   Assumptions. Don't ask questions; intake already had that chance.
 - For a `ui` surface in a repo whose `factory/config.json` declares `visual`, include one
-  AC stating that `factory/bin/visual` reports no overflow, contrast or overlap findings
+  `[demo]` AC stating that `factory/bin/visual` reports no overflow, contrast or overlap findings
   on the touched pages, over the repo's `config.visual` matrix. Take the matrix from the
   config; never write widths, locales or themes yourself.
 - When the issue carries the Out of scope of a deliverable cut from an approved brief and its list of the criteria of

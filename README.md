@@ -73,7 +73,7 @@ flowchart LR
 |---|---|---|
 | Intake | `intake` agent | Accept, needs info or reject, with the risk and the surfaces the change touches |
 | Spec | `spec-writer` | `spec.md` with numbered, testable acceptance criteria |
-| Build | `builder` | `plan.md`, one test per criterion, the code and a draft PR, in its own worktree |
+| Build | `builder` | `plan.md`, one test per `[test]` criterion, the code and a draft PR, in its own worktree |
 | Gate | `factory/checks.sh` | Pass or fail of your own checks; a failure sends the job back to the builder, unless the base branch fails the same checks: then the job waits for the issue that fixes it |
 | Review | Routed reviewers | One verdict per reviewer and round |
 | Approve | Approver (a script or an agent) | `decision.md`: APPROVE, or ESCALATE to you |
@@ -95,7 +95,7 @@ Trivial changes can take the **light lane** (`xs`): no spec and one code review.
 |---|---|---|
 | `intake` | Reads the issue as quoted data and decides: accept, ask for information or reject. | Every job |
 | `spec-writer` | Turns the issue into numbered acceptance criteria that can be tested. | Normal lane |
-| `builder` | Writes the plan, one test per criterion, then the code, in its own worktree. | Every job |
+| `builder` | Writes the plan, one test per `[test]` criterion, then the code, in its own worktree. | Every job |
 | `review-code` | Checks the change against the spec, test quality and conventions. | Every job |
 | `review-security` | Looks for vulnerabilities in the change. | When it touches a security surface |
 | `review-ui` | Reviews layout, styling and consistency of rendered interface. | When it touches rendered UI |

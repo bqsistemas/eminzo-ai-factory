@@ -21,6 +21,18 @@
 // lists for it (`### <name>` of the spec); they must be named in a test ITS diff adds. A repository whose files show no way to
 // run tests only gets a warning, unless build.md names the AC. A repository with a factory uses its own protected tests and
 // `ac_pattern`; one without uses none and the stack's pattern. plan.md and the Module map stay with the main repository.
+// 1b. Verification methods. An AC says how it is verified: `- AC-1 [test]: Given ..., when ..., then ...` (`test`, `demo` or `inspect`;
+//    no tag means `test`, so old specs, xs scopes and existing jobs keep working). `test` = behavior in code, written as a test
+//    first; `demo` = a purely visual result the UI/UX lens checks; `inspect` = docs, copy, comments, styles, renames, read in the diff
+//    by review-code. Three rules in code, not prose:
+//    a. only a `test` AC must be referenced in a test (rule 1 above);
+//    b. when intake's risk is `high`, every AC must be `test` (high risk keeps strict TDD);
+//    c. when the branch changes a behavior file (not a test, not documentation, not a style file, not a tooling, manifest or lock file such
+//       as package.json, tsconfig, .eslintrc, .github/**, yarn.lock) at least one AC must be `test`. App config and data (data/*.json, i18n,
+//       config/app.yaml, an OpenAPI spec, Helm values, .env) are behavior.
+//    Documentation here is the same list as the gate's skip (docs-paths.js): `checks.docs_paths` when set, else the default. A team that sets
+//    `[]` because its markdown is a runtime input gets no exemption for it. An unknown tag (`[x]`, `[WIP]`) is not a problem: it counts as
+//    `test`, the strictest method, so an old spec keeps working.
 // Warnings
 // - Module map. factory/project.md does not mention the paths the branch added or moved
 //   (project-map.js). The gate reports the same finding as informational and never fails on it, so
@@ -30,6 +42,7 @@ import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { isTestFile } from './diff.js';
+import { isDocsPath } from './docs-paths.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
 import { generatedChecks, repoBase } from './repos.js';
@@ -43,7 +56,9 @@ export const PLAN_HEADINGS = Object.freeze(['Files that change', 'Order of work'
 
 // A spec line that defines ACs: a list item or table row starting with `AC-n`, then more numbers after `,`, `&`, `and`, `..` or `to`.
 const SEP = String.raw`(?:,|&|\band\b|\.{2,3}|…|–|—|\bto\b)`;
-const AC_HEAD = new RegExp(String.raw`^\s*(?:[-*]|\d+[.)]|\|)\s*(?:\*\*|\x60)?(AC-\d+(?:\s*${SEP}\s*(?:AC-)?\d+)*)`, 'i');
+const AC_HEAD = new RegExp(String.raw`^\s*(?:[-*]|\d+[.)]|\|)\s*(?:\*\*|\x60)?(AC-\d+(?:\s*${SEP}\s*(?:AC-)?\d+)*)(?:\*\*|\x60)?\s*(?:\[\s*([\w -]+?)\s*\])?`, 'i');
+/** How an acceptance criterion is verified. A criterion with no tag is `test`. */
+export const METHODS = Object.freeze(['test', 'demo', 'inspect']);
 const RANGE_SEP = /^(?:\.{2,3}|…|–|—|to)$/i;
 const MAX_SPAN = 200;
 
@@ -63,15 +78,27 @@ function numbersOf(chunk) {
   return out;
 }
 
-/** The AC numbers of a spec, in order of first appearance. */
-export function acNumbers(lines) {
+/**
+ * The criteria of a spec in order of first appearance: `{ n, method }`. `method` is the `[tag]` right after the id (`AC-1 [demo]:`;
+ * a tag on a list of ids applies to each), `test` when there is none or when it is not one of the three methods (`[x]`, `[WIP]`).
+ */
+export function acCriteria(lines) {
   const out = [];
   for (const line of lines) {
-    const chunk = AC_HEAD.exec(line)?.[1];
-    if (chunk) for (const n of numbersOf(chunk)) if (!out.includes(n)) out.push(n);
+    const m = AC_HEAD.exec(line);
+    if (!m) continue;
+    const word = m[2]?.trim().toLowerCase();
+    const method = METHODS.includes(word) ? word : 'test'; // any other tag is ignored: test is the strictest method
+    for (const n of numbersOf(m[1])) if (!out.some((c) => c.n === n)) out.push({ n, method });
   }
   return out;
 }
+
+/** The AC numbers of a spec, in order of first appearance. */
+export const acNumbers = (lines) => acCriteria(lines).map((c) => c.n);
+
+/** `Map<number, method>` of a spec's criteria. */
+export const acMethods = (lines) => new Map(acCriteria(lines).map((c) => [c.n, c.method]));
 
 // Test files the shared `isTestFile` does not know: Go `_test.go`, Python `test_*.py` / `*_test.py`.
 const MORE_TESTS = [/_test\.(go|py)$/, /(^|\/)test_[^/]*\.py$/];
@@ -124,13 +151,58 @@ function referenced(files, pattern) {
   return found;
 }
 
+// Style files: a change that is only styling is judged by looking at it (`demo`), not by a test.
+const STYLE = /\.(?:css|scss|sass|less)$/i;
+// Tooling, manifest and lock files: a changed line is read in the diff (`inspect`), not proven by a new test. The gate still runs the whole
+// suite for them (they are not docs), so the tests that exist catch a break. Matched by basename (any depth) or by folder. App config and
+// data (`data/*.json`, `i18n/*.json`, `config/app.yaml`, an OpenAPI spec, Helm values, `.env`) change what the program does: they are behavior.
+const TOOLING_NAME = new RegExp(String.raw`^(?:${[
+  'package-lock\\.json', 'npm-shrinkwrap\\.json', 'yarn\\.lock', 'pnpm-lock\\.yaml', 'go\\.sum', 'Cargo\\.lock', 'poetry\\.lock', 'Pipfile\\.lock', 'Gemfile\\.lock', 'composer\\.lock',
+  'package\\.json', 'pyproject\\.toml', 'go\\.mod', 'Cargo\\.toml', 'Gemfile', 'pom\\.xml', 'build\\.gradle(?:\\.kts)?', 'settings\\.gradle(?:\\.kts)?', 'requirements[\\w.-]*\\.txt', 'Pipfile',
+  'tsconfig[\\w.-]*\\.json', 'jsconfig[\\w.-]*\\.json', '\\.eslintrc(?:\\.[\\w.]+)?', 'eslint\\.config\\.\\w+', '\\.prettierrc(?:\\.[\\w.]+)?', 'prettier\\.config\\.\\w+', '\\.editorconfig', '\\.npmrc', '\\.nvmrc',
+  '\\.node-version', '\\.python-version', '\\.ruby-version', '\\.tool-versions', '\\.gitignore', '\\.gitattributes', '\\.dockerignore', 'renovate\\.json', '\\.gitlab-ci\\.yml',
+].join('|')})$`, 'i');
+const TOOLING_DIR = /^(?:\.github|\.circleci)\//i;
+const isTooling = (path) => TOOLING_DIR.test(path) || TOOLING_NAME.test(path.slice(path.lastIndexOf('/') + 1));
+
+/** Every path the branch changed since it left `base` (deleted and renamed files by their old and new path), or an error. */
+function changedPaths(worktree, base) {
+  const mb = run('git', ['merge-base', base, 'HEAD'], { cwd: worktree });
+  if (mb.status !== 0) return { error: `git merge-base ${base} HEAD failed`, paths: [] };
+  const names = run('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', '-z', '--no-renames', mb.stdout.trim(), 'HEAD'], { cwd: worktree });
+  if (names.status !== 0) return { error: 'git diff failed', paths: [] };
+  return { error: null, paths: names.stdout.split('\0').filter(Boolean) };
+}
+
+/** The changed paths that are behavior: not a test, not documentation (`checks.docs_paths` when set, else the default list), not a style, tooling, manifest or lock file. */
+export const behaviorFiles = (paths, config) => paths.filter((p) => !isTest(p) && !isDocsPath(p, config) && !STYLE.test(p) && !isTooling(p));
+
+const listed = (paths) => `${paths.slice(0, 5).join(', ')}${paths.length > 5 ? `, and ${paths.length - 5} more` : ''}`;
+
+/**
+ * The verification-method rules (see the header, 1b) for `criteria` (`{ n, method }`) against the paths a branch changed.
+ * `ids` names a criterion in a message (`AC-1`, or `AC-1` of the repository in a multi-repository job).
+ */
+function methodProblems(criteria, { risk, paths, config }) {
+  const problems = [];
+  for (const c of criteria) {
+    if (risk === 'high' && c.method !== 'test') problems.push(`AC-${c.n} is [${c.method}] but the risk is high: every criterion of a high-risk job must be [test]`);
+  }
+  const behavior = behaviorFiles(paths, config);
+  if (behavior.length && criteria.length && !criteria.some((c) => c.method === 'test')) {
+    problems.push(`the branch changes behavior files (${listed(behavior)}) but no criterion is [test]: a change to behavior needs at least one criterion proven by an automated test`);
+  }
+  return problems;
+}
+
 function coverageProblems(root, job, config, worktree, base, notes) {
   const xs = job.lane === 'xs';
   const name = xs ? 'intake.md ## Scope' : 'spec.md';
   const text = readText(join(jobDir(root, job.id), xs ? 'intake.md' : 'spec.md'));
   if (text === null) return [`${name}: the file is missing, so the acceptance criteria cannot be checked`];
-  const acs = acNumbers(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : text.split('\n'));
-  if (!acs.length) return [`${name}: no acceptance criteria (AC-n) found`];
+  const criteria = acCriteria(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : text.split('\n'));
+  if (!criteria.length) return [`${name}: no acceptance criteria (AC-n) found`];
+  const acs = criteria.filter((c) => c.method === 'test').map((c) => c.n); // only a [test] criterion needs a test
   let source = config.selfcheck?.ac_pattern;
   if (typeof source !== 'string' || !source) {
     if (source !== undefined) notes.push(`factory/config.json selfcheck.ac_pattern must be a non-empty string; using ${DEFAULT_AC_PATTERN}`);
@@ -145,7 +217,12 @@ function coverageProblems(root, job, config, worktree, base, notes) {
   const added = addedTestLines(worktree, base);
   if (added.error) return [`AC coverage not checked: ${added.error}`];
   const seen = referenced(added.files, pattern);
-  return acs.filter((n) => !seen.has(n)).map((n) => `AC-${n} has no test: no test added or changed in the diff against ${base} references it (pattern ${source})`);
+  const changed = changedPaths(worktree, base);
+  if (changed.error) return [`verification methods not checked: ${changed.error}`];
+  return [
+    ...acs.filter((n) => !seen.has(n)).map((n) => `AC-${n} has no test: no test added or changed in the diff against ${base} references it (pattern ${source}); it is a [test] criterion`),
+    ...methodProblems(criteria, { risk: job.intake?.risk, paths: changed.paths, config }),
+  ];
 }
 
 /** Problems and warnings of the job's plan.md: missing or lacking a `## ` heading (fenced lines do not count) is a problem; over 30 lines a warning. */
@@ -217,7 +294,7 @@ function ownConfigOf(entry) {
 }
 
 /** The findings of one repository of a multi-repository job: its ACs, its protected tests and its uncommitted files. */
-function repoFindings(root, job, config, entry) {
+function repoFindings(root, job, config, entry, methods) {
   const problems = [];
   const warnings = [];
   const say = (text) => `${entry.name}: ${text}`;
@@ -241,10 +318,18 @@ function repoFindings(root, job, config, entry) {
       const notes = readText(join(jobDir(root, job.id), 'build.md')) ?? '';
       for (const id of entry.acs) {
         const n = Number(/\d+/.exec(id)?.[0]);
-        if (seen.has(n)) continue;
+        if (seen.has(n) || (methods.get(n) ?? 'test') !== 'test') continue;
         if (!noTests) problems.push(say(`${id} has no test: no test added or changed in the diff against ${base} references it (pattern ${source})`));
         else if (!new RegExp(`\\b${id}\\b`, 'i').test(notes)) warnings.push(say(`${id} is not named in a test (no tests detected there); say how you proved it in build.md`));
       }
+    }
+  }
+  if (entry.acs?.length) {
+    const changed = changedPaths(worktree, base);
+    if (changed.error) problems.push(say(`verification methods not checked: ${changed.error}`));
+    else {
+      const criteria = entry.acs.map((id) => { const n = Number(/\d+/.exec(id)?.[0]); return { n, method: methods.get(n) ?? 'test' }; });
+      problems.push(...methodProblems(criteria, { risk: job.intake?.risk, paths: changed.paths, config: own ?? config }).map(say));
     }
   }
   if (own) {
@@ -260,9 +345,11 @@ function repoFindings(root, job, config, entry) {
 function multiRepoFindings(root, job, config) {
   const problems = [];
   const warnings = [];
+  const criteria = acCriteria((readText(join(jobDir(root, job.id), 'spec.md')) ?? '').split('\n'));
+  const methods = new Map(criteria.map((c) => [c.n, c.method]));
   for (const entry of jobRepos(job)) {
     if (entry.merged) continue;
-    const found = repoFindings(root, job, config, entry);
+    const found = repoFindings(root, job, config, entry, methods);
     problems.push(...found.problems);
     warnings.push(...found.warnings);
   }

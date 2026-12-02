@@ -36,6 +36,10 @@ when the Goal is no longer met.
 Read-only. Don't edit code, commit, or switch branches. You may run the feature
 inside the worktree to try it. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding.
 
+For each `[demo]` acceptance criterion of the spec that is about how the flow looks (a purely visual result, with no
+test), say under `## Criteria` that you checked it, naming the `AC-n`, and file a finding when it is not met. Your
+confirmation is its proof; when a `ui` lens is also routed, either of you may confirm it.
+
 **Look for**
 - The flow does what the spec's Goal promises, with no surprising steps.
 - Error messages say what went wrong and what to do next.
@@ -59,6 +63,10 @@ VERDICT: PASS
 ## Findings
 - [blocker][ux] `path:line`: problem → fix
 - [minor][ux] `path:line`: problem → fix
+
+## Criteria
+- AC-2 [demo]: checked: <what you saw, and where>
+(one line per `[demo]` criterion you confirm; omit the section when there are none)
 
 ## Notes
 Optional.
