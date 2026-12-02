@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { fixture, inconclusive } from './helpers/approve-fixture.js';
 
 const spec = (...acs) => `# Spec: Rename\n\n## Goal\nRename.\n\n## Design\n- \`src/label.js\`: the label\n\n## Acceptance criteria\n${acs.join('\n')}\n`;
-const review = (...lines) => `VERDICT: PASS\n\n## Findings\nNone\n\n## Acceptance criteria\n${lines.join('\n')}\n`;
+const review = (...lines) => `VERDICT: PASS\n\n## Findings\nNone\n\n## Criteria\n${lines.join('\n')}\n`;
 
 test('untagged criteria are test criteria: nothing to confirm, the job approves as before', () => {
   const t = fixture({ spec: spec('- AC-1: x', '- AC-2: y') });
@@ -56,9 +56,21 @@ test('without a UI or UX lens the code reviewer confirms a demo criterion', () =
   assert.equal(t.run().stdout.trim(), 'approve');
 });
 
-test('a confirmation carried from an earlier round counts (a lens that passed does not rerun)', () => {
+test('a confirmation from an older round does not count: the current round must confirm', () => {
   const t = fixture({ spec: spec('- AC-1 [test]: x', '- AC-2 [inspect]: y'), job: { round: 2 } });
   t.write('round-2/checks.md', 'GATE: PASS\n');
+  t.write('round-1/review-code.md', review('- AC-2 [inspect]: checked in the diff.'));
+  inconclusive(t, /AC-2 \[inspect\] is not confirmed in review-code\.md/);
+  t.write('round-2/review-code.md', review('- AC-2 [inspect]: checked in the diff.'));
+  assert.equal(t.run().stdout.trim(), 'approve');
+});
+
+test('only a bullet under ## Criteria confirms: a quoted spec, a finding or another section does not', () => {
+  const t = fixture({ spec: spec('- AC-1 [test]: x', '- AC-2 [inspect]: y') });
+  t.write('round-1/review-code.md', 'VERDICT: PASS\n\n## Findings\n- [minor] `a.js:1`: AC-2 is not verified\n\n## Notes\n> - AC-2 [inspect]: y (quoted from the spec)\n- AC-2 [inspect]: in notes\n');
+  inconclusive(t, /AC-2 \[inspect\] is not confirmed/);
+  t.write('round-1/review-code.md', 'VERDICT: PASS\n\n## Criteria\nAC-2 [inspect] checked, without a bullet\n');
+  inconclusive(t, /AC-2 \[inspect\] is not confirmed/);
   t.write('round-1/review-code.md', review('- AC-2 [inspect]: checked in the diff.'));
   assert.equal(t.run().stdout.trim(), 'approve');
 });

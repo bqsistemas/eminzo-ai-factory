@@ -130,9 +130,9 @@ test('a repository that changes behavior files with only [demo] ACs fails, namin
   assert.doesNotMatch(res.stdout, /selfcheck: api:/);
 });
 
-test('an unknown method in the spec is reported once for the job', () => {
-  const t = built({ spec: SPEC.replace('- AC-3: the page exists.', '- AC-3 [manual]: the page exists.') });
+test('an unknown tag in the spec is not a problem: the criterion is a test one', () => {
+  const t = built({ spec: SPEC.replace('- AC-3: the page exists.', '- AC-3 [WIP]: the page exists.') });
   const res = selfcheck(t);
-  assert.equal(res.status, 1);
-  assert.equal([...res.stdout.matchAll(/"manual" is not a verification method/g)].length, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.doesNotMatch(res.stdout, /verification method/);
 });

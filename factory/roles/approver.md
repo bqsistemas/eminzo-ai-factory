@@ -33,9 +33,9 @@ branches. `git fetch origin` is fine. The gate already ran the full checks (`che
    A lens whose newest verdict is `CHANGES` fails the check.
 2. The last round's `checks.md` starts with `GATE: PASS`, and every `[test]` acceptance
    criterion (an untagged one is `[test]`) has a passing test. Every `[demo]` and `[inspect]`
-   criterion has no test by design: it needs the reviewer's confirmation, a line naming its `AC-n` in
-   the latest `review-code.md` (`[inspect]`), or in `review-ui.md` or `review-ux.md` when routed, else in
-   `review-code.md` (`[demo]`). A `[demo]` or `[inspect]` criterion nobody confirmed, or one that changes
+   criterion has no test by design: it needs the reviewer's confirmation, a bullet `- AC-n ...` under `## Criteria`
+   of this round's `review-code.md` (`[inspect]`), or of `review-ui.md` or `review-ux.md` when routed, else of
+   `review-code.md` (`[demo]`); a confirmation of an older round does not count. A `[demo]` or `[inspect]` criterion nobody confirmed, or one that changes
    how code behaves, fails the check.
 3. The diff matches the spec's scope, with nothing extra.
 4. The branch merges cleanly:

@@ -90,12 +90,16 @@ test('an untagged criterion is a test criterion', () => {
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
 });
 
-test('an unknown method is a problem that says what is allowed', () => {
-  const t = setup({ acs: ['- AC-1 [manual]: a', '- AC-2 [test]: b'] });
+test('an unknown tag is not a problem: the criterion is a test criterion (an old spec with [x] or [WIP] keeps working)', () => {
+  const t = setup({ acs: ['- AC-1 [x]: a', '- AC-2 [WIP]: b'] });
   t.commit({ 'src/card.js': 'export {};\n', 'test/card.test.js': "test('AC-1 AC-2', () => {});\n" });
-  const res = t.selfcheck();
+  assert.equal(t.selfcheck().stdout.trim(), 'selfcheck: ok');
+  const u = setup({ acs: ['- AC-1 [x]: a'] });
+  u.commit({ 'src/card.js': 'export {};\n' });
+  const res = u.selfcheck();
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /AC-1: "manual" is not a verification method \(use test, demo or inspect\)/);
+  assert.match(res.stdout, /AC-1 has no test/);
+  assert.doesNotMatch(res.stdout, /verification method/);
 });
 
 // --- b. high risk keeps strict TDD ---------------------------------------------------------------------------------------------
@@ -142,36 +146,59 @@ test('documentation, styles and tests alone are not behavior files', () => {
   assert.equal(res.status, 0, res.stdout);
 });
 
-test('the guard also counts the default documentation when checks.docs_paths is narrowed or empty', () => {
-  const t = setup({ acs: ['- AC-1 [inspect]: the README says it'], config: { checks: { docs_paths: [] } } });
+test('checks.docs_paths [] means markdown is a behavior file: a prompt is not documentation for a team that says so', () => {
+  const t = setup({ acs: ['- AC-1 [inspect]: the prompt says it'], config: { checks: { docs_paths: [] } } });
   t.commit({ 'README.md': '# cards\nnow with docs\n' });
-  assert.equal(t.selfcheck().status, 0);
+  const res = t.selfcheck();
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /changes behavior files \(README\.md\)/);
 });
 
-test('config and lock files alone are not behavior files: a config value is [inspect]', () => {
-  const t = setup({ acs: ['- AC-1 [inspect]: the default page size is 50'] });
+test('a configured docs_paths replaces the default for the guard; unset keeps the default', () => {
+  const only = setup({ acs: ['- AC-1 [inspect]: x'], config: { checks: { docs_paths: ['notes/**/*.md'] } } });
+  only.commit({ 'notes/a.md': 'x\n', 'README.md': 'y\n' });
+  assert.match(only.selfcheck().stdout, /changes behavior files \(README\.md\)/);
+  const none = setup({ acs: ['- AC-1 [inspect]: x'] });
+  none.commit({ 'README.md': 'y\n', 'docs/a/b.md': 'z\n' });
+  assert.equal(none.selfcheck().status, 0);
+});
+
+test('tooling, manifest and lock files alone are not behavior files', () => {
+  const t = setup({ acs: ['- AC-1 [inspect]: the dependency is bumped'] });
   t.commit({
-    'config/app.json': '{}\n', 'package.json': '{}\n', 'deploy.yaml': 'a: 1\n', 'ci.yml': 'a: 1\n', 'pyproject.toml': 'a = 1\n', 'setup.ini': 'a=1\n',
-    'setup.cfg': 'a=1\n', 'app.conf': 'a 1\n', 'app.properties': 'a=1\n', '.env': 'A=1\n', '.npmrc': 'a=1\n', '.editorconfig': 'root = true\n',
-    'package-lock.json': '{}\n', 'yarn.lock': 'x\n', 'pnpm-lock.yaml': 'x: 1\n', 'go.sum': 'x\n', 'Cargo.lock': 'x\n', 'poetry.lock': 'x\n', 'Gemfile.lock': 'x\n',
-    'sub/dir/settings.JSON': '{}\n',
+    'package.json': '{}\n', 'packages/web/package.json': '{}\n', 'tsconfig.base.json': '{}\n', 'jsconfig.json': '{}\n', 'pyproject.toml': 'a = 1\n', 'go.mod': 'module x\n', 'Cargo.toml': 'a = 1\n',
+    'Gemfile': 'x\n', 'pom.xml': '<p/>\n', 'build.gradle': 'x\n', 'build.gradle.kts': 'x\n', 'settings.gradle': 'x\n', 'settings.gradle.kts': 'x\n', 'requirements-dev.txt': 'x\n', 'Pipfile': 'x\n',
+    'package-lock.json': '{}\n', 'npm-shrinkwrap.json': '{}\n', 'yarn.lock': 'x\n', 'pnpm-lock.yaml': 'x: 1\n', 'go.sum': 'x\n', 'Cargo.lock': 'x\n', 'poetry.lock': 'x\n', 'Pipfile.lock': '{}\n', 'Gemfile.lock': 'x\n', 'composer.lock': '{}\n',
+    '.eslintrc.cjs': 'x\n', '.eslintrc': '{}\n', 'eslint.config.mjs': 'x\n', '.prettierrc': '{}\n', '.prettierrc.json': '{}\n', 'prettier.config.js': 'x\n', '.editorconfig': 'root = true\n', '.npmrc': 'a=1\n', '.nvmrc': '22\n',
+    '.node-version': '22\n', '.python-version': '3\n', '.ruby-version': '3\n', '.tool-versions': 'node 22\n', '.gitignore': 'x\n', '.gitattributes': 'x\n', '.dockerignore': 'x\n', 'renovate.json': '{}\n',
+    '.github/workflows/ci.yml': 'a: 1\n', '.gitlab-ci.yml': 'a: 1\n', '.circleci/config.yml': 'a: 1\n',
   });
   const res = t.selfcheck();
   assert.equal(res.status, 0, res.stdout);
 });
 
+test('app config and data are behavior files: they need a [test] criterion', () => {
+  for (const file of ['data/products.json', 'i18n/en.json', 'config/app.yaml', 'openapi.yaml', 'charts/web/values.yaml', '.env', '.env.production', 'settings.toml', 'app.properties', 'deploy/app.conf', 'src/.hidden', 'locales/es.JSON']) {
+    const t = setup({ acs: ['- AC-1 [inspect]: the value is 50'] });
+    t.commit({ [file]: 'a: 1\n' });
+    const res = t.selfcheck();
+    assert.equal(res.status, 1, file);
+    assert.match(res.stdout, new RegExp(`changes behavior files \\(${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`), file);
+  }
+});
+
 test('config plus code still needs a [test] criterion, and the message names only the code', () => {
   const t = setup({ acs: ['- AC-1 [inspect]: the default page size is 50'] });
-  t.commit({ 'config/app.json': '{}\n', 'src/card.js': 'export {};\n' });
+  t.commit({ 'package.json': '{}\n', 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
   assert.equal(res.status, 1);
   assert.match(res.stdout, /changes behavior files \(src\/card\.js\) but no criterion is \[test\]/);
-  assert.doesNotMatch(res.stdout, /behavior files \([^)]*app\.json/);
+  assert.doesNotMatch(res.stdout, /behavior files \([^)]*package\.json/);
 });
 
 test('risk high keeps strict TDD even for a config-only change', () => {
   const t = setup({ risk: 'high', acs: ['- AC-1 [inspect]: the flag defaults to off'] });
-  t.commit({ 'config/flags.json': '{}\n' });
+  t.commit({ 'package.json': '{}\n' });
   const res = t.selfcheck();
   assert.equal(res.status, 1);
   assert.match(res.stdout, /AC-1 is \[inspect\] but the risk is high/);

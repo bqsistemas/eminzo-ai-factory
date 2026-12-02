@@ -46,11 +46,11 @@ test('a tag-looking text later in the line is not the criterion tag', () => {
   assert.deepEqual(methodsOf(['- AC-1: Given a [demo] mode, when b, then c.']), { 1: 'test' });
 });
 
-test('a word that is not a method is reported, and the criterion counts as test', () => {
-  const [c] = acCriteria(['- AC-1 [manual]: x']);
-  assert.equal(c.n, 1);
-  assert.equal(c.method, 'test');
-  assert.equal(c.unknown, 'manual');
+test('a tag that is not a method is ignored and the criterion stays test (the strictest), whatever it is', () => {
+  for (const tag of ['[x]', '[ ]', '[WIP]', '[manual]', '[done]', '[ x ]']) {
+    assert.deepEqual(methodsOf([`- AC-1 ${tag}: x`]), { 1: 'test' }, tag);
+  }
+  assert.deepEqual(acCriteria(['- AC-1 [WIP]: x']), [{ n: 1, method: 'test' }]);
 });
 
 test('the first line of an AC number wins when it appears twice', () => {

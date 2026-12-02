@@ -52,18 +52,16 @@ function designFiles(tokens, target) {
   return new Set([...(target.main ? tokens.files : []), ...own]);
 }
 
-/** The newest review a lens left, from the job's current round back (a lens that passed earlier does not rerun), or ''. */
-function latestReview(dir, lens, round) {
-  for (let r = round; r >= 1; r -= 1) {
-    const file = join(dir, `round-${r}`, `review-${lens}.md`);
-    if (existsSync(file)) return readFileSync(file, 'utf8');
-  }
-  return '';
+/** The bullets of the `## Criteria` section of this round's review by `lens`, or [] (no file, no section). An older round's review never counts. */
+function criteriaBullets(dir, lens, round) {
+  const file = join(dir, `round-${round}`, `review-${lens}.md`);
+  if (!existsSync(file)) return [];
+  return (sectionLines(readFileSync(file, 'utf8'), 'Criteria', { exact: true }) ?? []).map((l) => l.text).filter((t) => /^[-*]\s/.test(t));
 }
 
 /**
  * The `demo` and `inspect` criteria no reviewer confirmed, as sentences. Every `test` criterion rides on the gate (selfcheck made the
- * branch name a test for it, and the gate passed); these two have no test, so the reviewer says they checked it by naming the AC in the review:
+ * branch name a test for it, and the gate passed); these two have no test, so the reviewer says they checked it by a bullet `- AC-n ...` under `## Criteria` of THIS round's review:
  * `inspect` in review-code.md; `demo` in review-ui.md and/or review-ux.md when routed, else in review-code.md.
  */
 function unconfirmedCriteria(facts, job) {
@@ -74,8 +72,8 @@ function unconfirmedCriteria(facts, job) {
   for (const c of acCriteria(lines)) {
     if (c.method === 'test') continue;
     const wanted = c.method === 'demo' && visual.length ? visual : ['code'];
-    const named = new RegExp(`\\bAC-${c.n}(?!\\d)`, 'i');
-    if (!wanted.some((lens) => named.test(latestReview(facts.dir, lens, job.round)))) out.push(`AC-${c.n} [${c.method}] is not confirmed in ${wanted.map((lens) => `review-${lens}.md`).join(' or ')}`);
+    const named = new RegExp(`^[-*]\\s+(?:\\*\\*|\\x60)?AC-${c.n}(?!\\d)`, 'i');
+    if (!wanted.some((lens) => criteriaBullets(facts.dir, lens, job.round).some((b) => named.test(b)))) out.push(`AC-${c.n} [${c.method}] is not confirmed in ${wanted.map((lens) => `review-${lens}.md`).join(' or ')}`);
   }
   return out;
 }
