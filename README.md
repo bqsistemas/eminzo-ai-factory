@@ -79,6 +79,8 @@ flowchart LR
 | Approve | Approver (a script or an agent) | `decision.md`: APPROVE, or ESCALATE to you |
 | Merge | `gh pr merge` | The merged PR, after syncing with the base branch and a second gate |
 
+*In progress, not in a published release yet:* the checks are lighter. They run behind `nice` (`checks.nice`), and a branch that changes only documentation (`checks.docs_paths`) skips them: the gate report says so. Each acceptance criterion in the spec declares how it is verified, `[test]`, `[demo]` or `[inspect]`, and only `[test]` criteria need a new automated test. For example, in a `tienda-web` job that only rewrites its README, or one whose criterion for `pagos-api` is a renamed label (`[inspect]`), the builder writes no new test. A repository whose tests read some of its own markdown lists only the files no test reads in `checks.docs_paths`, or `[]`.
+
 Trivial changes can take the **light lane** (`xs`): no spec and one code review. With `spec_review` on, the spec waits on the issue for your approval before the build.
 
 <p align="center">
@@ -214,6 +216,8 @@ Team settings live in `factory/config.json`; personal ones go in the gitignored 
 | `spec_review` | `false` | Stop after the spec for your approval (`true`, or a list of risks) |
 | `default_provider` | `claude` | `claude` or `codex`, for jobs made without `--provider` (each skill names its own: `/eminzo-factory` makes Claude jobs, `$eminzo-factory` Codex jobs) |
 | `protected_tests` | `[]` | Tests the builder cannot edit |
+| `checks.nice` | `10` | *In progress, not in a published release yet.* Niceness of the gate's checks, so they slow your own work less: an integer from 0 to 19; `0` turns it off; never used on Windows; an invalid value is ignored |
+| `checks.docs_paths` | `*.md`, `*.rst`, `*.adoc` at the root, under `docs/` and `README.*` at any depth | *In progress, not in a published release yet.* Globs that count as documentation. A list **replaces** the default; `[]` or a malformed value turns the skip off. A branch that changes only documentation skips the gate's checks, and a symlink is never documentation |
 
 Routing, models, lanes and prices are in the same file. See the [user guide](docs/guide.md) for spec review, run mode and issue claims.
 
