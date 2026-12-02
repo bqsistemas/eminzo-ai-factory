@@ -15,7 +15,8 @@ test('factory/templates/config.json has the same keys as factory/config.json (no
   const template = read('factory/templates/config.json');
   // `visual` is the one deliberate difference: this repo's points at its own dashboard demo, which other repos do not have.
   // `checks.suite_commands` is the other: this repo lists its own full-suite commands, other repos get theirs from setup (absent in the template).
-  const withoutVisual = shape(own).filter((k) => k !== 'visual' && !k.startsWith('visual.') && !k.startsWith('checks.suite_commands'));
+  // `checks.docs_paths` is the third: this repo's markdown is mostly prompts and docs that tests read, so it lists the few docs no test reads; other repos use the default.
+  const withoutVisual = shape(own).filter((k) => k !== 'visual' && !k.startsWith('visual.') && !k.startsWith('checks.suite_commands') && !k.startsWith('checks.docs_paths'));
   assert.deepEqual(shape(template).sort(), withoutVisual.sort());
   assert.equal('visual' in template, false);
 });

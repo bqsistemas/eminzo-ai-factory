@@ -3,7 +3,18 @@
   "base": "origin/main",
   "concurrency": 3,
   "max_rounds": 3,
-  "checks": { "max_runs_per_round": 6, "suite_commands": ["node --test test/*.test.js", "node --test", "npm test"] },
+  "checks": {
+    "max_runs_per_round": 6,
+    "suite_commands": ["node --test test/*.test.js", "node --test", "npm test"],
+    "docs_paths": [
+      "docs/history/**",
+      "docs/how-a-round-runs.md",
+      "docs/notifications.md",
+      "docs/eminzo-cli-requirement.md",
+      "docs/factory-plugin-packaging.md",
+      "docs/factory-tiempo-optimo.md"
+    ]
+  },
   "selfcheck": { "ac_pattern": "AC-\\d+" },
   "lessons": { "required": false },
   "auto_merge": true,

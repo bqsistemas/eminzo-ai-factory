@@ -3,10 +3,14 @@
 // copy), fails if the branch modified, deleted or renamed a protected test or left
 // uncommitted changes, and writes round-N/checks.md plus round-N/context.md for the
 // reviewers. Exit 0 on PASS, 1 on FAIL.
+// A repository whose branch changes only documentation (docs-paths.js) does not run its checks: its report says
+// `Checks skipped: only documentation changed (<n> files)` and lists them, and it still passes the protected-test and
+// uncommitted-changes rules. A job that fixes the base, an empty diff and a repository with no way to run tests are never skipped.
 import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
+import { docsGlobs, docsOnly } from './docs-paths.js';
 import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
@@ -173,31 +177,56 @@ function targetOf(root, config, job, entry) {
   const multi = isMultiRepo(job);
   if (entry.main || !multi) {
     const { base } = multi ? repoBase(config, entry) : baseRef(config);
-    return { main: true, name: entry.name ?? null, slug: entry.slug ?? null, worktree: job.worktree, base, kind: 'factory', checksRoot: root, protectedTests: config.protected_tests ?? [] };
+    return { main: true, name: entry.name ?? null, slug: entry.slug ?? null, worktree: job.worktree, base, kind: 'factory', checksRoot: root, protectedTests: config.protected_tests ?? [], docsConfig: config };
   }
   const { base } = repoBase(config, entry);
   if (entry.factory === 'installed') {
     let protectedTests = [];
     let configError = null;
-    try { protectedTests = loadConfig(entry.checkout).protected_tests ?? []; } catch (err) { configError = `the factory config of ${entry.checkout} cannot be read (${String(err.message).split('\n')[0]})`; }
-    return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: 'factory', checksRoot: entry.checkout, protectedTests, configError };
+    let docsConfig = { checks: { docs_paths: [] } }; // a config that cannot be read never skips anything
+    try {
+      const own = loadConfig(entry.checkout);
+      protectedTests = own.protected_tests ?? [];
+      docsConfig = own; // the repository's own factory decides what is documentation there
+    } catch (err) { configError = `the factory config of ${entry.checkout} cannot be read (${String(err.message).split('\n')[0]})`; }
+    return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: 'factory', checksRoot: entry.checkout, protectedTests, configError, docsConfig };
   }
   const generated = generatedChecks(entry.worktree);
-  return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: generated.verification === 'none' ? 'none' : 'generated', checksRoot: root, generated, protectedTests: [] };
+  return { main: false, name: entry.name, slug: entry.slug, worktree: entry.worktree, base, kind: generated.verification === 'none' ? 'none' : 'generated', checksRoot: root, generated, protectedTests: [], docsConfig: config };
 }
 
 /** What is read before the checks run (they may write files): the tree, its head, the checks base and the stamp. */
+/**
+ * The paths the branch changed since `checksBase` when every one of them is documentation (docs-paths.js), else null: a deleted or
+ * renamed file counts under its old and its new path, so removing code is never "only documentation"; an empty diff, a job that fixes
+ * the base, a repository with no way to run tests and a diff git cannot read all run the checks as always.
+ */
+function docsOnlyChange(job, t, checksBase) {
+  if (t.kind === 'none' || (job.base_fix && t.main) || !checksBase || !docsGlobs(t.docsConfig).length) return null;
+  const diff = run('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', '-z', '--no-renames', checksBase, 'HEAD'], { cwd: t.worktree });
+  if (diff.status !== 0) return null;
+  const paths = diff.stdout.split('\0').filter(Boolean);
+  return docsOnly(paths, t.docsConfig) ? paths : null;
+}
+
 function prepareTarget(root, job, t) {
   const dirty = uncommitted(t.worktree);
   const head = headSha(t.worktree);
   const inputs = t.generated ? checksInputs(root, { extra: [['generated/checks.sh', t.generated.script]] }) : checksInputs(t.checksRoot);
   // A job that fixes the base is judged on everything: its goal is the whole base.
   const checksBase = job.base_fix && t.main ? null : mergeBase(t.worktree, t.base);
-  return { dirty, head, inputs, checksBase };
+  return { dirty, head, inputs, checksBase, docs: docsOnlyChange(job, t, checksBase) };
 }
+
+const MAX_LISTED = 20;
+const filesWord = (n) => `${n} file${n === 1 ? '' : 's'}`;
+/** The `Checks skipped:` line of a documentation-only repository. */
+const skipLine = (paths) => `Checks skipped: only documentation changed (${filesWord(paths.length)})`;
+const skipList = (paths) => [...paths.slice(0, MAX_LISTED).map((x) => `- ${x}`), ...(paths.length > MAX_LISTED ? [`- ... and ${paths.length - MAX_LISTED} more`] : [])];
 
 /** Runs the checks of one repository. The caller holds the checks slot. */
 function executeTarget(root, job, t, p) {
+  if (p.docs) return { checks: { code: 0, output: `${[skipLine(p.docs), ...skipList(p.docs)].join('\n')}\n` }, spanMs: 0, skipped: true };
   const started = Date.now(); // the wait for the slot is not part of the run
   const scope = job.base_fix && t.main ? undefined : { base: p.checksBase ?? undefined, head: p.head ?? undefined };
   let checks;
@@ -212,7 +241,7 @@ function executeTarget(root, job, t, p) {
 
 /** Writes the report (and the log next to it) of one repository and returns whether it passed. */
 function reportTarget(root, config, job, t, p, r, outFile) {
-  const { checks, spanMs } = r;
+  const { checks, spanMs, skipped = false } = r;
   const { dirty, head, inputs, checksBase } = p;
   const guard = t.configError ? { error: t.configError, paths: [] } : t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
   const visual = t.main && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
@@ -231,9 +260,9 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     ...engineLines(engineVersion()),
     '',
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
-    summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
+    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
     '',
-    `Checks exit code: ${checks.code}`,
+    ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : [`Checks exit code: ${checks.code}`]),
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
     `Checks inputs: ${inputs}`,
@@ -248,7 +277,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     '## Steps',
     '',
     ...table(['Step', 'Result'], [
-      ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
+      skipped ? ['Checks', `skipped: only documentation changed (${filesWord(p.docs.length)})`] : ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
       ['Protected tests', violations.length ? `${violations.length} problem${violations.length === 1 ? '' : 's'}` : 'none changed'],
       ['Working tree', dirty.length ? 'uncommitted changes' : 'clean'],
       ...(visualCell ? [['Visual check', visualCell]] : []),
@@ -285,7 +314,8 @@ export function gate(root, job, outFile, options = {}) {
   const targets = list.map((entry) => targetOf(root, config, job, entry));
   const prepared = targets.map((t) => prepareTarget(root, job, t));
   const runAll = () => targets.map((t, i) => executeTarget(root, job, t, prepared[i]));
-  const results = options.slot ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
+  // The slot protects a heavy run: a pass in which every repository is documentation only has nothing to protect.
+  const results = options.slot || prepared.every((p) => p.docs) ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
   if (!multi) {
     const pass = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
     writeRoundContext(root, config, job, outFile);
@@ -293,7 +323,7 @@ export function gate(root, job, outFile, options = {}) {
   }
   const rows = targets.map((t, i) => {
     const file = reportFile(outFile, t.name);
-    return { t, pass: reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head };
+    return { t, pass: reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
   });
   const pass = rows.every((r) => r.pass);
   writeAtomic(outFile, aggregateReport(rows, pass));
@@ -314,7 +344,7 @@ function aggregateReport(rows, pass) {
     '',
     count,
     '',
-    ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? 'pass' : 'fail', r.head ?? 'unknown', basename(r.file)])),
+    ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? (r.skipped ? 'pass (checks skipped: only documentation changed)' : 'pass') : 'fail', r.head ?? 'unknown', basename(r.file)])),
     ...(unverified.length ? ['', `Verification: none (${unverified.join(', ')})`] : []),
     '',
   ].join('\n');
