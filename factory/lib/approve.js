@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
-import { acCriteria } from './selfcheck.js';
+import { acCriteria, specCriteriaLines } from './selfcheck.js';
 import { sectionLines } from './section.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
@@ -66,7 +66,7 @@ function criteriaBullets(dir, lens, round) {
  */
 function unconfirmedCriteria(facts, job) {
   const xs = job.lane === 'xs';
-  const lines = xs ? (sectionLines(facts.intake ?? '', 'Scope') ?? []).map((l) => l.text) : (facts.spec ?? '').split('\n');
+  const lines = xs ? (sectionLines(facts.intake ?? '', 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(facts.spec ?? '');
   const visual = Object.keys(facts.lenses).filter((lens) => lens === 'ui' || lens === 'ux');
   const out = [];
   for (const c of acCriteria(lines)) {

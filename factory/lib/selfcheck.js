@@ -94,6 +94,16 @@ export function acCriteria(lines) {
   return out;
 }
 
+/**
+ * The lines of a normal-lane spec that define its criteria: the `## Acceptance criteria` section (a multi-repo spec keeps its
+ * `### <repo>` sub-headings inside it), so an AC mentioned elsewhere (an Assumptions bullet) is not a definition. A legacy spec with no
+ * such section returns every line, as before.
+ */
+export function specCriteriaLines(text) {
+  const section = sectionLines(text, 'Acceptance criteria');
+  return section ? section.map((l) => l.text) : String(text ?? '').split('\n');
+}
+
 /** The AC numbers of a spec, in order of first appearance. */
 export const acNumbers = (lines) => acCriteria(lines).map((c) => c.n);
 
@@ -200,7 +210,7 @@ function coverageProblems(root, job, config, worktree, base, notes) {
   const name = xs ? 'intake.md ## Scope' : 'spec.md';
   const text = readText(join(jobDir(root, job.id), xs ? 'intake.md' : 'spec.md'));
   if (text === null) return [`${name}: the file is missing, so the acceptance criteria cannot be checked`];
-  const criteria = acCriteria(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : text.split('\n'));
+  const criteria = acCriteria(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(text));
   if (!criteria.length) return [`${name}: no acceptance criteria (AC-n) found`];
   const acs = criteria.filter((c) => c.method === 'test').map((c) => c.n); // only a [test] criterion needs a test
   let source = config.selfcheck?.ac_pattern;
@@ -345,7 +355,7 @@ function repoFindings(root, job, config, entry, methods) {
 function multiRepoFindings(root, job, config) {
   const problems = [];
   const warnings = [];
-  const criteria = acCriteria((readText(join(jobDir(root, job.id), 'spec.md')) ?? '').split('\n'));
+  const criteria = acCriteria(specCriteriaLines(readText(join(jobDir(root, job.id), 'spec.md')) ?? ''));
   const methods = new Map(criteria.map((c) => [c.n, c.method]));
   for (const entry of jobRepos(job)) {
     if (entry.merged) continue;

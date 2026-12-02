@@ -89,7 +89,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acNumbers, selfcheckFindings } from './selfcheck.js';
+import { acNumbers, selfcheckFindings, specCriteriaLines } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
@@ -2782,7 +2782,7 @@ export function buildGraph({ transitions = TRANSITIONS } = {}) {
 function recordFacts(c, job) {
   const xs = job.lane === 'xs';
   const specText = readText(file(c, job, xs ? 'intake.md' : 'spec.md'));
-  const acLines = specText === null ? null : xs ? (sectionLines(specText, 'Scope') ?? []).map((l) => l.text) : specText.split('\n');
+  const acLines = specText === null ? null : xs ? (sectionLines(specText, 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(specText);
   const verdictsNow = { ...Object.fromEntries(Object.entries(job.carried ?? {}).map(([l, p]) => [l, p.verdict])), ...(job.reviews ?? {}) };
   const decisionText = job.decision ?? firstLine(file(c, job, 'decision.md'))?.match(/^(APPROVE|ESCALATE)\b/)?.[1] ?? null;
   return {

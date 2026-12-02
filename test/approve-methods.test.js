@@ -80,3 +80,11 @@ test('lane xs: the criteria of intake ## Scope are read the same way', () => {
   const t = fixture({ spec: null, intake: scope, job: { lane: 'xs' } });
   inconclusive(t, /AC-1 \[inspect\] is not confirmed in review-code\.md/);
 });
+
+test('a bullet outside Acceptance criteria that names AC-1 does not hide its [demo] method (job 333)', () => {
+  const text = '# Spec: Rename\n\n## Design\n- `src/label.js`: the label\n\n## Assumptions\n- **AC-1 y AC-2 son `[demo]` por decisi\u00f3n del desarrollador.** Evidencia: captura.\n\n## Acceptance criteria\n- AC-1 [demo]: the card has room\n- AC-2 [test]: y\n';
+  const t = fixture({ spec: text });
+  inconclusive(t, /AC-1 \[demo\] is not confirmed in review-code\.md/);
+  t.write('round-1/review-code.md', review('- AC-1 [demo]: no UI lens was routed; checked the styles in the diff.'));
+  assert.equal(t.run().stdout.trim(), 'approve');
+});
