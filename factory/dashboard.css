@@ -253,6 +253,16 @@
   .verdict.warn { background: var(--changes-bg); color: var(--changes); }
   .verdict.bad  { background: var(--alert-bg); color: var(--alert); }
   .drawer-summary { flex: none; padding: 10px 22px; border-bottom: 1px solid var(--line); max-height: 40%; overflow-y: auto; }
+  .drawer-summary[hidden] { display: none; }
+  /* The toggle that folds the drawer's summary away, so the documents below get the room. */
+  .sum-bar { flex: none; display: flex; padding: 4px 22px 0; }
+  .sum-bar.closed { padding-bottom: 4px; border-bottom: 1px solid var(--line); }
+  .sum-toggle { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 2px; border: 0; border-radius: 4px; background: none;
+                color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+  .sum-toggle:hover { color: var(--ink); }
+  .sum-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .sum-toggle .chev { width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+  .sum-toggle[aria-expanded="false"] .chev { transform: rotate(-45deg); }
   .drawer-summary .card-top, .drawer-summary .links, .drawer-summary .cav, .drawer-summary .cavs, .drawer-summary .ro-tag { display: none; }
   .drawer-summary .card { cursor: default; opacity: 1; }
   /* The lane card lets its footer run 22px past the content box (room for its corner avatar); in the drawer that pushes it out of the card. */

@@ -9,7 +9,7 @@ import { artifactFiles, isSafeJobId, jobFiles, repoFiles } from './job-files.js'
 import { isMultiRepo, jobRepos } from './job-repos.js';
 import {
   drawerIdLine, drawerLinksHtml, relatedFileUrl, relatedFiles, relatedIdLine, relatedLinksHtml, relatedStripHtml, relatedSummaryHtml, relatedTabs,
-  repoSummaryHtml, repoTabHtml, repoTabsHtml,
+  repoSummaryHtml, repoTabHtml, repoTabsHtml, SUMMARY_KEY, summaryCollapsed, summaryToggleLabel,
 } from './job-drawer.js';
 import { cardHtml } from './job-card.js';
 import { bindStationLists, jobRef, placeStationList, stationsOf } from './stations.js';
@@ -29,6 +29,8 @@ let openStation = null;
 const expandedLanes = new Set();
 // The Product scope: /product.json (the local index) beside board.json. The choice is remembered per browser when storage works.
 let product = null, lastProductText = '', productTick = 0;
+// The drawer's summary (the card, or the table of repositories) folds away so the documents get the room; the choice is kept per browser.
+let summaryClosed = (() => { try { return summaryCollapsed(window.localStorage.getItem(SUMMARY_KEY)); } catch { return false; } })();
 let scopeChoice = (() => { try { return window.localStorage.getItem(SCOPE_KEY) === 'product' ? 'product' : 'repo'; } catch { return 'repo'; } })();
 const scope = () => effectiveScope(scopeChoice, product);
 // The jobs the header counters count: this repository's board, or the whole product.
@@ -46,9 +48,17 @@ function setLanguage() {
     if (Object.hasOwn(T, key)) node.textContent = T[key];
   }
   syncToggle();
+  syncSummary();
   $('scope-switch').setAttribute('aria-label', T.scopeAria);
   $('scope-repo').textContent = T.scopeRepo;
   $('scope-product').textContent = T.scopeProduct.replace('{n}', () => (product?.product?.repositories ?? []).length);
+}
+// The summary toggle: the summary is shown or hidden, and the label says what a click does.
+function syncSummary() {
+  $('d-summary').hidden = summaryClosed;
+  $('d-sum-bar').classList.toggle('closed', summaryClosed);
+  $('d-sum-toggle').setAttribute('aria-expanded', String(!summaryClosed));
+  $('d-sum-label').textContent = summaryToggleLabel(summaryClosed, T);
 }
 // Label names the action; the icon shows the theme you would switch to.
 function syncToggle() {
@@ -298,6 +308,7 @@ async function openDrawer(id, file, ref = null, tab) {
   $('d-summary').innerHTML = ref ? relatedSummaryHtml(job, info, T)
     : multi ? (openTab === 'summary' ? repoSummaryHtml(job, T, { autoMerge }) + card(job, { detail: true, repos: false }) : repoTabHtml(job, openTab, T, { autoMerge }))
       : card(job, { detail: true });
+  syncSummary();
   let files;
   let texts;
   if (ref) {
@@ -433,6 +444,11 @@ $('files').addEventListener('keydown', async e => {   // arrow keys move between
   $('files').querySelector(`[data-file="${CSS.escape(next)}"]`)?.focus();
 });
 $('close').addEventListener('click', closeDrawer);
+$('d-sum-toggle').addEventListener('click', () => {
+  summaryClosed = !summaryClosed;
+  try { window.localStorage.setItem(SUMMARY_KEY, summaryClosed ? 'collapsed' : 'open'); } catch { /* storage unavailable: keep the choice for this visit */ }
+  syncSummary();
+});
 $('guide-toggle').addEventListener('click', openGuide);
 $('guide-close').addEventListener('click', closeGuide);
 $('scrim').addEventListener('click', () => {

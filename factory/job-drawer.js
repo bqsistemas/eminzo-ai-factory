@@ -26,6 +26,15 @@ const minutesOf = (job, now) => {
   return Number.isFinite(ms) && ms >= 0 ? Math.floor(ms / 60000) : null;
 };
 
+// ---- the summary toggle -----------------------------------------------------------------------------------------------------
+
+/** Where the board remembers, per browser, whether the drawer's summary is folded away. */
+export const SUMMARY_KEY = 'eminzo-dashboard-drawer-summary';
+/** Pure: whether a stored value folds the summary away. Anything else (a missing value included) keeps it open. */
+export const summaryCollapsed = (stored) => stored === 'collapsed';
+/** Pure: the label of the summary toggle, which says what a click does. */
+export const summaryToggleLabel = (collapsed, T) => text(T, collapsed ? 'summaryShow' : 'summaryHide');
+
 // ---- a job with several repositories ---------------------------------------------------------------------------------------
 
 /** The tabs of a job with several repositories: Resumen, then one per repository with the dot of its state. `''` for any other job. */
