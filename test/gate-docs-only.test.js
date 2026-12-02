@@ -4,12 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { gateFixture } from './helpers/gate-fixture.js';
 import { ID, MAIN, git, ok, repo, setup } from './helpers/repos-job.js';
+import { gateFacts, ownChecksPassed } from '../factory/lib/red-base.js';
 import { checksInputs, testedBy } from '../factory/lib/check-stamp.js';
 
 const marks = () => mkdtempSync(join(tmpdir(), 'docs-only-'));
@@ -61,7 +62,7 @@ test('only documentation changed: the checks do not run, the gate passes and say
   assert.equal(SKIPPED.exec(report)?.[1], '2');
   assert.match(report, /^- README\.md$/m);
   assert.match(report, /^- docs\/new\.md$/m);
-  assert.doesNotMatch(report, /^Checks exit code:/m, 'no exit code: nothing ran');
+  assert.match(report, /^Checks exit code: 0$/m, 'nothing ran, nothing failed: the line the base check reads stays');
   assert.match(report, /^\| Checks \| skipped: only documentation changed \(2 files\) \|$/m);
 });
 
@@ -204,4 +205,41 @@ test('a job of several repositories decides per repository: the documentation-on
   const sum = readFileSync(join(t.jobDir, 'round-1/checks.md'), 'utf8');
   assert.match(sum, /^GATE: PASS$/m);
   assert.match(sum, /\| api \| .*\| pass \(checks skipped: only documentation changed\) \|/);
+});
+
+test('a skipped gate that fails on something else still reads as "the checks passed" to the base check (never held on a red base)', () => {
+  const t = fixture();
+  commit(t.worktree, { 'README.md': 'changed\n' });
+  writeFileSync(join(t.worktree, 'stray.js'), 'x\n');
+  assert.equal(t.gate().status, 1);
+  const facts = gateFacts(t.report());
+  assert.equal(facts.exit, 0, 'job.js: facts.exit === 0 is `own`, not a wait on the base');
+  assert.deepEqual(facts.other, ['uncommitted changes']);
+  assert.match(ownChecksPassed(facts), /the checks passed; the gate failed on uncommitted changes/);
+  assert.match(t.report(), SKIPPED, 'the skip line is still there');
+});
+
+test('a symlink named like documentation is not documentation (it can point at code)', () => {
+  const t = fixture();
+  symlinkSync('../src/app.js', join(t.worktree, 'docs/app.md'));
+  git(t.worktree, 'add', '-A');
+  git(t.worktree, 'commit', '-q', '-m', 'link');
+  assert.equal(t.gate().status, 0);
+  assert.equal(t.ran(), true);
+});
+
+test('an installed related repository uses the docs_paths of its own config', () => {
+  const t = setup();
+  ok(t.job(ID, 'to', 'build'));
+  const dir = marks();
+  t.env.MARKS = dir;
+  mkdirSync(join(t.checkout('api'), 'factory'), { recursive: true });
+  writeFileSync(join(t.checkout('api'), 'factory/checks.sh'), `#!/bin/sh\ntouch "$MARKS/api"\nexit 0\n`);
+  writeFileSync(join(t.checkout('api'), 'factory/config.json'), JSON.stringify({ base: 'origin/main', checks: { docs_paths: ['only-this.md'] } }));
+  writeFileSync(join(t.root, 'factory/checks.sh'), '#!/bin/sh\nexit 0\n');
+  commit(t.wt('api'), { 'README.md': 'docs\n' });
+  t.patch((j) => { j.stage = 'gate'; j.round = 1; j.gate = 'pending'; });
+  const res = spawnSync('sh', [join(repo, 'factory/bin/gate'), ID], { cwd: t.root, env: t.env, encoding: 'utf8' });
+  assert.equal(res.status, 0, `${res.stdout}${res.stderr}`);
+  assert.equal(existsSync(join(dir, 'api')), true, 'README.md is not in the api factory\'s own list, so its checks ran (the default would have skipped them)');
 });

@@ -10,6 +10,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
+import { diffEntries } from './diff.js';
 import { docsGlobs, docsOnly } from './docs-paths.js';
 import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { withImplied } from './intake.js';
@@ -203,9 +204,11 @@ function targetOf(root, config, job, entry) {
  */
 function docsOnlyChange(job, t, checksBase) {
   if (t.kind === 'none' || (job.base_fix && t.main) || !checksBase || !docsGlobs(t.docsConfig).length) return null;
-  const diff = run('git', ['-c', 'core.quotepath=off', 'diff', '--name-only', '-z', '--no-renames', checksBase, 'HEAD'], { cwd: t.worktree });
-  if (diff.status !== 0) return null;
-  const paths = diff.stdout.split('\0').filter(Boolean);
+  const entries = diffEntries(t.worktree, checksBase, 'HEAD');
+  if (!entries) return null;
+  // A symlink or a submodule named like a doc is not one: a link can point at code.
+  if (entries.some((e) => [e.oldMode, e.newMode].some((m) => m === '120000' || m === '160000'))) return null;
+  const paths = entries.map((e) => e.path);
   return docsOnly(paths, t.docsConfig) ? paths : null;
 }
 
@@ -262,7 +265,10 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
     skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
     '',
-    ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : [`Checks exit code: ${checks.code}`]),
+    // `Checks exit code: 0` stays on a skip: red-base.js reads it to tell "the checks failed" from "something else failed", and a skipped
+    // gate that fails on an uncommitted file must not be held on a red base it did not cause.
+    `Checks exit code: ${checks.code}`,
+    ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : []),
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
     `Checks inputs: ${inputs}`,
