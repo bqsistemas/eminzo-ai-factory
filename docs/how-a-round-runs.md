@@ -58,13 +58,27 @@ A gate failure is the job's own unless the base branch fails the same checks. Af
   - The merge stage looks at it too: when its post-sync checks fail and the base fails them as well, the job still ends in `needs-human` (nothing waits during a merge), but the note says `main is broken (#n)` and a fix issue exists.
 - **Where to look.** `job summary` shows `gate (waits for main, #n)`; Ask Eminzo lists the job as waiting with kind `fix-base`; the dashboard shows the note.
 
+### How each criterion is verified
+
+Each acceptance criterion says HOW it is verified, so tests are written where they protect behavior and not for docs, copy or styling: `- AC-1 [test]: Given ..., when ..., then ...` in `spec.md` (for an `xs` job, in `intake.md` `## Scope`). A criterion with no tag is `[test]`, so old specs, xs scopes and existing jobs keep working.
+
+| Method | What it is | Proof |
+|---|---|---|
+| `[test]` | behavior in code: logic, data, an API, permissions or auth, state, calculations, errors, CLI output, and UI behavior (clicking X does Y) | one automated test, written first, with the AC id in its name |
+| `[demo]` | a purely visual result: layout, spacing, colour, visual hierarchy | the UI or UX review lens says it checked it (`## Criteria` of `review-ui.md` / `review-ux.md`); when no such lens is routed, `review-code.md` does |
+| `[inspect]` | documentation, copy or text, comments, style-only changes, renames, config values | `review-code.md` says under `## Criteria` that it checked the criterion in the diff |
+
+A criterion that changes how code behaves is never `[demo]` or `[inspect]`, and nobody writes a change-detector test (a test that only asserts the text of a doc or a label). `selfcheck` enforces three rules in code, each failure naming the AC and the rule: a. every `[test]` criterion is named in a test the branch added or changed; b. when intake's risk is `high`, every criterion is `[test]`; c. when the branch changes a behavior file (not a test, not documentation, not a `.css .scss .sass .less` file) at least one criterion is `[test]` (a config file is a behavior file). Documentation for rule c is the default (`.md`, `.rst`, `.adoc`) plus `checks.docs_paths`, so `docs_paths: []` does not make a README edit a behavior change. An unknown tag (`[manual]`) is a problem.
+
+Review and approval follow the method: `review-code` asks `CHANGES` for a `[test]` criterion without a real test and for a behavior criterion tagged `[demo]` or `[inspect]`; a change-detector test is only a `[minor]`, because another round costs another gate. The script approver (`approve`) checks that every `[demo]` and `[inspect]` criterion is named in the review that should confirm it and is inconclusive otherwise, so the LLM approver decides; every `[test]` criterion rides on the gate and `selfcheck`.
+
 ### The builder's plan and self-check
 
 - **Plan.** Before its first code edit, the builder writes `factory/jobs/<id>/plan.md` (at most 30 lines) with four sections:
   - `## Files that change`
   - `## Order of work`
   - `## Risks`
-  - `## Proof`: the test for each AC
+  - `## Proof`: the test for each `[test]` AC, and what will be shown for a `[demo]` or `[inspect]` one
 - **Self-check.** Before `STATUS: READY` it runs `selfcheck` (see the command reference).
 - **build.md across rounds.** `build.md` lives in the job folder while its round runs. When the job goes back to build for a review with `CHANGES` or a rework, the engine moves it to `round-<n>/build.md`, so the next builder reads its handoff (`## Notes for the next round`) there and the job never loses it. The dashboard lists it as `round-<n>/build.md`. After a failed gate the round does not change (see below): the file moves to `round-<n>/build-gate-fail-<k>.md`.
 - **What review-code checks.** That the diff matches the plan, or that `build.md` explains why it does not.

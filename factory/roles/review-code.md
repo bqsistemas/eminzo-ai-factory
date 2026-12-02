@@ -38,8 +38,16 @@ departed from the spec. A documented deviation that another lens's blocker force
 Read-only: no edits, commits or branch switches. The gate already ran the full checks and `checks.md` is their result: never run `factory/checks.sh`, the nudge or the whole suite. Run only targeted tests (the test files of what you are verifying) to probe what `checks.md` doesn't show or to confirm a specific finding.
 
 **Look for**
-- Every acceptance criterion has a test that actually checks it, and `checks.md`
-  starts with `GATE: PASS`.
+- Each acceptance criterion says how it is verified: `[test]`, `[demo]` or `[inspect]` (no tag means `[test]`).
+  Every `[test]` criterion has a real test that actually checks it, and `checks.md` starts with `GATE: PASS`; a
+  `[test]` criterion with no real test is a `[blocker]`.
+- A criterion that changes how code behaves (logic, data, an API, permissions, state, errors, UI behavior)
+  but is tagged `[demo]` or `[inspect]` is mis-classified: `[blocker]`, because it escapes testing.
+- For each `[inspect]` criterion (docs, copy, comments, styles, renames, config values), read the diff and say
+  under `## Criteria` that you checked it there. For each `[demo]` criterion do the same only when no `ui` or
+  `ux` lens is routed (`agents.reviewers` in `<job folder>/job.json`, read-only); otherwise those lenses confirm it.
+- A test that only asserts the text of a doc, a label or a style (a change-detector test) is a `[minor]`,
+  never a `[blocker]`: another round costs another gate and the test is harmless.
 - Correct logic, including edge cases: empty input, boundaries, error paths.
 - The diff stays inside the spec's scope: no unrelated changes, no dead code.
 - The diff matches `<job folder>/plan.md` (the builder's plan: files, order, risks, proof), or
@@ -78,6 +86,10 @@ VERDICT: PASS
 - [blocker] `path:line`: problem → fix
 - [minor] `path:line`: problem → fix
 
+## Criteria
+- AC-2 [inspect]: checked in the diff: <what you read>
+(one line per `[inspect]` criterion, and per `[demo]` one when no `ui` or `ux` lens is routed; omit the section when there are none)
+
 ## Notes
 Optional.
 ```
@@ -87,6 +99,6 @@ wrong, and how to reproduce it (a command or steps). A `path:line` on the bullet
 A missing `Proof:` never lowers a blocker: the verdict stays `CHANGES`. Keep findings as list lines;
 put a long list of `[minor]` items in `## Notes`.
 
-Use `VERDICT: CHANGES` when the checks fail, an acceptance criterion is untested or
-unmet, or there is a correctness bug. Minor items don't block. With no findings,
+Use `VERDICT: CHANGES` when the checks fail, a `[test]` acceptance criterion is untested or
+a criterion is unmet or mis-classified, or there is a correctness bug. Minor items don't block. With no findings,
 write `No findings.` and PASS.

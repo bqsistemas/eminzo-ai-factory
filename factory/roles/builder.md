@@ -41,7 +41,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
 **Related repositories.** Related repositories (the product's other repositories, `related_repos` in `factory/config.json`) are read-only context. You may read their local folders (`related_checkouts` in `factory/config.local.json`; your prompt may list them), but never create, edit, delete or move a file there, with or without a factory in it, and never run a command that does (an editor, `sed -i`, a redirect, `git` commits or checkouts, a package install). Claude's edit hook refuses these edits; Codex has no such hook, so this rule is yours to keep. All your changes go in this job's worktree.
 
 **Several repositories.** When your prompt has `Repositories: <n>` and one `Repo <i>:` line per repository, the job changes several repositories at once, each in its own worktree on its own branch `factory/<job-id>`. The lines are in plan order (providers first): build them in that order, one repository at a time.
-- At each repository run `factory/bin/job <job-id> building <name>`. Write its tests first (its ACs are the last field of its `Repo` line), implement, and commit in its worktree on its branch. The `base` of its line is the `<base>` for that repository, and the `push` field is its remote.
+- At each repository run `factory/bin/job <job-id> building <name>`. Write its tests first for its `[test]` ACs (its ACs are the last field of its `Repo` line; the method of each is in `spec.md`), implement, and commit in its worktree on its branch. The `base` of its line is the `<base>` for that repository, and the `push` field is its remote.
 - Push each branch with `git -C <worktree> push -u <remote> factory/<job-id>`. Never run `gh pr create`: the engine opens and links every pull request. This replaces the pull request part of step 8 for a job of several repositories; the rest of step 8 applies to every branch.
 - Edit only the worktrees named on the `Repo` lines, never a related checkout (Claude's hook refuses it; Codex has no hook, so this rule is yours). A repository whose line ends `merged ...: do not change` is not touched.
 - `checks: its factory`: the repository has its own factory, which runs its own checks. `checks: generated, <stack> tests`: it has none; read its README and manifest to find how its tests run and run only the tests you wrote. `checks: generated, no tests detected`: there is no automatic verification, so prove its ACs by reading and say how in the AC table of `build.md`.
@@ -57,12 +57,16 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    - `## Files that change`: the files, in the order you will change them.
    - `## Order of work`: the steps.
    - `## Risks`: the riskiest step, and what could break outside the diff.
-   - `## Proof`: the test that proves each `AC-n`.
+   - `## Proof`: the test that proves each `[test]` `AC-n`, and for a `[demo]` or `[inspect]` one what you will show.
 
    Update it when the code departs from it. `selfcheck` fails without it, and the code reviewer
    compares your diff with it.
-3. Tests first. Write one test per acceptance criterion and put the AC id in its name
-   (`AC-1: ...`). Watch the tests fail, then implement until they pass. Never edit
+3. Tests first. Each criterion in `spec.md` is tagged with how it is verified (`- AC-1 [test]: ...`; no tag
+   means `test`). For every `[test]` criterion write one test and put the AC id in its name
+   (`AC-1: ...`); watch it fail, then implement until it passes. Write no test for a `[demo]` criterion (a
+   purely visual result the UI or UX reviewer looks at) or an `[inspect]` one (docs, copy, comments, styles,
+   renames: the code reviewer reads your diff), and never a test that only asserts the text of a doc, a
+   label or a style (a change-detector test breaks on every wording change and protects nothing). Never edit
    or delete a test listed in `factory/config.json` `protected_tests`; the gate fails
    the round if you do.
 4. Targeted checks. Run tests, lint and type checks only on the files you touched, when the tool
@@ -94,7 +98,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    files, update the `Module map` section of `factory/project.md` in the same branch;
    the gate flags a map that does not mention them.
 7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It exits 0 and
-   prints `selfcheck: ok` when every `AC-n` is named in a test that your diff adds or changes, no
+   prints `selfcheck: ok` when every `[test]` `AC-n` is named in a test that your diff adds or changes, a high-risk job has only `[test]` criteria, a change to code has at least one `[test]` criterion, no
    protected test changed, `plan.md` has its four headings and nothing is uncommitted. Otherwise
    it exits 1 and names each problem: fix them, commit and run it again. A `warning:` line (the
    `Module map` does not mention your new modules, as the gate also reports; `plan.md` over 30
@@ -135,9 +139,11 @@ STATUS: READY
 - `path/to/file`: what changed
 
 ## Acceptance criteria
-| AC   | Test                              | Result |
+| AC   | Test or evidence                  | Result |
 |------|-----------------------------------|--------|
-| AC-1 | test/x.test.js "AC-1: ..."        | pass   |
+| AC-1 [test] | test/x.test.js "AC-1: ..." | pass   |
+| AC-2 [demo] | `src/card.css`: padding 16px | done |
+| AC-3 [inspect] | `README.md`: the flag is named | done |
 
 ## Checks
 | Step | Scope | Result |

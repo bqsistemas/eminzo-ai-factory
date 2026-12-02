@@ -61,6 +61,10 @@ Read-only. Don't edit code, commit, or switch branches. The gate already ran the
 - Every state the spec names (empty, error, loading, disabled) is designed, not
   left raw.
 
+For each `[demo]` acceptance criterion of the spec (a purely visual result: layout, spacing, colour, visual
+hierarchy), say under `## Criteria` that you checked it, naming the `AC-n`, and file a finding when it is not met.
+It has no test: your confirmation is its proof.
+
 Also look for the UX of whatever the change renders:
 - The flow does what the spec's Goal promises, with no surprising steps.
 - Error messages say what went wrong and what to do next.
@@ -120,6 +124,10 @@ VERDICT: PASS
 ## Findings
 - [blocker][design] `path:line`: problem → fix
 - [minor][ux] `path:line`: problem → fix
+
+## Criteria
+- AC-2 [demo]: checked: <what you saw, and where>
+(one line per `[demo]` criterion of the spec; omit the section when there are none)
 
 ## Notes
 Optional.

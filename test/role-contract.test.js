@@ -16,11 +16,11 @@ const GOLDEN = {
     'ACCEPT\nRISK: low\nSURFACES: ui\nRESCOPED: no\nSIZE: xs\n',
     '## Scope', '## Questions', '## Reason', '## Reclassify',
     '`ACCEPT`, `NEEDS-INFO` or `REJECT`', 'Line 5 is `xs`, `s`, `m` or `l`.',
-    '- AC-1: Given ..., when ..., then ...', 'Lane request: xs',
+    '- AC-1 [test]: Given ..., when ..., then ...', 'Lane request: xs',
   ],
   'spec-writer': [
     '# Spec: <title>', '## Goal', '## Scope', '## Assumptions', '## Design', '## Acceptance criteria', '## Risks',
-    '## Reclassify', '## Amendments', '- AC-1: Given ..., when ..., then ...', '- R<round> | AC-n | old → new | reason',
+    '## Reclassify', '## Amendments', '- AC-1 [test]: Given ..., when ..., then ...', '- R<round> | AC-n | old → new | reason',
     '- Surfaces: <ui|security|interaction>, ...',
   ],
   builder: [
