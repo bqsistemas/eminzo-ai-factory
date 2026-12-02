@@ -40,7 +40,7 @@ test('reclassifiedSurfaces reads the Surfaces line of ## Reclassify', () => {
 });
 
 test('the spec writer widens the surfaces: spec → build re-routes the reviewers and records it', () => {
-  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: security\n- Why: it parses a header from the request\n');
+  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: security\n- Why: it parses a header from the request\n\n## Acceptance criteria\n- AC-1: it works.\n');
   const res = toBuild(dir);
   assert.equal(res.status, 0, res.stderr);
   const job = readJob(dir);
@@ -51,7 +51,7 @@ test('the spec writer widens the surfaces: spec → build re-routes the reviewer
 });
 
 test('a reclassification never narrows the surfaces intake chose', () => {
-  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: none\n', { surfaces: ['ui'] });
+  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: none\n\n## Acceptance criteria\n- AC-1: it works.\n', { surfaces: ['ui'] });
   assert.equal(toBuild(dir).status, 0);
   const job = readJob(dir);
   assert.deepEqual(job.intake.surfaces, ['ui']);
@@ -59,7 +59,7 @@ test('a reclassification never narrows the surfaces intake chose', () => {
 });
 
 test('an unknown surface in ## Reclassify is refused, so the spec writer fixes it', () => {
-  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: database\n');
+  const dir = jobAtSpec('# Spec: x\n\n## Reclassify\n- Surfaces: database\n\n## Acceptance criteria\n- AC-1: it works.\n');
   const res = toBuild(dir);
   assert.notEqual(res.status, 0);
   assert.match(res.stderr + res.stdout, /unknown surface/);

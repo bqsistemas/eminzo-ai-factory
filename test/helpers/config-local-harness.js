@@ -187,7 +187,7 @@ async function approvedWithRealGate(t) {
   const id = ok(await t.job('new', '7'));
   t.write(id, 'intake.md', INTAKE);
   ok(await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n');
+  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(await t.job(id, 'to', 'build'));
   const { worktree } = t.json(id);
   writeFileSync(join(worktree, 'feature.txt'), 'feature\n');

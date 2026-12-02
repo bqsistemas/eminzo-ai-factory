@@ -104,6 +104,53 @@ export function specCriteriaLines(text) {
   return section ? section.map((l) => l.text) : String(text ?? '').split('\n');
 }
 
+/** Every definition `{ n, method, line }` among `lines` (`line` is the index in `lines`), repeats included. */
+function definitions(lines) {
+  const out = [];
+  lines.forEach((line, at) => {
+    const m = AC_HEAD.exec(line);
+    if (!m) return;
+    const word = m[2]?.trim().toLowerCase();
+    const method = METHODS.includes(word) ? word : 'test';
+    for (const n of numbersOf(m[1])) out.push({ n, method, line: at });
+  });
+  return out;
+}
+
+/**
+ * What is wrong with the criteria of a normal-lane spec, as sentences that name the AC and the rule (the spec writer fixes them):
+ * a. there is no `## Acceptance criteria` section, or it defines no AC; b. an AC is defined twice in it with different methods (no tag and an unknown tag
+ * count as `test`; the same method twice is fine); c. a line outside it that reads as a definition names an AC the section does not
+ * define (a criterion under the wrong heading would be dropped silently). A mention of an AC the section defines is fine.
+ * Lines inside a code fence outside the section are examples, not definitions.
+ */
+export function specCriteriaProblems(text) {
+  const section = sectionLines(text, 'Acceptance criteria');
+  const inside = section ? definitions(section.map((l) => l.text)) : [];
+  if (!inside.length) return ['spec.md has no ## Acceptance criteria section with criteria in it: the criteria are read only from it, so put every `- AC-n [test|demo|inspect]: ...` line under that heading'];
+  const problems = [];
+  const methods = new Map();
+  for (const d of inside) methods.set(d.n, [...(methods.get(d.n) ?? new Set()), d.method].filter((m, i, all) => all.indexOf(m) === i));
+  for (const [n, list] of methods) {
+    if (list.length > 1) problems.push(`AC-${n} is defined more than once with different methods (${list.map((m) => `[${m}]`).join(' and ')}): an acceptance criterion has one method`);
+  }
+  const inSection = new Set(section.map((l) => l.n));
+  const lines = String(text ?? '').replace(/\r/g, '').split('\n');
+  let fenced = false;
+  const outside = lines.map((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return ''; }
+    return fenced || inSection.has(i + 1) ? '' : line;
+  });
+  const defined = new Set(methods.keys());
+  const reported = new Set();
+  for (const d of definitions(outside)) {
+    if (defined.has(d.n) || reported.has(d.n)) continue;
+    reported.add(d.n);
+    problems.push(`AC-${d.n} is written outside ## Acceptance criteria (line ${d.line + 1}) and the section does not define it: move it under \`## Acceptance criteria\`, or reword the line so it does not start with AC-n`);
+  }
+  return problems;
+}
+
 /** The AC numbers of a spec, in order of first appearance. */
 export const acNumbers = (lines) => acCriteria(lines).map((c) => c.n);
 

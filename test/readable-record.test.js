@@ -156,7 +156,7 @@ import { applyRecord, commentKinds, githubBody } from '../factory/lib/job.js';
 import { engineVersion } from '../factory/lib/util.js';
 import { parseFacts } from '../factory/lib/record-facts.js';
 
-const SPEC = '# Spec: toggle\n\n- AC-1: it toggles\n- AC-2: it persists\n';
+const SPEC = '# Spec: toggle\n\n## Acceptance criteria\n- AC-1: it toggles\n- AC-2: it persists\n';
 
 async function building(t) {
   t.issue(7);

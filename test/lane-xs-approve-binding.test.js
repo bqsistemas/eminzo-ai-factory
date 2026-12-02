@@ -47,7 +47,7 @@ describe('review fixes: an xs merge is tied to the approve script and to the app
     const t = setup();
     const id = await intaken(t, { intake: { size: 'm' } });
     ok(t, await t.job(id, 'to', 'spec'));
-    t.write(id, 'spec.md', '# Spec\n');
+    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     await xsToGate(t, id);
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
@@ -105,7 +105,7 @@ describe('review fixes: an xs merge is tied to the approve script and to the app
     const t2 = setup();
     const id2 = await intaken(t2, { intake: { size: 'm' } });
     ok(t2, await t2.job(id2, 'to', 'spec'));
-    t2.write(id2, 'spec.md', '# Spec\n');
+    t2.write(id2, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     t2.write(id2, 'decision.md', 'APPROVE\nstale\n');
     ok(t2, await t2.job(id2, 'to', 'build'));
     assert.equal(existsSync(join(t2.root, 'factory/jobs', id2, 'decision.md')), false, 'spec to build');
@@ -120,7 +120,7 @@ describe('review fixes: an xs merge is tied to the approve script and to the app
     const t = setup();
     const id = await intaken(t, { intake: { size: 'm' } });
     ok(t, await t.job(id, 'to', 'spec'));
-    t.write(id, 'spec.md', '# Spec\n');
+    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     await xsToGate(t, id);
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');

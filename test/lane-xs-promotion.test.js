@@ -77,7 +77,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     await triggers['gate FAIL'](t, id);
     ok(t, await t.job(id, 'promote'));
     await refused(t, id, 'to', 'build'); // spec.md is still missing
-    t.write(id, 'spec.md', '# Spec\n');
+    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     assert.equal(t.json(id).round, 2, 'the round counter continued');
     assert.match(ok(t, await t.job(id, 'prompt')), /^Promoted from: xs$/m);

@@ -178,13 +178,13 @@ test('a related repository named like the main repository cannot evade the force
 });
 
 test('prose under a look-alike heading never refuses the spec', () => {
-  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories in scope\n- only this one\n\n## Waiting\n- nothing\n` });
+  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories in scope\n- only this one\n\n## Waiting\n- nothing\n${ACS}` });
   assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
 });
 
 test('the guard still refuses a prose-only section when intake marked a repository change', () => {
   const intake = 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\nSIZE: s\n\nx\n\n## Repositories\n- api: change\n';
-  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories\nOnly this repository.\n`, intake, intakeRepositories: [{ name: 'api', access: 'change' }] });
+  const t = setup({ team: { spec_review: false }, spec: `${SPEC}\n## Repositories\nOnly this repository.\n${ACS}`, intake, intakeRepositories: [{ name: 'api', access: 'change' }] });
   refused(t.job(ID, 'to', 'build'), /intake marked api to change/);
 });
 

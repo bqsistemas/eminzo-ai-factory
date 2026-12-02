@@ -89,7 +89,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acNumbers, selfcheckFindings, specCriteriaLines } from './selfcheck.js';
+import { acNumbers, selfcheckFindings, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
@@ -1846,6 +1846,12 @@ function specPlan(c, text, job) {
   return { plan, others };
 }
 
+/** Refused with every problem when the criteria of spec.md break a rule (see specCriteriaProblems); the spec writer fixes them. */
+function assertSpecCriteria(text) {
+  const problems = specCriteriaProblems(text);
+  if (problems.length) throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+}
+
 /** Why a person must approve this spec even when spec_review is off, or null. */
 const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
 
@@ -2479,6 +2485,7 @@ export const TRANSITIONS = {
   },
   'spec>build'(c, job) {
     const { text } = specNow(c, job);
+    assertSpecCriteria(text);
     const found = specPlan(c, text, job);
     if (found?.others.length) {
       throw new Refused(`${planApprovalReason(found.others)}; run: ${engineCommand('job')} ${job.id} to spec-review, then the developer runs approve-spec`);
@@ -2494,6 +2501,7 @@ export const TRANSITIONS = {
   'spec>spec-review'(c, job) {
     const { text, sha256 } = specNow(c, job);
     if (job.lane === 'xs') throw new Refused('lane xs has no spec stage, so it has no spec review');
+    assertSpecCriteria(text);
     const found = specPlan(c, text, job);
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;

@@ -49,7 +49,7 @@ describe('job 018: close a job at any stage', { concurrency: true }, () => {
     const id = ok(t, await t.job('new', '7'));
     t.write(id, 'intake.md', INTAKE('ACCEPT'));
     ok(t, await t.job(id, 'to', 'spec'));
-    t.write(id, 'spec.md', '# Spec\n');
+    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     const before = t.calls().length;
     const res = await t.job(id, 'to', 'merged');
