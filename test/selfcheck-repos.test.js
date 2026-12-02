@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
-import { ID, MAIN, git, ok, setup } from './helpers/repos-job.js';
+import { ID, MAIN, SPEC, git, ok, setup } from './helpers/repos-job.js';
 
 const PLAN = '# Plan\n\n## Files that change\n- x\n\n## Order of work\n1. test\n\n## Risks\nnone\n\n## Proof\n- AC-1: x\n';
 
@@ -106,4 +106,33 @@ test('plan.md stays with the main repository: a missing plan.md is one problem, 
   assert.equal(res.status, 1);
   assert.equal(res.stdout.split('\n').filter((l) => /plan\.md lacks/.test(l)).length, 1);
   assert.doesNotMatch(res.stdout, new RegExp(`${MAIN}: plan`));
+});
+
+// --- verification methods: each repository applies the rules to its own diff and its own ACs ---------------------------------
+
+test('a [demo] or [inspect] AC of a repository needs no test there', () => {
+  const t = built({ spec: SPEC.replace('- AC-2: it is authorised.', '- AC-2 [inspect]: it is documented.').replace('- AC-4: the history shows it.', '- AC-4 [demo]: the history looks right.') });
+  write(t.wt('api'), 'test/detail.test.js', "test('AC-1: the endpoint answers', () => {});\n");
+  commit(t.wt('api'), 'only AC-1');
+  write(t.worktree, 'test/history.test.js', "test('unrelated', () => {});\n");
+  commit(t.worktree, 'no AC-4 test');
+  const res = selfcheck(t);
+  assert.equal(res.status, 0, res.stdout + res.stderr);
+});
+
+test('a repository that changes behavior files with only [demo] ACs fails, naming the repository', () => {
+  const t = built({ spec: SPEC.replace('- AC-4: the history shows it.', '- AC-4 [demo]: the history looks right.') });
+  write(t.worktree, 'src/history.js', 'export {};\n');
+  commit(t.worktree, 'code');
+  const res = selfcheck(t);
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, new RegExp(`selfcheck: ${MAIN}: the branch changes behavior files \\(src/history\\.js\\) but no criterion is \\[test\\]`));
+  assert.doesNotMatch(res.stdout, /selfcheck: api:/);
+});
+
+test('an unknown method in the spec is reported once for the job', () => {
+  const t = built({ spec: SPEC.replace('- AC-3: the page exists.', '- AC-3 [manual]: the page exists.') });
+  const res = selfcheck(t);
+  assert.equal(res.status, 1);
+  assert.equal([...res.stdout.matchAll(/"manual" is not a verification method/g)].length, 1);
 });
