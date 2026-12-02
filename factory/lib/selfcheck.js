@@ -104,6 +104,24 @@ export function specCriteriaLines(text) {
   return section ? section.map((l) => l.text) : String(text ?? '').split('\n');
 }
 
+/**
+ * The criteria of `## Acceptance criteria` as the engine reads them, grouped by `### <repo>` sub-heading: `[{ heading, criteria: [{ n, method }] }]`
+ * (`heading` is null before the first sub-heading). A number is listed once, in the first group that defines it. [] when there is no section.
+ */
+export function specCriteriaGroups(text) {
+  const groups = [];
+  const seen = new Set();
+  for (const { text: line } of sectionLines(text, 'Acceptance criteria') ?? []) {
+    const h = /^###\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h || !groups.length) groups.push({ heading: h ? h[1] : null, lines: [] });
+    if (!h) groups.at(-1).lines.push(line);
+  }
+  return groups
+    .map(({ heading, lines }) => ({ heading, criteria: acCriteria(lines).filter((c) => !seen.has(c.n)) }))
+    .map((g) => { g.criteria.forEach((c) => seen.add(c.n)); return g; })
+    .filter((g) => g.criteria.length);
+}
+
 /** Every definition `{ n, method, line }` among `lines` (`line` is the index in `lines`), repeats included. */
 function definitions(lines) {
   const out = [];

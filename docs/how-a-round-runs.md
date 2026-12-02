@@ -74,6 +74,8 @@ The engine reads the criteria only under `## Acceptance criteria` (with its `###
 
 Whenever the spec leaves the spec stage (`to spec-review` or `to build`), the engine checks the criteria and refuses with every problem, each naming the AC and the rule, so the spec writer fixes them before any build: a. the spec has no `## Acceptance criteria` section, or the section defines no AC; b. an AC is defined twice with different methods (an untagged or unknown-tag definition counts as `[test]`; the same method twice is fine); c. a line outside the section reads as a definition of an AC the section does not define (a criterion under the wrong heading). A mention outside the section of an AC the section defines is fine.
 
+The comment `to spec-review` posts on the issue also lists the criteria as the engine parsed them (`AC-1 [demo], AC-2 [test]`, one line per repository in a multi-repo spec), so the person approves what the factory will enforce, not only what the spec says.
+
 Review and approval follow the method: `review-code` asks `CHANGES` for a `[test]` criterion without a real test and for a behavior criterion tagged `[demo]` or `[inspect]`; a change-detector test is only a `[minor]`, because another round costs another gate. The script approver (`approve`) checks that every `[demo]` and `[inspect]` criterion has a bullet `- AC-n ...` under `## Criteria` in the review of the CURRENT round that should confirm it (a quote of the spec, a finding or an older round does not count; a lens that passed earlier and does not rerun leaves it unconfirmed) and is inconclusive otherwise, so the LLM approver decides; every `[test]` criterion rides on the gate and `selfcheck`.
 
 ### The builder's plan and self-check
