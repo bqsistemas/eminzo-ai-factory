@@ -67,6 +67,17 @@ test('AC-7: the map section reads related repositories through eminzo related an
   }
 });
 
+test('the skill cuts deliverables by value, not by repository: one deliverable may change several related repositories', () => {
+  const codex = productSkill(source, { version, provider: 'codex' });
+  for (const text of [source, codex]) {
+    const flat = text.replace(/\s+/g, ' ');
+    for (const rule of [
+      'one job', 'one pull request per repository', 'never by repository', 'who confirms or merges', 'size l',
+      'both cuts', '`estimate_work`', 'which one you recommend and why', 'the person chooses', 'in plain words',
+    ]) assert.ok(flat.includes(rule), rule);
+  }
+});
+
 test('the skill sizes deliverables with intake\'s own criteria, compares splits, and hands off to the desktop', () => {
   const codex = productSkill(source, { version, provider: 'codex' });
   for (const text of [source, codex]) {
