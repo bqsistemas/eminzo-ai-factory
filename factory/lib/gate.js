@@ -64,6 +64,28 @@ export const SECRET_ENV = [
   'AWS_SECRET_ACCESS_KEY', 'AWS_SESSION_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'AZURE_CLIENT_SECRET',
 ];
 
+/** `checks.nice` when it is not set (or not valid): the checks run a little behind the person's own work. */
+export const DEFAULT_NICE = 10;
+
+/** `checks.nice`: an integer from 0 to 19 (0 = off), else `DEFAULT_NICE`. Like the other `checks.*` keys, a bad value is ignored, never fatal. */
+export function checksNice(config) {
+  const n = config?.checks?.nice;
+  return Number.isInteger(n) && n >= 0 && n <= 19 ? n : DEFAULT_NICE;
+}
+
+let niceBinary; // is there a `nice` to wrap with? Looked up once per process.
+const hasNice = () => (niceBinary ??= process.platform !== 'win32' && run('nice', ['-n', '0', 'true']).status === 0);
+
+/**
+ * The command that runs the checks shell: `sh <args>`, behind `nice -n <nice>` when the niceness is above 0, the platform has `nice`
+ * (never win32) and the binary is there. Otherwise exactly `sh <args>`. `nice` execs its command, so the pid a `pidFile` records is
+ * still the shell's, and every child of the checks inherits the priority.
+ */
+export function checksCommand(args, { nice = DEFAULT_NICE, platform = process.platform, niceAvailable = hasNice() } = {}) {
+  if (nice > 0 && platform !== 'win32' && niceAvailable) return { cmd: 'nice', args: ['-n', String(nice), 'sh', ...args] };
+  return { cmd: 'sh', args };
+}
+
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
 /**
@@ -78,6 +100,7 @@ const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
  * the job's branch left the base at) becomes FACTORY_BASE and `scope.head` (the commit under test)
  * becomes FACTORY_HEAD. Each is set only from a full-length hex sha; inherited values are always
  * dropped, and without a scope every project is checked.
+ * The run is niced (`checks.nice`, default 10, 0 = off; see `checksCommand`), whoever launches it.
  * With `trace` the script runs under `sh -x` with the prefix `+[factory] `, so the base check can name
  * the command that failed (display text only; the trace is on stderr, merged into `output`).
  * `script` is the checks script to run instead of <root>/factory/checks.sh (the generated one of a repository that has no factory), and
@@ -107,7 +130,10 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   const shell = pidFile ? `printf "%s\n" "$$" > "$1"; exec ${sh} "$0" 2>&1` : `exec ${sh} "$0" 2>&1`;
   // Only a caller that passes a timeout gets one (the base check): the gate's own and the nudge's behavior do not change.
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs, killSignal: 'SIGKILL' } : {};
-  const res = run('sh', ['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { cwd, env, ...limit });
+  let nice = DEFAULT_NICE;
+  try { nice = checksNice(loadConfig(root)); } catch { /* no readable config: the default */ }
+  const { cmd, args } = checksCommand(['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { nice });
+  const res = run(cmd, args, { cwd, env, ...limit });
   const output = `${res.stdout ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   const timedOut = res.error?.code === 'ETIMEDOUT';
   return { code: res.status ?? 1, output, signal: res.signal ?? null, failedToStart: Boolean(res.error) && !timedOut, timedOut };
