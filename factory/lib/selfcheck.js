@@ -94,6 +94,81 @@ export function acCriteria(lines) {
   return out;
 }
 
+/**
+ * The lines of a normal-lane spec that define its criteria: the `## Acceptance criteria` section (a multi-repo spec keeps its
+ * `### <repo>` sub-headings inside it), so an AC mentioned elsewhere (an Assumptions bullet) is not a definition. A legacy spec with no
+ * such section returns every line, as before.
+ */
+export function specCriteriaLines(text) {
+  const section = sectionLines(text, 'Acceptance criteria');
+  return section ? section.map((l) => l.text) : String(text ?? '').split('\n');
+}
+
+/**
+ * The criteria of `## Acceptance criteria` as the engine reads them, grouped by `### <repo>` sub-heading: `[{ heading, criteria: [{ n, method }] }]`
+ * (`heading` is null before the first sub-heading). A number is listed once, in the first group that defines it. [] when there is no section.
+ */
+export function specCriteriaGroups(text) {
+  const groups = [];
+  const seen = new Set();
+  for (const { text: line } of sectionLines(text, 'Acceptance criteria') ?? []) {
+    const h = /^###\s+(.*?)\s*#*\s*$/.exec(line);
+    if (h || !groups.length) groups.push({ heading: h ? h[1] : null, lines: [] });
+    if (!h) groups.at(-1).lines.push(line);
+  }
+  return groups
+    .map(({ heading, lines }) => ({ heading, criteria: acCriteria(lines).filter((c) => !seen.has(c.n)) }))
+    .map((g) => { g.criteria.forEach((c) => seen.add(c.n)); return g; })
+    .filter((g) => g.criteria.length);
+}
+
+/** Every definition `{ n, method, line }` among `lines` (`line` is the index in `lines`), repeats included. */
+function definitions(lines) {
+  const out = [];
+  lines.forEach((line, at) => {
+    const m = AC_HEAD.exec(line);
+    if (!m) return;
+    const word = m[2]?.trim().toLowerCase();
+    const method = METHODS.includes(word) ? word : 'test';
+    for (const n of numbersOf(m[1])) out.push({ n, method, line: at });
+  });
+  return out;
+}
+
+/**
+ * What is wrong with the criteria of a normal-lane spec, as sentences that name the AC and the rule (the spec writer fixes them):
+ * a. there is no `## Acceptance criteria` section, or it defines no AC; b. an AC is defined twice in it with different methods (no tag and an unknown tag
+ * count as `test`; the same method twice is fine); c. a line outside it that reads as a definition names an AC the section does not
+ * define (a criterion under the wrong heading would be dropped silently). A mention of an AC the section defines is fine.
+ * Lines inside a code fence outside the section are examples, not definitions.
+ */
+export function specCriteriaProblems(text) {
+  const section = sectionLines(text, 'Acceptance criteria');
+  const inside = section ? definitions(section.map((l) => l.text)) : [];
+  if (!inside.length) return ['spec.md has no ## Acceptance criteria section with criteria in it: the criteria are read only from it, so put every `- AC-n [test|demo|inspect]: ...` line under that heading'];
+  const problems = [];
+  const methods = new Map();
+  for (const d of inside) methods.set(d.n, [...(methods.get(d.n) ?? new Set()), d.method].filter((m, i, all) => all.indexOf(m) === i));
+  for (const [n, list] of methods) {
+    if (list.length > 1) problems.push(`AC-${n} is defined more than once with different methods (${list.map((m) => `[${m}]`).join(' and ')}): an acceptance criterion has one method`);
+  }
+  const inSection = new Set(section.map((l) => l.n));
+  const lines = String(text ?? '').replace(/\r/g, '').split('\n');
+  let fenced = false;
+  const outside = lines.map((line, i) => {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return ''; }
+    return fenced || inSection.has(i + 1) ? '' : line;
+  });
+  const defined = new Set(methods.keys());
+  const reported = new Set();
+  for (const d of definitions(outside)) {
+    if (defined.has(d.n) || reported.has(d.n)) continue;
+    reported.add(d.n);
+    problems.push(`AC-${d.n} is written outside ## Acceptance criteria (line ${d.line + 1}) and the section does not define it: move it under \`## Acceptance criteria\`, or reword the line so it does not start with AC-n`);
+  }
+  return problems;
+}
+
 /** The AC numbers of a spec, in order of first appearance. */
 export const acNumbers = (lines) => acCriteria(lines).map((c) => c.n);
 
@@ -200,7 +275,7 @@ function coverageProblems(root, job, config, worktree, base, notes) {
   const name = xs ? 'intake.md ## Scope' : 'spec.md';
   const text = readText(join(jobDir(root, job.id), xs ? 'intake.md' : 'spec.md'));
   if (text === null) return [`${name}: the file is missing, so the acceptance criteria cannot be checked`];
-  const criteria = acCriteria(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : text.split('\n'));
+  const criteria = acCriteria(xs ? (sectionLines(text, 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(text));
   if (!criteria.length) return [`${name}: no acceptance criteria (AC-n) found`];
   const acs = criteria.filter((c) => c.method === 'test').map((c) => c.n); // only a [test] criterion needs a test
   let source = config.selfcheck?.ac_pattern;
@@ -345,7 +420,7 @@ function repoFindings(root, job, config, entry, methods) {
 function multiRepoFindings(root, job, config) {
   const problems = [];
   const warnings = [];
-  const criteria = acCriteria((readText(join(jobDir(root, job.id), 'spec.md')) ?? '').split('\n'));
+  const criteria = acCriteria(specCriteriaLines(readText(join(jobDir(root, job.id), 'spec.md')) ?? ''));
   const methods = new Map(criteria.map((c) => [c.n, c.method]));
   for (const entry of jobRepos(job)) {
     if (entry.merged) continue;

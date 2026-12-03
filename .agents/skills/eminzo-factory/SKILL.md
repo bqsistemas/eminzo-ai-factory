@@ -145,6 +145,8 @@ Use the scripts for every transition. The stage contract is:
      `spec.md` `## Reclassify`; `job <id> to build` adds them (never removes one), routes their
      reviewers and records `reclassified` in `job.json`. An unknown surface is refused: respawn
      the spec writer once.
+   - **Criteria check.** `job <id> to build` and `job <id> to spec-review` also refuse a spec whose acceptance criteria break a rule
+     (`the acceptance criteria in spec.md are not valid: ...`, naming each AC): respawn the spec writer once with those problems.
 4. **build**: spawn a fresh `eminzo-builder` using `job.models.builder` for a new Codex session or round;
    pass only the job folder, round folder, branch, worktree, issue number, port
    and base. On `STATUS: READY`, first run the spec amendment check (below), then go straight to `job <id> to gate` (see

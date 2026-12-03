@@ -21,7 +21,7 @@ const PLAN = '# Plan\n\n## Files that change\n- src/card.js\n\n## Order of work\
 const MAP = '# Project\n\n## Module map\n- `src/`: the app\n- `docs/`: guides\n- `public/`: assets\n\n## Conventions\nnone\n';
 const spec = (...acs) => `# Spec: cards\n\n## Acceptance criteria\n${acs.join('\n')}\n`;
 
-function setup({ acs = ['- AC-1 [test]: a', '- AC-2 [demo]: b'], risk, lane, config = {}, intake } = {}) {
+function setup({ acs = ['- AC-1 [test]: a', '- AC-2 [demo]: b'], risk, lane, config = {}, intake, specText } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-methods-'));
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
@@ -44,7 +44,7 @@ function setup({ acs = ['- AC-1 [test]: a', '- AC-2 [demo]: b'], risk, lane, con
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({ id: ID, branch: `factory/${ID}`, worktree, stage: 'build', round: 1, ...(lane ? { lane } : {}), ...(risk ? { intake: { risk } } : {}) }));
-  writeFileSync(join(jobDir, 'spec.md'), spec(...acs));
+  writeFileSync(join(jobDir, 'spec.md'), specText ?? spec(...acs));
   writeFileSync(join(jobDir, 'intake.md'), intake ?? `ACCEPT\n\n# Intake\n\n## Scope\n${acs.join('\n')}\n`);
   writeFileSync(join(jobDir, 'plan.md'), PLAN);
   const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, EMINZO_INDEX_PATH: 'off', EMINZO_CHECKS_LOCK: 'off' };
@@ -216,4 +216,27 @@ test('lane xs: the criteria of intake ## Scope carry methods the same way', () =
   assert.equal(res.status, 1);
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
   assert.doesNotMatch(res.stdout, /AC-2/);
+});
+
+// --- the criteria are read only under `## Acceptance criteria` ------------------------------------------------------------------
+
+// Job 333: the Assumptions bullet looks like an untagged AC-1, and comes before the real definitions.
+const JOB_333 = '# Spec: cards\n\n## Assumptions\n- **AC-1 y AC-2 son `[demo]` por decisi\u00f3n del desarrollador en la revisi\u00f3n del spec.** Su evidencia es la captura.\n\n'
+  + '## Acceptance criteria\n- AC-1 [demo]: Given a card, then it has room\n- AC-2 [demo]: Given a card, then it is rounded\n- AC-3 [test]: Given x, then y\n';
+
+test('a bullet outside Acceptance criteria that names AC-1 does not make it a test criterion (job 333)', () => {
+  const t = setup({ specText: JOB_333 });
+  t.commit({ 'src/card.js': 'export {};\n', 'test/card.test.js': "test('AC-3: y', () => {});\n", 'public/card.css': '.card{padding:8px}\n' });
+  const res = t.selfcheck();
+  assert.equal(res.status, 0, res.stdout);
+  assert.equal(res.stdout.trim(), 'selfcheck: ok');
+});
+
+test('a legacy spec with no Acceptance criteria section still reads its criteria from the whole text', () => {
+  const t = setup({ specText: '# Spec: cards\n\n- AC-1: a\n- AC-2 [demo]: b\n' });
+  t.commit({ 'src/card.js': 'export {};\n' });
+  const res = t.selfcheck();
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
+  assert.doesNotMatch(res.stdout, /AC-2 has no test/);
 });

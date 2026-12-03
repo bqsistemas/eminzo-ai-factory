@@ -329,3 +329,33 @@ test('AC-6: setup-spec-review creates the label with --force, --color and --desc
   assert.deepEqual(readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' ')[2]),
     ['factory', 'factory:needs-info', 'factory:needs-human', 'factory:xs', 'factory:spec-review', 'factory:base-fix', 'eminzo-brief', 'eminzo-deliverable']);
 });
+
+// --- the comment lists the criteria as the engine reads them -------------------------------------------------------------------
+
+const JOB_333 = '# Spec: x\n\n## Assumptions\n- **AC-1 y AC-2 son `[demo]` por decisión del desarrollador.**\n\n## Acceptance criteria\n- AC-1 [demo]: a\n- AC-2 [demo]: b\n- AC-3 [test]: c\n- AC-4: d\n';
+const GROUPED = '# Spec: x\n\n## Acceptance criteria\n### api\n- AC-1 [test]: a\n- AC-2 [inspect]: b\n### web\n- AC-3 [demo]: c\n';
+
+test('AC-7: the comment lists each criterion with its method as the engine reads it, in every language', () => {
+  const labels = { en: 'Criteria as the factory reads them', es: 'Criterios como los lee la factory', pt: 'Critérios como a factory os lê' };
+  for (const lang of ['en', 'es', 'pt']) {
+    const body = githubBody(lang, 'spec-review', { id: ID, issue: 7, sha256: sha(JOB_333), spec: JOB_333 });
+    assert.ok(body.includes(`${labels[lang]}: AC-1 [demo], AC-2 [demo], AC-3 [test], AC-4 [test]`), body);
+  }
+});
+
+test('AC-7: a multi-repo spec lists the criteria under each repository', () => {
+  const body = githubBody('en', 'spec-review', { id: ID, issue: 7, sha256: sha(GROUPED), spec: GROUPED });
+  assert.match(body, /Criteria as the factory reads them:\n- `api`: AC-1 \[test\], AC-2 \[inspect\]\n- `web`: AC-3 \[demo\]\n/);
+});
+
+test('AC-7: to spec-review posts the list of the job-333 spec', () => {
+  const t = parked({ spec: JOB_333, team: { spec_review: false, language: 'en' } });
+  const [comment] = t.state().comments;
+  assert.ok(comment.includes('Criteria as the factory reads them: AC-1 [demo], AC-2 [demo], AC-3 [test], AC-4 [test]'));
+});
+
+test('AC-7: a repository heading is posted as a code span, so an @mention in it notifies nobody', () => {
+  const spec = '# Spec: x\n\n## Acceptance criteria\n### @someone/api\n- AC-1 [test]: a\n### web\n- AC-2 [demo]: b\n';
+  const body = githubBody('en', 'spec-review', { id: ID, issue: 7, sha256: sha(spec), spec });
+  assert.match(body, /\n- `@someone\/api`: AC-1 \[test\]\n- `web`: AC-2 \[demo\]\n/);
+});

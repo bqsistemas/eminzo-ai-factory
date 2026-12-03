@@ -8,7 +8,7 @@ import { setup, ok, intaken, xsToBuild, xsToGate, commitInWorktree } from './hel
 async function atGate(t) {
   const id = await intaken(t, { intake: { size: 'm' } });
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n');
+  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   await xsToGate(t, id);
   return id;

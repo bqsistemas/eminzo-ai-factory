@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { METHODS, acCriteria, acMethods, acNumbers } from '../factory/lib/selfcheck.js';
+import { METHODS, acCriteria, acMethods, acNumbers, specCriteriaLines } from '../factory/lib/selfcheck.js';
 
 const methodsOf = (lines) => Object.fromEntries(acCriteria(lines).map((c) => [c.n, c.method]));
 
@@ -63,4 +63,15 @@ test('acNumbers is exactly what it was for tagged and untagged lines alike', () 
 
 test('acMethods maps each number to its method', () => {
   assert.deepEqual([...acMethods(['- AC-1: a', '- AC-2 [demo]: b'])], [[1, 'test'], [2, 'demo']]);
+});
+
+test('specCriteriaLines keeps only the Acceptance criteria section, with the ### repository sub-headings of a multi-repo spec', () => {
+  const text = '# Spec\n\n## Notes\n- AC-9: not here\n\n## Acceptance criteria\n### api\n- AC-1 [demo]: a\n### web\n- AC-2: b\n\n## Risks\n- AC-8: no\n';
+  const lines = specCriteriaLines(text);
+  assert.ok(lines.includes('### web'));
+  assert.deepEqual(acNumbers(lines), [1, 2]);
+});
+
+test('specCriteriaLines returns the whole text when the spec has no Acceptance criteria section (legacy)', () => {
+  assert.deepEqual(acNumbers(specCriteriaLines('# Spec\n\n- AC-1: a\n- AC-2: b\n')), [1, 2]);
 });

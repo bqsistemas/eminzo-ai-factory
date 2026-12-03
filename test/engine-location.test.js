@@ -159,7 +159,7 @@ test('a refusal names `eminzo job` under the installed engine and `factory/bin/j
   const id = '007-spec-review';
   const jobDir = join(root, 'factory/jobs', id);
   mkdirSync(jobDir, { recursive: true });
-  writeFileSync(join(jobDir, 'spec.md'), '# Spec\n');
+  writeFileSync(join(jobDir, 'spec.md'), '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({
     id, issue: 7, title: 'x', pr: null, branch: `factory/${id}`, worktree: join(root, 'wt'), port: 3001,
     stage: 'spec-review', round: 0, max_rounds: 3, provider: 'claude', lane: 'normal',

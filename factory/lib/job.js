@@ -77,6 +77,7 @@ import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
+import { span } from './stacks.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
@@ -89,7 +90,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acNumbers, selfcheckFindings } from './selfcheck.js';
+import { acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
@@ -457,6 +458,7 @@ const SPEC_REVIEW_TEXT = {
     revise: 'To ask for changes, run',
     or: 'or',
     notes: '`<notes>` is what the spec writer should change. A reply on this issue does not approve or change the spec.',
+    criteria: 'Criteria as the factory reads them',
   },
   es: {
     title: (id) => `**Spec review de la factory** para el job \`${id}\`: el spec está escrito y el build espera tu aprobación.`,
@@ -465,6 +467,7 @@ const SPEC_REVIEW_TEXT = {
     revise: 'Para pedir cambios, ejecutá',
     or: 'o',
     notes: '`<notes>` es lo que el spec writer tiene que cambiar. Una respuesta en este issue no aprueba ni cambia el spec.',
+    criteria: 'Criterios como los lee la factory',
   },
   pt: {
     title: (id) => `**Spec review da factory** para o job \`${id}\`: o spec está escrito e o build aguarda a sua aprovação.`,
@@ -473,8 +476,18 @@ const SPEC_REVIEW_TEXT = {
     revise: 'Para pedir mudanças, execute',
     or: 'ou',
     notes: '`<notes>` é o que o spec writer deve mudar. Uma resposta neste issue não aprova nem muda o spec.',
+    criteria: 'Critérios como a factory os lê',
   },
 };
+
+/** The comment lines that list the criteria as the engine reads them (`AC-1 [demo], AC-2 [test]`, one bullet per repository of a multi-repo spec), then a blank line; [] when the spec has none. */
+function criteriaList(label, spec) {
+  const groups = specCriteriaGroups(spec);
+  if (!groups.length) return [];
+  const list = (g) => g.criteria.map((c) => `AC-${c.n} [${c.method}]`).join(', ');
+  if (groups.length === 1 && !groups[0].heading) return [`${label}: ${list(groups[0])}`, ''];
+  return [`${label}:`, ...groups.map((g) => `- ${g.heading ? `${span(g.heading)}: ` : ''}${list(g)}`), ''];
+}
 
 const specReviewBody = (lang) => ({ id, issue, sha256, spec }) => {
   const t = SPEC_REVIEW_TEXT[lang];
@@ -484,6 +497,7 @@ const specReviewBody = (lang) => ({ id, issue, sha256, spec }) => {
     t.title(id), '',
     `${t.hash} \`${sha256}\``, '',
     fenced(spec), '',
+    ...criteriaList(t.criteria, spec),
     `${t.approve} \`/eminzo-factory approve-spec ${n}\` (Claude Code) ${t.or} \`$eminzo-factory approve-spec ${n}\` (Codex).`, '',
     `${t.revise} \`/eminzo-factory revise-spec ${n} <notes>\` (Claude Code) ${t.or} \`$eminzo-factory revise-spec ${n} <notes>\` (Codex).`, '',
     t.notes, '',
@@ -1846,6 +1860,12 @@ function specPlan(c, text, job) {
   return { plan, others };
 }
 
+/** Refused with every problem when the criteria of spec.md break a rule (see specCriteriaProblems); the spec writer fixes them. */
+function assertSpecCriteria(text) {
+  const problems = specCriteriaProblems(text);
+  if (problems.length) throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+}
+
 /** Why a person must approve this spec even when spec_review is off, or null. */
 const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
 
@@ -2479,6 +2499,7 @@ export const TRANSITIONS = {
   },
   'spec>build'(c, job) {
     const { text } = specNow(c, job);
+    assertSpecCriteria(text);
     const found = specPlan(c, text, job);
     if (found?.others.length) {
       throw new Refused(`${planApprovalReason(found.others)}; run: ${engineCommand('job')} ${job.id} to spec-review, then the developer runs approve-spec`);
@@ -2494,6 +2515,7 @@ export const TRANSITIONS = {
   'spec>spec-review'(c, job) {
     const { text, sha256 } = specNow(c, job);
     if (job.lane === 'xs') throw new Refused('lane xs has no spec stage, so it has no spec review');
+    assertSpecCriteria(text);
     const found = specPlan(c, text, job);
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
@@ -2782,7 +2804,7 @@ export function buildGraph({ transitions = TRANSITIONS } = {}) {
 function recordFacts(c, job) {
   const xs = job.lane === 'xs';
   const specText = readText(file(c, job, xs ? 'intake.md' : 'spec.md'));
-  const acLines = specText === null ? null : xs ? (sectionLines(specText, 'Scope') ?? []).map((l) => l.text) : specText.split('\n');
+  const acLines = specText === null ? null : xs ? (sectionLines(specText, 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(specText);
   const verdictsNow = { ...Object.fromEntries(Object.entries(job.carried ?? {}).map(([l, p]) => [l, p.verdict])), ...(job.reviews ?? {}) };
   const decisionText = job.decision ?? firstLine(file(c, job, 'decision.md'))?.match(/^(APPROVE|ESCALATE)\b/)?.[1] ?? null;
   return {

@@ -106,7 +106,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.equal(git(job.worktree, 'rev-parse', '--abbrev-ref', 'HEAD'), `factory/${id}`);
 
     await refused(t, id, 'to', 'build');
-    t.write(id, 'spec.md', '# Spec\n');
+    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     assert.equal(t.json(id).round, 1);
 

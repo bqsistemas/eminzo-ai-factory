@@ -175,7 +175,7 @@ const INTAKE = (decision, risk = 'low', surfaces = 'none') =>
 async function toGate(t, id, pr = 31) {
   t.write(id, 'intake.md', INTAKE('ACCEPT'));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n');
+  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);

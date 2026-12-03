@@ -385,6 +385,8 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
     `spec.md` `## Reclassify`; `job <id> to build` adds them (never removes one), routes their
     reviewers and records `reclassified` in `job.json`. An unknown surface is refused: respawn
     the spec writer once.
+  - **Criteria check.** `job <id> to build` and `job <id> to spec-review` also refuse a spec whose acceptance criteria break a rule
+    (`the acceptance criteria in spec.md are not valid: ...`, naming each AC): respawn the spec writer once with those problems.
 
 **Spec review.** `spec_review` in `factory/config.json` (`false` by default) or in
 `factory/config.local.json` (its keys: `concurrency`, `default_provider`, `language`, `max_rounds`,
