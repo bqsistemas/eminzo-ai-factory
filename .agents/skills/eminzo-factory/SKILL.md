@@ -347,6 +347,10 @@ Send every field to every worker, including `eminzo-intake` and
 attributes a Codex session to a job only through `Job folder:` plus `Branch:`; a
 prompt without the `Branch:` line leaves that job's cost unavailable.
 
+When `config.skills` names project skills, the prompt also has a `Skills:` line with the path of `skills.md`.
+Never write that file yourself: the engine does, resolving the names from the main checkout. The spec-writer,
+the builder and the code, UI and UX reviewers read it.
+
 <!-- rule: output-contract -->
 **Output contract.** Never accept a worker's reply on its word. Before you accept
 it, run `head -1 <file>` on the worker's file and check the first-line token from

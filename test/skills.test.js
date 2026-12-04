@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import { declaredSkills, resolveSkills, skillsMarkdown, syncSkillsFile, validSkillName } from '../factory/lib/skills.js';
 
@@ -148,4 +150,16 @@ test('a missing SKILL.md folder (directory without the file) counts as missing',
   const { root, home } = setup();
   mkdirSync(join(root, '.claude', 'skills', 'empty'), { recursive: true });
   assert.deepEqual(resolveSkills({ root, home, config: { skills: ['empty'] } }).entries, [{ name: 'empty', missing: true }]);
+});
+
+test('AC-8: no role gets the Skill tool or any new one, and the rendered adapters are in sync', () => {
+  const repo = fileURLToPath(new URL('..', import.meta.url));
+  const agents = JSON.parse(readFileSync(join(repo, 'factory/templates/agents.json'), 'utf8'));
+  const expected = {
+    intake: 'Read, Grep, Glob, Write', 'spec-writer': 'Read, Grep, Glob, Write', builder: 'Read, Grep, Glob, Bash, Edit, Write',
+    'review-code': 'Read, Grep, Glob, Bash, Write', 'review-security': 'Read, Grep, Glob, Bash, Write', 'review-ui': 'Read, Grep, Glob, Bash, Write',
+    'review-ux': 'Read, Grep, Glob, Bash, Write', approver: 'Read, Grep, Glob, Bash, Write',
+  };
+  assert.deepEqual(Object.fromEntries(Object.entries(agents).map(([role, def]) => [role, def.tools])), expected);
+  execFileSync(process.execPath, [join(repo, 'cli/scripts/sync-agents.mjs'), '--check'], { cwd: repo, stdio: 'pipe' });
 });
