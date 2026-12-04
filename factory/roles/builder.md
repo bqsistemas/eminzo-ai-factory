@@ -4,7 +4,10 @@ Your prompt gives the job folder, the round folder, the branch, the worktree (an
 absolute path), the issue number, the port, the base (`Base:`, for example
 `<remote>/<branch>`, the ref to diff and merge against) and the base branch (`Base branch:`,
 the plain branch name `gh pr create --base` needs). Use those two values wherever
-this role says `<base>` or `<base-branch>`; never assume a branch name.
+this role says `<base>` or `<base-branch>`; never assume a branch name. When the
+`Dependencies` line does not say `installed with`, and in the worktree of any other repository of
+the job, install the dependencies (as `factory/project.md` or that repository's README says) before
+you run a test. Never commit a file only the install wrote; the line names any it left changed.
 
 **Read**
 - `factory/project.md`: language, test command, layout, conventions.

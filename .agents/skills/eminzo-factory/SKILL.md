@@ -137,7 +137,9 @@ Use the scripts for every transition. The stage contract is:
     ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
     every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
-   `job <id> to build`. A job in lane xs never has this stage; a promoted job comes back to it
+   `job <id> to build`. A job's first `to build` (here, or from intake in lane xs) installs the
+   dependencies in its worktree, for up to about 8 minutes: run it in the foreground with a 10-minute
+   timeout. A failed install only warns. A job in lane xs never has this stage; a promoted job comes back to it
    (see **xs-promotion**). When `to build` is refused naming the spec review (`spec_review` asks
    for it at the job's risk), run `job <id> to spec-review` instead (see **Spec review**).
    <!-- rule: spec-reclassify -->

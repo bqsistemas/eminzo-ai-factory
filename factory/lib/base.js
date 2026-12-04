@@ -41,7 +41,7 @@ import { BASE_FIX_LABEL } from './labels.js';
 import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { takeFileLock } from './lock.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
-import { prepareCommand, span } from './stacks.js';
+import { lockedInstall, prepareCommand, span } from './stacks.js';
 import { Refused, Usage, baseRef, configLanguage, engineCommand, engineVersion, factoryRoot, isMain, loadConfig, now, readText, run, runCli, tail, writeAtomic } from './util.js';
 
 export const MAX_RESULTS = 50;
@@ -234,16 +234,78 @@ function prepareFor(config, files) {
   return { command: prepareCommand(files) ?? '', custom: false };
 }
 
-function runPrepare(path, { command, custom }) {
+function runPrepare(path, { command, custom }, timeoutMs = envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS)) {
   const env = { ...process.env, CI: 'true' };
   for (const name of Object.keys(env)) if (name.startsWith('FACTORY_')) delete env[name];
   for (const name of SECRET_ENV) delete env[name];
   delete env.NODE_TEST_CONTEXT;
   const [cmd, args] = custom ? ['sh', ['-c', command]] : [command.split(/\s+/)[0], command.split(/\s+/).slice(1)];
   const started = Date.now();
-  const res = run(cmd, args, { cwd: path, env, timeout: envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS), killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
+  const res = run(cmd, args, { cwd: path, env, timeout: timeoutMs, killSignal: 'SIGKILL', stdio: ['ignore', 'pipe', 'pipe'] });
   const output = `${res.stdout ?? ''}${res.stderr ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   return { code: res.status, signal: res.signal, error: res.error, output, spanMs: Date.now() - started };
+}
+
+const prepareFailure = (r) => (r.error?.code === 'ETIMEDOUT' ? 'timed out' : r.error ? `could not start it: ${r.error.message}` : r.signal ? `it was killed by ${r.signal}` : `exit ${r.code}`);
+
+// A job's install runs inside a transition, which an orchestrator's shell tool stops at 10 minutes: the slot wait plus the
+// install stay under about 8 by default. The base check keeps its own 30-minute install timeout.
+const JOB_PREPARE_WAIT_MS = 2 * 60 * 1000;
+const JOB_PREPARE_TIMEOUT_MS = 6 * 60 * 1000;
+const DIRTY_MAX = 50;
+
+/**
+ * The prepare step of a job's worktree, from config.json and the files at its root: the base check's step, except that
+ * the default npm install without a lockfile is not run (it would write package-lock.json into the job's branch).
+ * @returns {{command: string, custom: boolean}|{status: 'off'|'none', command: null, reason?: string}} a command to run, or why none runs
+ */
+export function worktreePrepare(config, files) {
+  const step = prepareFor(config, files);
+  if (step.custom && !step.command) return { status: 'off', command: null };
+  if (!step.command) return { status: 'none', command: null };
+  if (!step.custom && !lockedInstall(files)) return { status: 'none', command: null, reason: 'no lockfile, and an install would write one into the branch' };
+  return step;
+}
+
+/**
+ * Installs the dependencies in a job's worktree with the base check's prepare step and the same scrubbed environment, holding
+ * the machine-wide checks slot (kind `prepare`), as the gate and the base check do. Bounded: at most FACTORY_JOB_PREPARE_WAIT_MS
+ * (two minutes; a lower EMINZO_CHECKS_WAIT_MS or `checks.slot_wait_minutes` wins) for the slot, then FACTORY_JOB_PREPARE_TIMEOUT_MS
+ * (six minutes) for the install. Never throws for the install itself: a failure is recorded and the builder installs by hand.
+ * After a run, the paths it left changed in the worktree (`git status`) are recorded in `dirty`, never cleaned.
+ * @param {{root: string, job: string}} who the main checkout and the job id, for the slot
+ * @returns {{status: 'ok'|'failed'|'off'|'none', command: string|null, reason?: string, span_ms?: number, dirty?: string[]}} job.json `prepared`
+ */
+export function prepareWorktree(config, path, { root, job }) {
+  const step = worktreePrepare(config, filesAt(path, 'HEAD'));
+  if (!step.command) return step;
+  const command = clean(step.command);
+  const options = slotOptions({ root, config, job, kind: 'prepare', fallbackWaitMs: JOB_PREPARE_WAIT_MS });
+  options.waitMs = Math.min(options.waitMs, envNumber('FACTORY_JOB_PREPARE_WAIT_MS', JOB_PREPARE_WAIT_MS));
+  let r;
+  try {
+    r = withChecksSlot(options, () => runPrepare(path, step, envNumber('FACTORY_JOB_PREPARE_TIMEOUT_MS', JOB_PREPARE_TIMEOUT_MS)));
+  } catch (err) {
+    if (!(err instanceof ChecksBusy)) throw err;
+    return { status: 'failed', command, reason: 'machine busy' };
+  }
+  const done = { command, span_ms: r.spanMs, ...dirtyPaths(path) };
+  return r.error || r.code !== 0 ? { status: 'failed', ...done, reason: clean(prepareFailure(r)) } : { status: 'ok', ...done };
+}
+
+/** `{dirty: [paths]}` when the worktree has changed or untracked files (at most DIRTY_MAX), else nothing. */
+function dirtyPaths(path) {
+  const res = git(path, ['status', '--porcelain', '-z', '--untracked-files=normal']);
+  if (res.status !== 0) return {};
+  const paths = [];
+  const entries = res.stdout.split('\0');
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i];
+    if (entry.length < 4) continue;
+    paths.push(clean(entry.slice(3)));
+    if (/^[RC]/.test(entry)) i += 1; // a rename or copy: the next entry is its source
+  }
+  return paths.length ? { dirty: paths.slice(0, DIRTY_MAX) } : {};
 }
 
 // ---- the answer -------------------------------------------------------------------------------------
@@ -434,8 +496,7 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
   if (prepare.command) {
     prepareRun = runPrepare(checkout.path, prepare);
     if (prepareRun.error || prepareRun.code !== 0) {
-      const how = prepareRun.error ? `could not start it: ${prepareRun.error.message}` : prepareRun.signal ? `it was killed by ${prepareRun.signal}` : `exit ${prepareRun.code}`;
-      return stop(`the prepare step failed (${how})`, { prepareRun });
+      return stop(`the prepare step failed (${prepareFailure(prepareRun)})`, { prepareRun });
     }
   }
 

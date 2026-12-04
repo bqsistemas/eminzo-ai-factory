@@ -376,7 +376,9 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
   `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
   ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
   every agent: the builder's edit hook refuses writes there and the roles say so. Never paste a remote or an account.
-- **spec**: spawn `eminzo-spec-writer`. Then `job <id> to build`. A job in lane xs never has this
+- **spec**: spawn `eminzo-spec-writer`. Then `job <id> to build`. A job's first `to build` (here, or from
+  intake in lane xs) installs the dependencies in its worktree, for up to about 8 minutes: run it in the
+  foreground with a 10-minute timeout. A failed install only warns. A job in lane xs never has this
   stage; a promoted job comes back to it (see **xs-promotion**). When `to build` is refused
   naming the spec review (`spec_review` asks for it at the job's risk), run `job <id> to spec-review`
   instead (see **spec-review**).
