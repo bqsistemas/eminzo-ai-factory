@@ -8,7 +8,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 
 import { CliError, PARTIAL, engineFolder, hasCommittedEngine, homeDir, readInstallManifest, repoRoot } from './paths.js';
-import { parseRange, satisfies } from './semver.js';
+import { parseRange, rangeDirection, satisfies, suggestedRange } from './semver.js';
 
 /** Engine commands run by node from lib/<name>.js. */
 const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'dashboard', 'init', 'mcp', 'base', 'related'];
@@ -39,6 +39,12 @@ function runChild(cmd, args, opts) {
   });
 }
 
+/** The machine-readable facts behind an engine range check: the installed version, the range (null when the repository has none), which side is behind and the range to move to. */
+export function engineRangeInfo(range, version) {
+  const text = typeof range === 'string' ? range : null;
+  return { installed: version, range: text, direction: text === null ? 'other' : rangeDirection(version, text), suggested: suggestedRange(version) };
+}
+
 /** Checks the repository's `engine` range against this CLI. Returns a warning to print, or null. */
 export function checkEngineRange(config, version) {
   if (!Object.hasOwn(config, 'engine')) return `warning: factory/config.json has no "engine" range; running eminzo ${version}`;
@@ -47,7 +53,14 @@ export function checkEngineRange(config, version) {
     throw new CliError(`factory/config.json: engine: ${JSON.stringify(range)} is not a supported range (use 1.2.3, 1.2.x, 1.x, ^1.2.3, ~1.2.3 or >=1.2.3 <2.0.0)`);
   }
   if (!satisfies(version, range)) {
-    throw new CliError(`engine ${version} does not satisfy ${JSON.stringify(range)} in factory/config.json; install a matching version (npm i -g @eminzo/factory@${range}) or change the range`);
+    const { direction, suggested } = engineRangeInfo(range, version);
+    const head = `engine ${version} does not satisfy ${JSON.stringify(range)} in factory/config.json`;
+    if (direction === 'repository-behind') {
+      throw new CliError(`${head}: this repository pins ${JSON.stringify(range)} while eminzo ${version} is installed. `
+        + `To move this repository forward, run: eminzo pin ${suggested} (it opens a pull request that changes "engine" in factory/config.json), or edit it yourself in a pull request. `
+        + `To stay on ${JSON.stringify(range)}, use an eminzo that matches it on another Node version.`);
+    }
+    throw new CliError(`${head}; install a matching version (npm i -g @eminzo/factory@${range}, then: eminzo install) or change the range`);
   }
   return null;
 }
