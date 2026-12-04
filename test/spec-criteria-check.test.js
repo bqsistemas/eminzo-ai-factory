@@ -99,28 +99,56 @@ const refusedWith = (res, ...patterns) => {
   assert.match(res.stderr, /the spec writer fixes them/);
 };
 
-const BAD = {
-  'no section': ['# Spec: x\n\n## Goal\nDo it.\n\n- AC-1: a\n', /no ## Acceptance criteria section/],
-  'two methods': ['# Spec: x\n\n## Acceptance criteria\n- AC-1 [demo]: a\n- AC-1: b\n', /AC-1 .*different methods/],
-  'outside the section': ['# Spec: x\n\n## Notes\n- AC-7: lost\n\n## Acceptance criteria\n- AC-1: a\n', /AC-7 .*outside ## Acceptance criteria/],
+// The engine refuses only a spec it cannot read ANY criterion from.
+const UNREADABLE = {
+  'no criterion at all': ['# Spec: x\n\n## Goal\nDo it.\n', /no ## Acceptance criteria section/],
+  'an empty section, the criteria elsewhere': ['# Spec: x\n\n## Acceptance criteria\nTBD\n\n## Notes\n- AC-1: a\n', /no ## Acceptance criteria section/],
 };
 
-for (const [name, [spec, pattern]] of Object.entries(BAD)) {
-  test(`spec > build is refused (${name}) and names the AC and the rule`, () => {
+for (const [name, [spec, pattern]] of Object.entries(UNREADABLE)) {
+  test(`spec > build is refused (${name})`, () => {
     const t = setup(spec);
     refusedWith(t.job(ID, 'to', 'build'), pattern);
     assert.equal(t.stage(), 'spec');
   });
-  test(`spec > spec-review is refused (${name}) and names the AC and the rule`, () => {
+  test(`spec > spec-review is refused (${name})`, () => {
     const t = setup(spec, { team: REVIEW });
     refusedWith(t.job(ID, 'to', 'spec-review'), pattern);
     assert.equal(t.stage(), 'spec');
   });
 }
 
-test('the job-333 spec and a clean spec leave the spec stage', () => {
+// Every other rule is a warning on stderr and the transition goes ahead.
+const WARN = {
+  'no section, legacy spec': ['# Spec: x\n\n## Goal\nDo it.\n\n- AC-1: a\n', /no ## Acceptance criteria section/],
+  'two methods': ['# Spec: x\n\n## Acceptance criteria\n- AC-1 [demo]: a\n- AC-1: b\n', /AC-1 .*different methods/],
+  'outside the section': ['# Spec: x\n\n## Notes\n- AC-7: lost\n\n## Acceptance criteria\n- AC-1: a\n', /AC-7 .*outside ## Acceptance criteria/],
+};
+
+for (const [name, [spec, pattern]] of Object.entries(WARN)) {
+  test(`spec > build goes ahead with a warning (${name})`, () => {
+    const t = setup(spec);
+    const res = t.job(ID, 'to', 'build');
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal(res.stdout.trim(), `${ID} build`);
+    assert.match(res.stderr, /^warning: spec\.md criteria: /m);
+    assert.match(res.stderr, pattern);
+    assert.equal(t.stage(), 'build');
+  });
+  test(`spec > spec-review goes ahead with a warning (${name})`, () => {
+    const t = setup(spec, { team: REVIEW });
+    const res = t.job(ID, 'to', 'spec-review');
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, pattern);
+    assert.equal(t.stage(), 'spec-review');
+  });
+}
+
+test('the job-333 spec and a clean spec leave the spec stage without a warning', () => {
   for (const spec of [JOB_333, CLEAN]) {
-    assert.equal(setup(spec).job(ID, 'to', 'build').stdout.trim(), `${ID} build`);
+    const build = setup(spec).job(ID, 'to', 'build');
+    assert.equal(build.stdout.trim(), `${ID} build`);
+    assert.doesNotMatch(build.stderr, /warning/);
     assert.equal(setup(spec, { team: REVIEW }).job(ID, 'to', 'spec-review').stdout.trim(), `${ID} spec-review`);
   }
 });

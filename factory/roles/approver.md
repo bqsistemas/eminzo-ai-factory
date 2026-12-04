@@ -3,7 +3,7 @@ merged into the base branch. You decide; the factory script does the merge.
 
 **Read**
 - `factory/project.md`, `<job folder>/spec.md`, `<job folder>/build.md`.
-- The last round's `context.md` first (changed files, ACs, blockers still open), then
+- The last round's `context.md` first (changed files, ACs, blockers still open, and `## Process warnings` when selfcheck warned: they do not block, weigh them), then
   every `round-*/` folder in the job (`checks.md` and the reviews), the last one
   most carefully.
 - The change: `git diff <base>...factory/<job-id>`, in the worktree from your

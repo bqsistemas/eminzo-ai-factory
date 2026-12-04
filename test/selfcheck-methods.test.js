@@ -73,11 +73,12 @@ test('a demo criterion needs no test: only the test criterion is looked for', ()
   assert.equal(res.stdout.trim(), 'selfcheck: ok');
 });
 
-test('a test criterion without a test fails and names the AC and the rule', () => {
+test('a test criterion without a test warns and names the AC and the rule', () => {
   const t = setup();
   t.commit({ 'src/card.js': 'export {};\n', 'test/card.test.js': "test('unrelated', () => {});\n" });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
   assert.doesNotMatch(res.stdout, /AC-2/);
 });
@@ -86,29 +87,32 @@ test('an untagged criterion is a test criterion', () => {
   const t = setup({ acs: ['- AC-1: a', '- AC-2 [inspect]: b'] });
   t.commit({ 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
 });
 
-test('an unknown tag is not a problem: the criterion is a test criterion (an old spec with [x] or [WIP] keeps working)', () => {
+test('an unknown tag is not a finding: the criterion is a test criterion (an old spec with [x] or [WIP] keeps working)', () => {
   const t = setup({ acs: ['- AC-1 [x]: a', '- AC-2 [WIP]: b'] });
   t.commit({ 'src/card.js': 'export {};\n', 'test/card.test.js': "test('AC-1 AC-2', () => {});\n" });
   assert.equal(t.selfcheck().stdout.trim(), 'selfcheck: ok');
   const u = setup({ acs: ['- AC-1 [x]: a'] });
   u.commit({ 'src/card.js': 'export {};\n' });
   const res = u.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test/);
   assert.doesNotMatch(res.stdout, /verification method/);
 });
 
 // --- b. high risk keeps strict TDD ---------------------------------------------------------------------------------------------
 
-test('risk high: a demo or inspect criterion is a problem, named with the rule', () => {
+test('risk high: a demo or inspect criterion is a warning, named with the rule', () => {
   const t = setup({ risk: 'high', acs: ['- AC-1 [test]: a', '- AC-2 [demo]: b', '- AC-3 [inspect]: c'] });
   t.commit({ 'src/card.js': 'export {};\n', 'test/card.test.js': TEST1 });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-2 is \[demo\] but the risk is high: every criterion of a high-risk job must be \[test\]/);
   assert.match(res.stdout, /AC-3 is \[inspect\] but the risk is high/);
   assert.doesNotMatch(res.stdout, /AC-1 is/);
@@ -125,11 +129,12 @@ test('risk high with only test criteria is fine, and risk medium keeps its demo 
 
 // --- c. a behavior change needs at least one test criterion -------------------------------------------------------------------
 
-test('a branch that changes behavior files with no test criterion fails', () => {
+test('a branch that changes behavior files with no test criterion warns', () => {
   const t = setup({ acs: ['- AC-1 [demo]: a', '- AC-2 [inspect]: b'] });
   t.commit({ 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /the branch changes behavior files \(src\/card\.js\) but no criterion is \[test\]/);
 });
 
@@ -150,7 +155,8 @@ test('checks.docs_paths [] means markdown is a behavior file: a prompt is not do
   const t = setup({ acs: ['- AC-1 [inspect]: the prompt says it'], config: { checks: { docs_paths: [] } } });
   t.commit({ 'README.md': '# cards\nnow with docs\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /changes behavior files \(README\.md\)/);
 });
 
@@ -182,7 +188,8 @@ test('app config and data are behavior files: they need a [test] criterion', () 
     const t = setup({ acs: ['- AC-1 [inspect]: the value is 50'] });
     t.commit({ [file]: 'a: 1\n' });
     const res = t.selfcheck();
-    assert.equal(res.status, 1, file);
+    assert.equal(res.status, 0, file);
+    assert.match(res.stdout, /selfcheck: warning: /);
     assert.match(res.stdout, new RegExp(`changes behavior files \\(${file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\)`), file);
   }
 });
@@ -191,7 +198,8 @@ test('config plus code still needs a [test] criterion, and the message names onl
   const t = setup({ acs: ['- AC-1 [inspect]: the default page size is 50'] });
   t.commit({ 'package.json': '{}\n', 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /changes behavior files \(src\/card\.js\) but no criterion is \[test\]/);
   assert.doesNotMatch(res.stdout, /behavior files \([^)]*package\.json/);
 });
@@ -200,7 +208,8 @@ test('risk high keeps strict TDD even for a config-only change', () => {
   const t = setup({ risk: 'high', acs: ['- AC-1 [inspect]: the flag defaults to off'] });
   t.commit({ 'package.json': '{}\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 is \[inspect\] but the risk is high/);
 });
 
@@ -213,7 +222,8 @@ test('lane xs: the criteria of intake ## Scope carry methods the same way', () =
   const t = setup({ lane: 'xs', acs: ['- AC-1 [test]: a', '- AC-2 [inspect]: b'] });
   t.commit({ 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
   assert.doesNotMatch(res.stdout, /AC-2/);
 });
@@ -236,7 +246,8 @@ test('a legacy spec with no Acceptance criteria section still reads its criteria
   const t = setup({ specText: '# Spec: cards\n\n- AC-1: a\n- AC-2 [demo]: b\n' });
   t.commit({ 'src/card.js': 'export {};\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test.*it is a \[test\] criterion/);
   assert.doesNotMatch(res.stdout, /AC-2 has no test/);
 });
