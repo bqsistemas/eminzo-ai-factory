@@ -71,7 +71,7 @@ import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts,
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
-import { gate as runGate, uncommitted } from './gate.js';
+import { gate as runGate, processWarnings, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
@@ -90,7 +90,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
+import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
@@ -589,6 +589,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('en'),
     'pr-record': prRecordBody('en'),
     'repos-section': reposSectionBody('en'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nThe gate passed. These process warnings did not block it; the reviewers and the approver see them too:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
@@ -605,6 +606,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('es'),
     'pr-record': prRecordBody('es'),
     'repos-section': reposSectionBody('es'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nEl gate pasó. Estas advertencias de proceso no lo bloquearon; los revisores y el aprobador también las ven:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
@@ -621,6 +623,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('pt'),
     'pr-record': prRecordBody('pt'),
     'repos-section': reposSectionBody('pt'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nO gate passou. Estes avisos de processo não o bloquearam; os revisores e o aprovador também os veem:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
@@ -1860,10 +1863,31 @@ function specPlan(c, text, job) {
   return { plan, others };
 }
 
-/** Refused with every problem when the criteria of spec.md break a rule (see specCriteriaProblems); the spec writer fixes them. */
+/**
+ * Refused only when the engine cannot read ANY acceptance criterion from spec.md (nothing for the build, the gate and selfcheck to work
+ * on). Every other rule of specCriteriaProblems (a method defined twice, an AC outside the section, ...) is process accounting: it is
+ * printed as a warning on stderr and the transition goes ahead. The plan's grouping of ACs by repository (specPlan) stays blocking
+ * because the engine routes each AC to a repository by it.
+ */
 function assertSpecCriteria(text) {
   const problems = specCriteriaProblems(text);
-  if (problems.length) throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+  if (!acCriteria(specCriteriaLines(text)).length) {
+    throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+  }
+  for (const problem of problems) process.stderr.write(`warning: spec.md criteria: ${problem}\n`);
+}
+
+/**
+ * When the gate passed with selfcheck warnings, one comment on the job's PR lists them (never when there are none). A failed
+ * comment is a warning on stderr: it never blocks the transition.
+ */
+function postProcessWarnings(c, job) {
+  try {
+    const list = processWarnings(c.root, c.config, job);
+    if (list.length && job.pr) ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'process-warnings', { id: job.id, list }));
+  } catch (err) {
+    process.stderr.write(`warning: could not post the process warnings on PR #${job.pr}: ${cleanText(err.message)}\n`);
+  }
 }
 
 /** Why a person must approve this spec even when spec_review is off, or null. */
@@ -2597,6 +2621,7 @@ export const TRANSITIONS = {
     if (head && tested.head === head && tested.inputs) job.gated = { round: job.round, head, inputs: tested.inputs };
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
+    postProcessWarnings(c, job);
   },
   'gate>build'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));

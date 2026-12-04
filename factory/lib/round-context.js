@@ -110,8 +110,16 @@ function repoSections(config, job, entry) {
   ];
 }
 
-/** The markdown of round-N/context.md for `job` (job.json shape: id, round, worktree, lane, round_heads). */
-export function roundContext(root, config, job) {
+/** The `## Process warnings` section (selfcheck's warnings for the round's head), or nothing when there are none. */
+function warningSection(warnings) {
+  return warnings.length ? ['## Process warnings', '', 'Not blocking: selfcheck warns about these; judge them as part of the review.', '', ...capped(warnings.map((w) => `- ${w}`), 'None.'), ''] : [];
+}
+
+/**
+ * The markdown of round-N/context.md for `job` (job.json shape: id, round, worktree, lane, round_heads).
+ * `warnings` are selfcheck's warnings for the round's head; they get a `## Process warnings` section, left out when there are none.
+ */
+export function roundContext(root, config, job, warnings = []) {
   if (isMultiRepo(job)) {
     return [
       `# Round context (round ${job.round})`,
@@ -125,6 +133,7 @@ export function roundContext(root, config, job) {
       '',
       ...capped(openBlockers(root, job), 'None.'),
       '',
+      ...warningSection(warnings),
     ].join('\n');
   }
   const { base } = baseRef(config);
@@ -172,5 +181,6 @@ export function roundContext(root, config, job) {
     '',
     ...capped(openBlockers(root, job), 'None.'),
     '',
+    ...warningSection(warnings),
   ].join('\n');
 }

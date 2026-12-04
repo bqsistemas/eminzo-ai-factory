@@ -111,3 +111,14 @@ test('round 2: an open blocker keeps its indented Proof: lines for the builder',
   assert.match(text, /- code: \[blocker\] `a\.js:3`: wrong → fix\n  Proof: a\.js:3 drops the tail; run `node t\.js`\n- code: \[blocker\] `b\.js:1`: bare → fix\n/);
   assert.doesNotMatch(text, /nit/);
 });
+
+test('process warnings get their own section, left out when there are none', () => {
+  const { main, worktree, id, jobDir } = fixture();
+  writeFileSync(join(jobDir, 'spec.md'), '# Spec: x\n\n## Acceptance criteria\n- AC-1: does a\n');
+  const job = { id, round: 1, worktree, lane: 'normal' };
+  assert.doesNotMatch(roundContext(main, config, job), /Process warnings/);
+  assert.doesNotMatch(roundContext(main, config, job, []), /Process warnings/);
+  const text = roundContext(main, config, job, ['AC-1 has no test: nothing references it', 'plan.md is missing']);
+  assert.match(text, /## Process warnings\n\nNot blocking: .*\n\n- AC-1 has no test: nothing references it\n- plan\.md is missing\n/);
+  assert.ok(text.indexOf('## Open blockers') < text.indexOf('## Process warnings'));
+});
