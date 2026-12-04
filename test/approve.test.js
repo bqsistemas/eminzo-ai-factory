@@ -62,14 +62,31 @@ describe('bin/approve: ESCALATE (hard, deterministic blockers)', () => {
     assert.match(t.decision(), /Decided by: factory\/bin\/approve/);
   });
 
-  test('a changed runtime dependency in package.json escalates', () => {
+  test('a changed runtime dependency is no escalation: APPROVE with ## For the human naming it, so a person merges', () => {
     const t = fixture({
-      spec: SPEC('- `src/label.js`\n- `package.json`'),
-      branch: { 'src/label.js': 'b\n', 'package.json': '{"name":"x","dependencies":{"left-pad":"1.0.0"},"devDependencies":{}}\n' },
+      spec: SPEC('- `src/label.js`\n- `package.json`\n- `package-lock.json`'),
+      branch: {
+        'src/label.js': 'b\n', 'package.json': '{"name":"x","dependencies":{"left-pad":"1.0.0"},"devDependencies":{}}\n', 'package-lock.json': '{}\n',
+      },
     });
     const res = t.run();
-    assert.match(res.stdout, /^escalate: .*runtime dependenc/);
-    assert.equal(t.decision().split('\n')[0], 'ESCALATE');
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stdout, /^approve/);
+    const text = t.decision();
+    assert.equal(text.split('\n')[0], 'APPROVE');
+    assert.match(text, /a person merges it/);
+    const human = text.slice(text.indexOf('## For the human'));
+    assert.match(human, /^## For the human\n- runtime dependencies changed in package\.json; a person accepts them by merging the PR$/m);
+    assert.match(human, /^- dependency manifest changed: package-lock\.json$/m, 'the same repository\'s manifests go to the person too');
+    assert.match(text, /- \[ \] No new runtime dependency: runtime dependencies changed in package\.json/);
+  });
+
+  test('a changed runtime dependency with another failed check is inconclusive and names the dependency', () => {
+    inconclusive(fixture({
+      verdicts: { code: 'CHANGES' },
+      spec: SPEC('- `src/label.js`\n- `package.json`'),
+      branch: { 'src/label.js': 'b\n', 'package.json': '{"name":"x","dependencies":{"left-pad":"1.0.0"},"devDependencies":{}}\n' },
+    }), /code latest verdict is CHANGES.*runtime dependencies changed in package\.json/);
   });
 
   test('a devDependencies-only change in package.json is not an escalation, but any manifest change is inconclusive', () => {

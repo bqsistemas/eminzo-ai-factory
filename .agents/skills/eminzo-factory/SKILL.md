@@ -234,16 +234,17 @@ Use the scripts for every transition. The stage contract is:
    <!-- rule: approver-script -->
 7. **approve**: when `job.models.approver` is `script`, run `factory/bin/approve <id>` first: no
    agent. With several repositories it checks each one in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote `APPROVE` with
-   `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such as a merge conflict or
-   a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive: <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`).
+   `Decided by: factory/bin/approve`, and with `## For the human` for a changed runtime dependency), `escalate: <reason>` (a hard blocker, such as
+   a merge conflict; it wrote `ESCALATE`) or `inconclusive: <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`).
    Check `head -1 decision.md` for the first two. On `inconclusive`: in lane xs run
    `job <id> promote` (see **xs-promotion**); otherwise spawn `eminzo-approver` with
    `job.models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
    `job.models.approver` is a model, spawn `eminzo-approver` with it. `APPROVE` transitions to merging,
-   where `job` syncs, gates and merges according to `auto_merge`; `ESCALATE`
+   where `job` syncs, gates and merges according to `auto_merge`, or parks the job at `awaiting-merge` for a person when
+   `decision.md` has `## For the human`, the job is high risk or touches the security surface (`person_merge`); `ESCALATE`
    transitions to `needs-human`. A human merge is observed on the next run. With several repositories (`repos` in
    `job.json`), `to merging` syncs and gates every repository, readies every pull request and parks the job at
-   `awaiting-merge`: people merge the other pull requests in plan order and the factory merges the main one last,
+   `awaiting-merge`: people merge the other pull requests in plan order and the factory merges the main one last (a person does with `person_merge`),
    then closes the issue. On every run, for an `awaiting-merge` job with `repos`, run `factory/bin/job <id> merges`
    first and act on its first word: `waiting:` (nothing to do), `ready:` (`to merging`), `merged` (`to merged`),
    `closed: <name> #<n>` (a related pull request: `to needs-human --note "<name> #<n> closed without merging"`; the main one:

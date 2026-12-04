@@ -92,13 +92,13 @@ test('the protected tests and engine paths are the main repository only; another
   assert.doesNotMatch(out, /engine, CI or denied path: api:/);
 });
 
-test('a changed runtime dependency of any repository is a hard blocker naming it', () => {
+test('a changed runtime dependency of any repository is no escalation: the LLM approver decides, and the reason names it', () => {
   const t = atApprove({
     spec: DESIGN('- `api:package.json`: a dependency\n'),
     commits: { api: { 'package.json': JSON.stringify({ name: 'api', dependencies: { left: '1.0.0' } }) } },
   });
   const res = t.approve();
-  assert.match(res.stdout, /^escalate: /);
+  assert.match(res.stdout, /^inconclusive: /);
   assert.match(res.stdout, /api: runtime dependencies changed in package\.json/);
 });
 

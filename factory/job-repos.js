@@ -59,7 +59,7 @@ export function jobRepos(job) {
 
 /**
  * The pull requests in the order they merge: the plan order. A person merges the other repositories; the factory merges
- * the main one (when `autoMerge`, true by default) once every repository listed before it is merged. A single-repository
+ * the main one (when `autoMerge`, true by default, and the job has no `person_merge`) once every repository listed before it is merged. A single-repository
  * job has no merge order (`[]`).
  * @returns {{ name: string, order: number, main: boolean, pr: number | null, state: 'merged' | 'open', by: 'person' | 'factory' }[]}
  */
@@ -71,7 +71,7 @@ export function mergeOrder(job, { autoMerge = true } = {}) {
     main: Boolean(r.main),
     pr: r.pr ?? null,
     state: r.merged ? 'merged' : 'open',
-    by: r.main && autoMerge ? 'factory' : 'person',
+    by: r.main && autoMerge && !job.person_merge?.length ? 'factory' : 'person',
   }));
 }
 

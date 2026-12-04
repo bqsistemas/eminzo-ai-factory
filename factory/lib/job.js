@@ -593,6 +593,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
       + 'A reviewer should review and merge it; the next `/eminzo-factory run` then marks the job merged.\n',
+    'person-merge': ({ id, pr, reasons = [], human = '' }) => `${marker('note', id)}\nThe factory approved PR #${pr}, and a person merges it: ${reasons.join('; ')}. The factory will not merge it. `
+      + `A reviewer should review and merge it; the next \`/eminzo-factory run\` then marks the job merged.\n${human ? `\n## For the human\n${human}\n` : ''}`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`.\n`,
     'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nThe factory approved this job (${main}#${issue}). A person merges this pull request; the order is:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- this pull request' : ''}${r.factory ? ' (the factory merges it)' : ''}`).join('\n')}\n`,
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nEvery pull request of job \`${id}\` is merged, so the factory closes issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
@@ -609,6 +611,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
       + 'Una persona debe hacer el review y el merge; el próximo `/eminzo-factory run` marca el job como merged.\n',
+    'person-merge': ({ id, pr, reasons = [], human = '' }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, y lo mergea una persona: ${reasons.join('; ')}. La factory no lo va a mergear. `
+      + `Una persona debe hacer el review y el merge; el próximo \`/eminzo-factory run\` marca el job como merged.\n${human ? `\n## Para la persona\n${human}\n` : ''}`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`.\n`,
     'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nLa factory aprobó este job (${main}#${issue}). Una persona mergea este pull request; el orden es:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- este pull request' : ''}${r.factory ? ' (lo mergea la factory)' : ''}`).join('\n')}\n`,
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos los pull requests del job \`${id}\` están mergeados, así que la factory cierra el issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
@@ -625,6 +629,8 @@ const TEMPLATES = Object.freeze({
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
       + 'Uma pessoa deve fazer o review e o merge; o próximo `/eminzo-factory run` marca o job como merged.\n',
+    'person-merge': ({ id, pr, reasons = [], human = '' }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, e uma pessoa faz o merge: ${reasons.join('; ')}. A factory não vai fazer o merge. `
+      + `Uma pessoa deve fazer o review e o merge; o próximo \`/eminzo-factory run\` marca o job como merged.\n${human ? `\n## Para a pessoa\n${human}\n` : ''}`,
     'pr-closed': ({ id, pr }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`.\n`,
     'awaiting-merge-repos': ({ id, main = '', issue, list = [] }) => `${marker('note', id)}\nA factory aprovou este job (${main}#${issue}). Uma pessoa faz o merge deste pull request; a ordem é:\n${list.map((r, i) => `${i + 1}. ${r.slug}${r.pr ? `#${r.pr}` : ''}${r.here ? ' <- este pull request' : ''}${r.factory ? ' (a factory faz o merge)' : ''}`).join('\n')}\n`,
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos os pull requests do job \`${id}\` estão mergeados, então a factory fecha o issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
@@ -1200,17 +1206,15 @@ function mergeHoldingSlot(c, job, slot) {
   updatePrRecord(c, job);
   res = run(c.gh, ['pr', 'ready', String(job.pr)], { cwd: c.root });
   if (res.status !== 0) return stop('gh pr ready', why(res));
-  // Only a missing key or boolean true merges; any other value means the factory does not.
-  const autoMerge = c.config.auto_merge === undefined || c.config.auto_merge === true;
-  if (!autoMerge) {
-    const body = githubBody(c.lang, 'awaiting-merge', { id: job.id, pr: job.pr });
+  if (!factoryMerges(c, job)) {
+    const body = job.person_merge?.length ? personMergeBody(c, job) : githubBody(c.lang, 'awaiting-merge', { id: job.id, pr: job.pr });
     try {
       ghWithBody(c, ['pr', 'comment', String(job.pr)], body);
     } catch (err) {
       return stop('gh pr comment', err.message);
     }
     job.stage = 'awaiting-merge';
-    job.note = `waiting for a reviewer to merge PR #${job.pr}`;
+    job.note = job.person_merge?.length ? `person merge: ${job.person_merge.join('; ')}` : `waiting for a reviewer to merge PR #${job.pr}`;
     return job;
   }
   res = run(c.gh, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head.stdout.trim()], { cwd: c.root });
@@ -1223,6 +1227,35 @@ function mergeHoldingSlot(c, job, slot) {
 
 /** Only a missing key or boolean true merges; any other value means the factory does not. */
 const autoMergeOn = (c) => c.config.auto_merge === undefined || c.config.auto_merge === true;
+
+/** The factory merges an approved job only with `auto_merge` on and when nothing leaves the merge to a person (`person_merge`). */
+const factoryMerges = (c, job) => autoMergeOn(c) && !job.person_merge?.length;
+
+/** The `## For the human` lines of decision.md, trimmed, or '' when the section is missing or empty. */
+function forHumanText(decision) {
+  const lines = (sectionLines(decision ?? '', 'For the human') ?? []).map((l) => l.text);
+  return lines.join('\n').trim();
+}
+
+/**
+ * Why a person, not the factory, merges this approved job ([] when the factory may): the approver wrote a non-empty
+ * `## For the human` (the change needs a person's eye, not a stop), the job is high risk, or the job or its main repository
+ * touches the security surface. Another repository's surfaces do not count: a person merges its pull request anyway.
+ */
+function personMergeReasons(job, decision) {
+  const reasons = [];
+  const human = forHumanText(decision);
+  if (human) reasons.push(human.split('\n').map((l) => l.trim()).find(Boolean).replace(/^[-*]\s+/, '').replace(/\.$/, ''));
+  if (job.intake?.risk === 'high') reasons.push('risk high');
+  const surfaces = [job.intake?.surfaces ?? [], jobRepos(job).find((r) => r.main)?.surfaces ?? []];
+  if (surfaces.some((list) => list.includes('security'))) reasons.push('security surface');
+  return reasons;
+}
+
+/** The comment on the main PR of a job a person merges: the reasons and the approver's `## For the human`. */
+function personMergeBody(c, job) {
+  return githubBody(c.lang, 'person-merge', { id: job.id, pr: job.pr, reasons: job.person_merge, human: forHumanText(readText(file(c, job, 'decision.md'))) });
+}
 
 /** The `merge stopped at <step>: <detail>` escalation as a function the merge steps return through. */
 const mergeStopper = (c, job) => (step, detail) => {
@@ -1401,6 +1434,13 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
         return stop(`gh pr comment (${entry.name})`, cleanText(err.message));
       }
     }
+    if (job.person_merge?.length) {
+      try {
+        ghWithBody(c, ['pr', 'comment', String(job.pr)], personMergeBody(c, job));
+      } catch (err) {
+        return stop('gh pr comment', cleanText(err.message));
+      }
+    }
   }
   return advanceMerges(c, job);
 }
@@ -1414,7 +1454,7 @@ function advanceMerges(c, job) {
   const order = jobRepos(job);
   for (const [i, entry] of order.entries()) {
     if (entry.merged) continue;
-    if (entry.main && autoMergeOn(c)) {
+    if (entry.main && factoryMerges(c, job)) {
       const head = job.merge_heads?.[entry.name];
       const res = run(c.gh, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head ?? ''], { cwd: c.root });
       if (res.status !== 0) return mergeStopper(c, job)('gh pr merge', gitWhy(res));
@@ -1451,7 +1491,10 @@ function closeIssue(c, job) {
  */
 function mergeMainTurn(c, job) {
   if (!isMultiRepo(job)) throw new Refused('this job has one repository and its pull request is merged by a person: use to merged');
-  if (!autoMergeOn(c)) throw new Refused(`auto_merge is off, so a person merges every pull request; when they have, run: ${engineCommand('job')} ${job.id} to merged`);
+  if (!factoryMerges(c, job)) {
+    const why = autoMergeOn(c) ? `the approved job is left to a person (${job.person_merge.join('; ')})` : 'auto_merge is off';
+    throw new Refused(`${why}, so a person merges every pull request; when they have, run: ${engineCommand('job')} ${job.id} to merged`);
+  }
   const states = readPrs(c, job);
   recordMerged(job, states);
   const main = jobRepos(job).find((r) => r.main);
@@ -1499,8 +1542,8 @@ function merges(c, id) {
     if (!open.length) return 'merged';
     const main = order.find((r) => r.main);
     const mainIndex = order.indexOf(main);
-    if (autoMergeOn(c) && !main.merged && order.slice(0, mainIndex).every((r) => r.merged) && stateOf.get(main.name)?.state === 'OPEN') return `ready: ${label(main)}`;
-    const people = open.filter((r) => !(r.main && autoMergeOn(c)));
+    if (factoryMerges(c, job) && !main.merged && order.slice(0, mainIndex).every((r) => r.merged) && stateOf.get(main.name)?.state === 'OPEN') return `ready: ${label(main)}`;
+    const people = open.filter((r) => !(r.main && factoryMerges(c, job)));
     return `waiting: ${(people.length ? people : open).map(label).join(', ')}`;
   })();
   const early = order.flatMap((r, i) => (r.merged ? order.slice(0, i).filter((p) => !p.merged).slice(0, 1).map((p) => `merged out of order: ${r.name} before ${p.name}`) : []));
@@ -1788,6 +1831,7 @@ function acceptIntake(c, job, wanted) {
 function clearDecision(c, job) {
   rmSync(file(c, job, 'decision.md'), { force: true });
   delete job.approval;
+  delete job.person_merge;
 }
 
 /**
@@ -2659,6 +2703,10 @@ export const TRANSITIONS = {
     }
     if (!job.pr) throw new Refused('the job has no PR');
     if (isMultiRepo(job)) assertPrsOpen(c, job);
+    // Approved, but a person's eye goes before the merge: the job ends at awaiting-merge, never at needs-human.
+    const person = personMergeReasons(job, text);
+    if (person.length) job.person_merge = person;
+    else delete job.person_merge;
     return merge(c, job);
   },
   'needs-human>intake'(c, job) { resume(c, job, 'intake'); },

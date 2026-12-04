@@ -99,6 +99,12 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
   - The approver lists each open blocker as proven or not proven for the human.
   - A lens with `CHANGES` is always an escalation.
 
+### Who merges an approved job
+
+- **The factory**, with `auto_merge` on, after syncing the base and running the gate again.
+- **A person**, when the approver wrote `## For the human` in `decision.md`, the job is high risk or it touches the security surface (the job's or its main repository's; a person merges the other repositories anyway). The approver uses that section when the work is finished but needs a person's eye (auth, payments, data, secrets, a new runtime dependency, a public interface, licensing). The engine still syncs, gates and readies the pull request, posts the section on it, records the reasons in `job.json` `person_merge`, and the job waits at `awaiting-merge` with the note `person merge: <reasons>`.
+- **Nobody yet**, on `ESCALATE`: something is wrong (a failed check, a conflict, a deviation that changes the Goal) and the job goes to `needs-human`.
+
 ### What you can read afterwards
 
 - **One summary sentence.** Every artifact starts with its machine line (`ACCEPT`, `STATUS: READY`, `GATE: PASS`, `VERDICT: PASS`, `APPROVE`…), then one plain sentence, then short sections and tables.

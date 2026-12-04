@@ -25,7 +25,7 @@ gate (script)      → checks.sh (+ visual check for ui); FAIL → builder gets 
 spec-writer (amend)→ only when build.md deviates from an AC (`job <id> amend`), before the reviewers
 reviewers (routed) → parallel, WAIT FOR ALL; round 2+: only CHANGES lenses, code, security; CHANGES → builder → gate → reviewers (max rounds)
 approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive; several repositories: always inconclusive, the LLM decides), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
-                     APPROVE: sync <base>, gate, gh pr merge (auto_merge: false → PR ready + comment, awaiting-merge)
+                     APPROVE: sync <base>, gate, gh pr merge (auto_merge: false, ## For the human, risk high or security → PR ready + comment, awaiting-merge)
                      ESCALATE: PR ready, decision as PR comment, label factory:needs-human
 ```
 
@@ -562,8 +562,8 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
 <!-- rule: approver-script -->
 - **approve**: when `job.json` `models.approver` is `script`, run `factory/bin/approve <id>`
   first: no agent. With several repositories it checks each repository in its own worktree and is always `inconclusive` (`several repositories (<n>)`), so the LLM approver decides; `to merging` also refuses when any repository's branch moved after review. The script deletes any stale `decision.md` when the job enters approve; `to merging` refuses one written before that, and in every lane one whose branch head is not the head reviewed in that round (a commit after review: go back with `to build`). In lane xs `to merging` also needs the `approval` that `factory/bin/approve` recorded in `job.json` for that head (the text of `decision.md` is not proof), and re-checks the xs limits. It prints `approve` (it wrote
-  `APPROVE` with `Decided by: factory/bin/approve`), `escalate: <reason>` (a hard blocker, such
-  as a merge conflict or a changed runtime dependency; it wrote `ESCALATE`) or `inconclusive:
+  `APPROVE` with `Decided by: factory/bin/approve`, and with `## For the human` for a changed runtime dependency), `escalate: <reason>` (a hard blocker, such
+  as a merge conflict; it wrote `ESCALATE`) or `inconclusive:
   <reasons>` (it wrote no `decision.md`, but it records the reasons in `job.json` `approval_inconclusive`). Check `head -1 decision.md` for the first two. On
   `inconclusive`: in lane xs run `job <id> promote` (see **xs-promotion**); otherwise spawn
   `eminzo-approver` with `models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
@@ -571,7 +571,9 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   - `APPROVE`: `job <id> to merging`. The script syncs `<base>` into the branch,
     pushes `factory/<id>`, re-runs the gate into `merge-checks.md` (or, when the sync brought no changes, reuses the round's gate for that same head and says so there), marks the PR ready
     and, with `auto_merge` on, merges it. The job ends `merged`, or `needs-human` with
-    a note naming the step that failed. With `auto_merge: false` the PR is marked
+    a note naming the step that failed. With `auto_merge: false`, or when a person
+    merges it (`decision.md` has `## For the human`, the job is high risk or touches the
+    security surface; `job.json` `person_merge`, note `person merge: <reasons>`), the PR is marked
     ready and gets a comment asking a reviewer to merge it, and the job ends
     `awaiting-merge`.
   - `ESCALATE`: `job <id> to needs-human`. The PR is marked ready, `decision.md` is
@@ -582,7 +584,7 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   `job <id> to needs-human --note "<reason>"`.
   Several repositories: `to merging` syncs every repository with its base, reuses each gate that still holds (else runs it,
   through the machine slot), readies every pull request, tells the related ones the order and binds the heads it merged
-  (`merge_heads`). People merge the pull requests in plan order; the factory merges the main one (`auto_merge` on) when every
+  (`merge_heads`). People merge the pull requests in plan order; the factory merges the main one (`auto_merge` on, no `person_merge`) when every
   repository listed before it is merged, and closes the issue when the last one is merged. Run `job <id> merges` each
   pass and act on its first word as in the run steps. A merge out of order is reported, never blocked; a related pull request
   merged before the approval, or closed without merging, goes to `needs-human`, and a plan cannot change once pull requests

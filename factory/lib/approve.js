@@ -1,7 +1,8 @@
 // factory/bin/approve <job-id>: the deterministic approver. It runs the checks factory/roles/approver.md
 // lists, none of which needs judgment, and is conservative: when unsure it is inconclusive.
 //
-//   approve       writes decision.md (APPROVE); prints "approve"
+//   approve       writes decision.md (APPROVE); prints "approve". A changed runtime dependency, when nothing else fails, is still an
+//                 APPROVE with a `## For the human` section naming it: the factory then leaves the merge to a person (awaiting-merge)
 //   escalate      writes decision.md (ESCALATE) for a hard blocker; prints "escalate: <reason>"
 //   inconclusive  writes nothing; prints "inconclusive: <reasons>" and the orchestrator spawns the LLM approver
 //
@@ -78,7 +79,7 @@ function unconfirmedCriteria(facts, job) {
   return out;
 }
 
-/** Runs every check and returns { result, hard, soft, checks }. `git` runs in the main checkout, or in each repository's worktree for a job of several. */
+/** Runs every check and returns { result, hard, soft, person, checks }: `person` holds what a person accepts by merging the PR. `git` runs in the main checkout, or in each repository's worktree for a job of several. */
 export function inspect(root, id) {
   const facts = approvalFacts(id, root);
   const { job, config } = facts;
@@ -87,6 +88,7 @@ export function inspect(root, id) {
   const list = targets(job, root, config);
   const hard = [];
   const soft = [];
+  const person = [];
   const checks = [];
   const check = (label, ok, reason, list = soft) => {
     checks.push(`- [${ok ? 'x' : ' '}] ${label}${ok ? '' : `: ${reason}`}`);
@@ -154,6 +156,19 @@ export function inspect(root, id) {
     found.push({ target, files, git, head });
   }
 
+  // 6 runs before 5: a repository whose runtime dependencies changed hands its manifests to the person who merges.
+  const deps = found.map(({ target, files, git }) => {
+    const manifests = (files ?? []).filter((f) => /(^|\/)package\.json$/.test(f));
+    if (!manifests.length) return { target, changed: [], unreadable: [] };
+    const point = git('merge-base', target.base, branch).stdout.trim();
+    const show = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : null; };
+    const pairs = manifests.map((f) => [f, runtimeDeps(show(point, f)), runtimeDeps(show(branch, f))]);
+    const unreadable = pairs.filter(([, a, b]) => a === 'unreadable' || b === 'unreadable').map(([f]) => f);
+    return { target, manifests, unreadable, changed: pairs.filter(([f, a, b]) => !unreadable.includes(f) && a !== b).map(([f]) => f) };
+  });
+  const personTargets = new Set(deps.filter((d) => d.changed.length).map((d) => d.target));
+  const manifestsForPerson = [];
+
   // 5. judgment flags: each one needs a person or the LLM approver
   const flags = [];
   if (multi) flags.push(`several repositories (${list.length})`);
@@ -166,41 +181,34 @@ export function inspect(root, id) {
     for (const f of files ?? []) {
       if (SENSITIVE.test(f)) flags.push(`sensitive path: ${named(f)}`);
       // The protected tests and the engine and denied paths are the main repository's; another repository's CI configuration still needs a person.
+      const manifests = personTargets.has(target) ? manifestsForPerson : flags;
       if (!target.main) {
         if (isCiFile(f)) flags.push(`CI configuration changed: ${named(f)}`);
-        if (isManifest(f)) flags.push(`dependency manifest changed: ${named(f)}`);
+        if (isManifest(f)) manifests.push(`dependency manifest changed: ${named(f)}`);
         continue;
       }
       if (Array.isArray(config.protected_tests) && config.protected_tests.includes(f)) flags.push(`protected test: ${f}`);
-      if (isManifest(f)) flags.push(`dependency manifest changed: ${f}`);
+      if (isManifest(f)) manifests.push(`dependency manifest changed: ${f}`);
       if (isDenied(f, config)) flags.push(`engine, CI or denied path: ${f}`);
     }
   }
   check('No human-judgment areas', !flags.length, flags.join(', '));
 
-  // 6. a changed runtime dependency is a hard blocker; unreadable manifests are never approved
-  for (const { target, files, git } of found) {
+  // 6. a changed runtime dependency needs a person to accept it, by merging the PR; unreadable manifests are never approved
+  for (const { target, changed, unreadable } of deps) {
     const at = multi ? `${target.name}: ` : '';
-    const manifests = (files ?? []).filter((f) => /(^|\/)package\.json$/.test(f));
-    if (manifests.length) {
-      const point = git('merge-base', target.base, branch).stdout.trim();
-      const show = (ref, f) => { const r = git('show', `${ref}:${f}`); return r.status === 0 ? r.stdout : null; };
-      const pairs = manifests.map((f) => [f, runtimeDeps(show(point, f)), runtimeDeps(show(branch, f))]);
-      const unreadable = pairs.filter(([, a, b]) => a === 'unreadable' || b === 'unreadable').map(([f]) => f);
-      const changed = pairs.filter(([f, a, b]) => !unreadable.includes(f) && a !== b).map(([f]) => f);
-      check(`${at}No new runtime dependency`, !changed.length, `${at}runtime dependencies changed in ${changed.join(', ')}; a human should accept them`, hard);
-      if (unreadable.length) check(`${at}Manifests readable`, false, `${at}could not read the dependencies of ${unreadable.join(', ')}`);
-    } else {
-      check(`${at}No new runtime dependency`, true);
-    }
+    check(`${at}No new runtime dependency`, !changed.length, `${at}runtime dependencies changed in ${changed.join(', ')}; a person accepts them by merging the PR`, person);
+    if (unreadable.length) check(`${at}Manifests readable`, false, `${at}could not read the dependencies of ${unreadable.join(', ')}`);
   }
+  if (person.length) person.push(...manifestsForPerson);
 
   const head = found.find((f) => f.target.main).head;
-  return { result: hard.length ? 'escalate' : soft.length ? 'inconclusive' : 'approve', hard, soft, checks, dir: facts.dir, head, flags };
+  return { result: hard.length ? 'escalate' : soft.length ? 'inconclusive' : 'approve', hard, soft, person, checks, dir: facts.dir, head, flags };
 }
 
-function decisionText(first, reason, checks) {
-  return [first, reason, '', `Decided by: ${engineCommand('approve')}`, '', '## Checks', ...checks, '', '## Lessons', 'None', ''].join('\n');
+function decisionText(first, reason, checks, forHuman = []) {
+  const human = forHuman.length ? ['', '## For the human', ...forHuman.map((r) => `- ${r}`)] : [];
+  return [first, reason, '', `Decided by: ${engineCommand('approve')}`, '', '## Checks', ...checks, '', '## Lessons', 'None', ...human, ''].join('\n');
 }
 
 function main(args) {
@@ -213,9 +221,10 @@ function main(args) {
     if (err instanceof Refused || err instanceof Usage) throw err;
     throw new Refused(err.message);
   }
-  const { result, hard, soft, checks, dir, head, flags } = outcome;
+  const { result, hard, soft, person, checks, dir, head, flags } = outcome;
   if (result === 'approve') {
-    writeAtomic(join(dir, 'decision.md'), decisionText('APPROVE', 'Every deterministic check passed.', checks));
+    const reason = person.length ? 'Every deterministic check passed; a person merges it to accept the dependency change.' : 'Every deterministic check passed.';
+    writeAtomic(join(dir, 'decision.md'), decisionText('APPROVE', reason, checks, person));
     recordApproval(root, args[0], head); // job.js, the only writer of job.json, records who approved which head
     process.stdout.write('approve\n');
   } else if (result === 'escalate') {
@@ -223,7 +232,7 @@ function main(args) {
     process.stdout.write(`escalate: ${hard.join('; ')}\n`);
   } else {
     recordInconclusive(root, args[0], { head, reasons: soft, flags }); // job.js keeps the reasons for counting later
-    process.stdout.write(`inconclusive: ${soft.join('; ')}\n`);
+    process.stdout.write(`inconclusive: ${[...soft, ...person].join('; ')}\n`);
   }
 }
 
