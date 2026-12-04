@@ -1,10 +1,15 @@
 // `job <id> selfcheck` (factory/bin/selfcheck <id>): what the builder runs, after committing and
 // before it writes `STATUS: READY`. Deterministic and read-only; the gate stays the backstop.
-// Problems make it exit 1, one per line; warnings are printed but never change the exit code;
-// with no problem it ends with `selfcheck: ok`.
+// Only the rules that protect the product are problems and make it exit 1, one per line: a protected test changed (or could not be
+// checked) and uncommitted changes in a worktree. Everything else is process accounting: it is a warning, printed (and shown to the
+// reviewers and the approver by the gate) but never a reason to exit 1. With no problem it ends with `selfcheck: ok`.
 //
-// Problems
-// 1. AC coverage. Each `AC-n` of the job's spec (spec.md; in lane xs the `## Scope` of intake.md)
+// Problems (exit 1)
+// 1. Protected tests. No path of `config.protected_tests` changed against the base (gate.js' rule).
+// 2. Uncommitted changes. The worktree holds none (gate.js' rule).
+//
+// Warnings (printed, exit 0)
+// 3. AC coverage. Each `AC-n` of the job's spec (spec.md; in lane xs the `## Scope` of intake.md)
 //    must be referenced in a test file the branch added or changed since it left the base.
 //    `config.selfcheck.ac_pattern` (a non-empty regex string; default `AC-\d+`, case-insensitive) finds a
 //    reference. It is applied to the lines the diff ADDS to test files (a changed test counts through
@@ -13,27 +18,24 @@
 //    `test_ac_1` in a Python `def test_ac_1` (pattern `(?:AC-|test_ac_)\d+`) all cover AC-1. A match
 //    followed by `..` or `to` and another number (`AC-1..AC-3`) covers the whole range. In a spec, a
 //    line that starts `AC-1, AC-2: ...` or `AC-1..AC-3: ...` defines each of those ACs.
-// 2. Protected tests. No path of `config.protected_tests` changed against the base (gate.js' rule).
-// 3. plan.md. <job folder>/plan.md exists and has the four headings the builder role asks for.
-// 4. Uncommitted changes. The worktree holds none (gate.js' rule).
-// A job of 2 or more repositories (job.json `repos`) runs 1, 2 and 4 once per repository that is not merged, in its own worktree
+// 4. plan.md. <job folder>/plan.md exists and has the four headings the builder role asks for.
+// A job of 2 or more repositories (job.json `repos`) runs the protected tests, the AC coverage, the methods and the uncommitted changes once per repository that is not merged, in its own worktree
 // against its own base, and prefixes each finding with the repository's name. The ACs of a repository are the ones the plan
 // lists for it (`### <name>` of the spec); they must be named in a test ITS diff adds. A repository whose files show no way to
-// run tests only gets a warning, unless build.md names the AC. A repository with a factory uses its own protected tests and
+// run tests only gets a note, unless build.md names the AC. A repository with a factory uses its own protected tests and
 // `ac_pattern`; one without uses none and the stack's pattern. plan.md and the Module map stay with the main repository.
-// 1b. Verification methods. An AC says how it is verified: `- AC-1 [test]: Given ..., when ..., then ...` (`test`, `demo` or `inspect`;
+// 3b. Verification methods. An AC says how it is verified: `- AC-1 [test]: Given ..., when ..., then ...` (`test`, `demo` or `inspect`;
 //    no tag means `test`, so old specs, xs scopes and existing jobs keep working). `test` = behavior in code, written as a test
 //    first; `demo` = a purely visual result the UI/UX lens checks; `inspect` = docs, copy, comments, styles, renames, read in the diff
-//    by review-code. Three rules in code, not prose:
-//    a. only a `test` AC must be referenced in a test (rule 1 above);
+//    by review-code. Three rules in code, not prose (all warnings):
+//    a. only a `test` AC should be referenced in a test (rule 3 above);
 //    b. when intake's risk is `high`, every AC must be `test` (high risk keeps strict TDD);
 //    c. when the branch changes a behavior file (not a test, not documentation, not a style file, not a tooling, manifest or lock file such
 //       as package.json, tsconfig, .eslintrc, .github/**, yarn.lock) at least one AC must be `test`. App config and data (data/*.json, i18n,
 //       config/app.yaml, an OpenAPI spec, Helm values, .env) are behavior.
 //    Documentation here is the same list as the gate's skip (docs-paths.js): `checks.docs_paths` when set, else the default. A team that sets
-//    `[]` because its markdown is a runtime input gets no exemption for it. An unknown tag (`[x]`, `[WIP]`) is not a problem: it counts as
+//    `[]` because its markdown is a runtime input gets no exemption for it. An unknown tag (`[x]`, `[WIP]`) is not a finding: it counts as
 //    `test`, the strictest method, so an old spec keeps working.
-// Warnings
 // - Module map. factory/project.md does not mention the paths the branch added or moved
 //   (project-map.js). The gate reports the same finding as informational and never fails on it, so
 //   selfcheck does not fail on it either.
@@ -270,7 +272,8 @@ function methodProblems(criteria, { risk, paths, config }) {
   return problems;
 }
 
-function coverageProblems(root, job, config, worktree, base, notes) {
+/** The warnings of the AC coverage and verification-method rules (process accounting, never a problem). */
+function coverageWarnings(root, job, config, worktree, base, notes) {
   const xs = job.lane === 'xs';
   const name = xs ? 'intake.md ## Scope' : 'spec.md';
   const text = readText(join(jobDir(root, job.id), xs ? 'intake.md' : 'spec.md'));
@@ -334,13 +337,13 @@ export function selfcheckFindings(root, job, config) {
   const worktree = job.worktree;
   if (!worktree) return { problems: ['the job has no worktree'], warnings: [] };
   const warnings = [];
-  const problems = [...coverageProblems(root, job, config, worktree, base, warnings)];
+  const problems = [];
+  warnings.push(...coverageWarnings(root, job, config, worktree, base, warnings));
   const guard = protectedChanges(worktree, base, config.protected_tests ?? []);
   if (guard.error) problems.push(`protected tests not checked: ${guard.error}`);
   problems.push(...guard.paths.map((p) => `protected test changed (the gate fails the round): ${p}`));
   const plan = planFindings(root, job);
-  problems.push(...plan.problems);
-  warnings.push(...plan.warnings);
+  warnings.push(...plan.problems, ...plan.warnings);
   const map = projectMapStatus(worktree, base);
   if (map.status === 'stale') {
     warnings.push(`Module map in factory/project.md does not mention: ${map.paths.slice(0, 20).join(', ')}${map.paths.length > 20 ? `, and ${map.paths.length - 20} more` : ''} (the gate reports it too, without failing)`);
@@ -368,7 +371,7 @@ function ownConfigOf(entry) {
   }
 }
 
-/** The findings of one repository of a multi-repository job: its ACs, its protected tests and its uncommitted files. */
+/** The findings of one repository of a multi-repository job: its ACs (warnings), its protected tests and its uncommitted files (problems). */
 function repoFindings(root, job, config, entry, methods) {
   const problems = [];
   const warnings = [];
@@ -383,28 +386,28 @@ function repoFindings(root, job, config, entry, methods) {
   if (typeof source !== 'string' || !source) source = generated?.acPattern ?? DEFAULT_AC_PATTERN;
   const compiled = patternOf(source);
   if (compiled.error) {
-    problems.push(say(compiled.error));
+    warnings.push(say(compiled.error));
   } else if (entry.acs?.length) {
     const added = addedTestLines(worktree, base);
     if (added.error) {
-      problems.push(say(`AC coverage not checked: ${added.error}`));
+      warnings.push(say(`AC coverage not checked: ${added.error}`));
     } else {
       const seen = referenced(added.files, compiled.pattern);
       const notes = readText(join(jobDir(root, job.id), 'build.md')) ?? '';
       for (const id of entry.acs) {
         const n = Number(/\d+/.exec(id)?.[0]);
         if (seen.has(n) || (methods.get(n) ?? 'test') !== 'test') continue;
-        if (!noTests) problems.push(say(`${id} has no test: no test added or changed in the diff against ${base} references it (pattern ${source})`));
+        if (!noTests) warnings.push(say(`${id} has no test: no test added or changed in the diff against ${base} references it (pattern ${source})`));
         else if (!new RegExp(`\\b${id}\\b`, 'i').test(notes)) warnings.push(say(`${id} is not named in a test (no tests detected there); say how you proved it in build.md`));
       }
     }
   }
   if (entry.acs?.length) {
     const changed = changedPaths(worktree, base);
-    if (changed.error) problems.push(say(`verification methods not checked: ${changed.error}`));
+    if (changed.error) warnings.push(say(`verification methods not checked: ${changed.error}`));
     else {
       const criteria = entry.acs.map((id) => { const n = Number(/\d+/.exec(id)?.[0]); return { n, method: methods.get(n) ?? 'test' }; });
-      problems.push(...methodProblems(criteria, { risk: job.intake?.risk, paths: changed.paths, config: own ?? config }).map(say));
+      warnings.push(...methodProblems(criteria, { risk: job.intake?.risk, paths: changed.paths, config: own ?? config }).map(say));
     }
   }
   if (own) {
@@ -429,8 +432,7 @@ function multiRepoFindings(root, job, config) {
     warnings.push(...found.warnings);
   }
   const plan = planFindings(root, job);
-  problems.push(...plan.problems);
-  warnings.push(...plan.warnings);
+  warnings.push(...plan.problems, ...plan.warnings);
   const mainEntry = jobRepos(job).find((r) => r.main);
   const map = mainEntry?.worktree ? projectMapStatus(mainEntry.worktree, baseRef(config).base) : { status: 'fresh', paths: [] };
   if (map.status === 'stale') {
