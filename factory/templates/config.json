@@ -14,7 +14,6 @@
   "models": {
     "intake": "fable",
     "spec-writer": { "low": "sonnet", "medium": "opus", "high": "opus" },
-    "spec-writer-amend": "sonnet",
     "approver": { "low": "script", "medium": "script", "high": "opus" },
     "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
   },
@@ -33,7 +32,6 @@
       "models": {
         "intake": "fable",
         "spec-writer": { "low": "sonnet", "medium": "opus", "high": "opus" },
-        "spec-writer-amend": "sonnet",
         "approver": { "low": "script", "medium": "script", "high": "opus" },
         "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
       },
@@ -56,7 +54,6 @@
       "models": {
         "intake": "gpt-6-luna",
         "spec-writer": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" },
-        "spec-writer-amend": "gpt-6-luna",
         "approver": { "low": "script", "medium": "script", "high": "gpt-6.1-sol" },
         "approver-llm": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" }
       },

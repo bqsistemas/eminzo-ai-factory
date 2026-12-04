@@ -48,9 +48,7 @@ export function stageModels(config, provider = config?.default_provider ?? DEFAU
   for (const role of ['intake', 'spec-writer', 'approver']) {
     result[role] = pickModel(resolved.models?.[role], risk, role, provider);
   }
-  // The amend model is optional: a config without it amends with the spec-writer model.
-  const amend = resolved.models?.['spec-writer-amend'];
-  result['spec-writer-amend'] = typeof amend === 'string' && amend.trim() ? amend : result['spec-writer'];
+  // `models["spec-writer-amend"]` is still accepted and ignored: the spec writer has no amend mode anymore.
   if (result.approver === SCRIPT) {
     const entry = resolved.models['approver-llm'];
     if (entry !== undefined) {

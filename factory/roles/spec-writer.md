@@ -70,9 +70,6 @@ format below, addressing the notes within the scope of `intake.md` (a note that 
 something outside that scope goes under `## Scope` Out or `## Assumptions`, not into the
 design). Keep the AC ids that still apply. The first line is still `# Spec: ...`.
 
-**Mode.** Unless your prompt says `Mode: amend`, write the whole spec as below. With
-`Mode: amend`, see **Amend mode** at the end.
-
 **Write** `<job folder>/spec.md` and nothing else:
 
 ```
@@ -154,21 +151,3 @@ and `- Why: <one sentence>`. Omit the section otherwise.
   reviewer can accept any rendering that meets them. For a `ui` surface, describe the
   intent plus constraints (what must stay readable or visible and where), not pixel or
   string values.
-
-**Amend mode** (`Mode: amend`). The builder deviated from the spec and a deviation
-changes an acceptance criterion. Read `<job folder>/build.md` `## Spec deviations`
-and `<job folder>/spec.md`. Edit only the acceptance criteria and Design lines those
-deviations name; leave everything else untouched, and keep the first line `# Spec: ...`
-as it is. Append one line per change to a `## Amendments` section at the end (create
-it when missing), in this form:
-
-```
-## Amendments
-- R<round> | AC-n | old → new | reason
-```
-
-`<round>` is the number in your `Round folder:` line. The factory treats a line
-starting `- R<round> |` as proof that the round was amended, so write one even when
-you only restate an AC. Don't change the Goal. If a deviation changes the Goal, do
-not amend it; write `- R<round> | Goal | unchanged | deviation changes the Goal; a human must decide`
-and leave the AC as it is. Write the file back with the Write tool.

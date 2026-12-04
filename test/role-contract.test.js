@@ -20,14 +20,14 @@ const GOLDEN = {
   ],
   'spec-writer': [
     '# Spec: <title>', '## Goal', '## Scope', '## Assumptions', '## Design', '## Acceptance criteria', '## Risks',
-    '## Reclassify', '## Amendments', '- AC-1 [test]: Given ..., when ..., then ...', '- R<round> | AC-n | old → new | reason',
+    '## Reclassify', '- AC-1 [test]: Given ..., when ..., then ...',
     '- Surfaces: <ui|security|interaction>, ...',
   ],
   builder: [
     'STATUS: READY', 'STATUS: BLOCKED', '## Changes', '## Acceptance criteria', '## Checks', '## Review responses',
     '## Spec deviations', '## PR', '## Commits', '## Flaky', '## Notes for the next round',
     '## Files that change', '## Order of work', '## Risks', '## Proof',
-    '`command | error`', 'AC-n | Design: what changed → why', 'VISUAL: PASS', 'selfcheck: ok',
+    '`command | error`', 'VISUAL: PASS', 'selfcheck: ok',
   ],
   'review-code': ['VERDICT: PASS', 'VERDICT: CHANGES', '## Checks', '## Findings', '## Notes', '- [blocker] `path:line`', '- [minor] `path:line`'],
   'review-security': ['VERDICT: PASS', 'VERDICT: CHANGES', '## Findings', '## Notes', '- [blocker] `path:line`', '- [minor] `path:line`'],
@@ -35,7 +35,7 @@ const GOLDEN = {
   'review-ux': ['VERDICT: PASS', 'VERDICT: CHANGES', '## Findings', '## Notes', '- [blocker][ux] `path:line`', '- [minor][ux] `path:line`'],
   approver: [
     'ESCALATE\n', '`APPROVE` or `ESCALATE`', '## Checks', '## Accepted deviations', '## Lessons', '## For the human',
-    '`command | error`', '`VERDICT: PASS`', '`GATE: PASS`', '## Spec deviations', '## Amendments',
+    '`command | error`', '`VERDICT: PASS`', '`GATE: PASS`', '## Spec deviations',
   ],
 };
 

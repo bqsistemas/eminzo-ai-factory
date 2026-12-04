@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { deviatedACs, parseDeviations } from '../factory/lib/job.js';
+import { specDeviations } from '../factory/lib/job.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -18,14 +18,13 @@ test('AC-3: build.md with an empty or filled ## Flaky section is parsed like any
     `## Flaky\n\n## Spec deviations\nNone\n`,
     `## Flaky\n${flaky}\n## Spec deviations\nNone\n`,
   ]) {
-    assert.deepEqual(parseDeviations(`STATUS: READY\n\n${body}`), []);
+    assert.deepEqual(specDeviations(`STATUS: READY\n\n${body}`), []);
   }
   const text = `STATUS: READY\n\n## Spec deviations\nAC-2 | Design: a -> b (code round 1)\n\n${flaky}`;
-  assert.deepEqual(deviatedACs(text), ['AC-2'], 'flaky lines are not read as deviations');
-  // A level-3 heading stays inside the deviations section and is read as an invalid entry: why the role demands `## Flaky`.
-  assert.equal(parseDeviations('## Spec deviations\nNone\n\n### Flaky\nnode b.js | EADDRINUSE\n').length, 2);
+  assert.deepEqual(specDeviations(text), ['AC-2 | Design: a -> b (code round 1)'], 'flaky lines are not read as deviations');
+  // A deeper heading ends the deviations section, so a `### Flaky` under it is never read as a deviation.
+  assert.deepEqual(specDeviations('## Spec deviations\nNone\n\n### Flaky\nnode b.js | EADDRINUSE\n'), []);
   assert.match(role('builder'), /exactly `## Flaky`/);
-  assert.equal(parseDeviations(text).length, 1);
 });
 
 const role = (name) => readFileSync(join(repo, `factory/roles/${name}.md`), 'utf8');

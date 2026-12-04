@@ -159,7 +159,7 @@ export function inspect(root, id) {
   if (multi) flags.push(`several repositories (${list.length})`);
   if (job.intake?.risk === 'high') flags.push('risk high');
   if ((job.intake?.surfaces ?? []).includes('security')) flags.push('security surface');
-  if (facts.deviatedACs.length) flags.push(`spec deviation touches ${facts.deviatedACs.join(', ')}`);
+  if (facts.deviations.length) flags.push(`spec deviations in build.md (${facts.deviations.length})`);
   for (const { target, files } of found) {
     const named = (f) => (multi && !target.main ? `${target.name}:${f}` : f);
     if (multi && (target.entry?.surfaces ?? []).includes('security') && !(job.intake?.surfaces ?? []).includes('security')) flags.push(`security surface (${target.name})`);

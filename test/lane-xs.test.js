@@ -165,22 +165,14 @@ describe('P0-6: the xs lane itself', { concurrency: true }, () => {
     assert.match((await t2.job(id2, 'to', 'approve')).stderr, /promote/);
   });
 
-  test('an unsettled spec deviation in xs tells the orchestrator to promote, not to amend', async () => {
-    const t = setup();
-    const id = await xsToBuild(t);
-    t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nAC-1 | Design: the label moved\n');
-    t.pr(31, `factory/${id}`);
-    await refused(t, id, 'to', 'gate');
-    assert.match((await t.job(id, 'to', 'gate')).stderr, /promote/);
-    assert.equal(ok(t, await t.job(id, 'promote')), `${id} spec`);
+  test('a spec deviation in xs does not block the gate: the approver script judges it later (inconclusive, then promote)', async () => {
+    for (const deviation of ['AC-1 | Design: the label moved', 'Goal: the whole feature changes']) {
+      const t = setup();
+      const id = await xsToBuild(t);
+      t.write(id, 'build.md', `STATUS: READY\n\n## Spec deviations\n${deviation}\n`);
+      t.pr(31, `factory/${id}`);
+      ok(t, await t.job(id, 'to', 'gate'));
+    }
   });
 
-  test('a Goal deviation still escalates in xs', async () => {
-    const t = setup();
-    const id = await xsToBuild(t);
-    t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nGoal: the whole feature changes\n');
-    t.pr(31, `factory/${id}`);
-    assert.match((await t.job(id, 'to', 'gate')).stderr, /needs-human/);
-  });
 });
-

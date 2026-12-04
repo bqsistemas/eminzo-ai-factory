@@ -238,26 +238,13 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.deepEqual(t.json(id).reviews, { code: 'PASS', ui: 'CHANGES' });
   });
 
-  test('AC-15: build>gate and gate>review refuse until the deviations are settled, naming the status', async () => {
+  test('AC-15: build>gate and gate>review never refuse for spec deviations: they are free text the reviewers and the approver judge', async () => {
     const t = setup();
     const id = await roundTwo(t);
-    const reason = async (...args) => { const r = await t.job(id, ...args); assert.equal(r.status, 1); return r.stderr; };
-    t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n');
-    assert.match(await reason('to', 'gate'), /invalid: missing Spec deviations section/);
-    build(t, id, '## Spec deviations\nfree text');
-    assert.match(await reason('to', 'gate'), /invalid: 4/);
-    build(t, id, '## Spec deviations\nAC-1 | Design: a -> b (because)');
-    assert.match(await reason('to', 'gate'), /unverified: AC-1/);
-    build(t, id, '## Spec deviations\nAC-1 | Design: a -> b (code round 1)');
-    assert.match(await reason('to', 'gate'), /needed: AC-1/);
-    build(t, id, '## Spec deviations\nGoal | the feature also does Y (code round 1)');
-    assert.match(await reason('to', 'gate'), /changes the Goal.*to needs-human/s);
-    build(t, id, '## Spec deviations\nNone');
+    t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n'); // no section at all
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-2/checks.md', 'GATE: PASS\n');
-    build(t, id, '## Spec deviations\nAC-1 | Design: a -> b (code round 1)'); // changed after the gate, with no amend
-    assert.match(await reason('to', 'review'), /needed: AC-1/);
-    build(t, id, '## Spec deviations\nNone');
+    build(t, id, '## Spec deviations\nThe header shows N/A instead of Unavailable: the code review of round 1 asked for it.');
     ok(t, await t.job(id, 'to', 'review'));
   });
 

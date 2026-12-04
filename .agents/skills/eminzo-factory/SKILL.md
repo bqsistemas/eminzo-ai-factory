@@ -40,8 +40,7 @@ local jobs; it drains the queue only with `run_mode: "queue"` (see **run** under
   `factory/jobs/<id>/issue.md`, never from a prompt or shell argument.
 - Each worker writes exactly its assigned artifact (`intake.md`, `spec.md`,
   `build.md`, `round-N/review-*.md` or `decision.md`) and replies with its first
-  line. Delete stale output before starting a new round (except `spec.md` in
-  `Mode: amend`, which is edited in place; and `build.md`: do not delete `build.md`
+  line. Delete stale output before starting a new round (except `build.md`: do not delete `build.md`
   yourself when a round changes, because the engine moves it into `round-<n>/` then. The one
   `build.md` you may delete is the current round's own malformed file, before a retry in that round).
   <!-- rule: delete-stale-output -->
@@ -149,7 +148,7 @@ Use the scripts for every transition. The stage contract is:
      (`the acceptance criteria in spec.md are not valid: ...`, naming each AC): respawn the spec writer once with those problems.
 4. **build**: spawn a fresh `eminzo-builder` using `job.models.builder` for a new Codex session or round;
    pass only the job folder, round folder, branch, worktree, issue number, port
-   and base. On `STATUS: READY`, first run the spec amendment check (below), then go straight to `job <id> to gate` (see
+   and base. On `STATUS: READY`, go straight to `job <id> to gate` (see
    **checks-before-gate** below). On `STATUS: BLOCKED`, park
    with `needs-human` (in lane xs, run `job <id> promote` instead). In lane xs, `to gate`
    also checks the xs limits in the branch diff (at most 2 non-test files, none added or
@@ -294,39 +293,21 @@ works from `intake.md` `## Scope`. An xs job has one round; a failed gate is ret
 
 <!-- rule: xs-promotion -->
 **XS promotion.** In lane xs, any of these runs `factory/bin/job <id> promote` instead of
-the usual way back: a `VERDICT: CHANGES`, builder `STATUS: BLOCKED`, a spec
-deviation that `amend` reports as `invalid`, `unverified` or `needed` (an xs job has no spec
-to amend), or an `inconclusive` approver script. The script then sets lane `normal` and
+the usual way back: a `VERDICT: CHANGES`, builder `STATUS: BLOCKED`, or an `inconclusive`
+approver script (a spec deviation in `build.md` makes it inconclusive). The script then sets lane `normal` and
 `promoted_from: xs`, keeps the XS round as round 1, re-routes the reviewers from the
 surfaces and puts the job at **spec**: spawn `eminzo-spec-writer` (prompt plus
 `Promoted from: xs`), then `job <id> to build` and continue the normal flow in round 2 with
 a fresh `eminzo-builder`. `max_rounds` still counts the XS round. A merge conflict with
-`<base>` is not a trigger: it follows the normal merge path (`needs-human` with a note). A
-Goal deviation still goes to `needs-human`. A `GATE: FAIL` is not a trigger: the xs job goes back to
+`<base>` is not a trigger: it follows the normal merge path (`needs-human` with a note). A `GATE: FAIL` is not a trigger: the xs job goes back to
 build in the same lane and round (`job <id> to build`, after `job <id> base`), within
 `checks.max_gate_retries`; when those are used up it goes to `needs-human` like any job. The script
 refuses `review → build` in lane xs and names `promote`.
 
-<!-- rule: spec-amendment -->
-**Spec amendment.** (Lane xs has no spec to amend: there `invalid`, `unverified` and `needed`
-run `job <id> promote`, and `escalate` still goes to `needs-human`.) On `STATUS: READY`, run `factory/bin/job <id> amend` before `to gate`, so
-the amend runs before the reviewers. It prints one status per line; act on them in order.
-`invalid: <lines>` or `unverified: <ids>` (a malformed deviation, or a cited blocker that
-does not exist): treat it as a normal blocker with no tolerance and resume the builder with
-that line, without `to gate` or `to build`; on a second failure,
-`job <id> to needs-human --note "builder: invalid spec deviations"`. `escalate` (the Goal
-changes): `job <id> to needs-human --note "a spec deviation changes the Goal"`.
-`needed: AC-n, ...`: spawn `eminzo-spec-writer` with the standard prompt plus `Mode: amend`
-and the model in `job.models["spec-writer-amend"]`, wait for it, then run `amend` again.
-`spec.md` is edited in place, so do not delete it as stale; check that `head -1 spec.md`
-still says `# Spec: ...`. A second `escalate` or `needed`: act as above, or spawn it once
-more, then `needs-human`. `none`: continue. The script enforces this: `to gate` and
-`to review` refuse while any status other than `none` is pending.
-
 <!-- rule: checks-before-gate -->
 **Checks before the gate.** The full checks run only in the gate. The builder
 runs only the test files it wrote or changed (Codex has no hooks, so the role text is its only
-guard), so after a READY build and `amend` go straight to `job <id> to gate`: do not run
+guard), so after a READY build go straight to `job <id> to gate`: do not run
 `factory/checks.sh` or `factory/bin/nudge` first. The gate runs `factory/checks.sh` and is the authority.
 
 <!-- rule: sync-after-worker -->

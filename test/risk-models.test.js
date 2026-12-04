@@ -38,7 +38,7 @@ test('a script approver also reports the LLM approver to use when the script is 
 
 test('plain strings keep working and the default risk is medium', () => {
   const plain = { providers: { claude: { models: { intake: 'a', 'spec-writer': 'b', approver: 'c' }, routing: { builder: {}, reviewers: {} } } } };
-  assert.deepEqual(stageModels(plain, 'claude', 'high'), { intake: 'a', 'spec-writer': 'b', approver: 'c', 'spec-writer-amend': 'b' });
+  assert.deepEqual(stageModels(plain, 'claude', 'high'), { intake: 'a', 'spec-writer': 'b', approver: 'c' });
   assert.equal(stageModels(config, 'claude')['spec-writer'], 'opus');
 });
 
