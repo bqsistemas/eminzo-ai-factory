@@ -89,6 +89,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
+import { syncSkillsFile } from './skills.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
@@ -822,11 +823,21 @@ function resetRepoGates(job) {
   for (const entry of job.repos ?? []) { entry.gate = null; if (!entry.main) delete entry.gated; }
 }
 
+/** Writes (or removes) <job folder>/skills.md for the skills `config.skills` declares: when a job starts and at the start of each round. Never stops a job. */
+function refreshSkills(c, job) {
+  try {
+    syncSkillsFile({ root: c.root, jobFolder: jobDir(c.root, job.id), config: c.config });
+  } catch (err) {
+    process.stderr.write(`warning: skills.md was not written (${err.code ?? err.message}); the job goes on without it\n`);
+  }
+}
+
 function nextRound(c, job) {
   keepBuild(c, job);
   if (isMultiRepo(job)) resetRepoGates(job);
   job.history.push({ gate: job.gate, reviews: job.reviews, ...(Object.keys(job.carried ?? {}).length ? { carried: job.carried } : {}) });
   job.round += 1;
+  refreshSkills(c, job);
   delete job.gate_fail;
   job.engine_version = engineVersion();
   job.gate = null;
@@ -1797,6 +1808,7 @@ function acceptIntake(c, job, wanted) {
     delete job.models['approver-llm'];
     clearDecision(c, job);
     job.round = 1;
+    refreshSkills(c, job);
     job.gate = null;
     job.reviews = {};
   }
@@ -2104,6 +2116,7 @@ function enterBuildFromSpec(c, job) {
   // The last step that can be refused: a refusal here leaves nothing behind, because job.json is only saved when the move works.
   prepareRepos(c, job, text);
   job.round = 1;
+  refreshSkills(c, job);
   job.engine_version = engineVersion();
   job.gate = null;
   job.reviews = {};
@@ -3049,6 +3062,7 @@ function newJob(c, n, requestedProvider) {
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
   writeIssue(c, job, issue);
+  refreshSkills(c, job);
   saveJob(c, job);
   return id;
 }
@@ -3179,6 +3193,7 @@ function workerPrompt(c, id) {
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
+    ...(existsSync(file(c, job, 'skills.md')) ? [`Skills: factory/jobs/${job.id}/skills.md`] : []),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n');
 }
