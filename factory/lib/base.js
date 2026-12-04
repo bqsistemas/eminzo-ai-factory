@@ -41,7 +41,7 @@ import { BASE_FIX_LABEL } from './labels.js';
 import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
 import { takeFileLock } from './lock.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
-import { prepareCommand, span } from './stacks.js';
+import { lockedInstall, prepareCommand, span } from './stacks.js';
 import { Refused, Usage, baseRef, configLanguage, engineCommand, engineVersion, factoryRoot, isMain, loadConfig, now, readText, run, runCli, tail, writeAtomic } from './util.js';
 
 export const MAX_RESULTS = 50;
@@ -246,6 +246,34 @@ function runPrepare(path, { command, custom }) {
   return { code: res.status, signal: res.signal, error: res.error, output, spanMs: Date.now() - started };
 }
 
+const prepareFailure = (r) => (r.error ? `could not start it: ${r.error.message}` : r.signal ? `it was killed by ${r.signal}` : `exit ${r.code}`);
+
+/**
+ * The prepare step of a job's new worktree, from config.json and the files at its root: the base check's step, except that
+ * the default npm install without a lockfile is not run (it would write package-lock.json into the job's branch).
+ * @returns {{command: string, custom: boolean}|{status: 'off'|'none', command: null, reason?: string}} a command to run, or why none runs
+ */
+export function worktreePrepare(config, files) {
+  const step = prepareFor(config, files);
+  if (step.custom && !step.command) return { status: 'off', command: null };
+  if (!step.command) return { status: 'none', command: null };
+  if (!step.custom && !lockedInstall(files)) return { status: 'none', command: null, reason: 'no lockfile, and an install would write one into the branch' };
+  return step;
+}
+
+/**
+ * Installs the dependencies in a job's new worktree with the base check's prepare step: the same scrubbed environment and
+ * timeout. Never throws: when it fails the builder installs them itself.
+ * @returns {{status: 'ok'|'failed'|'off'|'none', command: string|null, reason?: string, span_ms?: number}} what job.json `prepared` records
+ */
+export function prepareWorktree(config, path) {
+  const step = worktreePrepare(config, filesAt(path, 'HEAD'));
+  if (!step.command) return step;
+  const r = runPrepare(path, step);
+  const done = { command: clean(step.command), span_ms: r.spanMs };
+  return r.error || r.code !== 0 ? { status: 'failed', ...done, reason: clean(prepareFailure(r)) } : { status: 'ok', ...done };
+}
+
 // ---- the answer -------------------------------------------------------------------------------------
 
 /** The last command the trace shows before checks.sh stopped (display text only), or null. */
@@ -413,8 +441,7 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
   if (prepare.command) {
     prepareRun = runPrepare(checkout.path, prepare);
     if (prepareRun.error || prepareRun.code !== 0) {
-      const how = prepareRun.error ? `could not start it: ${prepareRun.error.message}` : prepareRun.signal ? `it was killed by ${prepareRun.signal}` : `exit ${prepareRun.code}`;
-      return stop(`the prepare step failed (${how})`, { prepareRun });
+      return stop(`the prepare step failed (${prepareFailure(prepareRun)})`, { prepareRun });
     }
   }
 

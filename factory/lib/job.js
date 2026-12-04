@@ -82,7 +82,7 @@ import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, va
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
 import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
-import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
+import { checkBase, ensureFixIssue, markConfirmed, prepareWorktree, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
@@ -367,6 +367,11 @@ function createPrIn(c, job, entry) {
 
 // --- git --------------------------------------------------------------------
 
+/**
+ * Creates the job's worktree when it does not exist, then installs its dependencies with the base check's prepare step
+ * (`checks.prepare`, else the lockfile's install, `""` turns it off) and records the outcome in `job.prepared`. A failed
+ * install only warns: the builder installs them itself. `finish` removes the worktree when the job ends merged or rejected.
+ */
 function ensureWorktree(c, job) {
   if (existsSync(job.worktree)) return;
   const branch = `factory/${job.id}`;
@@ -375,6 +380,20 @@ function ensureWorktree(c, job) {
   const exists = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: c.root }).status === 0;
   const args = exists ? [job.worktree, branch] : [job.worktree, '-b', branch, base];
   mustRun('git', ['worktree', 'add', ...args], { cwd: c.root });
+  job.prepared = prepareWorktree(c.config, job.worktree);
+  if (job.prepared.status === 'failed') {
+    process.stderr.write(`warning: could not install the dependencies in ${job.worktree}: ${job.prepared.command} failed (${job.prepared.reason}); the builder installs them\n`);
+  }
+}
+
+/** The worker prompt's `Dependencies:` line: what the engine installed in the job's worktree, when the builder needs to know. */
+function dependenciesLines(job) {
+  const p = job.prepared;
+  if (p?.status === 'ok') return [`Dependencies: installed with ${p.command}`];
+  if (p?.status === 'failed') return [`Dependencies: not installed: ${p.command} failed (${p.reason})`];
+  if (p?.status === 'off') return ['Dependencies: off (checks.prepare is "")'];
+  if (p?.status === 'none' && p.reason) return [`Dependencies: not installed: ${p.reason}`];
+  return [];
 }
 
 function removeWorktree(c, job) {
@@ -3112,6 +3131,7 @@ function workerPrompt(c, id) {
     ...(job.round >= 1 ? [`Round folder: factory/jobs/${job.id}/round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
+    ...dependenciesLines(job),
     `Issue: #${job.issue}`,
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: factory/jobs/${job.id}/intake.md (## Scope)`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),

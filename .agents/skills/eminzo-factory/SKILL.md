@@ -121,8 +121,8 @@ Use the scripts for every transition. The stage contract is:
    `factory/bin/job <id> lane`: it prints `xs` or `normal: <reason>` (the script decides, see
    **lane-xs**). Then run `factory/bin/job <id> to build` for `xs` or `factory/bin/job <id> to spec`
    for `normal` (the wrong one is refused with the right command in the reason); on
-   `NEEDS-INFO` or `REJECT`, use the matching transition. The script routes agents and
-   creates the worktree.
+   `NEEDS-INFO` or `REJECT`, use the matching transition. The script routes agents,
+   creates the worktree and installs its dependencies: run it in the foreground with a long timeout.
    <!-- rule: designs -->
    - **Designs.** Codex does not open Claude artifacts: only a Claude Code session logged in to claude.ai
      downloads them. Before you spawn `eminzo-intake` (after `factory/bin/job new`, and when a job in `needs-info`

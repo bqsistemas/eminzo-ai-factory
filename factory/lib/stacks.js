@@ -137,6 +137,9 @@ export function prepareCommand(files) {
   return has(files, 'package-lock.json') || has(files, 'npm-shrinkwrap.json') ? 'npm ci --prefer-offline --no-audit --no-fund' : 'npm install --no-audit --no-fund';
 }
 
+/** True when the install `prepareCommand` names reads a lockfile and writes none: npm without one writes package-lock.json. */
+export const lockedInstall = (files) => packageManager(files) !== 'npm' || has(files, 'package-lock.json') || has(files, 'npm-shrinkwrap.json');
+
 /** A Markdown code span that tolerates backticks inside. */
 export const span = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 

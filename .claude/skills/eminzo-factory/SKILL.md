@@ -366,9 +366,10 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
     job: go on with intake.
 - **intake**: spawn `eminzo-intake`. On ACCEPT run `factory/bin/job <id> lane`: it prints `xs` or
   `normal: <reason>` (the script decides, see **lane-xs**). Then `job <id> to build` for `xs`
-  or `job <id> to spec` for `normal` (it comments on the issue, routes the agents and creates
-  the worktree; the wrong one is refused with the right command in the reason), or `to
-  needs-info` or `to rejected`. `rejected` also comes from a PR closed without merging.
+  or `job <id> to spec` for `normal` (it comments on the issue, routes the agents, creates
+  the worktree and installs its dependencies, so run it in the foreground with a long timeout; the
+  wrong one is refused with the right command in the reason), or `to needs-info` or `to rejected`.
+  `rejected` also comes from a PR closed without merging.
 <!-- rule: related-context -->
 - **Related repositories** (intake and spec prompts). Run `factory/bin/related` from the main checkout before spawning `eminzo-intake` or
   `eminzo-spec-writer`. When it prints `[]`, add nothing. If the command fails or does not print a JSON list, add nothing and continue: intake and spec still run. Otherwise append, after the prompt block and any role
