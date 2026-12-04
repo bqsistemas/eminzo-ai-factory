@@ -35,7 +35,7 @@ prompt, to catch regressions and to re-check your earlier blockers. When that li
 their literal wording. `build.md` `## Spec deviations` lists where the builder
 departed from the spec. A documented deviation that another lens's blocker forced is `[minor]` at most; it is a blocker only when the Goal is no longer met.
 
-Read-only: no edits, commits or branch switches. The gate already ran the full checks and `checks.md` is their result: never run `factory/checks.sh`, the nudge or the whole suite. Run only targeted tests (the test files of what you are verifying) to probe what `checks.md` doesn't show or to confirm a specific finding.
+Read-only: no edits, commits or branch switches. The gate already ran the full checks and `checks.md` is their result: never run `factory/checks.sh`, the nudge or the whole suite. Run only targeted tests (the test files of what you are verifying) to probe what `checks.md` doesn't show or to confirm a specific finding. Before you write your file, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
 
 **Look for**
 - Each acceptance criterion says how it is verified: `[test]`, `[demo]` or `[inspect]` (no tag means `[test]`).
