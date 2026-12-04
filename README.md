@@ -214,6 +214,7 @@ Team settings live in `factory/config.json`; personal ones go in the gitignored 
 | `spec_review` | `false` | Stop after the spec for your approval (`true`, or a list of risks) |
 | `default_provider` | `claude` | `claude` or `codex`, for jobs made without `--provider` (each skill names its own: `/eminzo-factory` makes Claude jobs, `$eminzo-factory` Codex jobs) |
 | `protected_tests` | `[]` | Tests the builder cannot edit |
+| `skills` | unset | Names of project skills (`["checkout-ux"]`) the spec writer, the builder and the reviewers follow for how the work is done. Resolved from the main checkout, then your home folder; never from a job's branch. Unset changes nothing |
 
 Routing, models, lanes and prices are in the same file. See the [user guide](docs/guide.md) for spec review, run mode and issue claims.
 

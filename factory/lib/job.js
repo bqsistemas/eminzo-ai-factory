@@ -89,6 +89,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
+import { syncSkillsFile } from './skills.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
@@ -820,6 +821,20 @@ function retryGate(c, job) {
 /** A new gate attempt starts: no repository has a result yet (the main one's `gated` stays at the top level). */
 function resetRepoGates(job) {
   for (const entry of job.repos ?? []) { entry.gate = null; if (!entry.main) delete entry.gated; }
+}
+
+/**
+ * Writes (or removes) <job folder>/skills.md for the skills `config.skills` declares. Never stops a job.
+ * Called when a job is created and, centrally, by `transition` and `promote` whenever a job enters the spec, build or review
+ * stage: every handoff to a role that reads skills (spec-writer, builder, code/ui/ux reviewers) sees the config as it is
+ * then, whichever path led there (intake, xs, revise-spec, resume, gate retry, next round, promote).
+ */
+function refreshSkills(c, job) {
+  try {
+    syncSkillsFile({ root: c.root, jobFolder: jobDir(c.root, job.id), config: c.config });
+  } catch (err) {
+    process.stderr.write(`warning: skills.md was not written (${err.code ?? err.message}); the job goes on without it\n`);
+  }
 }
 
 function nextRound(c, job) {
@@ -2183,6 +2198,7 @@ function promote(c, id) {
   clearDecision(c, job);
   delete job.approve_entered;
   job.stage = 'spec';
+  refreshSkills(c, job);
   endWait(job, now());
   job.decision = null;
   job.note = 'promoted from lane xs';
@@ -2980,6 +2996,9 @@ function assertNotLegacy(job) {
 /** What a handler returns when it decided the final stage itself (even if that is the stage it started at). */
 const STAGE_SET = Symbol('stage-set');
 
+/** Stages whose agents read skills.md: a job entering one of them gets a fresh file. */
+const SKILL_STAGES = ['spec', 'build', 'review'];
+
 function transition(c, id, to, note) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
@@ -2996,6 +3015,7 @@ function transition(c, id, to, note) {
     if (note && job.stage !== 'needs-human') job.note = note;
   }
   if (job.stage === 'build' && from !== 'build') prepareForBuild(c, job);
+  if (SKILL_STAGES.includes(job.stage)) refreshSkills(c, job);
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);
   if (job.stage !== 'gate') endWait(job, now()); // a job that leaves the gate is no longer held
   saveJob(c, job);
@@ -3049,6 +3069,7 @@ function newJob(c, n, requestedProvider) {
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
   writeIssue(c, job, issue);
+  refreshSkills(c, job);
   saveJob(c, job);
   return id;
 }
@@ -3156,7 +3177,20 @@ function reviewLines(c, job) {
 }
 
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
-function workerPrompt(c, id) {
+const PROMPT_ROLES = ['intake', 'spec-writer', 'builder', 'review-code', 'review-ui', 'review-ux', 'review-security', 'approver'];
+// The roles that read skills.md; the `Skills:` prompt line is only for them.
+const SKILL_ROLES = ['spec-writer', 'builder', 'review-code', 'review-ui', 'review-ux'];
+
+/** Whether the prompt carries the `Skills:` line: the file exists, the stage hands work to a role that reads it, and `role` (when given) is one of them. */
+function skillsLine(c, job, role) {
+  if (!existsSync(file(c, job, 'skills.md'))) return [];
+  const byStage = { spec: ['spec-writer'], build: ['builder'], review: ['review-code', 'review-ui', 'review-ux'] }[job.stage];
+  if (!byStage || (role && !SKILL_ROLES.includes(role))) return [];
+  return [`Skills: factory/jobs/${job.id}/skills.md`];
+}
+
+function workerPrompt(c, id, role) {
+  if (role !== undefined && !PROMPT_ROLES.includes(role)) throw new Refused(`unknown role ${JSON.stringify(role)}; roles: ${PROMPT_ROLES.join(', ')}`);
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
   const { base, branch } = baseRef(c.config);
@@ -3179,6 +3213,7 @@ function workerPrompt(c, id) {
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
+    ...skillsLine(c, job, role),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n');
 }
@@ -3314,8 +3349,8 @@ function main(args) {
     out = sync(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'profile' && args.length === 2) {
     out = profileJob(context(), first);
-  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && args.length === 2) {
-    out = workerPrompt(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && (args.length === 2 || args.length === 3)) {
+    out = workerPrompt(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
     out = building(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'merges' && args.length === 2) {
