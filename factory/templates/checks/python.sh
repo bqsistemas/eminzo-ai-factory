@@ -28,7 +28,12 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
   if [ "$rc" -eq 1 ]; then
     # The test files that still exist (./ keeps a name starting with - from being an option). None falls through.
     sel=$(while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "./$f"; done < "$CHANGED" || true)
-    if [ -n "$sel" ]; then printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 python -m pytest || fail="$fail test"; finish; fi
+    if [ -n "$sel" ]; then
+      rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 python -m pytest || rc=$?
+      case $rc in 126|127) exit "$rc";; esac
+      [ "$rc" -eq 0 ] || fail="$fail test"
+      finish
+    fi
   fi
 fi
 

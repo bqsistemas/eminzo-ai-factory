@@ -29,7 +29,12 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
   if [ -n "$sel" ]; then
     # Run only if jest finds tests related to them; no related test falls through to the full run.
     related=$(printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 npx --no-install jest --listTests --findRelatedTests || true)
-    if [ -n "$related" ]; then printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 npx --no-install jest --findRelatedTests || fail="$fail test"; finish; fi
+    if [ -n "$related" ]; then
+      rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 npx --no-install jest --findRelatedTests || rc=$?
+      case $rc in 126|127) exit "$rc";; esac
+      [ "$rc" -eq 0 ] || fail="$fail test"
+      finish
+    fi
   fi
 fi
 # focused:end

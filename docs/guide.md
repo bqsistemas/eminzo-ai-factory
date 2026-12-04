@@ -134,7 +134,7 @@ Before merging, check two files:
   [ -z "$fail" ] || { echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
   ```
 
-  A tool that cannot run (exit 126 or 127) still stops the script at once. Setup never changes a
+  A failed step makes the script exit 1, whatever the tool's own exit code was, while 126 and 127 still pass through and stop the script at once. Setup never changes a
   `checks.sh` that exists, so a team adopts this by editing its own file.
 - `factory/config.json`:
   - `language` is `"es"` by default: the agents write their issue comments, specs and reviews in it.

@@ -25,8 +25,12 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
   # starting with - from being an option). None selected falls through to the full run: never a green with no tests.
   sel=$(while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "./$f"; done < "$CHANGED" | grep '\.go$' | while IFS= read -r f; do dirname "$f"; done | sort -u | while IFS= read -r d; do set -- "$d"/*_test.go; [ -e "$1" ] && printf '%s\n' "$d"; done || true)
   if [ -n "$sel" ]; then
-    printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go vet || fail="$fail vet"
-    printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go test || fail="$fail test"
+    rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go vet || rc=$?
+    case $rc in 126|127) exit "$rc";; esac
+    [ "$rc" -eq 0 ] || fail="$fail vet"
+    rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go test || rc=$?
+    case $rc in 126|127) exit "$rc";; esac
+    [ "$rc" -eq 0 ] || fail="$fail test"
     finish
   fi
 fi

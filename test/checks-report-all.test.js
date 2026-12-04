@@ -85,3 +85,13 @@ test('a node script keeps a failed lint in focused mode instead of letting the n
   assert.equal(r.status, 1);
   assert.match(r.stderr, /failed: lint$/m);
 });
+
+test('focused mode: a tool that cannot run (127) still stops the script instead of becoming a failed step', () => {
+  const root = sandbox(repoOf(['pytest.ini']));
+  chmodSync(join(root, 'bin/python'), 0o644); // xargs answers 126 for a command it cannot execute
+  writeFileSync(join(root, 'test_a.py'), '');
+  writeFileSync(join(root, 'changed.txt'), 'test_a.py\n');
+  const r = run(root, { FACTORY_CHECK_MODE: 'focused', FACTORY_CHANGED_FILES: join(root, 'changed.txt') });
+  assert.equal(r.status, 126);
+  assert.doesNotMatch(r.stderr, /failed:/);
+});

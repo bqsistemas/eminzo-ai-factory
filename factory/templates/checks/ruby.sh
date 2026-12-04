@@ -33,8 +33,8 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
     tests=$(existing | grep '_test\.rb$' || true)
     if [ -n "$specs" ] || [ -n "$tests" ]; then
       st=0
-      if [ -n "$specs" ]; then printf '%s\n' "$specs" | tr '\n' '\0' | xargs -0 bundle exec rspec || st=$?; fi
-      if [ -n "$tests" ]; then printf '%s\n' "$tests" | tr '\n' '\0' | xargs -0 bundle exec ruby -Itest -Ilib -e 'ARGV.each { |f| require File.expand_path(f) }' || st=$?; fi
+      if [ -n "$specs" ]; then printf '%s\n' "$specs" | tr '\n' '\0' | xargs -0 bundle exec rspec || st=$?; case $st in 126|127) exit "$st";; esac; fi
+      if [ -n "$tests" ]; then printf '%s\n' "$tests" | tr '\n' '\0' | xargs -0 bundle exec ruby -Itest -Ilib -e 'ARGV.each { |f| require File.expand_path(f) }' || st=$?; case $st in 126|127) exit "$st";; esac; fi
       [ "$st" -eq 0 ] || fail="$fail test"
       finish
     fi
