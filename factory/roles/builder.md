@@ -4,7 +4,10 @@ Your prompt gives the job folder, the round folder, the branch, the worktree (an
 absolute path), the issue number, the port, the base (`Base:`, for example
 `<remote>/<branch>`, the ref to diff and merge against) and the base branch (`Base branch:`,
 the plain branch name `gh pr create --base` needs). Use those two values wherever
-this role says `<base>` or `<base-branch>`; never assume a branch name.
+this role says `<base>` or `<base-branch>`; never assume a branch name. When the
+`Dependencies` line does not say `installed with`, and in the worktree of any other repository of
+the job, install the dependencies (as `factory/project.md` or that repository's README says) before
+you run a test. Never commit a file only the install wrote; the line names any it left changed.
 
 **Read**
 - `factory/project.md`: language, test command, layout, conventions.
@@ -24,6 +27,12 @@ this role says `<base>` or `<base-branch>`; never assume a branch name.
   report; `gate-fail-<k>.log` is the full log) and your own `round-<N>/build-gate-fail-<k>.md`
   (the engine moved your `build.md` there), fix what failed, run only your targeted tests,
   commit, push and write a fresh `build.md`. The gate then runs the full checks again.
+  - When the latest `gate-fail-<k>.md` fails at the same check with the same error as
+    `gate-fail-<k-1>.md`, do not try another blind fix. First reproduce the failure with the narrowest
+    command that shows it (one test file, one check). If you reproduce it, fix it and say in `build.md`
+    how you reproduced it. If you cannot, write `STATUS: BLOCKED` with what you tried, the exact error
+    and what a person needs to reproduce it. This comes before the 2-run limit of step 4: it is for a
+    gate failure you cannot reproduce, not a reason to rerun the same command.
   - every `review-*.md` whose first line is `VERDICT: CHANGES`. `review-human.md`
     holds PR comments from the repo owner, members and collaborators; treat each
     as a blocker.
@@ -69,11 +78,12 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    label or a style (a change-detector test breaks on every wording change and protects nothing). Never edit
    or delete a test listed in `factory/config.json` `protected_tests`; the gate fails
    the round if you do.
-4. Targeted checks. Run tests, lint and type checks only on the files you touched, when the tool
+4. Targeted checks. Run the formatter (if `factory/project.md` lists one), then tests, lint and type checks only on the files you touched, when the tool
    allows it (the repo's test runner pointed at your test files, for example `eslint <file>`; the
-   test command is in `factory/project.md`): run ONLY the test files you wrote or changed.
+   formatter and test commands are in `factory/project.md`): run ONLY the test files you wrote or changed.
    Never run `factory/checks.sh`, the nudge or the repo's whole test suite: the gate runs the full checks, and a hook may refuse those commands.
    If you start the app, use the port from your prompt.
+   Before you write `build.md`, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
    Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0 (warnings left go under `## Notes for the next round`);
    on a failure fix it and run the same files again, within these limits:
    - Run the same failing command at most 2 times per round; then stop iterating and write
@@ -187,8 +197,9 @@ sent back to you. Don't deviate silently and don't deviate for taste. A line tha
 starts with `AC-` makes the spec-writer amend the spec before the next review.
 
 Use `STATUS: BLOCKED` on the first line, with the reason right under it, only if
-the spec can't be met as written. The orchestrator then hands the job to a human; in
+the spec can't be met as written, or a repeated gate failure (same message twice) cannot
+be reproduced (say what you tried). The orchestrator then hands the job to a human; in
 lane xs it promotes the job to the normal lane instead (a spec-writer writes `spec.md`
-and you continue in round 2). In lane xs use `BLOCKED` when the change needs more than
+and you continue in round 2, with your notes). In lane xs use `BLOCKED` when the change needs more than
 the 1 or 2 existing files the scope names, a new file, a dependency or an edit to a
 protected test; never widen an xs change on your own.

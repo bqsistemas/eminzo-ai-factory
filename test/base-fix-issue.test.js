@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { baseFixture } from './helpers/base-harness.js';
 import { fakeGhIssues } from './helpers/fake-gh-issues.js';
 
-const { issueText, publicCommand } = await import('../factory/lib/base.js');
+const { issueText, publicCommand, failingCommand } = await import('../factory/lib/base.js');
 const { BASE_FIX_LABEL, LABELS } = await import('../factory/lib/labels.js');
 
 // Prints a line only a log would hold, then fails on a command that carries a secret.
@@ -244,4 +244,22 @@ test('two machines racing: the one that lost closes its own issue as a duplicate
   const close = fake.calls().find((c) => c.args[1] === 'close');
   assert.deepEqual(close.args, ['issue', 'close', '2', '--comment', 'Duplicate of #1']);
   assert.equal(fake.issues().find((i) => i.number === 2).state, 'closed');
+});
+
+// failingCommand reads the trace of a real run_step script (sh -x with the gate's PS4).
+import { spawnSync } from 'node:child_process';
+const traced = (script) => { const r = spawnSync('sh', ['-xc', script], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', PS4: '+[factory] ' } }); return `${r.stdout}${r.stderr}`; };
+const RUN_STEP = 'fail=""; run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }; finish() { [ -z "$fail" ] && exit 0; echo "factory/checks.sh: failed:$fail" >&2; exit 1; }; ';
+
+test('failingCommand names the first failed run_step when two steps fail, not the final exit', () => {
+  const out = traced(`${RUN_STEP}npm() { return 1; }; run_step lint npm run lint; run_step test false; finish`);
+  assert.match(out, /failed: lint test/);
+  assert.equal(failingCommand(out), 'npm run lint');
+  assert.equal(publicCommand(failingCommand(out), ['lint']), 'npm run lint');
+});
+
+test('failingCommand falls back to the last trace line without a failed: line', () => {
+  assert.equal(failingCommand(traced('true; false')), 'false');
+  assert.equal(failingCommand('+[factory] npm test\n++[factory] exit 1\n'), 'exit 1');
+  assert.equal(failingCommand(''), null);
 });

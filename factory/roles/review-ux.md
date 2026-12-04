@@ -34,7 +34,7 @@ not a blocker when the Goal still holds; at most it is `[minor]`. It is a blocke
 when the Goal is no longer met.
 
 Read-only. Don't edit code, commit, or switch branches. You may run the feature
-inside the worktree to try it. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding.
+inside the worktree to try it. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding. Before you write your file, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
 
 For each `[demo]` acceptance criterion of the spec that is about how the flow looks (a purely visual result, with no
 test), say under `## Criteria` that you checked it, naming the `AC-n`, and file a finding when it is not met. Your

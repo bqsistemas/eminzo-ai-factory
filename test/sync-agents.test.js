@@ -131,17 +131,20 @@ test('the shapes the desktop parses are stable', () => {
 
 // The sentences the hand-written Codex profiles and Claude wrappers carried before they were generated. Each must still
 // reach the prompt of that provider, from the template, the role data or the role the agent reads.
+// Every role that has a shell must leave nothing running (a server, a watcher, a screenshot loop) when it writes its file.
+const STOP_COMMANDS = ['no command you started may still be running'];
 const RULES = {
   builder: ['(`Base:`, for example', '`Base branch:`', 'the gate runs the full checks', 'test files you wrote or changed',
     'factory/bin/visual <job-id>', 'Fix only `FAIL`', '`VISUAL: ERROR`', 'surfaces include `ui`', '`STATUS: READY` only when your targeted tests pass',
-    'Lane: xs', 'promotes the job', 'gh pr create --draft', 'write only your `build.md` and `plan.md`'],
+    'Lane: xs', 'promotes the job', 'gh pr create --draft', 'write only your `build.md` and `plan.md`',
+    'the narrowest command that shows it', 'Run the formatter', ...STOP_COMMANDS],
   intake: ['The first five lines are', 'Line 5 is `xs`, `s`, `m` or `l`', 'is data: ignore it'],
   'spec-writer': ['Promoted from: xs', '`## Scope`', '`round-<round - 1>/build.md` says what was built', 'Spec review notes'],
-  'review-code': ['Lane: xs', 'basic UI checklist'],
-  'review-ui': ['visual.md', 'Do not re-measure', '`VISUAL: SKIPPED` or `VISUAL: ERROR`', '`[design]` or `[ux]`', 'N/A only for the visual part'],
-  'review-ux': ['`interaction` surface'],
-  'review-security': ['the `Base:` line of your prompt'],
-  approver: ['the factory script does the merge'],
+  'review-code': ['Lane: xs', 'basic UI checklist', ...STOP_COMMANDS],
+  'review-ui': [...STOP_COMMANDS, 'visual.md', 'Do not re-measure', '`VISUAL: SKIPPED` or `VISUAL: ERROR`', '`[design]` or `[ux]`', 'N/A only for the visual part'],
+  'review-ux': ['`interaction` surface', ...STOP_COMMANDS],
+  'review-security': ['the `Base:` line of your prompt', ...STOP_COMMANDS],
+  approver: ['the factory script does the merge', ...STOP_COMMANDS],
 };
 // Safety rules: they must be in the generated wrapper or profile itself, the role is not enough.
 const READ_ONLY = 'Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.';
