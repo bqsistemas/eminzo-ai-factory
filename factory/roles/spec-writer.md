@@ -127,7 +127,7 @@ and `- Why: <one sentence>`. Omit the section otherwise.
   - Never tag `[demo]` or `[inspect]` for anything that changes how code behaves, and never write a criterion
     that only asserts the text of a doc or a label (a test of that kind breaks on every wording change and
     protects nothing). A risk `high` task has only `[test]` criteria. A task that changes code needs at
-    least one `[test]` criterion: `selfcheck` fails otherwise. A change to tooling, manifest or lock files only
+    least one `[test]` criterion: `selfcheck` warns otherwise, and the reviewers see the warning. A change to tooling, manifest or lock files only
     (`package.json`, `tsconfig*.json`, `.eslintrc*`, `.github/**`, `yarn.lock`, `go.mod`, ...) may be all `[inspect]`, unless the risk
     is `high`. App config and data (`data/*.json`, i18n files, `config/app.yaml`, an OpenAPI spec, Helm values, `.env`) change what the
     program does: they need a `[test]` criterion. No tag means `[test]`.

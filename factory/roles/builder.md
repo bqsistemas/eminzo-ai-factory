@@ -59,7 +59,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    - `## Risks`: the riskiest step, and what could break outside the diff.
    - `## Proof`: the test that proves each `[test]` `AC-n`, and for a `[demo]` or `[inspect]` one what you will show.
 
-   Update it when the code departs from it. `selfcheck` fails without it, and the code reviewer
+   Update it when the code departs from it. `selfcheck` warns without it, and the code reviewer
    compares your diff with it.
 3. Tests first. Each criterion in `spec.md` is tagged with how it is verified (`- AC-1 [test]: ...`; no tag
    means `test`). For every `[test]` criterion write one test and put the AC id in its name
@@ -74,7 +74,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    test command is in `factory/project.md`): run ONLY the test files you wrote or changed.
    Never run `factory/checks.sh`, the nudge or the repo's whole test suite: the gate runs the full checks, and a hook may refuse those commands.
    If you start the app, use the port from your prompt.
-   Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0;
+   Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0 (warnings left go under `## Notes for the next round`);
    on a failure fix it and run the same files again, within these limits:
    - Run the same failing command at most 2 times per round; then stop iterating and write
      `build.md` with what is still failing.
@@ -97,12 +97,15 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    `factory/project.md` in this branch too. If it adds or moves modules or top-level
    files, update the `Module map` section of `factory/project.md` in the same branch;
    the gate flags a map that does not mention them.
-7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It exits 0 and
-   prints `selfcheck: ok` when every `[test]` `AC-n` is named in a test that your diff adds or changes, a high-risk job has only `[test]` criteria, a change to code has at least one `[test]` criterion, no
-   protected test changed, `plan.md` has its four headings and nothing is uncommitted. Otherwise
-   it exits 1 and names each problem: fix them, commit and run it again. A `warning:` line (the
-   `Module map` does not mention your new modules, as the gate also reports; `plan.md` over 30
-   lines) does not fail it, but fix it too. Write `STATUS: READY` only when it exits 0. It is a quick check of your own work; the gate stays the judge.
+7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It fails (exit 1, one
+   problem per line) only for what protects the product: a protected test changed, or something uncommitted.
+   Fix those, commit and run it again. Everything else is a `warning:` line and never fails it: a `[test]`
+   `AC-n` not named in a test your diff adds or changes, a high-risk job with a criterion that is not `[test]`,
+   a change to code with no `[test]` criterion, a `plan.md` that is missing or lacks a heading or runs over 30
+   lines, a `Module map` that does not mention your new modules. Fix every warning you can; list the ones you
+   cannot (or should not) fix under `## Notes for the next round` in `build.md`, so the reviewers and the approver
+   see why. The gate shows the warnings to them too. Write `STATUS: READY` only when it exits 0. It is a quick
+   check of your own work; the gate stays the judge.
    Claude also denies, while you work, an Edit, Write, MultiEdit or NotebookEdit of a protected
    test and of any file in the main checkout except this job's `build.md` and `plan.md`. A Bash
    command is not covered, so do not write those files that way either; Codex has no such
