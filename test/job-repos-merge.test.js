@@ -167,6 +167,24 @@ test('a main repository that provides merges at its place: the factory merges it
   assert.equal(issueOf(t).state, 'CLOSED');
 });
 
+test('a person merge (## For the human): the factory never merges the main PR, `merges` waits on it and `to merging` refuses', () => {
+  const t = atApprove({ spec: SPEC_MAIN_FIRST });
+  writeFileSync(join(t.jobDir, 'decision.md'), 'APPROVE\n\nAll repositories read.\n\n## For the human\n- api adds a runtime dependency; accept it.\n');
+  assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);
+  assert.equal(mergeCalls(t).length, 0, 'the factory merges nothing');
+  const job = t.json();
+  assert.deepEqual(job.person_merge, ['api adds a runtime dependency; accept it']);
+  assert.equal(job.repos.find((r) => r.main).merged, undefined);
+  assert.ok(t.calls('comment').some((c) => /a person merges it: api adds a runtime dependency/.test(c.body ?? '')), 'the main PR is told why');
+  assert.equal(ok(t.job(ID, 'merges')), `waiting: ${MAIN} #${t.prNumber(MAIN)}, api #1, docs #1`);
+  refused(t.job(ID, 'to', 'merging'), /left to a person/);
+  t.setState(MAIN, 'MERGED');
+  assert.equal(ok(t.job(ID, 'merges')), 'waiting: api #1, docs #1');
+  for (const name of ['api', 'docs']) t.setState(name, 'MERGED');
+  assert.equal(ok(t.job(ID, 'merges')), 'merged');
+  assert.equal(ok(t.job(ID, 'to', 'merged')), `${ID} merged`);
+});
+
 test('the main repository in the middle: the factory merges it at its turn and the job keeps waiting at awaiting-merge for the next one', () => {
   const t = atApprove({ spec: SPEC_MAIN_MIDDLE });
   assert.equal(ok(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);

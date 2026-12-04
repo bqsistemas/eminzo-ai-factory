@@ -140,7 +140,9 @@ Before merging, check two files:
   - `language` is `"es"` by default: the agents write their issue comments, specs and reviews in it.
     Use `"en"` (or `"pt"`) if your team works in another language.
   - `auto_merge` is `true` by default: the factory merges a pull request it approved. Set it to
-    `false` to merge every pull request yourself.
+    `false` to merge every pull request yourself. Even with it on, a person merges an approved job
+    that is high risk, touches the security surface, or whose `decision.md` has `## For the human`
+    (for example a new runtime dependency): the job waits at `awaiting-merge`, not at `needs-human`.
   - `lessons.required` (`false`): when `true`, moving a job to `merging` is refused unless its `decision.md` has a `## Lessons` section (lines, or `None`). The default is `false` on purpose and is a pending human decision: turning it on by default means updating the protected job test fixtures, which write a `decision.md` without `## Lessons`.
   - `concurrency` (3 jobs at a time), `max_rounds` (3 build rounds per job; a failed gate going back to build does not use one), `checks.max_gate_retries` (3: how many times a job may go back from a failed gate to build, in total; past it `to build` is refused and the job goes to `needs-human`; an invalid value falls back to 3), `checks.max_runs_per_round` (accepted and ignored: the manual nudge no longer counts its runs), `checks.suite_commands` (a list of full-suite command strings, for example `"npm test"`: the builder's Bash hook `guard-tests` refuses exactly these, plus `factory/checks.sh` and the nudge, because the full suite runs only in the gate; the same command followed by a path, a test name or a test-selection option (`-k`, `--tests`, `-Dtest`...) is targeted and allowed; `eminzo setup` and `eminzo enable` write it for the `checks.sh` they generate and never overwrite it; for a `checks.sh` that already exists, setup only prints a `suggestion:` with the exact line and the team adds it; Claude only, Codex has no hooks; not a `config.local.json` key), `checks.prepare` (the command that installs the dependencies: `eminzo base` runs it in `.worktrees/.base` before the checks, and a job runs it once in its worktree when it first moves to build; by default the one the lockfile names, and npm without a lockfile is not run in a job's worktree; `""` turns it off. In a job's worktree it holds the machine-wide checks slot and is bounded so the move to build ends in about 8 minutes: at most 2 waiting for the slot (`FACTORY_JOB_PREPARE_WAIT_MS`), then 6 installing (`FACTORY_JOB_PREPARE_TIMEOUT_MS`). A busy slot, a timeout or a failed install only warns, and the builder's prompt says so in its `Dependencies` line, with any file the install left changed; the builder then installs them itself. A job with several repositories installs only in this repository's worktree. Each active job holds its own copy of the dependencies: about the size of `node_modules` with npm or yarn, little with pnpm, whose store links them; the worktree is removed when the job ends merged or rejected), `checks.base_timeout_minutes` (how long `eminzo base` lets `factory/checks.sh` run before it kills it and answers UNKNOWN; 30), `checks.slot_wait_minutes` (how long the gate and `eminzo base` wait for the machine-wide checks slot before giving up for now; 5, see "Checks run one at a time per machine"), `selfcheck.ac_pattern` (regex that finds an `AC-n` in the test lines a branch adds; default `AC-\d+`, Python `(?:AC-|test_ac_)\d+`; `job <id> selfcheck` uses it), `spec_review` (off) and the
     models per risk level can stay as they are to start.
@@ -184,8 +186,9 @@ When `related_repos` is set, setup also describes those repositories. It runs `e
 2. The factory posts its intake decision on the issue (accept, ask for information, or reject),
    writes a spec, and the builder implements it in `.worktrees/<id>` on the branch `factory/<id>`,
    opening a draft pull request that closes the issue. The gate runs `factory/checks.sh`, the routed
-   reviewers review, and the approver decides: the pull request is merged (with `auto_merge`) or left
-   for you with its reasoning as a comment.
+   reviewers review, and the approver decides: the pull request is merged (with `auto_merge`), left
+   for your merge when only a person's eye is missing (`awaiting-merge`), or left for you with its
+   reasoning as a comment when something is wrong (`needs-human`).
 3. Follow it with `eminzo dashboard` and open http://localhost:8000/dashboard.html (or in the Eminzo
    desktop app).
 4. When a job needs you: merge its pull request to approve it, or leave review comments and run
@@ -488,7 +491,7 @@ removed and the branches stay.
 
 Merging goes in plan order. At approval (`to merging`) the factory syncs every repository with its base, reuses each gate that
 still holds (otherwise it runs it again), readies every pull request and comments the order on the related ones. People merge
-the other repositories' pull requests; the factory merges the main one (when `auto_merge` is on) once every repository listed
+the other repositories' pull requests; the factory merges the main one (when `auto_merge` is on and the approval left nothing to a person) once every repository listed
 before it is merged, and closes the issue when the last pull request is merged. `eminzo job <id> merges` reads the pull requests
 and prints `waiting:`, `ready:`, `merged`, `closed:` or `unknown:` (GitHub could not be read: nothing was recorded). Merging out
 of order is reported and never blocked. A related pull request merged before the approval, or closed without merging, sends the

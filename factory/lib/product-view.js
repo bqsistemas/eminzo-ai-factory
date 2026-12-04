@@ -68,7 +68,7 @@ function scrub(value, depth = 0) {
 function publicJob(job) {
   const out = {};
   for (const key of SCALARS) if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
-  for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models']) {
+  for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models', 'person_merge']) {
     if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
   }
   const repos = publicRepos(job);

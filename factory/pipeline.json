@@ -309,7 +309,7 @@
       "from": "merging",
       "to": "awaiting-merge",
       "kind": "human",
-      "label": "auto_merge off: a reviewer merges"
+      "label": "auto_merge off or a person merge: a reviewer merges"
     },
     {
       "from": "merging",
