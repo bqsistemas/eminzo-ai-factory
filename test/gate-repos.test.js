@@ -127,7 +127,7 @@ test('one failing repository fails the aggregate, and every repository still run
   assert.match(sum, /3 repositories: 1 passed, 2 failed \(api, docs\)\./);
   assert.match(t.report('round-1/checks-api.md'), /^GATE: FAIL$/m);
   assert.match(t.report('round-1/checks-api.md'), /^Checks exit code: 3$/m);
-  assert.match(t.report('round-1/checks-docs.md'), /^Checks exit code: 5$/m);
+  assert.match(t.report('round-1/checks-docs.md'), /^Checks exit code: 1$/m);
   assert.match(t.report(`round-1/checks-${MAIN}.md`), /^GATE: PASS$/m);
 });
 

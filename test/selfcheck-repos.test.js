@@ -49,14 +49,15 @@ test('naming the AC in build.md settles the warning of a repository without test
   assert.doesNotMatch(res.stdout, /AC-3/);
 });
 
-test('an AC of a repository that no test of that repository names is a problem naming the repository', () => {
+test('an AC of a repository that no test of that repository names is a warning naming the repository', () => {
   const t = built();
   write(t.wt('api'), 'test/detail.test.js', "test('AC-1: the endpoint answers', () => {});\n");
   commit(t.wt('api'), 'drop AC-2');
   const res = selfcheck(t);
-  assert.equal(res.status, 1);
-  assert.match(res.stdout, /selfcheck: api: AC-2 has no test/);
-  assert.doesNotMatch(res.stdout, /selfcheck: (docs|tienda-web): AC/);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
+  assert.match(res.stdout, /selfcheck: warning: api: AC-2 has no test/);
+  assert.doesNotMatch(res.stdout, /selfcheck: warning: (docs|tienda-web): AC-\d+ has no test/);
 });
 
 test('a test of another repository does not prove an AC of this one', () => {
@@ -66,8 +67,9 @@ test('a test of another repository does not prove an AC of this one', () => {
   commit(t.worktree);
   commit(t.wt('api'), 'only AC-2');
   const res = selfcheck(t);
-  assert.equal(res.status, 1);
-  assert.match(res.stdout, /selfcheck: api: AC-1 has no test/);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
+  assert.match(res.stdout, /selfcheck: warning: api: AC-1 has no test/);
 });
 
 test('uncommitted files in a related worktree are a problem naming the repository', () => {
@@ -99,11 +101,12 @@ test('a merged repository is left out', () => {
   assert.equal(res.status, 0, res.stdout);
 });
 
-test('plan.md stays with the main repository: a missing plan.md is one problem, not one per repository', () => {
+test('plan.md stays with the main repository: a missing plan.md is one warning, not one per repository', () => {
   const t = built();
   writeFileSync(join(t.jobDir, 'plan.md'), '# Plan\n');
   const res = selfcheck(t);
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.equal(res.stdout.split('\n').filter((l) => /plan\.md lacks/.test(l)).length, 1);
   assert.doesNotMatch(res.stdout, new RegExp(`${MAIN}: plan`));
 });
@@ -120,17 +123,18 @@ test('a [demo] or [inspect] AC of a repository needs no test there', () => {
   assert.equal(res.status, 0, res.stdout + res.stderr);
 });
 
-test('a repository that changes behavior files with only [demo] ACs fails, naming the repository', () => {
+test('a repository that changes behavior files with only [demo] ACs warns, naming the repository', () => {
   const t = built({ spec: SPEC.replace('- AC-4: the history shows it.', '- AC-4 [demo]: the history looks right.') });
   write(t.worktree, 'src/history.js', 'export {};\n');
   commit(t.worktree, 'code');
   const res = selfcheck(t);
-  assert.equal(res.status, 1);
-  assert.match(res.stdout, new RegExp(`selfcheck: ${MAIN}: the branch changes behavior files \\(src/history\\.js\\) but no criterion is \\[test\\]`));
-  assert.doesNotMatch(res.stdout, /selfcheck: api:/);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
+  assert.match(res.stdout, new RegExp(`selfcheck: warning: ${MAIN}: the branch changes behavior files \\(src/history\\.js\\) but no criterion is \\[test\\]`));
+  assert.doesNotMatch(res.stdout, /selfcheck: warning: api:/);
 });
 
-test('an unknown tag in the spec is not a problem: the criterion is a test one', () => {
+test('an unknown tag in the spec is not a finding: the criterion is a test one', () => {
   const t = built({ spec: SPEC.replace('- AC-3: the page exists.', '- AC-3 [WIP]: the page exists.') });
   const res = selfcheck(t);
   assert.equal(res.status, 0, res.stdout);

@@ -14,15 +14,27 @@ CHANGED="${FACTORY_CHANGED_FILES:-}"
 # Read once, then unset, so a test that starts another factory process does not inherit them.
 unset FACTORY_CHECK_MODE FACTORY_CHANGED_FILES
 
+# Every step runs and the script fails at the end naming the steps that failed, so one run shows all
+# the problems. A tool that cannot run at all (exit 126 or 127) stops the script at once.
+fail=""
+run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+finish() { [ -z "$fail" ] && exit 0; echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
+
 if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
   # The packages of the changed .go files that still exist and hold a *_test.go file (./ keeps a name
   # starting with - from being an option). None selected falls through to the full run: never a green with no tests.
   sel=$(while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "./$f"; done < "$CHANGED" | grep '\.go$' | while IFS= read -r f; do dirname "$f"; done | sort -u | while IFS= read -r d; do set -- "$d"/*_test.go; [ -e "$1" ] && printf '%s\n' "$d"; done || true)
   if [ -n "$sel" ]; then
-    printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go vet || exit $?
-    printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go test; exit $?
+    rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go vet || rc=$?
+    case $rc in 126|127) exit "$rc";; esac
+    [ "$rc" -eq 0 ] || fail="$fail vet"
+    rc=0; printf '%s\n' "$sel" | tr '\n' '\0' | xargs -0 go test || rc=$?
+    case $rc in 126|127) exit "$rc";; esac
+    [ "$rc" -eq 0 ] || fail="$fail test"
+    finish
   fi
 fi
 
-go vet ./...
-go test ./...
+run_step vet go vet ./...
+run_step test go test ./...
+finish

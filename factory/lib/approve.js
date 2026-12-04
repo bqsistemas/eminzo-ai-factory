@@ -60,8 +60,8 @@ function criteriaBullets(dir, lens, round) {
 }
 
 /**
- * The `demo` and `inspect` criteria no reviewer confirmed, as sentences. Every `test` criterion rides on the gate (selfcheck made the
- * branch name a test for it, and the gate passed); these two have no test, so the reviewer says they checked it by a bullet `- AC-n ...` under `## Criteria` of THIS round's review:
+ * The `demo` and `inspect` criteria no reviewer confirmed, as sentences. Every `test` criterion rides on the gate and on the code reviewer's `[blocker]` for an untested one
+ * (selfcheck only warns about it); these two have no test, so the reviewer says they checked it by a bullet `- AC-n ...` under `## Criteria` of THIS round's review:
  * `inspect` in review-code.md; `demo` in review-ui.md and/or review-ux.md when routed, else in review-code.md.
  */
 function unconfirmedCriteria(facts, job) {

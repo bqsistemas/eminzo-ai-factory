@@ -351,7 +351,8 @@ test('eminzo selfcheck <id> is `job <id> selfcheck`; eminzo protect-tests is the
   writeFileSync(join(jobDir, 'spec.md'), '# Spec: x\n- AC-1: a thing\n');
   writeFileSync(join(jobDir, 'plan.md'), '## Files that change\n## Order of work\n## Risks\n## Proof\n');
   const missing = t.run(['selfcheck', '007-x'], { cwd: root });
-  assert.equal(missing.status, 1, missing.stderr);
+  assert.equal(missing.status, 0, missing.stderr);
+  assert.match(missing.stdout, /selfcheck: warning: AC-1 has no test/);
   assert.match(missing.stdout, /AC-1 has no test/);
   writeFileSync(join(worktree, 'x.test.js'), "test('AC-1: a thing', () => {});\n");
   git(worktree, 'add', '.');

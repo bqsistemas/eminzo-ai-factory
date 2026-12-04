@@ -18,7 +18,7 @@
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
 //   job <id> provider <name>           rebind to another provider (not while merging or finished); re-routes agents/models
-//   job <id> selfcheck                 the builder's check before READY: AC tests, protected tests, Module map, no uncommitted changes (exit 1 lists each problem; "selfcheck: ok")
+//   job <id> selfcheck                 the builder's check before READY: protected tests and uncommitted changes fail it (exit 1 lists each problem); AC tests, plan.md and the Module map are warnings; "selfcheck: ok" when nothing fails
 //   job <id> promote                   xs lane only: lane becomes normal, stage spec, the XS round counts as round 1
 //   job <id> approve-spec              at spec-review: records the gh user's approval of the posted spec.md (its SHA-256);
 //                                      the stage does not change: run `job <id> to build` next
@@ -70,7 +70,7 @@ import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts,
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
-import { gate as runGate, uncommitted } from './gate.js';
+import { gate as runGate, processWarnings, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
@@ -81,7 +81,7 @@ import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, va
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { relatedRepos } from './related.js';
 import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
-import { checkBase, ensureFixIssue, markConfirmed, resolveTip, setFixIssue, short } from './base.js';
+import { checkBase, ensureFixIssue, markConfirmed, prepareWorktree, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
@@ -89,7 +89,7 @@ import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refres
 import { factsComment, jobFacts } from './record-facts.js';
 import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
+import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
 import { sectionLines } from './section.js';
@@ -366,6 +366,7 @@ function createPrIn(c, job, entry) {
 
 // --- git --------------------------------------------------------------------
 
+/** Creates the job's worktree when it does not exist. `finish` removes it when the job ends merged or rejected. */
 function ensureWorktree(c, job) {
   if (existsSync(job.worktree)) return;
   const branch = `factory/${job.id}`;
@@ -374,6 +375,48 @@ function ensureWorktree(c, job) {
   const exists = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: c.root }).status === 0;
   const args = exists ? [job.worktree, branch] : [job.worktree, '-b', branch, base];
   mustRun('git', ['worktree', 'add', ...args], { cwd: c.root });
+}
+
+/**
+ * A job moving into build installs the dependencies of its worktree once, with the base check's prepare step (`checks.prepare`,
+ * else the lockfile's install, `""` turns it off), bounded and holding the checks slot (base.js `prepareWorktree`). It runs
+ * when `job.prepared` is absent or still `pending`, never again once it has a final status, so a rework round does not
+ * repeat it. `pending` is written to job.json alone before the install: a transition stopped during the install leaves the
+ * stage as it was, and the next try installs again. The outcome is written the same way right after. A failure only warns.
+ * Only the main repository's worktree is covered; the other repositories of a plan install their own.
+ */
+function prepareForBuild(c, job) {
+  if (job.prepared && job.prepared.status !== 'pending') return;
+  if (!job.worktree || !existsSync(job.worktree)) return;
+  recordPrepared(c, job, { status: 'pending' });
+  recordPrepared(c, job, prepareWorktree(c.config, job.worktree, { root: c.root, job: job.id }));
+  if (job.prepared.status === 'failed') {
+    process.stderr.write(`warning: could not install the dependencies in ${job.worktree}: ${job.prepared.command} failed (${job.prepared.reason}); the builder installs them\n`);
+  }
+}
+
+/** Sets `job.prepared` in memory and in the saved job.json, changing nothing else there (the transition saves the rest). */
+function recordPrepared(c, job, prepared) {
+  job.prepared = prepared;
+  const path = join(jobDir(c.root, job.id), 'job.json');
+  const saved = JSON.parse(readText(path));
+  saved.prepared = prepared;
+  writeAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
+}
+
+/** The worker prompt's `Dependencies` line: what the engine installed in the job's main worktree, when the builder needs to know. */
+function dependenciesLines(job) {
+  const p = job.prepared;
+  const label = isMultiRepo(job) ? 'Dependencies (main repository)' : 'Dependencies';
+  const dirty = p?.dirty?.length
+    ? `; the install changed ${p.dirty.slice(0, 5).join(', ')}${p.dirty.length > 5 ? ` and ${p.dirty.length - 5} more` : ''}: never commit them`
+    : '';
+  if (p?.status === 'ok') return [`${label}: installed with ${p.command}${dirty}`];
+  if (p?.status === 'failed') return [`${label}: not installed: ${p.command} failed (${p.reason})${dirty}`];
+  if (p?.status === 'pending') return [`${label}: not installed: the install did not finish`];
+  if (p?.status === 'off') return [`${label}: off (checks.prepare is "")`];
+  if (p?.status === 'none' && p.reason) return [`${label}: not installed: ${p.reason}`];
+  return [];
 }
 
 function removeWorktree(c, job) {
@@ -588,6 +631,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('en'),
     'pr-record': prRecordBody('en'),
     'repos-section': reposSectionBody('en'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nThe gate passed. These process warnings did not block it; the reviewers and the approver see them too:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**Factory needs a human** for job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nThe factory approved PR #${pr}, but \`auto_merge\` is off, so the factory will not merge it. `
@@ -604,6 +648,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('es'),
     'pr-record': prRecordBody('es'),
     'repos-section': reposSectionBody('es'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nEl gate pasó. Estas advertencias de proceso no lo bloquearon; los revisores y el aprobador también las ven:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**La factory necesita a una persona** para el job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nLa factory aprobó el PR #${pr}, pero \`auto_merge\` está desactivado, así que la factory no lo va a mergear. `
@@ -620,6 +665,7 @@ const TEMPLATES = Object.freeze({
     decision: decisionBody('pt'),
     'pr-record': prRecordBody('pt'),
     'repos-section': reposSectionBody('pt'),
+    'process-warnings': ({ id, list = [] }) => `${marker('process-warnings', id)}\nO gate passou. Estes avisos de processo não o bloquearam; os revisores e o aprovador também os veem:\n${list.map((w) => `- ${w}`).join('\n')}\n`,
     'needs-human-pr': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa:** ${note}\n`,
     'needs-human-issue': ({ id, note }) => `${marker('note', id)}\n**A factory precisa de uma pessoa** para o job \`${id}\`: ${note}\n`,
     'awaiting-merge': ({ id, pr }) => `${marker('note', id)}\nA factory aprovou o PR #${pr}, mas \`auto_merge\` está desativado, então a factory não vai fazer o merge. `
@@ -1789,10 +1835,40 @@ function specPlan(c, text, job) {
   return { plan, others };
 }
 
-/** Refused with every problem when the criteria of spec.md break a rule (see specCriteriaProblems); the spec writer fixes them. */
+/**
+ * Refused only when the engine cannot read ANY acceptance criterion from spec.md (nothing for the build, the gate and selfcheck to work
+ * on). Every other rule of specCriteriaProblems (a method defined twice, an AC outside the section, ...) is process accounting: it is
+ * printed as a warning on stderr and the transition goes ahead. The plan's grouping of ACs by repository (specPlan) stays blocking
+ * because the engine routes each AC to a repository by it.
+ */
 function assertSpecCriteria(text) {
   const problems = specCriteriaProblems(text);
-  if (problems.length) throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+  if (!acCriteria(specCriteriaLines(text)).length) {
+    throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
+  }
+  for (const problem of problems) process.stderr.write(`warning: spec.md criteria: ${problem}\n`);
+}
+
+/**
+ * A selfcheck warning as a PR comment item. It carries branch file paths and the AC pattern, which come from the branch: the whole item goes
+ * in a code span (no `@user` notifies anyone) and `<!--` is broken, so it can never pass for a factory marker (see isFactoryText).
+ */
+const safeWarning = (text) => `\`${cleanText(text).replace(/`/g, "'").replace(/<!--/g, '<\u200b!--')}\``;
+
+/**
+ * When the gate passed with selfcheck warnings (and they differ from the ones already posted on this PR), one comment on the job's PR lists them (never when there are none). A failed
+ * comment is a warning on stderr: it never blocks the transition.
+ */
+function postProcessWarnings(c, job) {
+  try {
+    const list = processWarnings(c.root, c.config, job);
+    const digest = list.length ? createHash('sha256').update(JSON.stringify(list)).digest('hex') : null;
+    if (!digest || !job.pr || job.process_warnings_posted === digest) return; // nothing to say, or already said in an earlier round
+    ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'process-warnings', { id: job.id, list: list.map(safeWarning) }));
+    job.process_warnings_posted = digest; // recorded only after a successful post, so a failed one is tried again next round
+  } catch (err) {
+    process.stderr.write(`warning: could not post the process warnings on PR #${job.pr}: ${cleanText(err.message)}\n`);
+  }
 }
 
 /** Why a person must approve this spec even when spec_review is off, or null. */
@@ -2524,6 +2600,7 @@ export const TRANSITIONS = {
     if (head && tested.head === head && tested.inputs) job.gated = { round: job.round, head, inputs: tested.inputs };
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
+    postProcessWarnings(c, job);
   },
   'gate>build'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
@@ -2870,6 +2947,7 @@ function transition(c, id, to, note) {
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
     if (note && job.stage !== 'needs-human') job.note = note;
   }
+  if (job.stage === 'build' && from !== 'build') prepareForBuild(c, job);
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);
   if (job.stage !== 'gate') endWait(job, now()); // a job that leaves the gate is no longer held
   saveJob(c, job);
@@ -3039,6 +3117,7 @@ function workerPrompt(c, id) {
     ...(job.round >= 1 ? [`Round folder: factory/jobs/${job.id}/round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
+    ...dependenciesLines(job),
     `Issue: #${job.issue}`,
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: factory/jobs/${job.id}/intake.md (## Scope)`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),

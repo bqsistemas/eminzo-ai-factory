@@ -33,7 +33,7 @@ test('AC-1: go.mod and no checks.sh: init writes an executable checks.sh that pa
   assert.equal(init(root).status, 0);
   const file = join(root, 'factory/checks.sh');
   assert.equal(spawnSync('sh', ['-n', file]).status, 0);
-  assert.match(checks(root), /^go test \.\/\.\.\.$/m);
+  assert.match(checks(root), /^run_step test go test \.\/\.\.\.$/m);
   assert.equal(spawnSync('test', ['-x', file]).status, 0, 'executable');
 });
 
@@ -42,9 +42,9 @@ test('AC-2: package.json: checks.sh uses the existing scripts and the package ma
   const root = sandbox({ 'package.json': JSON.stringify(pkg), 'pnpm-lock.yaml': '' });
   init(root);
   const text = checks(root);
-  assert.match(text, /^pnpm run lint$/m);
-  assert.match(text, /^pnpm run typecheck$/m);
-  assert.match(text, /^pnpm test$/m);
+  assert.match(text, /^run_step lint pnpm run lint$/m);
+  assert.match(text, /^run_step typecheck pnpm run typecheck$/m);
+  assert.match(text, /^run_step test pnpm test$/m);
   assert.match(text, /jest --findRelatedTests/);
   assert.equal(spawnSync('sh', ['-n', join(root, 'factory/checks.sh')]).status, 0);
   const plain = detectChecks({ files: ['package.json'], packageJson: { scripts: { test: 'node --test' } }, read: () => '' }).script;
@@ -76,7 +76,7 @@ test('AC-4: for each of the seven manifests project.md has no TODO in Commands a
     const commands = sectionText(readFileSync(join(root, 'factory/project.md'), 'utf8'), 'Commands');
     assert.doesNotMatch(commands, /TODO/, stack);
     assert.ok(commands.includes(`\`${command}\``), `${stack}: project.md lacks ${command}`);
-    assert.ok(checks(root).split('\n').some((l) => l === command || l.includes(`${command}; fi`)), `${stack}: checks.sh lacks ${command}`);
+    assert.ok(checks(root).split('\n').some((l) => l.endsWith(` ${command}`) || l.includes(`${command}; fi`)), `${stack}: checks.sh lacks ${command}`);
     assert.equal(spawnSync('sh', ['-n', join(root, 'factory/checks.sh')]).status, 0, stack);
   }
 });
@@ -87,7 +87,7 @@ test('commands follow the stack checks.sh is written for, and name the other sta
   const commands = sectionText(readFileSync(join(root, 'factory/project.md'), 'utf8'), 'Commands');
   assert.match(commands, /- Test: `python -m pytest`/);
   assert.match(commands, /Also found: node\./);
-  assert.match(checks(root), /^python -m pytest$/m);
+  assert.match(checks(root), /^run_step test python -m pytest$/m);
 });
 
 test('node: extra scripts are listed with their body, no TODO', () => {
@@ -107,7 +107,7 @@ test('yarn and bun: checks.sh and project.md name the same package manager', () 
     const root = sandbox({ 'package.json': JSON.stringify({ scripts: { test: 'vitest', lint: 'eslint' } }), [lock]: '' });
     init(root);
     const lines = checks(root).split('\n');
-    assert.ok(lines.includes(test) && lines.includes(lint), lock);
+    assert.ok(lines.includes(`run_step test ${test}`) && lines.includes(`run_step lint ${lint}`), lock);
     assert.ok(readFileSync(join(root, 'factory/project.md'), 'utf8').includes(`\`${test}\``), lock);
   }
 });
@@ -118,11 +118,11 @@ test('ruby needs spec/ or test/ (a Rakefile alone keeps the no-stack gate); grad
   assert.match(checks(none), /no test command was detected/i);
   const both = sandbox({ Gemfile: '', 'spec/': '', 'test/': '' });
   init(both);
-  assert.match(checks(both), /^if \[ -d spec \]; then bundle exec rspec; fi$/m);
+  assert.match(checks(both), /^if \[ -d spec \]; then run_step rspec bundle exec rspec; fi$/m);
   assert.match(readFileSync(join(both, 'factory/project.md'), 'utf8'), /bundle exec rspec && bundle exec rake test/);
   const gradle = sandbox({ 'build.gradle': '' });
   init(gradle);
-  assert.match(checks(gradle), /^gradle test$/m);
+  assert.match(checks(gradle), /^run_step test gradle test$/m);
   assert.doesNotMatch(checks(gradle).replace(/^#.*$/gm, ''), /gradlew/);
 });
 
@@ -220,7 +220,7 @@ test('init writes the stack ac_pattern only over the generic default', () => {
   const root = sandbox({ 'pyproject.toml': '[tool.pytest.ini_options]\n' });
   init(root);
   assert.equal(JSON.parse(readFileSync(join(root, 'factory/config.json'), 'utf8')).selfcheck.ac_pattern, '(?:AC-|test_ac_)\\d+');
-  assert.match(checks(root), /^python -m pytest$/m);
+  assert.match(checks(root), /^run_step test python -m pytest$/m);
   const custom = sandbox({ 'pyproject.toml': '[tool.pytest.ini_options]\n' });
   writeFileSync(join(custom, 'factory/config.json'), '{"selfcheck":{"ac_pattern":"REQ-\\\\d+"}}');
   init(custom);
@@ -249,13 +249,20 @@ HEAD="\${FACTORY_HEAD:-}"
 # Read once, then unset, so a test that starts another factory process does not inherit them.
 unset FACTORY_CHECK_MODE FACTORY_CHANGED_FILES FACTORY_BASE FACTORY_HEAD
 
+# Every step runs and the script fails at the end naming the steps that failed, so one run shows all
+# the problems. A tool that cannot run at all (exit 126 or 127) stops the script at once.
+fail=""
+run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "\$rc";; esac; fail="\$fail $name"; }
+finish() { [ -z "\$fail" ] && exit 0; echo "factory/checks.sh: failed:\$fail" >&2; exit 1; }
+
 if [ -z "$BASE" ]; then
-  pnpm exec nx run-many -t lint test
+  run_step checks pnpm exec nx run-many -t lint test
 elif [ -z "$HEAD" ]; then
-  pnpm exec nx affected -t lint test --base="$BASE"
+  run_step checks pnpm exec nx affected -t lint test --base="$BASE"
 else
-  pnpm exec nx affected -t lint test --base="$BASE" --head="$HEAD"
+  run_step checks pnpm exec nx affected -t lint test --base="$BASE" --head="$HEAD"
 fi
+finish
 `;
 
 const repoOf = (files, scripts = { lint: 'nx run-many -t lint', test: 'nx run-many -t test' }, read = () => '') => ({ files, packageJson: { scripts }, read });
@@ -266,10 +273,10 @@ test('E2: an Nx workspace with pnpm, lint and test gets exactly the affected scr
 
 test('E2: the exec form follows the package manager', () => {
   const nx = (files) => checksFor(repoOf(['package.json', 'nx.json', ...files])).script;
-  assert.match(nx(['yarn.lock']), /^ {2}yarn nx run-many -t lint test$/m);
-  assert.match(nx(['package-lock.json']), /^ {2}npx --no-install nx affected -t lint test --base="\$BASE"$/m);
-  assert.match(nx([]), /^ {2}npx --no-install nx run-many/m);
-  assert.match(nx(['bun.lock']), /^ {2}bun run nx run-many -t lint test$/m);
+  assert.match(nx(['yarn.lock']), /^ {2}run_step checks yarn nx run-many -t lint test$/m);
+  assert.match(nx(['package-lock.json']), /^ {2}run_step checks npx --no-install nx affected -t lint test --base="\$BASE"$/m);
+  assert.match(nx([]), /^ {2}run_step checks npx --no-install nx run-many/m);
+  assert.match(nx(['bun.lock']), /^ {2}run_step checks bun run nx run-many -t lint test$/m);
   assert.doesNotMatch(nx(['bun.lockb']), /bunx/);
 });
 
@@ -277,22 +284,22 @@ test('E2: Turborepo v2 reads tasks, v1 reads pipeline, and the filters use the b
   const turbo = (json, scripts) => checksFor(repoOf(['package.json', 'turbo.json', 'pnpm-lock.yaml'], scripts, (f) => (f === 'turbo.json' ? json : ''))).script;
   const v2 = turbo(JSON.stringify({ tasks: { lint: {}, typecheck: {}, test: {}, build: {} } }), { test: 'turbo test' });
   assert.match(v2, /^# Turborepo workspace: only the packages/m);
-  assert.match(v2, /^ {2}pnpm exec turbo run lint typecheck test$/m);
-  assert.match(v2, /^ {2}pnpm exec turbo run lint typecheck test --filter="\.\.\.\[\$BASE\]"$/m);
-  assert.match(v2, /^ {2}pnpm exec turbo run lint typecheck test --filter="\.\.\.\[\$BASE\.\.\.\$HEAD\]"$/m);
+  assert.match(v2, /^ {2}run_step checks pnpm exec turbo run lint typecheck test$/m);
+  assert.match(v2, /^ {2}run_step checks pnpm exec turbo run lint typecheck test --filter="\.\.\.\[\$BASE\]"$/m);
+  assert.match(v2, /^ {2}run_step checks pnpm exec turbo run lint typecheck test --filter="\.\.\.\[\$BASE\.\.\.\$HEAD\]"$/m);
   const v1 = turbo(JSON.stringify({ pipeline: { test: {} } }), { test: 'turbo test' });
-  assert.match(v1, /^ {2}pnpm exec turbo run test$/m);
+  assert.match(v1, /^ {2}run_step checks pnpm exec turbo run test$/m);
   // turbo.jsonc with comments is not plain JSON: the root package.json scripts decide
   const jsonc = turbo('{ // comment\n "tasks": { "lint": {} } }', { lint: 'turbo lint', test: 'turbo test' });
-  assert.match(jsonc, /^ {2}pnpm exec turbo run lint test$/m);
+  assert.match(jsonc, /^ {2}run_step checks pnpm exec turbo run lint test$/m);
 });
 
 test('E2: Nx wins over Turborepo; a missing lint script leaves only test; no test target keeps today\'s script', () => {
   assert.match(checksFor(repoOf(['package.json', 'nx.json', 'turbo.json'])).script, /^# Nx workspace/m);
-  assert.match(checksFor(repoOf(['package.json', 'nx.json'], { test: 'nx test' })).script, /^ {2}npx --no-install nx run-many -t test$/m);
+  assert.match(checksFor(repoOf(['package.json', 'nx.json'], { test: 'nx test' })).script, /^ {2}run_step checks npx --no-install nx run-many -t test$/m);
   const none = checksFor(repoOf(['package.json', 'turbo.json'], { test: 'jest' }, (f) => (f === 'turbo.json' ? '{"tasks":{"build":{}}}' : '')));
   assert.doesNotMatch(none.script, /FACTORY_BASE/);
-  assert.match(none.script, /^npm test$/m);
+  assert.match(none.script, /^run_step test npm test$/m);
   assert.doesNotMatch(checksFor(repoOf(['package.json'])).script, /FACTORY_BASE/, 'a plain node repo keeps the node script');
 });
 

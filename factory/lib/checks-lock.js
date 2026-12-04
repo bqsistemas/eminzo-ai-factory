@@ -2,11 +2,12 @@
 //
 // Several factories (one per repository of a product) can run at once. The full checks (factory/checks.sh) are the heaviest
 // work on the machine, and two at once overload it, so the gate of a job and the base check of a repository each take this
-// slot around their checks run. Agents are not capped, and neither the builder's targeted tests nor a manual nudge take it.
+// slot around their checks run, and a job's dependency install takes it when the job first moves to build. Agents are not
+// capped, and neither the builder's targeted tests nor a manual nudge take it.
 //
 // The slot is a lock file, by default ~/.eminzo/checks.lock; EMINZO_CHECKS_LOCK overrides the path ("off" turns the slot off).
 // Under the Node test runner it is off unless that variable is set, so tests never touch the home folder. The file holds
-// `{pid, repository, job, kind, started}` of the run that has it (kind: "gate" | "base"). The semantics are the base check's
+// `{pid, repository, job, kind, started}` of the run that has it (kind: "gate" | "base" | "prepare"). The semantics are the base check's
 // (lock.js): only a dead holder's lock is taken over, a live one is respected until it is older than the longest a run can last.
 //
 // Lock order: the per-repository base lock (factory/jobs/.base/lock) first, this slot second. The gate takes only this slot,
@@ -84,7 +85,7 @@ export class ChecksBusy extends Error {
 
 /**
  * Takes the slot, waiting up to `waitMs` for a live holder.
- * @param {{file?: string|null, repository: string, job: string, kind: 'gate'|'base', waitMs?: number, pollMs?: number, maxAgeMs?: number}} opts
+ * @param {{file?: string|null, repository: string, job: string, kind: 'gate'|'base'|'prepare', waitMs?: number, pollMs?: number, maxAgeMs?: number}} opts
  * @returns {{ok: true, release: () => void}|{ok: false, holder: object|null}}
  */
 export function takeChecksSlot({ file = checksLockPath(), repository, job, kind, waitMs = DEFAULT_WAIT_MS, pollMs = DEFAULT_POLL_MS, maxAgeMs = DEFAULT_MAX_AGE_MS }) {

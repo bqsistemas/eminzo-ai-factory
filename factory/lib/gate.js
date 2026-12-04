@@ -19,6 +19,7 @@ import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from
 import { projectMapLines, projectMapStatus } from './project-map.js';
 import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
 import { roundContext } from './round-context.js';
+import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
 import { Usage, baseRef, engineDir, factoryRoot, isMain, jobDir, engineVersion, loadConfig, readText, run, runCli, tail, writeAtomic } from './util.js';
 
@@ -356,10 +357,20 @@ function aggregateReport(rows, pass) {
   ].join('\n');
 }
 
+/** selfcheck's warnings for the job's current head, computed read-only; [] when they cannot be computed (never fails the gate). */
+export function processWarnings(root, config, job) {
+  try {
+    return selfcheckFindings(root, job, config).warnings;
+  } catch (err) {
+    process.stderr.write(`gate: process warnings not computed: ${err.message}\n`);
+    return [];
+  }
+}
+
 /** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */
 function writeRoundContext(root, config, job, outFile) {
   try {
-    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job));
+    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job)));
   } catch (err) {
     process.stderr.write(`gate: context.md not written: ${err.message}\n`);
   }

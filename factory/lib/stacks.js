@@ -137,6 +137,9 @@ export function prepareCommand(files) {
   return has(files, 'package-lock.json') || has(files, 'npm-shrinkwrap.json') ? 'npm ci --prefer-offline --no-audit --no-fund' : 'npm install --no-audit --no-fund';
 }
 
+/** True when the install `prepareCommand` names reads a lockfile and writes none: npm without one writes package-lock.json. */
+export const lockedInstall = (files) => packageManager(files) !== 'npm' || has(files, 'package-lock.json') || has(files, 'npm-shrinkwrap.json');
+
 /** A Markdown code span that tolerates backticks inside. */
 export const span = (text) => (text.includes('`') ? `\`\` ${text} \`\`` : `\`${text}\``);
 
@@ -173,8 +176,8 @@ function nodeScript(text, { files, packageJson }) {
   const scripts = packageJson?.scripts ?? {};
   const narrow = JEST_ONLY.test((nodeTest(packageJson) ?? '').trim());
   const fixed = text
-    .replace('@STATIC@\n', ['lint', 'typecheck'].filter((n) => Object.hasOwn(scripts, n)).map((n) => `${scriptCommand(pm, n)}\n`).join(''))
-    .replace('@TEST@', scriptCommand(pm, 'test'));
+    .replace('@STATIC@\n', ['lint', 'typecheck'].filter((n) => Object.hasOwn(scripts, n)).map((n) => `run_step ${n} ${scriptCommand(pm, n)}\n`).join(''))
+    .replace('@TEST@', `run_step test ${scriptCommand(pm, 'test')}`);
   return narrow ? fixed : fixed.replace(/# focused:begin\n[\s\S]*?# focused:end\n\n?/, '');
 }
 

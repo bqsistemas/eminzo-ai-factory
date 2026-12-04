@@ -7,9 +7,9 @@ const det = (files, packageJson = null, text = {}) => detectChecks({ files, pack
 test('a package.json test script runs through the lockfile package manager', () => {
   const pkg = { scripts: { test: 'vitest run' } };
   assert.equal(det(['package.json'], pkg).stack, 'node');
-  assert.match(det(['package.json'], pkg).script, /^npm test$/m);
-  assert.match(det(['package.json', 'pnpm-lock.yaml'], pkg).script, /^pnpm test$/m);
-  assert.match(det(['package.json', 'yarn.lock'], pkg).script, /^yarn test$/m);
+  assert.match(det(['package.json'], pkg).script, /^run_step test npm test$/m);
+  assert.match(det(['package.json', 'pnpm-lock.yaml'], pkg).script, /^run_step test pnpm test$/m);
+  assert.match(det(['package.json', 'yarn.lock'], pkg).script, /^run_step test yarn test$/m);
 });
 
 test('the npm "no test specified" placeholder is not a test script', () => {
@@ -19,13 +19,13 @@ test('the npm "no test specified" placeholder is not a test script', () => {
 });
 
 test('go, rust, python and jvm stacks', () => {
-  assert.match(det(['go.mod']).script, /^go test \.\/\.\.\.$/m);
-  assert.match(det(['Cargo.toml']).script, /^cargo test$/m);
-  assert.match(det(['pyproject.toml'], null, { 'pyproject.toml': '[tool.pytest.ini_options]\n' }).script, /^python -m pytest$/m);
-  assert.match(det(['pytest.ini']).script, /^python -m pytest$/m);
-  assert.match(det(['requirements.txt'], null, { 'requirements.txt': 'pytest==8\n' }).script, /^python -m pytest$/m);
-  assert.match(det(['pom.xml']).script, /^mvn -B -q test$/m);
-  assert.match(det(['gradlew', 'build.gradle']).script, /^\.\/gradlew test$/m);
+  assert.match(det(['go.mod']).script, /^run_step test go test \.\/\.\.\.$/m);
+  assert.match(det(['Cargo.toml']).script, /^run_step test cargo test$/m);
+  assert.match(det(['pyproject.toml'], null, { 'pyproject.toml': '[tool.pytest.ini_options]\n' }).script, /^run_step test python -m pytest$/m);
+  assert.match(det(['pytest.ini']).script, /^run_step test python -m pytest$/m);
+  assert.match(det(['requirements.txt'], null, { 'requirements.txt': 'pytest==8\n' }).script, /^run_step test python -m pytest$/m);
+  assert.match(det(['pom.xml']).script, /^run_step test mvn -B -q test$/m);
+  assert.match(det(['gradlew', 'build.gradle']).script, /^run_step test \.\/gradlew test$/m);
 });
 
 test('a pyproject without pytest does not pretend to have tests', () => {

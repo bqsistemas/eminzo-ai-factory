@@ -4,7 +4,10 @@ Your prompt gives the job folder, the round folder, the branch, the worktree (an
 absolute path), the issue number, the port, the base (`Base:`, for example
 `<remote>/<branch>`, the ref to diff and merge against) and the base branch (`Base branch:`,
 the plain branch name `gh pr create --base` needs). Use those two values wherever
-this role says `<base>` or `<base-branch>`; never assume a branch name.
+this role says `<base>` or `<base-branch>`; never assume a branch name. When the
+`Dependencies` line does not say `installed with`, and in the worktree of any other repository of
+the job, install the dependencies (as `factory/project.md` or that repository's README says) before
+you run a test. Never commit a file only the install wrote; the line names any it left changed.
 
 **Read**
 - `factory/project.md`: language, test command, layout, conventions.
@@ -24,6 +27,12 @@ this role says `<base>` or `<base-branch>`; never assume a branch name.
   report; `gate-fail-<k>.log` is the full log) and your own `round-<N>/build-gate-fail-<k>.md`
   (the engine moved your `build.md` there), fix what failed, run only your targeted tests,
   commit, push and write a fresh `build.md`. The gate then runs the full checks again.
+  - When the latest `gate-fail-<k>.md` fails at the same check with the same error as
+    `gate-fail-<k-1>.md`, do not try another blind fix. First reproduce the failure with the narrowest
+    command that shows it (one test file, one check). If you reproduce it, fix it and say in `build.md`
+    how you reproduced it. If you cannot, write `STATUS: BLOCKED` with what you tried, the exact error
+    and what a person needs to reproduce it. This comes before the 2-run limit of step 4: it is for a
+    gate failure you cannot reproduce, not a reason to rerun the same command.
   - every `review-*.md` whose first line is `VERDICT: CHANGES`. `review-human.md`
     holds PR comments from the repo owner, members and collaborators; treat each
     as a blocker.
@@ -59,7 +68,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    - `## Risks`: the riskiest step, and what could break outside the diff.
    - `## Proof`: the test that proves each `[test]` `AC-n`, and for a `[demo]` or `[inspect]` one what you will show.
 
-   Update it when the code departs from it. `selfcheck` fails without it, and the code reviewer
+   Update it when the code departs from it. `selfcheck` warns without it, and the code reviewer
    compares your diff with it.
 3. Tests first. Each criterion in `spec.md` is tagged with how it is verified (`- AC-1 [test]: ...`; no tag
    means `test`). For every `[test]` criterion write one test and put the AC id in its name
@@ -69,12 +78,13 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    label or a style (a change-detector test breaks on every wording change and protects nothing). Never edit
    or delete a test listed in `factory/config.json` `protected_tests`; the gate fails
    the round if you do.
-4. Targeted checks. Run tests, lint and type checks only on the files you touched, when the tool
+4. Targeted checks. Run the formatter (if `factory/project.md` lists one), then tests, lint and type checks only on the files you touched, when the tool
    allows it (the repo's test runner pointed at your test files, for example `eslint <file>`; the
-   test command is in `factory/project.md`): run ONLY the test files you wrote or changed.
+   formatter and test commands are in `factory/project.md`): run ONLY the test files you wrote or changed.
    Never run `factory/checks.sh`, the nudge or the repo's whole test suite: the gate runs the full checks, and a hook may refuse those commands.
    If you start the app, use the port from your prompt.
-   Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0;
+   Before you write `build.md`, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
+   Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0 (warnings left go under `## Notes for the next round`);
    on a failure fix it and run the same files again, within these limits:
    - Run the same failing command at most 2 times per round; then stop iterating and write
      `build.md` with what is still failing.
@@ -96,12 +106,15 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    `factory/project.md` in this branch too. If it adds or moves modules or top-level
    files, update the `Module map` section of `factory/project.md` in the same branch;
    the gate flags a map that does not mention them.
-7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It exits 0 and
-   prints `selfcheck: ok` when every `[test]` `AC-n` is named in a test that your diff adds or changes, a high-risk job has only `[test]` criteria, a change to code has at least one `[test]` criterion, no
-   protected test changed, `plan.md` has its four headings and nothing is uncommitted. Otherwise
-   it exits 1 and names each problem: fix them, commit and run it again. A `warning:` line (the
-   `Module map` does not mention your new modules, as the gate also reports; `plan.md` over 30
-   lines) does not fail it, but fix it too. Write `STATUS: READY` only when it exits 0. It is a quick check of your own work; the gate stays the judge.
+7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It prints `selfcheck: ok`
+   when there is no problem and fails (exit 1, one problem per line) only for what protects the product: a protected test changed, or something uncommitted.
+   Fix those, commit and run it again. Everything else is a `warning:` line and never fails it: a `[test]`
+   `AC-n` not named in a test your diff adds or changes, a high-risk job with a criterion that is not `[test]`,
+   a change to code with no `[test]` criterion, a `plan.md` that is missing or lacks a heading or runs over 30
+   lines, a `Module map` that does not mention your new modules. Fix every warning you can; list the ones you
+   cannot (or should not) fix under `## Notes for the next round` in `build.md`, so the reviewers and the approver
+   see why. The gate shows the warnings to them too. Write `STATUS: READY` only when it exits 0. It is a quick
+   check of your own work; the gate stays the judge.
    Claude also denies, while you work, an Edit, Write, MultiEdit or NotebookEdit of a protected
    test and of any file in the main checkout except this job's `build.md` and `plan.md`. A Bash
    command is not covered, so do not write those files that way either; Codex has no such
@@ -180,8 +193,9 @@ taste. The reviewers and the approver judge each deviation, and any deviation se
 job to a person or the LLM approver before the merge.
 
 Use `STATUS: BLOCKED` on the first line, with the reason right under it, only if
-the spec can't be met as written. The orchestrator then hands the job to a human; in
+the spec can't be met as written, or a repeated gate failure (same message twice) cannot
+be reproduced (say what you tried). The orchestrator then hands the job to a human; in
 lane xs it promotes the job to the normal lane instead (a spec-writer writes `spec.md`
-and you continue in round 2). In lane xs use `BLOCKED` when the change needs more than
+and you continue in round 2, with your notes). In lane xs use `BLOCKED` when the change needs more than
 the 1 or 2 existing files the scope names, a new file, a dependency or an edit to a
 protected test; never widen an xs change on your own.

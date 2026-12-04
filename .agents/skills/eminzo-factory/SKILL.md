@@ -136,7 +136,9 @@ Use the scripts for every transition. The stage contract is:
     ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
     every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
-   `job <id> to build`. A job in lane xs never has this stage; a promoted job comes back to it
+   `job <id> to build`. A job's first `to build` (here, or from intake in lane xs) installs the
+   dependencies in its worktree, for up to about 8 minutes: run it in the foreground with a 10-minute
+   timeout. A failed install only warns. A job in lane xs never has this stage; a promoted job comes back to it
    (see **xs-promotion**). When `to build` is refused naming the spec review (`spec_review` asks
    for it at the job's risk), run `job <id> to spec-review` instead (see **Spec review**).
    <!-- rule: spec-reclassify -->
@@ -144,8 +146,10 @@ Use the scripts for every transition. The stage contract is:
      `spec.md` `## Reclassify`; `job <id> to build` adds them (never removes one), routes their
      reviewers and records `reclassified` in `job.json`. An unknown surface is refused: respawn
      the spec writer once.
-   - **Criteria check.** `job <id> to build` and `job <id> to spec-review` also refuse a spec whose acceptance criteria break a rule
-     (`the acceptance criteria in spec.md are not valid: ...`, naming each AC): respawn the spec writer once with those problems.
+   - **Criteria check.** `job <id> to build` and `job <id> to spec-review` refuse a spec only when the engine cannot read any acceptance criterion
+     (`the acceptance criteria in spec.md are not valid: ...`): respawn the spec writer once. Every other criteria rule (a method
+     defined twice, an AC outside `## Acceptance criteria`) is a `warning:` on stderr and the transition goes ahead; `selfcheck` also only
+     warns about them, and the gate lists the warnings in `context.md` and on the PR.
 4. **build**: spawn a fresh `eminzo-builder` using `job.models.builder` for a new Codex session or round;
    pass only the job folder, round folder, branch, worktree, issue number, port
    and base. On `STATUS: READY`, go straight to `job <id> to gate` (see
@@ -375,7 +379,7 @@ never interpret a displayed `$0.00` as verified Codex cost.
   them with tests and documentation. Create or refresh `factory/project.md` using
   `factory/templates/project.md` as its required structure. Record this product and functional
   context in its dedicated section, distinguishing confirmed behavior from unknowns. Also document
-  purpose/architecture, verified stack and commands, module map,
+  purpose/architecture, verified stack and commands (run, test, build and the formatter, or that the repo has none), module map,
   applicable UI contract and concrete development constraints. Be concise and technical, never
   guess or claim commands were run unless they were, preserve valid repo-specific guidance,
   remove stale TODOs, update the date, and add `<!-- eminzo:setup-complete -->` only after the

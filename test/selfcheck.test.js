@@ -72,21 +72,23 @@ test('AC-4: with everything in order selfcheck exits 0 and prints "selfcheck: ok
   assert.equal(res.stdout.trim(), 'selfcheck: ok');
 });
 
-test('AC-2: selfcheck exits 1 and names the AC-n that has no test', () => {
+test('AC-2: selfcheck warns (exit 0) and names the AC-n that has no test', () => {
   const t = setup();
   t.commit({ 'src/theme.js': 'export {};\n', 'test/theme.test.js': "test('AC-1: toggles', () => {});\n" });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-2/);
   assert.doesNotMatch(res.stdout, /AC-1\b/);
-  assert.doesNotMatch(res.stdout, /selfcheck: ok/);
+  assert.match(res.stdout, /selfcheck: ok$/m);
 });
 
 test('AC-2: a test file the branch did not touch does not count, and neither does a non-test file', () => {
   const t = setup();
   t.commit({ 'src/theme.js': '// AC-1 AC-2\n', 'test/theme.test.js': "test('AC-1: toggles', () => {});\n" });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-2/);
 });
 
@@ -124,7 +126,8 @@ test('lane xs reads its ACs from intake.md ## Scope only', () => {
   const t = setup({ lane: 'xs' });
   t.commit({ 'test/theme.test.js': "test('AC-1: toggles', () => {});\n" });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-2/);
   assert.doesNotMatch(res.stdout, /AC-9/);
 });
@@ -133,17 +136,19 @@ test('selfcheck.ac_pattern adapts the match to other test styles (Python def tes
   const t = setup({ config: { selfcheck: { ac_pattern: '(?:AC-|test_ac_)\\d+' } } });
   t.commit({ 'tests/test_theme.py': 'def test_ac_1():\n    pass\n' });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-2/);
   t.commit({ 'tests/test_more.py': 'def test_ac_2():\n    pass\n' });
   assert.equal(t.selfcheck().status, 0);
 });
 
-test('an invalid selfcheck.ac_pattern is reported, not a crash', () => {
+test('an invalid selfcheck.ac_pattern is a warning, not a crash', () => {
   const t = setup({ config: { selfcheck: { ac_pattern: '(' } } });
   t.commit({ 'test/theme.test.js': BOTH });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /ac_pattern/);
 });
 
@@ -151,7 +156,8 @@ test('one spec line can define several ACs (AC-1, AC-2 and AC-1..AC-3) and one t
   const t = setup({ spec: '# Spec: x\n\n- AC-1, AC-2: the pair\n- AC-3..AC-5: the range\n- `AC-7`: later\n' });
   t.commit({ 'test/a.test.js': "test('AC-1 and AC-2: pair', () => {});\ntest('AC-3..AC-4: range', () => {});\n" });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-5 has no test/);
   assert.match(res.stdout, /AC-7 has no test/);
   assert.doesNotMatch(res.stdout, /AC-[1-4] has no test/);
@@ -172,7 +178,8 @@ test('selfcheck.ac_pattern must be a non-empty string: otherwise the default is 
     const t = setup({ config: { selfcheck: { ac_pattern: bad } } });
     t.commit({ 'test/theme.test.js': "test('AC-1: toggles', () => {});\n" });
     const res = t.selfcheck();
-    assert.equal(res.status, 1);
+    assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
     assert.match(res.stdout, /AC-2 has no test/);
     assert.match(res.stdout, /selfcheck: warning: factory\/config\.json selfcheck\.ac_pattern must be a non-empty string/);
   }
@@ -182,23 +189,26 @@ test('a very long test line is cut before the pattern runs, so a reference past 
   const t = setup();
   t.commit({ 'test/theme.test.js': `${'x'.repeat(2500)} AC-1 AC-2\n` });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /AC-1 has no test/);
 });
 
-test('P2 AC-1: selfcheck exits 1 without plan.md', () => {
+test('P2 AC-1: selfcheck warns (exit 0) without plan.md', () => {
   const t = setup({ plan: null });
   t.commit({ 'test/theme.test.js': BOTH });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md is missing/);
 });
 
-test('P2: selfcheck exits 1 and names each of the four headings plan.md lacks', () => {
+test('P2: selfcheck warns and names each of the four headings plan.md lacks', () => {
   const t = setup({ plan: PLAN.replace('## Risks\nnone\n\n', '').replace('## Order of work', '### Order of work') });
   t.commit({ 'test/theme.test.js': BOTH });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md lacks the headings: ## Order of work, ## Risks/);
   assert.doesNotMatch(res.stdout, /Files that change|Proof/);
 });
@@ -216,6 +226,7 @@ test('P2: a heading inside a code fence does not count as a plan.md heading', ()
   const t = setup({ plan: '## Files that change\n## Order of work\n## Risks\n```\n## Proof\n```\n' });
   t.commit({ 'test/theme.test.js': BOTH });
   const res = t.selfcheck();
-  assert.equal(res.status, 1);
+  assert.equal(res.status, 0, res.stdout);
+  assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md lacks the heading: ## Proof/);
 });

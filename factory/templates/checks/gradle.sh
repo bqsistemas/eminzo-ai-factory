@@ -17,6 +17,12 @@ CHANGED="${FACTORY_CHANGED_FILES:-}"
 # Read once, then unset, so a test that starts another factory process does not inherit them.
 unset FACTORY_CHECK_MODE FACTORY_CHANGED_FILES
 
+# Every step runs and the script fails at the end naming the steps that failed, so one run shows all
+# the problems. A tool that cannot run at all (exit 126 or 127) stops the script at once.
+fail=""
+run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+finish() { [ -z "$fail" ] && exit 0; echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
+
 if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
   rc=0
   grep -qvE '(Test|Tests)\.(java|kt)$' "$CHANGED" || rc=$?
@@ -26,8 +32,9 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
     while IFS= read -r f; do
       if [ -e "$f" ]; then set -- "$@" --tests "*$(basename "$(basename "$f" .java)" .kt)"; fi
     done < "$CHANGED"
-    if [ "$#" -gt 0 ]; then exec ./gradlew test "$@"; fi
+    if [ "$#" -gt 0 ]; then run_step test ./gradlew test "$@"; finish; fi
   fi
 fi
 
-./gradlew test
+run_step test ./gradlew test
+finish
