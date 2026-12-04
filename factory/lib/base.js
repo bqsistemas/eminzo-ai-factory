@@ -248,12 +248,33 @@ function runPrepare(path, { command, custom }) {
 
 // ---- the answer -------------------------------------------------------------------------------------
 
-/** The last command the trace shows before checks.sh stopped (display text only), or null. */
+/**
+ * The command that failed first, as the trace shows it (display text only), or null. When the script ended with
+ * `factory/checks.sh: failed: <names>` it is the arguments of the first `run_step <name> ...` of the first name;
+ * otherwise (an old hand-written script, a plain `set -e` stop) the last command the trace shows.
+ */
 export function failingCommand(output) {
+  const lines = String(output ?? '').split('\n');
   let last = null;
-  for (const line of String(output ?? '').split('\n')) {
+  let name = null;
+  for (const line of lines) {
     const m = TRACE.exec(line);
     if (m) last = m[1];
+    else if (name === null) {
+      const f = /^factory\/checks\.sh: failed:\s+(\S+)/.exec(line);
+      if (f) name = f[1];
+    }
+  }
+  if (name !== null) {
+    const prefix = `run_step ${name} `;
+    for (const line of lines) {
+      const m = TRACE.exec(line);
+      if (m && m[1].startsWith(prefix)) {
+        const text = clean(m[1].slice(prefix.length));
+        if (text) return text;
+        break;
+      }
+    }
   }
   const text = last === null ? '' : clean(last);
   return text || null;
