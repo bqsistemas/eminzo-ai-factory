@@ -86,7 +86,7 @@ factory/
   board.json            all job.json files; the dashboard polls it
   jobs/<id>/            job.json issue.md intake.md spec.md spec-review-notes.md plan.md build.md decision.md merge-checks.md
                         design/ (index.json, and claude-<id>/ per Claude artifact the issue links; see **designs**)
-                        skills.md (only when `skills` is set in config.json; the engine writes it at job start and each round)
+                        skills.md (only when `skills` is set in config.json; the engine refreshes it when the job enters spec, build or review)
                         (build.md is the current round's; a finished round's is round-N/build.md)
                         round-N/checks.md round-N/review-<lens>.md round-N/review-human.md
 <repo>/.worktrees/<id>/ the job's worktree on branch factory/<id>
@@ -303,8 +303,10 @@ the next `/eminzo-factory run` moves the job to `merged`.
   them for every diff, merge and `gh pr create --base`; none of them names a branch.
   The script fails when `config.base` is missing. Send every field to every agent, including `eminzo-intake` and `eminzo-spec-writer`: the cost
   report attributes a session to a job only through `Job folder:` plus `Branch:`.
-  When `config.skills` names project skills, the prompt also has a `Skills:` line with the path of `skills.md`. Never write that file
-  yourself: the engine does, resolving the names from the main checkout. Its roles (spec-writer, builder, three reviewers) read it.
+  The prompt has a `Skills:` line with the path of `skills.md` only for the roles that read skills (spec-writer, builder, code, UI and UX
+  reviewers) and only when the file exists. For a reviewer pass its role: `factory/bin/job <id> prompt review-security` prints the prompt
+  without that line (roles: intake, spec-writer, builder, review-code, review-ui, review-ux, review-security, approver). Never write
+  `skills.md` yourself: the engine refreshes it whenever a job enters the spec, build or review stage.
 - Each agent replies with one line, the first line of its file. Never read an agent's
   file into context beyond that first line (`head -1`).
 <!-- rule: ux-opt-in -->

@@ -347,9 +347,11 @@ Send every field to every worker, including `eminzo-intake` and
 attributes a Codex session to a job only through `Job folder:` plus `Branch:`; a
 prompt without the `Branch:` line leaves that job's cost unavailable.
 
-When `config.skills` names project skills, the prompt also has a `Skills:` line with the path of `skills.md`.
-Never write that file yourself: the engine does, resolving the names from the main checkout. The spec-writer,
-the builder and the code, UI and UX reviewers read it.
+The prompt has a `Skills:` line with the path of `skills.md` only for the roles that read skills (the spec-writer, the builder
+and the code, UI and UX reviewers) and only when the file exists. For a reviewer pass its role:
+`factory/bin/job <id> prompt review-security` prints the prompt without that line (roles: intake, spec-writer, builder,
+review-code, review-ui, review-ux, review-security, approver). Never write `skills.md` yourself: the engine refreshes it
+whenever a job enters the spec, build or review stage.
 
 <!-- rule: output-contract -->
 **Output contract.** Never accept a worker's reply on its word. Before you accept

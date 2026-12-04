@@ -64,6 +64,8 @@ describe('project skills in a job', { concurrency: true }, () => {
     const text = readFileSync(skillsFile(t, id), 'utf8');
     assert.ok(text.includes(path));
     assert.match(text, /\| checkout-ux \| .*SKILL\.md \| repo \|/);
+    assert.doesNotMatch(await prompt(t, id), /^Skills:/m, 'intake does not read skills');
+    await toBuild(t, id);
     assert.match(await prompt(t, id), new RegExp(`^Skills: factory/jobs/${id}/skills\\.md$`, 'm'));
   });
 
