@@ -367,11 +367,7 @@ function createPrIn(c, job, entry) {
 
 // --- git --------------------------------------------------------------------
 
-/**
- * Creates the job's worktree when it does not exist, then installs its dependencies with the base check's prepare step
- * (`checks.prepare`, else the lockfile's install, `""` turns it off) and records the outcome in `job.prepared`. A failed
- * install only warns: the builder installs them itself. `finish` removes the worktree when the job ends merged or rejected.
- */
+/** Creates the job's worktree when it does not exist. `finish` removes it when the job ends merged or rejected. */
 function ensureWorktree(c, job) {
   if (existsSync(job.worktree)) return;
   const branch = `factory/${job.id}`;
@@ -380,19 +376,47 @@ function ensureWorktree(c, job) {
   const exists = run('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: c.root }).status === 0;
   const args = exists ? [job.worktree, branch] : [job.worktree, '-b', branch, base];
   mustRun('git', ['worktree', 'add', ...args], { cwd: c.root });
-  job.prepared = prepareWorktree(c.config, job.worktree);
+}
+
+/**
+ * A job moving into build installs the dependencies of its worktree once, with the base check's prepare step (`checks.prepare`,
+ * else the lockfile's install, `""` turns it off), bounded and holding the checks slot (base.js `prepareWorktree`). It runs
+ * when `job.prepared` is absent or still `pending`, never again once it has a final status, so a rework round does not
+ * repeat it. `pending` is written to job.json alone before the install: a transition stopped during the install leaves the
+ * stage as it was, and the next try installs again. The outcome is written the same way right after. A failure only warns.
+ * Only the main repository's worktree is covered; the other repositories of a plan install their own.
+ */
+function prepareForBuild(c, job) {
+  if (job.prepared && job.prepared.status !== 'pending') return;
+  if (!job.worktree || !existsSync(job.worktree)) return;
+  recordPrepared(c, job, { status: 'pending' });
+  recordPrepared(c, job, prepareWorktree(c.config, job.worktree, { root: c.root, job: job.id }));
   if (job.prepared.status === 'failed') {
     process.stderr.write(`warning: could not install the dependencies in ${job.worktree}: ${job.prepared.command} failed (${job.prepared.reason}); the builder installs them\n`);
   }
 }
 
-/** The worker prompt's `Dependencies:` line: what the engine installed in the job's worktree, when the builder needs to know. */
+/** Sets `job.prepared` in memory and in the saved job.json, changing nothing else there (the transition saves the rest). */
+function recordPrepared(c, job, prepared) {
+  job.prepared = prepared;
+  const path = join(jobDir(c.root, job.id), 'job.json');
+  const saved = JSON.parse(readText(path));
+  saved.prepared = prepared;
+  writeAtomic(path, `${JSON.stringify(saved, null, 2)}\n`);
+}
+
+/** The worker prompt's `Dependencies` line: what the engine installed in the job's main worktree, when the builder needs to know. */
 function dependenciesLines(job) {
   const p = job.prepared;
-  if (p?.status === 'ok') return [`Dependencies: installed with ${p.command}`];
-  if (p?.status === 'failed') return [`Dependencies: not installed: ${p.command} failed (${p.reason})`];
-  if (p?.status === 'off') return ['Dependencies: off (checks.prepare is "")'];
-  if (p?.status === 'none' && p.reason) return [`Dependencies: not installed: ${p.reason}`];
+  const label = isMultiRepo(job) ? 'Dependencies (main repository)' : 'Dependencies';
+  const dirty = p?.dirty?.length
+    ? `; the install changed ${p.dirty.slice(0, 5).join(', ')}${p.dirty.length > 5 ? ` and ${p.dirty.length - 5} more` : ''}: never commit them`
+    : '';
+  if (p?.status === 'ok') return [`${label}: installed with ${p.command}${dirty}`];
+  if (p?.status === 'failed') return [`${label}: not installed: ${p.command} failed (${p.reason})${dirty}`];
+  if (p?.status === 'pending') return [`${label}: not installed: the install did not finish`];
+  if (p?.status === 'off') return [`${label}: off (checks.prepare is "")`];
+  if (p?.status === 'none' && p.reason) return [`${label}: not installed: ${p.reason}`];
   return [];
 }
 
@@ -2962,6 +2986,7 @@ function transition(c, id, to, note) {
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
     if (note && job.stage !== 'needs-human') job.note = note;
   }
+  if (job.stage === 'build' && from !== 'build') prepareForBuild(c, job);
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);
   if (job.stage !== 'gate') endWait(job, now()); // a job that leaves the gate is no longer held
   saveJob(c, job);

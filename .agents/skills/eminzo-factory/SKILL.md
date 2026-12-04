@@ -121,8 +121,8 @@ Use the scripts for every transition. The stage contract is:
    `factory/bin/job <id> lane`: it prints `xs` or `normal: <reason>` (the script decides, see
    **lane-xs**). Then run `factory/bin/job <id> to build` for `xs` or `factory/bin/job <id> to spec`
    for `normal` (the wrong one is refused with the right command in the reason); on
-   `NEEDS-INFO` or `REJECT`, use the matching transition. The script routes agents,
-   creates the worktree and installs its dependencies: run it in the foreground with a long timeout.
+   `NEEDS-INFO` or `REJECT`, use the matching transition. The script routes agents and
+   creates the worktree.
    <!-- rule: designs -->
    - **Designs.** Codex does not open Claude artifacts: only a Claude Code session logged in to claude.ai
      downloads them. Before you spawn `eminzo-intake` (after `factory/bin/job new`, and when a job in `needs-info`
@@ -137,7 +137,9 @@ Use the scripts for every transition. The stage contract is:
     ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
     every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
-   `job <id> to build`. A job in lane xs never has this stage; a promoted job comes back to it
+   `job <id> to build`. A job's first `to build` (here, or from intake in lane xs) installs the
+   dependencies in its worktree, for up to about 8 minutes: run it in the foreground with a 10-minute
+   timeout. A failed install only warns. A job in lane xs never has this stage; a promoted job comes back to it
    (see **xs-promotion**). When `to build` is refused naming the spec review (`spec_review` asks
    for it at the job's risk), run `job <id> to spec-review` instead (see **Spec review**).
    <!-- rule: spec-reclassify -->
