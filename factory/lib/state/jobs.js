@@ -146,7 +146,13 @@ function readHead(file) {
   try {
     fd = openSync(file, 'r');
     const buffer = Buffer.alloc(32);
-    return buffer.toString('utf8', 0, readSync(fd, buffer, 0, buffer.length, 0));
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync(fd, buffer, length, buffer.length - length, length);
+      if (n === 0) break; // end of file
+      length += n;
+    }
+    return buffer.toString('utf8', 0, length);
   } catch {
     return null;
   } finally {
