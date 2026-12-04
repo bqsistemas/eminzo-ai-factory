@@ -3,7 +3,7 @@
 // Neither ever blocks. Same fake-gh harness as test/check-reuse-gate.test.js; a wrapper around it logs every `gh` call.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { git, setup, ok, building } from './helpers/check-reuse-harness.js';
@@ -84,8 +84,8 @@ test('to review posts ONE comment with the warnings on the job PR and goes ahead
   assert.equal(comments[0].args[2], '31');
   assert.match(comments[0].body, new RegExp(`^<!-- factory:process-warnings ${id} -->`));
   assert.match(comments[0].body, /The gate passed\. These process warnings did not block it/);
-  assert.match(comments[0].body, /^- AC-1 has no test: /m);
-  assert.match(comments[0].body, /^- plan\.md is missing/m);
+  assert.match(comments[0].body, /^- `AC-1 has no test: /m);
+  assert.match(comments[0].body, /^- `plan\.md is missing/m);
 });
 
 test('the comment is rendered in the job language (es and pt)', async () => {
@@ -117,4 +117,67 @@ test('a failed comment is a warning on stderr: the transition still goes ahead',
   assert.equal(t.json(id).stage, 'review');
   assert.match(res.stderr, /warning: could not post the process warnings on PR #31/);
   assert.equal(posted().length, 1, 'it tried once');
+});
+
+/** Round 1 reviewed with CHANGES, then a new commit, build, gate (PASS) and `to review` of round 2. */
+async function secondRound(t, id, worktree, { files }) {
+  for (const lens of Object.keys(t.json(id).reviews)) t.write(id, `round-1/review-${lens}.md`, 'VERDICT: CHANGES\n\n## Findings\n- [blocker] `feature.txt:1`: redo\n');
+  ok(await t.job(id, 'to', 'build'));
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(worktree, name), text);
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-q', '-m', 'fix: round 2');
+  t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
+  ok(await t.job(id, 'to', 'gate'));
+  ok(await t.bin('gate', [id]));
+  assert.equal(t.read(id, 'round-2/checks.md').split('\n')[0], 'GATE: PASS');
+  ok(await t.job(id, 'to', 'review'));
+}
+
+test('the same warnings are posted once across rounds; a changed list is posted again', async () => {
+  const t = setup();
+  setLanguage(t, 'en');
+  const posted = logGh(t);
+  const id = await gated(t);
+  const { worktree } = t.json(id);
+  ok(await t.job(id, 'to', 'review'));
+  assert.equal(posted().length, 1);
+  assert.ok(t.json(id).process_warnings_posted, 'the posted list is recorded in job.json');
+  // Round 2 leaves the warnings as they were (same two): no second comment.
+  await secondRound(t, id, worktree, { files: { 'more.txt': 'x\n' } });
+  assert.equal(t.json(id).round, 2);
+  assert.equal(posted().length, 1, 'the unchanged list is not posted again');
+  // Round 3 fixes plan.md: the list changed, so it is posted again.
+  t.write(id, 'plan.md', PLAN);
+  for (const lens of Object.keys(t.json(id).reviews)) t.write(id, `round-2/review-${lens}.md`, 'VERDICT: CHANGES\n\n## Findings\n- [blocker] `feature.txt:1`: redo\n');
+  ok(await t.job(id, 'to', 'build'));
+  writeFileSync(join(worktree, 'again.txt'), 'x\n');
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-q', '-m', 'fix: round 3');
+  t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
+  ok(await t.job(id, 'to', 'gate'));
+  ok(await t.bin('gate', [id]));
+  ok(await t.job(id, 'to', 'review'));
+  const comments = posted();
+  assert.equal(comments.length, 2);
+  assert.doesNotMatch(comments[1].body, /plan\.md is missing/);
+  assert.match(comments[1].body, /AC-1 has no test/);
+});
+
+test('an item with @user and a factory marker in a branch path cannot notify anyone or pass for a factory comment', async () => {
+  const t = setup();
+  const posted = logGh(t);
+  const id = await gated(t);
+  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1 [demo]: it looks right.\n');
+  const worktree = t.json(id).worktree;
+  const name = 'src/@someone <!-- factory:x -->.js';
+  mkdirSync(join(worktree, 'src'), { recursive: true });
+  writeFileSync(join(worktree, name), 'export {};\n');
+  git(worktree, 'add', '-A');
+  git(worktree, 'commit', '-q', '-m', 'feat: odd name');
+  ok(await t.job(id, 'to', 'review'));
+  const body = posted()[0].body;
+  assert.match(body, /changes behavior files/);
+  const item = body.split('\n').find((l) => l.includes('@someone'));
+  assert.match(item, /^- `.*@someone.*`$/, 'the item is one code span');
+  assert.doesNotMatch(body.split('\n').slice(1).join('\n'), /<!-- factory:/);
 });

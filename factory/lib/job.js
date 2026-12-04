@@ -18,7 +18,7 @@
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
 //   job <id> provider <name>           rebind to another provider (not while merging or finished); re-routes agents/models
-//   job <id> selfcheck                 the builder's check before READY: AC tests, protected tests, Module map, no uncommitted changes (exit 1 lists each problem; "selfcheck: ok")
+//   job <id> selfcheck                 the builder's check before READY: protected tests and uncommitted changes fail it (exit 1 lists each problem); AC tests, plan.md and the Module map are warnings; "selfcheck: ok" when nothing fails
 //   job <id> promote                   xs lane only: lane becomes normal, stage spec, the XS round counts as round 1
 //   job <id> approve-spec              at spec-review: records the gh user's approval of the posted spec.md (its SHA-256);
 //                                      the stage does not change: run `job <id> to build` next
@@ -1878,13 +1878,22 @@ function assertSpecCriteria(text) {
 }
 
 /**
- * When the gate passed with selfcheck warnings, one comment on the job's PR lists them (never when there are none). A failed
+ * A selfcheck warning as a PR comment item. It carries branch file paths and the AC pattern, which come from the branch: the whole item goes
+ * in a code span (no `@user` notifies anyone) and `<!--` is broken, so it can never pass for a factory marker (see isFactoryText).
+ */
+const safeWarning = (text) => `\`${cleanText(text).replace(/`/g, "'").replace(/<!--/g, '<\u200b!--')}\``;
+
+/**
+ * When the gate passed with selfcheck warnings (and they differ from the ones already posted on this PR), one comment on the job's PR lists them (never when there are none). A failed
  * comment is a warning on stderr: it never blocks the transition.
  */
 function postProcessWarnings(c, job) {
   try {
     const list = processWarnings(c.root, c.config, job);
-    if (list.length && job.pr) ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'process-warnings', { id: job.id, list }));
+    const digest = list.length ? createHash('sha256').update(JSON.stringify(list)).digest('hex') : null;
+    if (!digest || !job.pr || job.process_warnings_posted === digest) return; // nothing to say, or already said in an earlier round
+    ghWithBody(c, ['pr', 'comment', String(job.pr)], githubBody(c.lang, 'process-warnings', { id: job.id, list: list.map(safeWarning) }));
+    job.process_warnings_posted = digest; // recorded only after a successful post, so a failed one is tried again next round
   } catch (err) {
     process.stderr.write(`warning: could not post the process warnings on PR #${job.pr}: ${cleanText(err.message)}\n`);
   }
