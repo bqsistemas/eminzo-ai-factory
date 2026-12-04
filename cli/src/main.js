@@ -1,4 +1,4 @@
-// The `eminzo` command line: engine commands, plus install/uninstall/doctor/enable/show.
+// The `eminzo` command line: engine commands, plus install/uninstall/doctor/enable/pin/show.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -16,6 +16,8 @@ Once per machine:
 
 Once per repository (or /eminzo-factory enable in Claude Code, $eminzo-factory enable in Codex):
   eminzo enable [--dry-run] [--json]     open a pull request that adds factory/config.json, checks.sh and project.md
+  eminzo pin [range] [--json]            open a pull request that moves "engine" in factory/config.json to range
+                                         (default: this eminzo's minor, e.g. 0.3.x); your checkout is not touched
 
 Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n> | xs <request> | <feature>
   | approve-spec <n> | revise-spec <n> <notes>   (Codex: $eminzo-factory ...)
@@ -85,6 +87,14 @@ export async function main(argv, { env = process.env, cwd = process.cwd() } = {}
         const { enable } = await import('./enable.js');
         return await enable({ dist: distDir(env), version: VERSION, env, cwd, dryRun: f['--dry-run'], json: f['--json'] });
       }
+      case 'pin': {
+        const rest = args.filter((a) => a !== '--json');
+        const unknown = rest.find((a) => a.startsWith('-'));
+        if (unknown) throw new CliError(`unknown option: ${unknown} (accepted: --json)`, 2);
+        if (rest.length > 1) throw new CliError('usage: eminzo pin [range] [--json]', 2);
+        const { pin } = await import('./pin.js');
+        return await pin({ range: rest[0] ?? null, version: VERSION, env, cwd, json: args.includes('--json') });
+      }
       case 'show':
         return show(args, distDir(env));
       default: {
@@ -95,7 +105,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd() } = {}
     }
   } catch (err) {
     // With --json the caller reads stdout: any failure, expected or not, is one JSON object there too.
-    if ((command === 'enable' || command === 'doctor') && args.includes('--json')) {
+    if ((command === 'enable' || command === 'doctor' || command === 'pin') && args.includes('--json')) {
       const failure = { ok: false, error: err instanceof Error ? err.message : String(err) };
       if (err instanceof CliError && err.help) failure.help = err.help;
       process.stdout.write(`${JSON.stringify(failure)}\n`);

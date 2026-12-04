@@ -195,9 +195,21 @@ eminzo install                      # the skill and agents of the new version
 eminzo doctor
 ```
 
-A new patch version inside the pinned range works right away. For a new minor version (for
-example `0.2.x`), change `"engine"` in `factory/config.json` in a pull request; until then the
-engine refuses with `engine 0.2.0 does not satisfy "0.1.x" in factory/config.json`.
+A new patch version inside the pinned range works right away. The engine refuses to run when the
+installed version is outside the `"engine"` range in `factory/config.json`, and what to do depends on
+which side is behind:
+
+- **The repository is behind** (the installed eminzo is newer than the range, for example `0.3.3`
+  against `"0.2.x"`): move the repository forward with `eminzo pin` (it proposes the installed
+  minor, here `0.3.x`; or `eminzo pin <range>`). It opens a pull request that changes only the value
+  of `"engine"`, without touching your working tree or your current branch, and never merges it: a
+  person reviews it. Do not downgrade the global CLI to satisfy the old range: that breaks every
+  other repository already on the newer version.
+- **The installed eminzo is behind** (older than the range): `npm i -g @eminzo/factory@<range>`,
+  then `eminzo install`.
+
+`eminzo doctor --json` reports the same facts on its `engine` check: `installed`, `range`,
+`direction` (`ok`, `none`, `invalid`, `repository-behind`, `cli-behind` or `other`) and `suggested`.
 
 ### Removing it
 
@@ -219,7 +231,8 @@ engine refuses with `engine 0.2.0 does not satisfy "0.1.x" in factory/config.jso
 | `the branch chore/enable-factory already exists...` | merge or close the earlier pull request and delete the branch |
 | `the factory is already enabled here...` | it is: run `/eminzo-factory setup` if you have not |
 | the factory asks you to run setup | run `/eminzo-factory setup` (step 8) |
-| `engine X does not satisfy "R" in factory/config.json...` | install a matching version, or update `"engine"` in a pull request |
+| `engine X does not satisfy "R" in factory/config.json: this repository pins...` (the repository is behind) | `eminzo pin` opens a pull request that moves `"engine"` to the installed minor; do not downgrade the CLI |
+| `engine X does not satisfy "R" in factory/config.json; install a matching version...` (the CLI is behind) | `npm i -g @eminzo/factory@R`, then `eminzo install` |
 | `the installed skill and agents are from eminzo X, the engine is Y; run: eminzo install` | `eminzo install` |
 | `the last eminzo install skipped files...` | `eminzo install --force` (it overwrites your edited copies) |
 
@@ -274,6 +287,7 @@ reach the builder.
 | `eminzo uninstall [--dry-run]` | removes what `install` added (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer), that `node:sqlite` loads, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
+| `eminzo pin [range] [--json]` | opens a pull request that changes `"engine"` in `factory/config.json` to `range` (default: the installed minor, e.g. `0.3.x`); refuses an invalid range, one the installed eminzo does not satisfy, the current value, a missing `factory/config.json` or gh not signed in; your checkout and branch are not touched and it never merges |
 | `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base` after the prepare step (`checks.prepare` in `config.json`, else the one the lockfile names, `""` turns it off). Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and the report path; exit 0, 1 or 3. UNKNOWN means it could not run and is never a failure. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`: `fix: #<n> created` or `fix: #<n> open`. The issue holds the sha, the failing command and its exit code, and how to reproduce it, never log lines; the public command shows only known words (check tools, verbs, a script name that package.json defines, a few binaries after exec), anything else is dropped and the full command stays in the local report |
 | `eminzo init checks` | writes `factory/checks.sh` when it is missing; in an Nx or Turborepo repo whose file checks every project, prints the affected-only script as a `suggestion:` and never overwrites |
 | `eminzo dashboard [port]` | serves the dashboard of the current repository (default port 8000) |
@@ -331,7 +345,7 @@ eminzo mcp [--help]                              read-only factory tools for age
 eminzo --version | help
 ```
 
-`eminzo doctor` and `eminzo enable` also take `--json` (see below).
+`eminzo doctor`, `eminzo enable` and `eminzo pin` also take `--json` (see below).
 
 ## Machine-readable output
 
@@ -353,6 +367,15 @@ for tools such as the Eminzo desktop app. The exit status is the same as without
   repository is not enabled), `engine`, `setup`. `level` is `ok`, `warn` or `fail`; `ok` is false when
   any check fails.
 - `repository` is `null` outside a git repository; `engine` is the range in `factory/config.json`.
+- The `engine` check (except for a repository that commits its own engine) also has `installed` (this eminzo),
+  `range` (the pinned range, `null` when there is none), `direction` (`ok`: the range is satisfied; `none`: no
+  `engine` in the config; `invalid`: the range does not parse; `repository-behind`: installed is above every
+  version the range accepts, so the fix is `eminzo pin`; `cli-behind`: installed is below it; `other`: anything
+  else, such as a prerelease) and `suggested` (the installed `MAJOR.MINOR.x`, or `MAJOR.x`
+  from major 1: what `eminzo pin` proposes).
+
+`eminzo pin --json`: `{ "ok": true, "pr_url": "https://github.com/acme/shop/pull/9", "branch": "chore/pin-engine-0.3.x",
+"range": "0.3.x", "previous": "0.2.x" }`, or `{ "ok": false, "error": "..." }`.
 
 `eminzo enable --json`:
 

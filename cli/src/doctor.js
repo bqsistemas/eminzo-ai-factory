@@ -6,7 +6,7 @@ import { accessSync, constants, existsSync, readFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { checkEngineRange } from './engine.js';
+import { checkEngineRange, engineRangeInfo } from './engine.js';
 import { nodeSupported } from './semver.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
 
@@ -55,12 +55,12 @@ function addRelatedRepos(add, configFile) {
 /**
  * Every check, with a stable `id` for tools that read `eminzo doctor --json` (node, sqlite, git, gh, path, adapters,
  * repository, engine, setup), and the state of the repository of `cwd` (null outside a repository).
- * @returns {{ results: { id: string, level: 'ok'|'warn'|'fail', name: string, detail: string }[],
+ * @returns {{ results: { id: string, level: 'ok'|'warn'|'fail', name: string, detail: string, installed?: string, range?: string | null, direction?: string, suggested?: string | null }[],
  *   repository: { root: string, enabled: boolean, committedEngine: boolean, engine: string | null, engineOk: boolean | null, setup: boolean } | null }}
  */
 export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite }) {
   const out = [];
-  const add = (id, level, name, detail) => out.push({ id, level, name, detail });
+  const add = (id, level, name, detail, extra = {}) => out.push({ id, level, name, detail, ...extra });
   const done = (repository = null) => ({ results: out, repository });
 
   const nodeOk = nodeSupported(process.versions.node);
@@ -106,15 +106,17 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     add('engine', 'ok', 'engine range', 'this repository commits its own engine; eminzo runs that one');
     repository.engineOk = true;
   } else {
+    let info = engineRangeInfo(null, version);
     try {
       const config = JSON.parse(readFileSync(configFile, 'utf8'));
       repository.engine = typeof config?.engine === 'string' ? config.engine : null;
+      info = engineRangeInfo(repository.engine, version);
       const warning = checkEngineRange(config, version);
       repository.engineOk = true;
-      add('engine', warning ? 'warn' : 'ok', 'engine range', warning ? warning.replace(/^warning: /, '') : `eminzo ${version} satisfies factory/config.json`);
+      add('engine', warning ? 'warn' : 'ok', 'engine range', warning ? warning.replace(/^warning: /, '') : `eminzo ${version} satisfies factory/config.json`, info);
     } catch (err) {
       repository.engineOk = false;
-      add('engine', 'fail', 'engine range', err.message);
+      add('engine', 'fail', 'engine range', err.message, info);
     }
   }
   const related = { config: addRelatedRepos(add, configFile) };

@@ -63,6 +63,53 @@ export const minorRange = (version) => {
   return `${v[0]}.${v[1]}.x`;
 };
 
+/** [low, high) of a range: `high` is the first version above it, or null when nothing is above. Null when `text` is not a supported range. */
+function rangeBounds(text) {
+  if (!parseRange(text)) return null;
+  const range = text.trim();
+  const ver = (re) => parseVersion(re.exec(range)[1]);
+  let m;
+  if (new RegExp(`^${NUM}\\.${NUM}\\.${NUM}$`).test(range)) {
+    const v = parseVersion(range);
+    return [v, [v[0], v[1], v[2] + 1]];
+  }
+  if ((m = new RegExp(`^${NUM}\\.${NUM}\\.[x*]$`).exec(range))) return [[+m[1], +m[2], 0], [+m[1], +m[2] + 1, 0]];
+  if ((m = new RegExp(`^${NUM}\\.[x*](?:\\.[x*])?$`).exec(range))) return [[+m[1], 0, 0], [+m[1] + 1, 0, 0]];
+  if (range.startsWith('^')) {
+    const low = ver(new RegExp(`^\\^(.*)$`));
+    if (low[0] > 0) return [low, [low[0] + 1, 0, 0]];
+    if (low[1] > 0) return [low, [0, low[1] + 1, 0]];
+    return [low, [0, 0, low[2] + 1]];
+  }
+  if (range.startsWith('~')) {
+    const low = ver(new RegExp(`^~(.*)$`));
+    return [low, [low[0], low[1] + 1, 0]];
+  }
+  m = new RegExp(`^>=\\s*(${NUM}\\.${NUM}\\.${NUM})(?:\\s+<\\s*(${NUM}\\.${NUM}\\.${NUM}))?$`).exec(range);
+  return [parseVersion(m[1]), m[5] ? parseVersion(m[5]) : null];
+}
+
+/**
+ * Where `version` stands against `range`: 'repository-behind' (above every version the range accepts: the repository
+ * should move forward), 'cli-behind' (below it: the installed CLI is older) or 'other' (it matches, or either is not valid).
+ */
+export function rangeDirection(version, range) {
+  const v = parseVersion(version);
+  const bounds = v ? rangeBounds(range) : null;
+  if (!bounds) return 'other';
+  const [low, high] = bounds;
+  if (compare(v, low) < 0) return 'cli-behind';
+  if (high && compare(v, high) >= 0) return 'repository-behind';
+  return 'other';
+}
+
+/** The range to suggest for an installed version, in the style repositories use: 0.3.x, or 1.x from major 1. Null when `version` is not one. */
+export function suggestedRange(version) {
+  const v = parseVersion(version);
+  if (!v) return null;
+  return v[0] === 0 ? `0.${v[1]}.x` : `${v[0]}.x`;
+}
+
 /** The oldest Node.js the engine runs on: `node:sqlite` (the local job index) needs 22.13. */
 export const MIN_NODE = '22.13.0';
 

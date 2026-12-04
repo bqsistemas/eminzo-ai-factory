@@ -73,7 +73,11 @@ Roles and templates ship with the engine: \`eminzo show roles/<role>.md\` and
 - When \`eminzo\` is not found, tell the user to run \`npm i -g @eminzo/factory\` and \`eminzo install\`.
   When a command answers that the installed skill and agents are from another version, tell the user
   to run \`eminzo install\`. When it answers that the engine does not satisfy the \`engine\` range in
-  \`factory/config.json\`, stop and report it: the repository pins another engine version.
+  \`factory/config.json\`, stop and report it. If it says this repository is behind (the installed eminzo is
+  newer than the range), tell the user to run \`eminzo pin\`: it opens a pull request that moves the range
+  and a person merges it; never suggest installing the old version globally, which breaks other repositories.
+  If it says the installed eminzo is behind, tell the user to run \`npm i -g @eminzo/factory@<range>\` and
+  \`eminzo install\`.
 - \`eminzo doctor\` checks Node, git, gh, the installed adapters and this repository's engine range.
 
 `;
