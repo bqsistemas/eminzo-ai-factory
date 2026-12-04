@@ -15,6 +15,12 @@ CHANGED="${FACTORY_CHANGED_FILES:-}"
 # Read once, then unset, so a test that starts another factory process does not inherit them.
 unset FACTORY_CHECK_MODE FACTORY_CHANGED_FILES
 
+# Every step runs and the script fails at the end naming the steps that failed, so one run shows all
+# the problems. A tool that cannot run at all (exit 126 or 127) stops the script at once.
+fail=""
+run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+finish() { [ -z "$fail" ] && exit 0; echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
+
 # The changed paths that still exist, one per line, prefixed with ./ so a name starting with - is never an option.
 existing() { while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "./$f"; done < "$CHANGED"; return 0; }
 
@@ -29,11 +35,13 @@ if [ "$MODE" = focused ] && [ -n "$CHANGED" ] && [ -s "$CHANGED" ]; then
       st=0
       if [ -n "$specs" ]; then printf '%s\n' "$specs" | tr '\n' '\0' | xargs -0 bundle exec rspec || st=$?; fi
       if [ -n "$tests" ]; then printf '%s\n' "$tests" | tr '\n' '\0' | xargs -0 bundle exec ruby -Itest -Ilib -e 'ARGV.each { |f| require File.expand_path(f) }' || st=$?; fi
-      exit "$st"
+      [ "$st" -eq 0 ] || fail="$fail test"
+      finish
     fi
   fi
 fi
 
 # Full mode: spec/ runs with rspec, test/ with Minitest through rake; a repo with both runs both.
-if [ -d spec ]; then bundle exec rspec; fi
-if [ -d test ] || [ ! -d spec ]; then bundle exec rake test; fi
+if [ -d spec ]; then run_step rspec bundle exec rspec; fi
+if [ -d test ] || [ ! -d spec ]; then run_step test bundle exec rake test; fi
+finish

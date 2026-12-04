@@ -14,10 +14,17 @@ HEAD="${FACTORY_HEAD:-}"
 # Read once, then unset, so a test that starts another factory process does not inherit them.
 unset FACTORY_CHECK_MODE FACTORY_CHANGED_FILES FACTORY_BASE FACTORY_HEAD
 
+# Every step runs and the script fails at the end naming the steps that failed, so one run shows all
+# the problems. A tool that cannot run at all (exit 126 or 127) stops the script at once.
+fail=""
+run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+finish() { [ -z "$fail" ] && exit 0; echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
+
 if [ -z "$BASE" ]; then
-  @ALL@
+  run_step checks @ALL@
 elif [ -z "$HEAD" ]; then
-  @SINCE@
+  run_step checks @SINCE@
 else
-  @RANGE@
+  run_step checks @RANGE@
 fi
+finish
