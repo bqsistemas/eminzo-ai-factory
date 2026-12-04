@@ -22,7 +22,7 @@ test('AC-3: build.md with an empty or filled ## Flaky section is parsed like any
   }
   const text = `STATUS: READY\n\n## Spec deviations\nAC-2 | Design: a -> b (code round 1)\n\n${flaky}`;
   assert.deepEqual(specDeviations(text), ['AC-2 | Design: a -> b (code round 1)'], 'flaky lines are not read as deviations');
-  // A deeper heading ends the deviations section, so a `### Flaky` under it is never read as a deviation.
+  // A `### Flaky` sub-heading inside the deviations section is skipped with its lines, so they are never read as deviations.
   assert.deepEqual(specDeviations('## Spec deviations\nNone\n\n### Flaky\nnode b.js | EADDRINUSE\n'), []);
   assert.match(role('builder'), /exactly `## Flaky`/);
 });

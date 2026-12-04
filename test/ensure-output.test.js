@@ -173,7 +173,7 @@ test('hook mode: blocks at most twice per agent, so a retry still cannot finish 
   const fx = hookFixture();
   const run = (extra = {}) => ensure([TEMPLATE, VERDICT], { input: hook(fx, extra), root: fx.root }).status;
   assert.equal(run(), 2);
-  assert.equal(run({ stop_hook_active: true }), 2); // another Stop hook (nudge) blocked first; we still block
+  assert.equal(run({ stop_hook_active: true }), 2); // another Stop hook blocked first; we still block
   assert.equal(run({ stop_hook_active: true }), 0); // hard cap: never an endless loop
 });
 

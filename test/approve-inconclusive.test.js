@@ -27,6 +27,14 @@ describe('bin/approve: inconclusive (the LLM approver decides)', () => {
     inconclusive(fixture({ job: { intake: { decision: 'ACCEPT', risk: 'low', surfaces: ['security'], rescoped: false } } }), /security surface/);
   });
 
+  test('a build.md with no Spec deviations section forces the LLM: a missing section is never read as no deviations', () => {
+    inconclusive(fixture({ build: 'STATUS: READY\n\n# Build\n' }), /build\.md has no Spec deviations section/);
+  });
+
+  test('a deviation under a sub-heading of the section still forces the LLM', () => {
+    inconclusive(fixture({ build: 'STATUS: READY\n\n## Spec deviations\n### Goal change\nThe feature now does Y\n\n## PR\n#1\n' }), /spec deviations in build\.md \(1\)/);
+  });
+
   test('any spec deviation in build.md forces the LLM, in free text', () => {
     inconclusive(fixture({ build: 'STATUS: READY\n\n## Spec deviations\nThe label moved to the footer, as the ui review of round 1 asked\n' }), /spec deviations in build\.md \(1\)/);
   });

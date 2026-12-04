@@ -30,7 +30,7 @@ test('contract: build.md status line and headings', () => {
   assert.deepEqual(specDeviations(text), ['AC-2: changed', 'Design: swapped']);
   assert.ok(sectionLines(text, 'Notes for the next round'));
   assert.deepEqual(sectionLines(text, 'Flaky').map((l) => l.text).filter(Boolean), ['- t']);
-  assert.deepEqual(specDeviations('STATUS: READY\n'), [], 'no section: no deviations listed');
+  assert.equal(specDeviations('STATUS: READY\n'), null, 'no section: null, never read as no deviations');
 });
 
 test('contract: spec acceptance criteria lines', () => {

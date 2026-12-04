@@ -59,13 +59,16 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.deepEqual(job.carried, { ux: { verdict: 'PASS', round: 1 } });
   });
 
-  test('specDeviations: free-text lines of the section; None, blanks, a missing section and a deeper heading add nothing', () => {
+  test('specDeviations: free-text lines of the section, sub-headings included; None, blanks and a Flaky sub-heading add nothing; no section is null', () => {
     const at = (body) => specDeviations(`STATUS: READY\n\n${body}\n\n## PR\n#31\n`);
     assert.deepEqual(at('## Spec deviations\nNone'), []);
     assert.deepEqual(at('## Spec deviations\n- **None.**'), [], 'list markers and bold around None');
-    assert.deepEqual(at('# Build\n\nno section here'), [], 'no section: nothing listed');
+    assert.equal(at('# Build\n\nno section here'), null, 'no section is not "no deviations"');
     assert.deepEqual(at('### SPEC DEVIATIONS (round 2):\n\nThe header shows N/A\n- `AC-3` reads the cache first'), ['The header shows N/A', 'AC-3 reads the cache first']);
-    assert.deepEqual(at('## Spec deviations\nNone\n\n### Flaky\nnode b.js | EADDRINUSE'), [], 'a deeper heading ends the section');
+    assert.deepEqual(at('## Spec deviations\nNone\n\n### Flaky\nnode b.js | EADDRINUSE'), [], 'a Flaky sub-heading and its lines are skipped');
+    assert.deepEqual(at('## Spec deviations\n### Goal change\nThe feature now does Y'), ['The feature now does Y'], 'a sub-heading never hides a deviation');
+    assert.deepEqual(at('## Spec deviations\n#### Round 2\nX moved'), ['X moved']);
+    assert.deepEqual(at('## Spec deviations\n### **Flaky**\nnode b.js | x\n### Goal\nY'), ['Y'], 'the skip ends at the next sub-heading');
     assert.deepEqual(at('## Spec deviations\n```\n## Not a heading\nAC-1 moved\n```\nNone'), ['AC-1 moved'], 'a heading inside a fence does not end it');
   });
 

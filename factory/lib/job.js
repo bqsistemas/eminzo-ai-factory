@@ -975,14 +975,23 @@ function normalize(line) {
 
 /**
  * The lines of build.md's `## Spec deviations` section (any heading level): free text, where the builder says
- * what it departed from in the spec and why. Blank lines and `None` are not deviations, and the section ends at
- * the next heading (a `### Flaky` under it is not a deviation). Empty when the section is missing: the reviewers
- * and the approver judge the deviations, the engine only tells whether there are any.
+ * what it departed from in the spec and why. Blank lines and `None` are not deviations. Lines under a deeper
+ * heading inside the section count too (a `### Goal change` sub-heading never hides what is under it); only a
+ * `Flaky` sub-heading and its lines are skipped. Null when the section is missing, so the approve script can
+ * hand that build to a person or the LLM approver instead of reading it as "no deviations".
  */
 export function specDeviations(text) {
+  const section = sectionLines(text, 'Spec deviations');
+  if (!section) return null;
   const out = [];
-  for (const { text: raw } of sectionLines(text, 'Spec deviations') ?? []) {
-    if (/^\s{0,3}#{1,6}\s/.test(raw)) break;
+  let flaky = false;
+  for (const { text: raw } of section) {
+    const heading = raw.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+    if (heading) {
+      flaky = /^flaky\b/i.test(normalize(heading[1]));
+      continue;
+    }
+    if (flaky) continue;
     const line = normalize(raw);
     if (line && !/^none\.?$/i.test(line)) out.push(line);
   }
