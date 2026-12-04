@@ -6,6 +6,12 @@ set -e
 
 # No test command was detected in this repo, so this gate checks nothing yet.
 # Replace the example below with your test, lint and typecheck commands.
+# To see every failing step in one run instead of stopping at the first, keep `set -e` for the setup and wrap each check:
+#   fail=""
+#   run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+#   run_step lint npm run lint
+#   run_step test npm test
+#   [ -z "$fail" ] || { echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
 #
 # Scoped checks (optional). The factory sets two variables:
 #   FACTORY_CHECK_MODE     "focused" while a builder iterates (factory/bin/nudge <job-id>);

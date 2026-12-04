@@ -173,8 +173,8 @@ function nodeScript(text, { files, packageJson }) {
   const scripts = packageJson?.scripts ?? {};
   const narrow = JEST_ONLY.test((nodeTest(packageJson) ?? '').trim());
   const fixed = text
-    .replace('@STATIC@\n', ['lint', 'typecheck'].filter((n) => Object.hasOwn(scripts, n)).map((n) => `${scriptCommand(pm, n)}\n`).join(''))
-    .replace('@TEST@', scriptCommand(pm, 'test'));
+    .replace('@STATIC@\n', ['lint', 'typecheck'].filter((n) => Object.hasOwn(scripts, n)).map((n) => `run_step ${n} ${scriptCommand(pm, n)}\n`).join(''))
+    .replace('@TEST@', `run_step test ${scriptCommand(pm, 'test')}`);
   return narrow ? fixed : fixed.replace(/# focused:begin\n[\s\S]*?# focused:end\n\n?/, '');
 }
 

@@ -121,6 +121,21 @@ Before merging, check two files:
   on them (it reads `FACTORY_BASE` and `FACTORY_HEAD`, see How a round runs). A repository that
   already has a `checks.sh` keeps it: `eminzo init checks` prints the affected-only script as a
   suggestion and never overwrites the file.
+  A generated script runs every step and fails at the end, naming the steps that failed
+  (`factory/checks.sh: failed: lint test`), so one gate run shows all the problems instead of the first
+  one. A script that starts with `set -e` stops at the first failing step: to report all of them, keep
+  `set -e` for the setup and wrap each check:
+
+  ```sh
+  fail=""
+  run_step() { name=$1; shift; "$@" && return 0; rc=$?; case $rc in 126|127) exit "$rc";; esac; fail="$fail $name"; }
+  run_step lint npm run lint
+  run_step test npm test
+  [ -z "$fail" ] || { echo "factory/checks.sh: failed:$fail" >&2; exit 1; }
+  ```
+
+  A failed step makes the script exit 1, whatever the tool's own exit code was, while 126 and 127 still pass through and stop the script at once. Setup never changes a
+  `checks.sh` that exists, so a team adopts this by editing its own file.
 - `factory/config.json`:
   - `language` is `"es"` by default: the agents write their issue comments, specs and reviews in it.
     Use `"en"` (or `"pt"`) if your team works in another language.
