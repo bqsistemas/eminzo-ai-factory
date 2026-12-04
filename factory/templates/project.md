@@ -28,6 +28,7 @@ when a change alters the stack, the commands or the modules; the gate flags a
 - Run: `<command>`
 - Test: `<command>`
 - Build: `<command>`
+- Format: `<command>`, or say the repo has none
 
 ## Module map
 

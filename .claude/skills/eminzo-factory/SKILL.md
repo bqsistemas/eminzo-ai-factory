@@ -125,7 +125,7 @@ developer's spec review).
   corroborate them with tests and documentation. Record that product and functional context in the
   dedicated section of `factory/project.md`, with evidence-based distinctions between confirmed
   behavior and unknowns. Also record the project's architecture, actual stack/versions,
-  verified run/test/build commands, a useful module map covering the code, UI contract when
+  verified run/test/build/format commands (the formatter, or that the repo has none), a useful module map covering the code, UI contract when
   applicable, and concrete development constraints. Be concise and technical: describe behavior
   and boundaries that future task builders need, not a file dump. Never guess; mark genuinely
   unknown details as unknown and do not claim a command was run unless it was. Preserve valid

@@ -22,7 +22,7 @@ repository's report means nobody verified it: approve it only when it carries no
 others, so approving also means those PRs are ready for a person.
 
 Read-only. Don't edit code, commit, push, merge, comment on GitHub, or switch
-branches. `git fetch origin` is fine. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding.
+branches. `git fetch origin` is fine. The gate already ran the full checks (`checks.md`): never run `factory/checks.sh`, the nudge or the whole suite; run only a targeted test or command to confirm a specific finding. Before you write your file, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
 
 **Check**
 1. Every routed lens's latest verdict is `VERDICT: PASS`. The routed lenses are the
