@@ -2,7 +2,7 @@
 //
 // Several factories (one per repository of a product) can run at once. The full checks (factory/checks.sh) are the heaviest
 // work on the machine, and two at once overload it, so the gate of a job and the base check of a repository each take this
-// slot around their checks run. Agents are not capped and the builder's focused tests (the nudge) never take it.
+// slot around their checks run. Agents are not capped, and neither the builder's targeted tests nor a manual nudge take it.
 //
 // The slot is a lock file, by default ~/.eminzo/checks.lock; EMINZO_CHECKS_LOCK overrides the path ("off" turns the slot off).
 // Under the Node test runner it is off unless that variable is set, so tests never touch the home folder. The file holds

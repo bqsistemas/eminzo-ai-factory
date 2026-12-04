@@ -65,7 +65,7 @@ test('a job that fixes the base gets neither variable and the report says none',
   assert.match(t.report(), /^Checks base: none$/m);
 });
 
-test('the nudge sets only FACTORY_BASE when it runs focused by hand; --full and the hook run everything', () => {
+test('the nudge sets only FACTORY_BASE when it runs focused by hand; --full runs everything', () => {
   const t = gateFixture(DUMP);
   const mb = git(t.worktree, 'merge-base', 'origin/main', 'HEAD');
   commitOnBranch(t);
@@ -76,30 +76,18 @@ test('the nudge sets only FACTORY_BASE when it runs focused by hand; --full and 
   assert.deepEqual(runs(t), [`base=${mb} head=unset`, 'base=unset head=unset']);
 });
 
-test('a focused nudge pass is not reused once the branch has another merge-base', () => {
+test('a focused nudge runs again after the base moves, with the new merge-base', () => {
   const t = gateFixture(DUMP);
   const nudge = () => spawnSync('sh', [join(repo, 'factory/bin/nudge'), '001-contract'], { encoding: 'utf8', env: t.env });
   assert.equal(nudge().status, 0);
-  assert.equal(nudge().status, 0);
-  assert.equal(runs(t).length, 1, 'same tree and same merge-base: reused');
   git(t.root, 'commit', '-q', '--allow-empty', '-m', 'chore: empty base commit');
   git(t.root, 'push', '-q', 'origin', 'main');
   git(t.root, 'fetch', '-q', 'origin');
   git(t.worktree, 'merge', '-q', '--no-edit', 'origin/main'); // the files stay the same, the merge-base moves
+  const moved = git(t.worktree, 'merge-base', 'origin/main', 'HEAD');
   assert.equal(nudge().status, 0);
-  assert.equal(runs(t).length, 2, 'another merge-base: run again');
-});
-
-test('a full nudge pass does not depend on the merge-base: it ran everything', () => {
-  const t = gateFixture(DUMP);
-  const nudge = () => spawnSync('sh', [join(repo, 'factory/bin/nudge'), '001-contract', '--full'], { encoding: 'utf8', env: t.env });
-  assert.equal(nudge().status, 0);
-  git(t.root, 'commit', '-q', '--allow-empty', '-m', 'chore: empty base commit');
-  git(t.root, 'push', '-q', 'origin', 'main');
-  git(t.root, 'fetch', '-q', 'origin');
-  git(t.worktree, 'merge', '-q', '--no-edit', 'origin/main');
-  assert.equal(nudge().status, 0);
-  assert.equal(runs(t).length, 1);
+  assert.equal(runs(t).length, 2);
+  assert.equal(runs(t)[1], `base=${moved} head=unset`);
 });
 
 test('merge-checks pass the new tip as the base and the merge commit as the head', () => {

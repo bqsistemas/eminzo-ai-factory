@@ -34,7 +34,6 @@ a los repos nuevos.
 - El builder usa un hook `Stop` de Claude.
 - `factory/lib/util.js` busca transcripts en `~/.claude/projects`.
 - `factory/lib/cost.js` interpreta JSONL de transcripts Claude.
-- `factory/lib/nudge.js` interpreta el payload del hook de Claude.
 
 ### Implementación actual
 

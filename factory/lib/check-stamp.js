@@ -1,6 +1,6 @@
 // Fingerprints that let the factory skip a check it already ran on exactly the same input.
-// Shared by every provider: the nudge (Claude's Stop hook, Codex's manual call), the gate
-// and the merge use the same functions, so a skip means the same thing everywhere.
+// Shared by every provider: the gate, the merge and the base check use the same functions, so a
+// skip means the same thing everywhere; the manual nudge uses only the changed-files helpers.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,6 +1,6 @@
-// E1: scoped checks. The nudge passes FACTORY_CHECK_MODE (focused|full) and FACTORY_CHANGED_FILES to
-// factory/checks.sh; the Stop hook, `--full`, the gate and the merge always run full. A focused pass
-// is recorded as focused and never counts for a full caller.
+// E1: scoped checks. The manual nudge passes FACTORY_CHECK_MODE (focused|full) and FACTORY_CHANGED_FILES to
+// factory/checks.sh; `--full`, the gate and the merge always run full. Every nudge runs the checks: nothing
+// is remembered or counted between calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -55,12 +55,9 @@ function setup({ checks = RECORDING, withOrigin = true } = {}) {
   delete base.FACTORY_CHECK_MODE;
   delete base.FACTORY_CHANGED_FILES;
   const call = (bin, args, extra = {}, input = '') => spawnSync('sh', [join(repo, 'factory/bin', bin), ...args], { encoding: 'utf8', input, env: { ...base, ...extra } });
-  const transcript = join(dir, 'transcript.jsonl');
-  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: `Job folder: factory/jobs/${ID}/` } })}\n`);
   return {
     root, worktree, jobDir, out, call,
     nudge: (...args) => call('nudge', [ID, ...args]),
-    hook: (extra) => call('nudge', [], extra, JSON.stringify({ transcript_path: transcript })),
     modes: () => (existsSync(join(out, 'modes')) ? readFileSync(join(out, 'modes'), 'utf8').trim().split('\n') : []),
     changed: () => readFileSync(join(out, 'changed'), 'utf8'),
   };
@@ -102,27 +99,27 @@ test('AC-2: when the changes cannot be computed (no base), the nudge runs full i
   assert.equal(t.changed(), 'none\n');
 });
 
-test('AC-3: --full, the Stop hook, the gate and the merge run full, even if the environment says focused', () => {
+test('AC-3: --full, the gate and the merge run full, even if the environment says focused', () => {
   const t = setup();
   const polluted = { FACTORY_CHECK_MODE: 'focused', FACTORY_CHANGED_FILES: join(t.out, 'forged') };
   assert.equal(t.nudge('--full').status, 0);
   writeFileSync(join(t.worktree, 'a.txt'), 'a\n'); // a new tree: nothing is reused
   assert.equal(t.call('nudge', [ID, '--full'], polluted).status, 0);
-  writeFileSync(join(t.worktree, 'b.txt'), 'b\n');
-  assert.equal(t.hook(polluted).status, 0);
   git(t.worktree, 'add', '.');
   git(t.worktree, 'commit', '-q', '-m', 'work');
   assert.equal(t.call('gate', [ID], polluted).status, 0);
-  assert.deepEqual(t.modes(), ['full', 'full', 'full', 'full']);
+  assert.deepEqual(t.modes(), ['full', 'full', 'full']);
   assert.equal(t.changed(), 'none\n');
 });
 
-test('AC-3: the Stop hook runs full with a polluted environment, and sees no list', () => {
+test('without a job id the nudge runs nothing: an old Stop hook neither runs the checks nor traps the builder', () => {
   const t = setup();
-  writeFileSync(join(t.worktree, 'x.txt'), 'x\n');
-  assert.equal(t.hook({ FACTORY_CHECK_MODE: 'focused', FACTORY_CHANGED_FILES: '/x' }).status, 0);
-  assert.deepEqual(t.modes(), ['full']);
-  assert.equal(t.changed(), 'none\n');
+  const transcript = join(t.out, 'transcript.jsonl');
+  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: `Job folder: factory/jobs/${ID}/` } })}\n`);
+  const res = t.call('nudge', [], {}, JSON.stringify({ transcript_path: transcript, stop_hook_active: false }));
+  assert.equal(res.status, 64, 'a usage error, never 2 (which would keep a builder working)');
+  assert.match(res.stderr, /usage: nudge <job-id> \[--full\]/);
+  assert.deepEqual(t.modes(), []);
 });
 
 test('AC-2: paths with spaces stay whole, one per line', () => {
@@ -143,36 +140,6 @@ test('AC-2: a changed path with a newline falls back to full and says so; nothin
   assert.deepEqual(t.modes(), ['full']);
   assert.equal(t.changed(), 'none\n');
   assert.match(res.stderr, /contains a newline or is not valid UTF-8; running the full checks/);
-  assert.equal(JSON.parse(readFileSync(join(t.jobDir, 'nudge.json'), 'utf8')).mode, 'full');
-});
-
-test('stamp: a focused pass is reused only for the base it was made against (same tree and inputs, different base)', () => {
-  const t = setup();
-  assert.equal(t.nudge().status, 0);
-  const file = join(t.jobDir, 'nudge.json');
-  const stamp = JSON.parse(readFileSync(file, 'utf8'));
-  assert.match(stamp.base, /^[0-9a-f]{40,64}$/);
-  assert.equal(t.nudge().status, 0);
-  assert.deepEqual(t.modes(), ['focused'], 'same base: reused');
-  writeFileSync(file, `${JSON.stringify({ ...stamp, base: 'f'.repeat(40) })}\n`);
-  assert.equal(t.nudge().status, 0);
-  assert.deepEqual(t.modes(), ['focused', 'focused'], 'another base: it ran again');
-  const { base, ...noBase } = JSON.parse(readFileSync(file, 'utf8'));
-  writeFileSync(file, `${JSON.stringify({ ...noBase, mode: 'focused' })}\n`);
-  assert.equal(t.nudge().status, 0);
-  assert.deepEqual(t.modes(), ['focused', 'focused', 'focused'], 'a focused stamp without a base is never reused');
-});
-
-test('stamp: an unknown or corrupt mode is never a full pass', () => {
-  const t = setup();
-  assert.equal(t.nudge('--full').status, 0);
-  const file = join(t.jobDir, 'nudge.json');
-  const stamp = JSON.parse(readFileSync(file, 'utf8'));
-  for (const mode of ['bogus', null, 7]) {
-    writeFileSync(file, `${JSON.stringify({ ...stamp, mode })}\n`);
-    assert.equal(t.hook().status, 0);
-  }
-  assert.deepEqual(t.modes(), ['full', 'full', 'full', 'full']);
 });
 
 test('the changed-files folder is gone after the run, a stale one left by a killed nudge is swept, and a temp dir that cannot be made means full', () => {
@@ -208,56 +175,29 @@ test('AC-2: a changed path that is not valid UTF-8 falls back to full', (ctx) =>
   assert.deepEqual(t.modes(), ['full']);
 });
 
-test('AC-1: a checks.sh that ignores the variables gives the same result in nudge, --full, the hook and the gate', () => {
+test('AC-1: a checks.sh that ignores the variables gives the same result in nudge, --full and the gate', () => {
   for (const [checks, code] of [[IGNORING, 0], ['#!/bin/sh\necho broken >&2\nexit 1\n', 2]]) {
     const t = setup({ checks });
     writeFileSync(join(t.worktree, 'x.txt'), 'x\n');
     assert.equal(t.nudge().status, code);
     assert.equal(t.nudge('--full').status, code);
-    assert.equal(t.hook().status, code);
     git(t.worktree, 'add', '.');
     git(t.worktree, 'commit', '-q', '-m', 'work');
     assert.equal(t.call('gate', [ID]).status, code === 0 ? 0 : 1);
   }
 });
 
-test('stamp: a focused pass is reused by a focused nudge, never by --full or the Stop hook', () => {
+test('every nudge runs the checks: nothing is reused or counted, and checks.max_runs_per_round is accepted and ignored', () => {
   const t = setup();
-  assert.equal(t.nudge().status, 0);
-  assert.equal(JSON.parse(readFileSync(join(t.jobDir, 'nudge.json'), 'utf8')).mode, 'focused');
-  assert.equal(t.nudge().status, 0);
-  assert.deepEqual(t.modes(), ['focused'], 'same tree, focused again: reused');
+  const config = JSON.parse(readFileSync(join(t.root, 'factory/config.json'), 'utf8'));
+  writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify({ ...config, checks: { ...config.checks, max_runs_per_round: 1 } }));
+  for (let i = 0; i < 7; i += 1) assert.equal(t.nudge().status, 0, `run ${i + 1}`);
   assert.equal(t.nudge('--full').status, 0);
-  assert.deepEqual(t.modes(), ['focused', 'full'], '--full does not accept a focused pass');
-  // the full pass is recorded; start over to test the hook on a focused-only stamp
-  writeFileSync(join(t.worktree, 'm.txt'), 'm\n');
-  assert.equal(t.nudge().status, 0);
-  assert.equal(t.hook().status, 0);
-  assert.deepEqual(t.modes(), ['focused', 'full', 'focused', 'full'], 'the hook does not accept a focused pass');
+  assert.deepEqual(t.modes(), [...Array(7).fill('focused'), 'full'], 'same tree, every call ran');
+  for (const f of ['nudge.json', 'nudge.lock', 'nudge.log']) assert.equal(existsSync(join(t.jobDir, f)), false, `${f} not written on a pass`);
 });
 
-test('stamp: a full pass satisfies a later focused nudge, a full nudge and the hook', () => {
-  const t = setup();
-  assert.equal(t.nudge('--full').status, 0);
-  assert.equal(JSON.parse(readFileSync(join(t.jobDir, 'nudge.json'), 'utf8')).mode, 'full');
-  assert.equal(t.nudge().status, 0);
-  assert.equal(t.nudge('--full').status, 0);
-  assert.equal(t.hook().status, 0);
-  assert.deepEqual(t.modes(), ['full']);
-});
-
-test('stamp: a legacy stamp without a mode counts as a full pass', () => {
-  const t = setup();
-  assert.equal(t.nudge('--full').status, 0);
-  const file = join(t.jobDir, 'nudge.json');
-  const { mode, ...legacy } = JSON.parse(readFileSync(file, 'utf8'));
-  assert.equal(mode, 'full');
-  writeFileSync(file, `${JSON.stringify(legacy)}\n`);
-  assert.equal(t.hook().status, 0);
-  assert.deepEqual(t.modes(), ['full']);
-});
-
-test('stamp: the gate never reads the nudge stamp, so a focused pass cannot weaken it', () => {
+test('the gate runs its own checks: a focused nudge pass cannot weaken it', () => {
   const t = setup({ checks: '#!/bin/sh\nif [ -f BROKEN ]; then exit 1; fi\nexit 0\n' });
   assert.equal(t.nudge().status, 0);
   writeFileSync(join(t.worktree, 'BROKEN'), 'x\n');
@@ -267,8 +207,9 @@ test('stamp: the gate never reads the nudge stamp, so a focused pass cannot weak
   assert.doesNotMatch(readFileSync(join(repo, 'factory/lib/gate.js'), 'utf8'), /nudge\.json|readStamp/);
 });
 
-test('nudge usage: --full needs a job id, extra arguments are refused', () => {
+test('nudge usage: a job id is required, extra arguments are refused', () => {
   const t = setup();
+  assert.equal(t.call('nudge', []).status, 64);
   assert.equal(t.call('nudge', ['--full']).status, 64);
   assert.equal(t.call('nudge', [ID, '--wat']).status, 64);
   assert.equal(t.call('nudge', [ID, ID]).status, 64);
