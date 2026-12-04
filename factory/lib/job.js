@@ -2803,7 +2803,7 @@ export const EXTRA_TRANSITIONS = Object.freeze([
   { from: 'approve', to: 'needs-human', kind: 'escalate', label: 'approver ESCALATE' },
   ...PROMOTABLE.map((from) => ({ from, to: 'spec', kind: 'lane', label: 'promote: any failure in lane xs' })),
   { from: 'merging', to: 'merged', kind: 'happy', label: 'PR merged' },
-  { from: 'merging', to: 'awaiting-merge', kind: 'human', label: 'auto_merge off: a reviewer merges' },
+  { from: 'merging', to: 'awaiting-merge', kind: 'human', label: 'auto_merge off or a person merge: a reviewer merges' },
   { from: 'merging', to: 'needs-human', kind: 'escalate', label: 'merge stopped' },
 ]);
 

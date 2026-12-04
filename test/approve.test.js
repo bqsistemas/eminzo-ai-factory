@@ -76,7 +76,7 @@ describe('bin/approve: ESCALATE (hard, deterministic blockers)', () => {
     assert.equal(text.split('\n')[0], 'APPROVE');
     assert.match(text, /a person merges it/);
     const human = text.slice(text.indexOf('## For the human'));
-    assert.match(human, /^## For the human\n- runtime dependencies changed in package\.json; a person accepts them by merging the PR$/m);
+    assert.match(human, /^## For the human\n- runtime dependencies changed in package\.json$/m);
     assert.match(human, /^- dependency manifest changed: package-lock\.json$/m, 'the same repository\'s manifests go to the person too');
     assert.match(text, /- \[ \] No new runtime dependency: runtime dependencies changed in package\.json/);
   });

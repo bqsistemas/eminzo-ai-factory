@@ -191,7 +191,7 @@ describe('review fixes', () => {
       reviews: { code: 'pending', ux: 'PASS' }, gate: 'PASS', intake: { decision: 'ACCEPT', risk: 'low', body: `${root}/x`, surfaces: [root] },
       history: [{ gate: 'FAIL', reviews: { code: 'CHANGES' }, carried: { ui: { round: 1, verdict: 'PASS' } }, log: `${root}/log` }],
       cost_usd: 1.5, cost_status: 'available', provider: 'claude', lane: 'normal', pr_body: 'long body', engine_version: '1', port: 4000,
-      cost_by_agent: { by_role: { builder: 1 }, file: `${root}/t.jsonl` },
+      cost_by_agent: { by_role: { builder: 1 }, file: `${root}/t.jsonl` }, person_merge: ['risk high'],
     });
     put(web, path, rich, 'x');
     const view = productJobs(root, { env: { EMINZO_INDEX_PATH: path } });
@@ -206,6 +206,7 @@ describe('review fixes', () => {
     assert.deepEqual(shown.reviews, { code: 'pending', ux: 'PASS' });
     assert.equal(shown.intake.decision, 'ACCEPT');
     assert.equal(shown.history[0].carried.ui.verdict, 'PASS');
+    assert.deepEqual(shown.person_merge, ['risk high'], 'who merges the main PR reaches the Product view');
     assert.equal(shown.repository, 'acme/web');
   });
 

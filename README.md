@@ -341,7 +341,7 @@ Eminzo uses the Claude Code or Codex you already pay for. For Claude jobs it rec
 <details>
 <summary><strong>Does it merge without me?</strong></summary>
 
-By default, yes: `auto_merge` is on, and an approved pull request merges after a second gate. Turn it off and you merge approved pull requests yourself. Risky changes are escalated to a human either way.
+By default, yes: `auto_merge` is on, and an approved pull request merges after a second gate. Turn it off and you merge approved pull requests yourself. Either way, an approved job that is high risk, touches security or that the approver leaves for a person waits for your merge; a real problem is escalated to you.
 </details>
 
 <details>

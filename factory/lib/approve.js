@@ -197,7 +197,7 @@ export function inspect(root, id) {
   // 6. a changed runtime dependency needs a person to accept it, by merging the PR; unreadable manifests are never approved
   for (const { target, changed, unreadable } of deps) {
     const at = multi ? `${target.name}: ` : '';
-    check(`${at}No new runtime dependency`, !changed.length, `${at}runtime dependencies changed in ${changed.join(', ')}; a person accepts them by merging the PR`, person);
+    check(`${at}No new runtime dependency`, !changed.length, `${at}runtime dependencies changed in ${changed.join(', ')}`, person);
     if (unreadable.length) check(`${at}Manifests readable`, false, `${at}could not read the dependencies of ${unreadable.join(', ')}`);
   }
   if (person.length) person.push(...manifestsForPerson);
