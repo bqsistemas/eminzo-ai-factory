@@ -66,7 +66,7 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
     return res;
   };
 
-  const wanted = range ?? suggestedRange(version);
+  const wanted = range?.trim() || suggestedRange(version);
   if (!parseRange(wanted)) {
     throw new CliError(`${JSON.stringify(wanted)} is not a supported engine range (use 1.2.3, 1.2.x, 1.x, ^1.2.3, ~1.2.3 or >=1.2.3 <2.0.0)`, 2);
   }
@@ -90,9 +90,11 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
   if (!repoUrl) throw new CliError('origin is not a GitHub repository');
   const slug = repoUrl.replace('https://github.com/', '');
 
+  // FETCH_HEAD is what the fetch just brought, whatever refspec the remote is configured with.
   must(git('fetch', '-q', 'origin', defaultBranch), `git fetch origin ${defaultBranch}`);
+  const baseSha = firstLine(must(git('rev-parse', '--verify', 'FETCH_HEAD^{commit}'), 'git rev-parse FETCH_HEAD').stdout);
   const base = `origin/${defaultBranch}`;
-  const shown = git('show', `${base}:${CONFIG}`);
+  const shown = git('show', `${baseSha}:${CONFIG}`);
   if (shown.code !== 0) throw new CliError(`${base} has no ${CONFIG}: the factory is not enabled there; run eminzo enable first`);
   if (hasCommittedEngine(root)) throw new CliError('this repository commits its own factory engine, so its engine range is not used; there is nothing to pin');
   const previous = (() => { try { return JSON.parse(shown.stdout)?.engine ?? null; } catch { return null; } })();
@@ -114,14 +116,14 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
   try {
     const indexEnv = { ...env, GIT_INDEX_FILE: join(tmp, 'index') };
     const idx = (args, opts = {}) => run('git', args, { env: indexEnv, ...opts });
-    must(idx(['read-tree', base]), 'git read-tree');
-    const mode = firstLine(git('ls-tree', base, '--', CONFIG).stdout).split(/\s+/)[0] || '100644';
+    must(idx(['read-tree', baseSha]), 'git read-tree');
+    const mode = firstLine(git('ls-tree', baseSha, '--', CONFIG).stdout).split(/\s+/)[0] || '100644';
     const file = join(tmp, 'config.json');
     writeFileSync(file, next);
     const blob = firstLine(must(git('hash-object', '-w', file), 'git hash-object').stdout);
     must(idx(['update-index', '--add', '--cacheinfo', `${mode},${blob},${CONFIG}`]), 'git update-index');
     const tree = firstLine(must(idx(['write-tree']), 'git write-tree').stdout);
-    sha = firstLine(must(git('commit-tree', tree, '-p', base, '-m', `chore(factory): move the engine range to ${wanted}`), 'git commit-tree').stdout);
+    sha = firstLine(must(git('commit-tree', tree, '-p', baseSha, '-m', `chore(factory): move the engine range to ${wanted}`), 'git commit-tree').stdout);
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

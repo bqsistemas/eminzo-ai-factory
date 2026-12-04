@@ -8,7 +8,7 @@ import { constants } from 'node:os';
 import { join } from 'node:path';
 
 import { CliError, PARTIAL, engineFolder, hasCommittedEngine, homeDir, readInstallManifest, repoRoot } from './paths.js';
-import { parseRange, rangeDirection, satisfies, suggestedRange } from './semver.js';
+import { parseRange, parseVersion, rangeDirection, satisfies, suggestedRange } from './semver.js';
 
 /** Engine commands run by node from lib/<name>.js. */
 const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'dashboard', 'init', 'mcp', 'base', 'related'];
@@ -39,10 +39,18 @@ function runChild(cmd, args, opts) {
   });
 }
 
-/** The machine-readable facts behind an engine range check: the installed version, the range (null when the repository has none), which side is behind and the range to move to. */
+/**
+ * The machine-readable facts behind an engine range check: the installed version, the range (null when the repository has none),
+ * `direction` and the range to move to. `direction` is `ok` (satisfied), `none` (no range), `invalid` (the range does not parse),
+ * `repository-behind` (installed is above the range), `cli-behind` (below it) or `other` (anything else, such as a prerelease).
+ */
 export function engineRangeInfo(range, version) {
   const text = typeof range === 'string' ? range : null;
-  return { installed: version, range: text, direction: text === null ? 'other' : rangeDirection(version, text), suggested: suggestedRange(version) };
+  let direction = 'other';
+  if (text === null) direction = 'none';
+  else if (!parseRange(text)) direction = 'invalid';
+  else if (parseVersion(version)) direction = satisfies(version, text) ? 'ok' : rangeDirection(version, text);
+  return { installed: version, range: text, direction, suggested: suggestedRange(version) };
 }
 
 /** Checks the repository's `engine` range against this CLI. Returns a warning to print, or null. */
@@ -58,7 +66,7 @@ export function checkEngineRange(config, version) {
     if (direction === 'repository-behind') {
       throw new CliError(`${head}: this repository pins ${JSON.stringify(range)} while eminzo ${version} is installed. `
         + `To move this repository forward, run: eminzo pin ${suggested} (it opens a pull request that changes "engine" in factory/config.json), or edit it yourself in a pull request. `
-        + `To stay on ${JSON.stringify(range)}, use an eminzo that matches it on another Node version.`);
+        + `Keeping ${JSON.stringify(range)} means installing eminzo ${range} on this machine, which repositories on newer ranges will refuse.`);
     }
     throw new CliError(`${head}; install a matching version (npm i -g @eminzo/factory@${range}, then: eminzo install) or change the range`);
   }

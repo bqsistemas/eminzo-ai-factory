@@ -43,15 +43,19 @@ test('suggested is MAJOR.MINOR.x below 1.0 and MAJOR.x from 1.0', () => {
   assert.equal(suggestedRange('2.0.0'), '2.x');
   assert.equal(suggestedRange('nope'), null);
   assert.deepEqual(engineRangeInfo('0.2.x', '0.3.3'), { installed: '0.3.3', range: '0.2.x', direction: 'repository-behind', suggested: '0.3.x' });
-  assert.deepEqual(engineRangeInfo(undefined, '0.3.3'), { installed: '0.3.3', range: null, direction: 'other', suggested: '0.3.x' });
+  assert.equal(engineRangeInfo('latest', '0.3.3').direction, 'invalid');
+  assert.equal(engineRangeInfo('0.3.x', '0.3.3').direction, 'ok');
+  assert.equal(engineRangeInfo('0.4.x', '0.3.3').direction, 'cli-behind');
+  assert.equal(engineRangeInfo('0.3.x', '0.3.3-beta.1').direction, 'other');
+  assert.deepEqual(engineRangeInfo(undefined, '0.3.3'), { installed: '0.3.3', range: null, direction: 'none', suggested: '0.3.x' });
 });
 
 test('refusal when the repository is behind points at eminzo pin, not at npm i -g of the old range', () => {
   assert.throws(() => checkEngineRange({ engine: '0.2.x' }, '0.3.3'), (err) => {
     assert.match(err.message, /^engine 0\.3\.3 does not satisfy "0\.2\.x" in factory\/config\.json: this repository pins "0\.2\.x" while eminzo 0\.3\.3 is installed\./);
     assert.match(err.message, /run: eminzo pin 0\.3\.x \(it opens a pull request that changes "engine" in factory\/config\.json\), or edit it yourself in a pull request\./);
-    assert.match(err.message, /To stay on "0\.2\.x", use an eminzo that matches it on another Node version\./);
-    assert.doesNotMatch(err.message, /npm i -g/);
+    assert.match(err.message, /Keeping "0\.2\.x" means installing eminzo 0\.2\.x on this machine, which repositories on newer ranges will refuse\.$/);
+    assert.doesNotMatch(err.message, /npm i -g|another Node/);
     return true;
   });
 });
@@ -140,7 +144,7 @@ test('pin opens one pull request that changes only the engine value and leaves t
 
 test('pin takes an explicit range and prints the pull request in plain mode', () => {
   const t = setup({ engine: '0.0.1' });
-  const res = t.run(['^0.3.0']);
+  const res = t.run(['  ^0.3.0  ']);
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.match(res.stdout, /pull\/9/);
   assert.match(t.git(t.origin, 'show', 'chore/pin-engine-0.3.0:factory/config.json'), /"engine": "\^0\.3\.0"/);
@@ -202,6 +206,6 @@ test('doctor --json gives the engine check installed, range, direction and sugge
   writeFileSync(join(t.root, 'factory/config.json'), CONFIG(minor));
   const fine = doctor().checks.find((c) => c.id === 'engine');
   assert.equal(fine.level, 'ok');
-  assert.equal(fine.direction, 'other');
+  assert.equal(fine.direction, 'ok');
   assert.equal(fine.range, minor);
 });

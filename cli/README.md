@@ -204,13 +204,12 @@ which side is behind:
   minor, here `0.3.x`; or `eminzo pin <range>`). It opens a pull request that changes only the value
   of `"engine"`, without touching your working tree or your current branch, and never merges it: a
   person reviews it. Do not downgrade the global CLI to satisfy the old range: that breaks every
-  other repository already on the newer version. To stay on the old range, run an eminzo that
-  matches it on another Node version.
+  other repository already on the newer version.
 - **The installed eminzo is behind** (older than the range): `npm i -g @eminzo/factory@<range>`,
   then `eminzo install`.
 
 `eminzo doctor --json` reports the same facts on its `engine` check: `installed`, `range`,
-`direction` (`repository-behind`, `cli-behind` or `other`) and `suggested`.
+`direction` (`ok`, `none`, `invalid`, `repository-behind`, `cli-behind` or `other`) and `suggested`.
 
 ### Removing it
 
@@ -369,9 +368,10 @@ for tools such as the Eminzo desktop app. The exit status is the same as without
   any check fails.
 - `repository` is `null` outside a git repository; `engine` is the range in `factory/config.json`.
 - The `engine` check (except for a repository that commits its own engine) also has `installed` (this eminzo),
-  `range` (the pinned range, `null` when there is none), `direction` (`repository-behind`: installed is above
-  every version the range accepts, so the fix is `eminzo pin`; `cli-behind`: installed is below it; `other`:
-  it matches, or the range is missing or invalid) and `suggested` (the installed `MAJOR.MINOR.x`, or `MAJOR.x`
+  `range` (the pinned range, `null` when there is none), `direction` (`ok`: the range is satisfied; `none`: no
+  `engine` in the config; `invalid`: the range does not parse; `repository-behind`: installed is above every
+  version the range accepts, so the fix is `eminzo pin`; `cli-behind`: installed is below it; `other`: anything
+  else, such as a prerelease) and `suggested` (the installed `MAJOR.MINOR.x`, or `MAJOR.x`
   from major 1: what `eminzo pin` proposes).
 
 `eminzo pin --json`: `{ "ok": true, "pr_url": "https://github.com/acme/shop/pull/9", "branch": "chore/pin-engine-0.3.x",
