@@ -1,4 +1,0 @@
-#!/bin/sh
-# Kept for repositories and docs that still call it: creates only factory:spec-review. factory/bin/setup now creates it
-# too, from the same list (factory/lib/labels.js), so this is just setup limited to that one label.
-exec "$(dirname "$0")/setup" factory:spec-review

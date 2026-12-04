@@ -415,8 +415,7 @@ whole `spec.md` with its SHA-256. Then:
 
 `run` never approves a spec: it reports `spec-review` jobs as waiting for you. A repo set up before
 this feature has no `factory:spec-review` label yet. Setup creates or updates every label (the
-factory's and Ask Eminzo's): run it again after an update, or let the desktop do it. The old
-`factory/bin/setup-spec-review` still works and creates only that label.
+factory's and Ask Eminzo's): run it again after an update, or let the desktop do it.
 
 ### Cross-repository tasks
 

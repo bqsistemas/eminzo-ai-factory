@@ -83,7 +83,6 @@ factory/
   bin/base [fix-issue]  runs checks.sh on the tip of the base branch in `.worktrees/.base` (after its prepare step): `base: PASS|FAIL|UNKNOWN`, exit 0, 1, 3 → factory/jobs/.base/; `fix-issue` finds or creates the one open issue (`factory` and `factory:base-fix`) that fixes a failing base
   bin/dashboard [port]  serves the dashboard (Node, no dependencies; default port 8000)
   bin/setup             creates or updates every GitHub label in lib/labels.js, the one list (`/eminzo-factory setup` runs it)
-  bin/setup-spec-review creates only factory:spec-review; setup already creates it, kept for older docs
   roles/<role>.md       the role bodies, shared by Claude and Codex
   templates/project.md  the project.md template (required sections)
   board.json            all job.json files; the dashboard polls it
@@ -113,7 +112,7 @@ developer's spec review).
   `factory:needs-human`, `factory:xs`, `factory:spec-review`, `factory:base-fix` and Ask Eminzo's `eminzo-brief` and
   `eminzo-deliverable`), without changing issues. It tries every label, reports each failure and exits non-zero.
   Run it again after an update: it also adds labels that did not exist before.
-  `factory/bin/setup-spec-review` is the same script limited to `factory:spec-review`. If `factory/project.md` is missing, run `factory/bin/init` only to create its
+  If `factory/project.md` is missing, run `factory/bin/init` only to create its
   structural draft; that script is deterministic and shallow, so it is **not** the finished setup.
 - Then the LLM must analyze the repository and create or refresh `factory/project.md` using
   `factory/templates/project.md` as the required structure. Inspect evidence from manifests,
@@ -406,8 +405,7 @@ adds the plan to `spec.md` (`## Repositories`, one line per repository, provider
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
-`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
-refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`job.json` (`plan`). At `to build` the engine makes one worktree per repository of the plan under
 `.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
 included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
 branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
@@ -536,7 +534,7 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   <!-- rule: routed-reviewers-only -->
   - Spawn only lenses that are keys of `agents.reviewers`: a job with no `ui`, `interaction` or
     `security` surface gets only `code`. Never spawn a lens that is not a key, even
-    though its agent exists (job 036 got `eminzo-review-ui` and `eminzo-review-ux` that way).
+    though its agent exists.
   <!-- rule: incremental-review -->
   - **Incremental re-review.** Round 1 runs every routed lens. From round 2, only the
     lenses whose latest verdict was `CHANGES` rerun, plus `code` (it always reruns and

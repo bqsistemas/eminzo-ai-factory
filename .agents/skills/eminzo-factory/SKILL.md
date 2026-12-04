@@ -273,8 +273,7 @@ adds the plan to `spec.md` (`## Repositories`, one line per repository, provider
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
-`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
-refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`job.json` (`plan`). At `to build` the engine makes one worktree per repository of the plan under
 `.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
 included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
 branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
@@ -385,8 +384,7 @@ never interpret a displayed `$0.00` as verified Codex cost.
   in this repository. Run Git/GitHub preflight, `factory/bin/setup` to create/update every label in
   the engine's one label list (the factory labels, `factory:spec-review`, `factory:base-fix` and Ask Eminzo's
   `eminzo-brief` and `eminzo-deliverable`; it tries all, reports each failure and exits non-zero),
-  without changing issues. `factory/bin/setup-spec-review` is the same script limited to
-  `factory:spec-review`. Run setup again after an update. If `factory/project.md` is missing, `factory/bin/init` may
+  without changing issues. Run setup again after an update. If `factory/project.md` is missing, `factory/bin/init` may
   create its structural draft, but that is not sufficient setup. Analyze repository manifests,
   README/docs, source/module layout, tests, CI/build scripts, runtime config and conventions;
   then understand the repository as a functional product, not just a codebase: identify the

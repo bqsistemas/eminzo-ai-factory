@@ -2530,7 +2530,7 @@ export const TRANSITIONS = {
       addLabel(c, job, LABEL.specReview);
     } catch (err) {
       throw new Error(`could not add the label ${LABEL.specReview} to #${job.issue} (${err.message}); `
-        + `create it with /eminzo-factory setup (or ${engineCommand('setup-spec-review')}), then run to spec-review again`);
+        + `create it with /eminzo-factory setup (or ${engineCommand('setup')}), then run to spec-review again`);
     }
     ghWithBody(c, ['issue', 'comment', String(job.issue)], body);
     job.spec_posted = { sha256, at: now() };
