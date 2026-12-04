@@ -97,8 +97,8 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    `factory/project.md` in this branch too. If it adds or moves modules or top-level
    files, update the `Module map` section of `factory/project.md` in the same branch;
    the gate flags a map that does not mention them.
-7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It fails (exit 1, one
-   problem per line) only for what protects the product: a protected test changed, or something uncommitted.
+7. Self-check. With everything committed, run `factory/bin/selfcheck <job-id>`. It prints `selfcheck: ok`
+   when there is no problem and fails (exit 1, one problem per line) only for what protects the product: a protected test changed, or something uncommitted.
    Fix those, commit and run it again. Everything else is a `warning:` line and never fails it: a `[test]`
    `AC-n` not named in a test your diff adds or changes, a high-risk job with a criterion that is not `[test]`,
    a change to code with no `[test]` criterion, a `plan.md` that is missing or lacks a heading or runs over 30
