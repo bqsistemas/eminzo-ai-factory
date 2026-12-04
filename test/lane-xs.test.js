@@ -8,7 +8,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { decideLane } from '../factory/lib/route.js';
 import { parseIntake } from '../factory/lib/job.js';
-import { setup, ok, refused, config, INTAKE, LABELED, intaken, xsToBuild, xsToGate } from './helpers/lane-xs-harness.js';
+import { setup, ok, refused, config, INTAKE, LABELED, intaken, xsToBuild, xsToGate, approveScript, commitInWorktree } from './helpers/lane-xs-harness.js';
 
 describe('P0-6: intake SIZE and the lane decision', { concurrency: true }, () => {
   test('parseIntake reads the optional fifth line and tolerates old files without it', () => {
@@ -165,22 +165,22 @@ describe('P0-6: the xs lane itself', { concurrency: true }, () => {
     assert.match((await t2.job(id2, 'to', 'approve')).stderr, /promote/);
   });
 
-  test('an unsettled spec deviation in xs tells the orchestrator to promote, not to amend', async () => {
-    const t = setup();
-    const id = await xsToBuild(t);
-    t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nAC-1 | Design: the label moved\n');
-    t.pr(31, `factory/${id}`);
-    await refused(t, id, 'to', 'gate');
-    assert.match((await t.job(id, 'to', 'gate')).stderr, /promote/);
-    assert.equal(ok(t, await t.job(id, 'promote')), `${id} spec`);
+  test('a spec deviation in xs does not block the gate: the approver script is inconclusive, so the job is promoted, never merged', async () => {
+    for (const deviation of ['AC-1 | Design: the label moved', 'Goal: the whole feature changes']) {
+      const t = setup();
+      const id = await xsToBuild(t);
+      commitInWorktree(t, id, { 'app.txt': 'changed\n' });
+      await xsToGate(t, id, 31, `STATUS: READY\n\n## Spec deviations\n${deviation}\n`);
+      t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
+      ok(t, await t.job(id, 'to', 'review'));
+      t.write(id, 'round-1/review-code.md', 'VERDICT: PASS\n');
+      ok(t, await t.job(id, 'to', 'approve'));
+      const res = await approveScript(t, id);
+      assert.equal(res.status, 0, res.stderr);
+      assert.match(res.stdout, /^inconclusive: .*spec deviations in build\.md \(1\)/m);
+      await refused(t, id, 'to', 'merging');
+      assert.equal(ok(t, await t.job(id, 'promote')), `${id} spec`);
+    }
   });
 
-  test('a Goal deviation still escalates in xs', async () => {
-    const t = setup();
-    const id = await xsToBuild(t);
-    t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nGoal: the whole feature changes\n');
-    t.pr(31, `factory/${id}`);
-    assert.match((await t.job(id, 'to', 'gate')).stderr, /needs-human/);
-  });
 });
-

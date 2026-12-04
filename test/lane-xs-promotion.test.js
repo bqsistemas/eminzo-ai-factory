@@ -24,9 +24,6 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     'builder STATUS: BLOCKED': async (t, id) => {
       t.write(id, 'build.md', 'STATUS: BLOCKED\n\nNeeds a new file.\n');
     },
-    'unsettled amend': async (t, id) => {
-      t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nAC-1 | Design: moved\n');
-    },
     'approver script inconclusive': async (t, id) => {
       await xsToGate(t, id);
       t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
@@ -57,7 +54,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
       assert.equal(job.agents.reviewers.code, 'haiku');
       assert.equal(job.models['spec-writer'], 'sonnet', 'low risk spec-writer');
       assert.equal(job.models.approver, 'script');
-      assert.ok(job.pr || name === 'builder STATUS: BLOCKED' || name === 'unsettled amend');
+      assert.ok(job.pr || name === 'builder STATUS: BLOCKED');
     });
   }
 

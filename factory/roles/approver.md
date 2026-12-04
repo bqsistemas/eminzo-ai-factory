@@ -44,10 +44,10 @@ branches. `git fetch origin` is fine. The gate already ran the full checks (`che
    permissions, payments, deleting or migrating data, handling secrets, a new
    runtime dependency, a breaking change to a public interface, or licensing.
 
-6. Spec deviations. Read `build.md` `## Spec deviations` (and `## Amendments` in
-   `spec.md`). Escalate for a deviation only when it changes the spec's Goal. A
-   deviation that another lens's blocker forced, with the Goal intact, is not a reason
-   to escalate; record it under `## Accepted deviations` in `decision.md`.
+6. Spec deviations. Read `build.md` `## Spec deviations`. Escalate for a deviation
+   only when it changes the spec's Goal. A deviation that another lens's blocker forced,
+   with the Goal intact, is not a reason to escalate; record it under
+   `## Accepted deviations` in `decision.md`.
 
 **Proof of a blocker.** A `[blocker]` is proven by an indented `Proof:` line under its bullet: the
 `path:line`, why it is wrong, and how to reproduce it (a command or steps). A `path:line` on the

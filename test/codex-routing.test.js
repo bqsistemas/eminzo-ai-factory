@@ -27,7 +27,7 @@ test('Codex routing resolves provider-specific models without changing Claude de
     },
   });
   assert.deepEqual(stageModels(config, 'codex'), {
-    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', 'spec-writer-amend': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
+    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
   });
   assert.equal(providerConfig(config, 'claude').provider, 'claude');
   assert.throws(() => route(config, { risk: 'low', surfaces: [] }, 'missing'), /unknown provider/);
@@ -55,6 +55,6 @@ test('job new persists the selected provider for Codex before intake routing', (
   const job = JSON.parse(readFileSync(join(root, 'factory/jobs', id, 'job.json'), 'utf8'));
   assert.equal(job.provider, 'codex');
   assert.deepEqual(job.models, {
-    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', 'spec-writer-amend': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
+    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
   });
 });

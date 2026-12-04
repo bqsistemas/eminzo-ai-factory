@@ -4,7 +4,6 @@
   "concurrency": 3,
   "max_rounds": 3,
   "checks": {
-    "max_runs_per_round": 6,
     "suite_commands": ["node --test test/*.test.js", "node --test", "npm test"],
     "docs_paths": [
       "docs/history/**",
@@ -39,7 +38,6 @@
       "medium": "opus",
       "high": "opus"
     },
-    "spec-writer-amend": "sonnet",
     "approver": {
       "low": "script",
       "medium": "script",
@@ -97,7 +95,6 @@
           "medium": "opus",
           "high": "opus"
         },
-        "spec-writer-amend": "sonnet",
         "approver": {
           "low": "script",
           "medium": "script",
@@ -167,7 +164,6 @@
           "medium": "gpt-6-luna",
           "high": "gpt-6.1-sol"
         },
-        "spec-writer-amend": "gpt-6-luna",
         "approver": {
           "low": "script",
           "medium": "script",
@@ -304,7 +300,7 @@
     "test/job.test.js",
     "test/job-approve-sync.test.js",
     "test/job-lens-rounds.test.js",
-    "test/job-amend.test.js",
+    "test/job-deviations.test.js",
     "test/job-prompt-context.test.js",
     "test/helpers/job-harness.js",
     "test/gate.test.js",

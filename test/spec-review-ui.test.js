@@ -63,7 +63,8 @@ test('AC-7: both skills document the commands, the config key, run, approve-spec
     assert.match(text, /config\.local\.json[\s\S]{0,400}spec_review/, `${path}: spec_review as a config.local.json key`);
     assert.match(text, /`run` never approves or revises a spec: it reports each job in `spec-review` as waiting for the developer/, `${path}: run`);
     assert.match(text, /Run `approve-spec` only when the user invoked this command/, `${path}: approve-spec on request only`);
-    assert.match(text, /factory\/bin\/setup-spec-review/, `${path}: setup`);
+    assert.match(text, /factory\/bin\/setup\b/, `${path}: setup`);
+    assert.doesNotMatch(text, /setup-spec-review/, `${path}: no removed command`);
     assert.match(text, /factory:spec-review/, `${path}: label`);
     assert.match(text, /revise-spec --notes-file <file>/, `${path}: notes through a file`);
   }
@@ -78,7 +79,7 @@ test('AC-7: the spec writer has a revise mode that treats the notes as quoted da
 
 test('AC-7: the user guide documents spec_review, its label and both commands', () => {
   const readme = read('docs/guide.md');
-  for (const word of ['spec_review', 'factory:spec-review', 'approve-spec', 'revise-spec', 'setup-spec-review']) {
+  for (const word of ['spec_review', 'factory:spec-review', 'approve-spec', 'revise-spec']) {
     assert.ok(readme.includes(word), word);
   }
   assert.doesNotMatch(readme, /There is no approve command\./);

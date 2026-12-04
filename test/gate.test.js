@@ -1,4 +1,4 @@
-// Spine test (protected in factory/config.json): the gate and the builder nudge.
+// Spine test (protected in factory/config.json): the gate and the manual nudge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -138,35 +138,18 @@ test('AC-5: the gate ignores a worktree-local checks.sh and honours --out', () =
   assert.equal(t.report().split('\n')[0], 'GATE: FAIL', 'round checks.md left alone');
 });
 
-test('AC-5: nudge exits 2 with the log on failing checks, 0 when they pass, when stop_hook_active, or with no job', () => {
+test('AC-5: nudge <id> exits 2 with the log on failing checks and 0 when they pass; without a job id it runs nothing', () => {
   const t = setup();
-  const transcript = join(t.root, 'agent.jsonl');
-  writeFileSync(transcript, [
-    JSON.stringify({ type: 'user', message: { role: 'user', content: `Job folder: factory/jobs/${ID}/\nBranch: factory/${ID}\n` } }),
-    JSON.stringify({ type: 'assistant', message: { content: [{ type: 'text', text: 'see factory/jobs/999-other/' }] } }),
-  ].join('\n'));
-  const nudge = (input) => spawnSync(join(repo, 'factory/bin/nudge'), [], {
-    cwd: t.root, env: t.env, encoding: 'utf8', input: JSON.stringify(input),
-  });
+  const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { cwd: t.root, env: t.env, encoding: 'utf8', input: '' });
 
   t.checks(FAILING);
-  const failing = nudge({ agent_transcript_path: transcript, stop_hook_active: false });
+  const failing = nudge(ID);
   assert.equal(failing.status, 2);
   assert.ok(failing.stderr.includes('line 300'), 'the log tail is on stderr');
-
-  const fallback = nudge({ transcript_path: transcript });
-  assert.equal(fallback.status, 2, 'falls back to transcript_path');
-
-  assert.equal(nudge({ agent_transcript_path: transcript, stop_hook_active: true }).status, 0);
-
-  const noJob = join(t.root, 'other.jsonl');
-  writeFileSync(noJob, JSON.stringify({ type: 'user', message: { content: 'hello' } }));
-  assert.equal(nudge({ agent_transcript_path: noJob }).status, 0);
-  assert.equal(nudge({ agent_transcript_path: join(t.root, 'missing.jsonl') }).status, 0);
-  assert.equal(nudge({}).status, 0);
+  assert.equal(nudge().status, 64, 'no job id: a usage error, the checks do not run');
 
   t.checks(PASSING);
-  assert.equal(nudge({ agent_transcript_path: transcript, stop_hook_active: false }).status, 0);
+  assert.equal(nudge(ID).status, 0);
 });
 
 // Visual check in the gate: the main checkout's factory/bin/visual runs after checks.sh for

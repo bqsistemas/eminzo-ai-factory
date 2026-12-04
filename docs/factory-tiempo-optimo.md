@@ -2,6 +2,8 @@
 
 Nov 8, 2026 · @Jhon
 
+> **Nota (2026-12-04).** Más tarde se quitaron el cap por ronda del nudge (`checks.max_runs_per_round`, que se acepta y se ignora), su lock y `nudge.json`: el nudge es un comando manual. También se quitó el loop de amend (`job <id> amend`): los desvíos del spec son texto libre en `build.md`.
+
 > **Correcciones al implementar (2026-11-08).**
 > 1. **P5 no crea `factory/bin/sync-agents`.** Extiende `cli/src/adapters.js`, el generador que ya usa `eminzo install`, para que un solo generador produzca los adaptadores del usuario y los del repo (`.claude/agents/`, `.codex/agents/`). El `--check` vive en el mismo lugar.
 > 2. **Todo comando nuevo de `factory/bin`** (`profile`, `metrics`, …) se suma a `cli/src/engine.js`, así `eminzo <comando>` lo corre en cualquier repo que use la CLI.

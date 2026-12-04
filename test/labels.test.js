@@ -76,9 +76,9 @@ test('a failing label does not hide the others: every label is tried, every fail
   assert.doesNotMatch(res.stderr, /factory:needs-info/);
 });
 
-test('setup-spec-review creates only factory:spec-review, from the same list', () => {
+test('setup with a label name creates only that label, from the same list', () => {
   const g = fakeGh();
-  const res = spawnSync(join(repo, 'factory/bin/setup-spec-review'), [], { env: { ...g.env, FACTORY_GH: undefined }, encoding: 'utf8' });
+  const res = spawnSync(join(repo, 'factory/bin/setup'), ['factory:spec-review'], { env: { ...g.env, FACTORY_GH: undefined }, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const spec = LABELS.find((l) => l.name === 'factory:spec-review');
   assert.deepEqual(g.calls().map((c) => c.args), [['label', 'create', spec.name, '--color', spec.color, '--description', spec.description, '--force']]);

@@ -12,7 +12,7 @@ import { hasLessonsSection, lessonsOf } from '../factory/lib/lessons.js';
 import { sectionLines } from '../factory/lib/section.js';
 import { acNumbers } from '../factory/lib/selfcheck.js';
 import { visualStatus } from '../factory/lib/visual-analysis.js';
-import { githubBody, parseDeviations } from '../factory/lib/job.js';
+import { githubBody, specDeviations } from '../factory/lib/job.js';
 import { desktopHeader, gateFixture } from './helpers/gate-fixture.js';
 
 
@@ -27,10 +27,10 @@ test('contract: intake.md first lines', () => {
 test('contract: build.md status line and headings', () => {
   const text = 'STATUS: READY\n\n## Spec deviations\nAC-2: changed\nDesign: swapped\n\n## Notes for the next round\n- n\n\n## Flaky\n- t\n';
   assert.match(text.split('\n')[0], /^STATUS: (READY|BLOCKED)\b/);
-  assert.deepEqual(parseDeviations(text).map((d) => [d.kind, d.ac]), [['ac', 'AC-2'], ['design', undefined]]);
+  assert.deepEqual(specDeviations(text), ['AC-2: changed', 'Design: swapped']);
   assert.ok(sectionLines(text, 'Notes for the next round'));
   assert.deepEqual(sectionLines(text, 'Flaky').map((l) => l.text).filter(Boolean), ['- t']);
-  assert.equal(parseDeviations('STATUS: READY\n')[0].missing, true);
+  assert.equal(specDeviations('STATUS: READY\n'), null, 'no section: null, never read as no deviations');
 });
 
 test('contract: spec acceptance criteria lines', () => {

@@ -309,14 +309,14 @@ test('AC-6: spec-review follows spec in STAGES, with its three transitions and g
   assert.deepEqual(pipeline, graph, 'factory/pipeline.json is regenerated');
 });
 
-test('AC-6: setup-spec-review creates the label with --force, --color and --description; setup creates it too', () => {
+test('AC-6: setup factory:spec-review creates the label with --force, --color and --description; setup creates it too', () => {
   const dir = mkdtempSync(join(tmpdir(), 'factory-setup-spec-review-'));
   const log = join(dir, 'log');
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`);
   chmodSync(gh, 0o755);
   const env = { ...process.env, FACTORY_GH: gh };
-  let res = spawnSync(join(repo, 'factory/bin/setup-spec-review'), [], { env, encoding: 'utf8' });
+  let res = spawnSync(join(repo, 'factory/bin/setup'), ['factory:spec-review'], { env, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   const line = readFileSync(log, 'utf8').trim();
   assert.match(line, /^label create factory:spec-review /);

@@ -265,12 +265,6 @@ describe('lane xs retries the gate inside the lane', { concurrency: true }, () =
     u.write(uid, 'round-1/review-code.md', 'VERDICT: CHANGES\n');
     await refused(u, uid, 'to', 'build');
     assert.match((await u.job(uid, 'to', 'build')).stderr, /promote/);
-
-    const w = setup();
-    const wid = await xsToBuild(w);
-    w.write(wid, 'build.md', 'STATUS: READY\n\n## Spec deviations\nAC-1 | Design: moved\n');
-    w.pr(31, `factory/${wid}`);
-    assert.match((await w.job(wid, 'to', 'gate')).stderr, /promote/);
   });
 
   test('AC-4: both skills no longer list GATE: FAIL as an xs promotion trigger', () => {

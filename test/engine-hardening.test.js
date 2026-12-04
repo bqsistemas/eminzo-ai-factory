@@ -271,7 +271,6 @@ const NEXT_TO_MARKER = {
   'output-contract': /head -1/,
   'sync-after-worker': /job <id> sync/,
   'incremental-review': /latest verdict was `CHANGES`/,
-  'spec-amendment': /job <id> amend/,
 };
 
 test('each rule text sits within 700 characters after its marker, in both skills', () => {

@@ -25,7 +25,6 @@
 //   job <id> revise-spec --notes-file <path>
 //                                      at spec-review: back to spec with the developer's notes, quoted into
 //                                      spec-review-notes.md (the prompt then names them for the spec writer)
-//   job <id> amend                     "needed: AC-n, ..." when build.md deviates from an AC and spec.md has no entry for this round, else "none"
 //   job <id> overlap                   "wait: <id> (<files>)" per job ahead that shares a file, else "none" (a read)
 //   job <id> base [--fresh]            at a failed gate: does <base> fail the same checks? "own: <reason>" (the job's failure: back to
 //                                      the builder as before), "wait: main is broken (#n)" (held at gate: no builder, no round, no
@@ -1009,7 +1008,7 @@ function worktreeHead(job) {
 
 // --- spec deviations ------------------------------------------------------------
 
-/** Strips list markers, checkboxes, bold and code ticks that builders put before the id. */
+/** Strips list markers, checkboxes, bold and code ticks that builders put around a line (`- **None**`). */
 function normalize(line) {
   let t = line.trim();
   for (let i = 0; i < 6; i += 1) {
@@ -1021,103 +1020,33 @@ function normalize(line) {
 }
 
 /**
- * The entries of build.md's `## Spec deviations` section (any heading level):
- * `{ line, n, kind }` with kind `ac` (id in `ac`), `design`, `goal` or `invalid`. `None` is not an entry.
+ * The lines of build.md's `## Spec deviations` section (any heading level): free text, where the builder says
+ * what it departed from in the spec and why. Blank lines and `None` are not deviations. Lines under a deeper
+ * heading inside the section count too (a `### Goal change` sub-heading never hides what is under it); only a
+ * `Flaky` sub-heading and its lines are skipped. Null when the section is missing, so the approve script can
+ * hand that build to a person or the LLM approver instead of reading it as "no deviations".
  */
-export function parseDeviations(text) {
+export function specDeviations(text) {
   const section = sectionLines(text, 'Spec deviations');
-  if (!section) return [{ line: 'missing Spec deviations section', n: 0, kind: 'invalid', missing: true }];
+  if (!section) return null;
   const out = [];
-  for (const { text: raw, n } of section) {
+  let flaky = false;
+  for (const { text: raw } of section) {
+    const heading = raw.match(/^\s{0,3}#{1,6}\s+(.*)$/);
+    if (heading) {
+      flaky = /^flaky\b/i.test(normalize(heading[1]));
+      continue;
+    }
+    if (flaky) continue;
     const line = normalize(raw);
-    if (!line || /^none\.?$/i.test(line)) continue;
-    const ac = line.match(/^(AC-\d+)\b/i)?.[1];
-    if (ac) out.push({ line, n, kind: 'ac', ac: ac.toUpperCase() });
-    else if (/^Design\b/i.test(line)) out.push({ line, n, kind: 'design' });
-    else if (/^Goal\b/i.test(line)) out.push({ line, n, kind: 'goal' });
-    else out.push({ line, n, kind: 'invalid' });
+    if (line && !/^none\.?$/i.test(line)) out.push(line);
   }
-  return out;
-}
-
-/** The AC ids whose deviation changes an AC. */
-export function deviatedACs(text) {
-  const ids = parseDeviations(text).filter((d) => d.kind === 'ac').map((d) => d.ac);
-  return [...new Set(ids)].sort((a, b) => Number(a.slice(3)) - Number(b.slice(3)));
-}
-
-/** The `- R<round> | <what> | ...` entries of spec.md's `## Amendments`, as `{ round, ids }` (`what` may list several ids: `AC-1, AC-2`). */
-function amendmentEntries(text) {
-  return (sectionLines(text, 'Amendments') ?? []).map(({ text: l }) => l.match(/^\s*[-*]\s*R(\d+)\s*\|\s*([^|]*?)\s*\|/))
-    .filter(Boolean).map((m) => ({ round: Number(m[1]), ids: m[2].split(',').map((x) => x.trim().toUpperCase()).filter(Boolean) }));
-}
-
-const PATHISH = /(?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z][A-Za-z0-9]{0,5}/g;
-const pathsIn = (text) => new Set([...String(text ?? '').replace(/:\d+/g, '').matchAll(PATHISH)].map((m) => m[0].replace(/^\.\//, '')));
-
-/**
- * True when the line cites a lens and an earlier round whose review has a `[blocker]` line that
- * is about this deviation: it mentions the same AC id or shares a file path with the line.
- */
-function citationHolds(c, job, line, lenses) {
-  const names = lenses.map((l) => l.replace(/[^\w-]/g, '')).join('|');
-  const sep = '[\\s,:/(-]*';
-  const m = line.match(new RegExp(`\\b(${names})\\b${sep}(?:round|R)[\\s-]*(\\d+)`, 'i'))
-    ?? line.match(new RegExp(`(?:round|R)[\\s-]*(\\d+)${sep}(?:lens\\s*)?\\b(${names})\\b`, 'i'));
-  if (!m) return false;
-  const [lens, round] = /^\d+$/.test(m[1]) ? [m[2].toLowerCase(), Number(m[1])] : [m[1].toLowerCase(), Number(m[2])];
-  if (!(round >= 1 && round < job.round)) return false;
-  const blockers = (readText(file(c, job, `round-${round}/review-${lens}.md`)) ?? '').split('\n').filter((l) => /^\s*[-*]\s*\[blocker\]/i.test(l));
-  const ac = line.match(/^(AC-\d+)\b/i)?.[1];
-  const mine = pathsIn(line);
-  return blockers.some((b) => (ac && new RegExp(`\\b${ac}\\b`, 'i').test(b)) || [...pathsIn(b)].some((p) => mine.has(p)));
-}
-
-/**
- * What must happen about build.md's deviations, one status per line:
- * `invalid: <lines>` (malformed, or the section is missing: back to the builder), `escalate` (the Goal changes),
- * `unverified: AC-n, Design` (no `[blocker]` line backs it: back to the builder),
- * `needed: AC-n, ...` (spawn the spec-writer in amend mode); empty when nothing is pending.
- */
-function amendStatus(c, job) {
-  const devs = parseDeviations(readText(file(c, job, 'build.md')));
-  const entries = amendmentEntries(readText(file(c, job, 'spec.md')) ?? '').filter((e) => e.round === job.round);
-  const out = [];
-  const invalid = devs.filter((d) => d.kind === 'invalid');
-  if (invalid.some((d) => d.missing)) out.push('invalid: missing Spec deviations section');
-  else if (invalid.length) out.push(`invalid: ${invalid.map((d) => d.n).join(', ')}`);
-  if (devs.some((d) => d.kind === 'goal') || entries.some((e) => e.ids.includes('GOAL'))) out.push('escalate');
-  const lenses = [...new Set([...Object.keys(job.agents?.reviewers ?? {}), 'code', 'ux', 'ui', 'security'])];
-  const bad = devs.filter((d) => ['ac', 'design'].includes(d.kind) && !citationHolds(c, job, d.line, lenses));
-  if (bad.length) out.push(`unverified: ${[...new Set(bad.map((d) => (d.kind === 'ac' ? d.ac : 'Design')))].join(', ')}`);
-  const needed = deviatedACs(readText(file(c, job, 'build.md'))).filter((ac) => !entries.some((e) => e.ids.includes(ac)));
-  if (needed.length) out.push(`needed: ${needed.join(', ')}`);
   return out;
 }
 
 /** Lane xs has one round: a review CHANGES goes forward through `promote`, never back to build (a failed gate retries in the lane). */
 function assertNotXs(job, what) {
   if (job.lane === 'xs') throw new Refused(`lane xs runs one round, and ${what} promotes the job; run: ${engineCommand('job')} ${job.id} promote`);
-}
-
-/** Refuses unless the deviations are settled; the script enforces what the skills tell the orchestrator to do. */
-function assertDeviationsSettled(c, job) {
-  const status = amendStatus(c, job);
-  if (!status.length) return;
-  if (status.includes('escalate')) {
-    throw new Refused(`a spec deviation changes the Goal; run: ${engineCommand('job')} ${job.id} to needs-human --note "a spec deviation changes the Goal"`);
-  }
-  if (job.lane === 'xs') {
-    throw new Refused(`spec deviations are not settled (${status.join('; ')}); lane xs has no spec to amend: run: ${engineCommand('job')} ${job.id} promote`);
-  }
-  throw new Refused(`spec deviations are not settled (${status.join('; ')}); run: ${engineCommand('job')} ${job.id} amend`);
-}
-
-function amend(c, id) {
-  const { job } = loadJob(c, id);
-  assertNotLegacy(job);
-  const status = amendStatus(c, job);
-  return status.length ? status.join('\n') : 'none';
 }
 
 /** Updates gate and pending reviews from the current round's files. */
@@ -2528,7 +2457,7 @@ export function approvalFacts(id, root = factoryRoot()) {
     config: c.config,
     lenses: Object.fromEntries(lenses.map((lens) => [lens, latestVerdict(c, job, lens, job.round)?.verdict ?? null])),
     gate: gateOf(file(c, job, `round-${job.round}/checks.md`)),
-    deviatedACs: deviatedACs(readText(file(c, job, 'build.md')) ?? ''),
+    deviations: specDeviations(readText(file(c, job, 'build.md')) ?? ''),
     spec: readText(file(c, job, 'spec.md')),
     intake: readText(file(c, job, 'intake.md')),
     dir: jobDir(root, id),
@@ -2606,7 +2535,7 @@ export const TRANSITIONS = {
       addLabel(c, job, LABEL.specReview);
     } catch (err) {
       throw new Error(`could not add the label ${LABEL.specReview} to #${job.issue} (${err.message}); `
-        + `create it with /eminzo-factory setup (or ${engineCommand('setup-spec-review')}), then run to spec-review again`);
+        + `create it with /eminzo-factory setup (or ${engineCommand('setup')}), then run to spec-review again`);
     }
     ghWithBody(c, ['issue', 'comment', String(job.issue)], body);
     job.spec_posted = { sha256, at: now() };
@@ -2645,7 +2574,6 @@ export const TRANSITIONS = {
   },
   'build>gate'(c, job) {
     if (!firstLine(file(c, job, 'build.md'))?.startsWith('STATUS: READY')) throw new Refused('build.md does not start with STATUS: READY');
-    assertDeviationsSettled(c, job);
     if (job.lane === 'xs') assertXsLimits(c, job);
     let pr = openPr(c, job);
     // One repository: the builder opened the PR. Several: the builder only pushed, the engine opens every PR, the main one too.
@@ -2660,7 +2588,6 @@ export const TRANSITIONS = {
   'gate>review'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
     if (g !== 'PASS') throw new Refused(`round-${job.round}/checks.md does not start with GATE: PASS`);
-    assertDeviationsSettled(c, job);
     const { run: lenses, carried } = reviewPlan(c, job);
     const head = worktreeHead(job); // null is stored too: the next prompt then says the head is unknown
     job.gate = 'PASS';
@@ -3286,7 +3213,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> amend | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3357,8 +3284,6 @@ function main(args) {
     out = reviseSpec(context(), first, rest[0]);
   } else if (JOB_ID.test(first ?? '') && second === 'provider' && args.length === 3) {
     out = switchProvider(context(), first, third);
-  } else if (JOB_ID.test(first ?? '') && second === 'amend' && args.length === 2) {
-    out = amend(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'base' && (args.length === 2 || (args.length === 3 && third === '--fresh'))) {
     out = baseCommand(context(), first, args.length === 3);
   } else if (JOB_ID.test(first ?? '') && Object.hasOwn(DESIGN_ARGS, second ?? '') && DESIGN_ARGS[second] === args.length) {

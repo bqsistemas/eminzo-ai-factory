@@ -13,7 +13,7 @@ import { parseRange, satisfies } from './semver.js';
 /** Engine commands run by node from lib/<name>.js. */
 const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'dashboard', 'init', 'mcp', 'base', 'related'];
 /** Engine commands that are shell scripts in bin/. */
-const SHELL_COMMANDS = ['setup', 'setup-spec-review'];
+const SHELL_COMMANDS = ['setup'];
 /** Commands that are a `job` subcommand: `eminzo selfcheck <id>` runs `eminzo job <id> selfcheck`, `eminzo profile <id>` runs `eminzo job <id> profile`. */
 export const JOB_ALIASES = Object.freeze({
   selfcheck: (args) => [args[0], 'selfcheck', ...args.slice(1)],

@@ -146,7 +146,7 @@ Portable factory engine:
   `spec_review` (either way; `specReviewFor()` in `util.js` resolves it) and `discovery`; also `related_checkouts`
   (local only, not an override; `LOCAL_ONLY` in `util.js`).
 - `factory/bin/`: shell entrypoints for job, gate, route, nudge, selfcheck, protect-tests, guard-tests, approve, visual,
-  base, profile, mcp, related, setup, setup-spec-review, init, ensure-output and dashboard; implementation lives in `factory/lib/`.
+  base, profile, mcp, related, setup, init, ensure-output and dashboard; implementation lives in `factory/lib/`.
 - `factory/lib/`: `job.js` state/transitions/GitHub; `route.js`/`intake.js` classification;
   `gate.js`/`nudge.js`/`check-stamp.js` checks and fingerprinted reuse; `report.js` readable gate
   reports; `selfcheck.js` the builder's pre-READY check; `guard-tests.js` the builder's Bash hook that refuses the full suite; `protect-tests.js` the builder's PreToolUse

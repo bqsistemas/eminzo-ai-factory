@@ -117,7 +117,7 @@ function main(args) {
   const counter = transcript ? counterPath(transcript) : null;
   if (transcript && !counter) return 0;
   const blocked = () => (counter ? Number(readText(counter)) || 0 : 0);
-  // Without a transcript to count against, one nudge is the cap, as nudge does.
+  // Without a transcript to count against, one block is the cap.
   if (input && !counter && input.stop_hook_active === true) return 0;
   if (counter && blocked() >= MAX_BLOCKS) {
     rmSync(counter, { force: true });

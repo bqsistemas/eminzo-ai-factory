@@ -138,7 +138,7 @@ Acceptance criteria:
 
 - `cli/package.json` (`@eminzo/factory`, `bin`, `engines.node >= 20`, version).
 - `cli/build.mjs` copies the engine into `cli/dist/` using the kit's file list (`desktop/src/main/features/install/kit.js` `listBundleFiles`), so the kit and the CLI ship the same engine.
-- `eminzo <command>` dispatches to `job`, `gate`, `approve`, `route`, `visual`, `nudge`, `ensure-output`, `dashboard`, `setup`, `setup-spec-review`, `init`; `eminzo --version` prints the package version. `setup`, `setup-spec-review` and `init` are required: `/eminzo-factory setup` creates the labels and drafts `factory/project.md`, which every agent reads.
+- `eminzo <command>` dispatches to `job`, `gate`, `approve`, `route`, `visual`, `nudge`, `ensure-output`, `dashboard`, `setup`, `init`; `eminzo --version` prints the package version. `setup` and `init` are required: `/eminzo-factory setup` creates the labels and drafts `factory/project.md`, which every agent reads.
 - The entry point sets `EMINZO_ENGINE` to `dist/factory` before running a command.
 - `cli/dist/` is gitignored.
 

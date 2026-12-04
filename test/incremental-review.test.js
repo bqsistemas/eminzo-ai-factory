@@ -1,4 +1,4 @@
-// Plan P0-3 and P0-4: incremental re-review, spec deviations and the amend model.
+// Plan P0-3 and P0-4: incremental re-review and spec deviations.
 // The job.js transitions are covered in test/job.test.js; this file covers the
 // config key, the dashboard chips and the role and skill text.
 import { test } from 'node:test';
@@ -19,16 +19,11 @@ const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 const REVIEWERS = ['review-code', 'review-security', 'review-ui', 'review-ux'];
 
-test('AC-4: both providers declare a spec-writer-amend model and stageModels returns it', () => {
-  assert.equal(config.providers.claude.models['spec-writer-amend'], 'sonnet');
-  assert.equal(config.providers.codex.models['spec-writer-amend'], 'gpt-6-luna');
-  assert.equal(stageModels(config, 'codex')['spec-writer-amend'], 'gpt-6-luna');
-  assert.equal(stageModels(config, 'claude')['spec-writer-amend'], 'sonnet');
-});
-
-test('AC-4: without an amend model the spec-writer model is the fallback', () => {
-  const bare = { providers: { claude: { models: { intake: 'a', 'spec-writer': 'b', approver: 'c' }, routing: { builder: {}, reviewers: {} } } } };
-  assert.equal(stageModels(bare, 'claude')['spec-writer-amend'], 'b');
+test('AC-4: models["spec-writer-amend"] is accepted and ignored: stageModels no longer returns it', () => {
+  assert.equal(config.providers.claude.models['spec-writer-amend'], undefined, 'the repo config no longer declares it');
+  const old = { providers: { claude: { models: { intake: 'a', 'spec-writer': 'b', 'spec-writer-amend': 'x', approver: 'c' }, routing: { builder: {}, reviewers: {} } } } };
+  assert.equal(Object.hasOwn(stageModels(old, 'claude'), 'spec-writer-amend'), false);
+  assert.equal(stageModels(old, 'claude')['spec-writer'], 'b');
 });
 
 test('AC-5: carried lenses render as chips that say where the verdict came from', () => {
@@ -70,16 +65,14 @@ test('AC-7: every reviewer role has the repeat-review rule and judges against th
   assert.match(read('factory/roles/review-code.md'), /`unknown`/);
 });
 
-test('AC-8: the builder documents deviations, the spec-writer has an amend mode, the approver escalates only on Goal changes', () => {
+test('AC-8: the builder documents deviations in free text, the spec-writer has no amend mode, the approver escalates only on Goal changes', () => {
   const builder = read('factory/roles/builder.md');
   assert.match(builder, /## Spec deviations/);
-  assert.match(builder, /AC-n \| Design: what changed → why/);
+  assert.match(builder, /in plain words/);
+  assert.doesNotMatch(builder, /AC-n \| Design: what changed → why/);
   assert.match(builder, /write `None`/i);
   const writer = read('factory/roles/spec-writer.md');
-  assert.match(writer, /Mode: amend/);
-  assert.match(writer, /## Amendments/);
-  assert.match(writer, /- R<round> \| AC-n \| old → new \| reason/);
-  assert.match(writer, /keep the first line `# Spec: /i);
+  assert.doesNotMatch(writer, /Mode: amend|## Amendments/);
   assert.match(writer, /Don't prescribe the exact rendering/);
   const approver = read('factory/roles/approver.md');
   assert.match(approver, /latest verdict/i);
@@ -88,20 +81,15 @@ test('AC-8: the builder documents deviations, the spec-writer has an amend mode,
 });
 
 for (const file of SKILLS) {
-  test(`AC-9: ${file} states the incremental review and amend rules`, () => {
+  test(`AC-9: ${file} states the incremental review rule and has no amend step`, () => {
     const text = read(file);
-    for (const name of ['incremental-review', 'spec-amendment']) assert.match(text, new RegExp(`<!-- rule: ${name} -->`), `${file} lacks ${name}`);
+    assert.match(text, /<!-- rule: incremental-review -->/, `${file} lacks incremental-review`);
+    assert.doesNotMatch(text, /<!-- rule: spec-amendment -->|job <id> amend|Mode: amend|spec-writer-amend/);
     const review = text.slice(text.indexOf('<!-- rule: incremental-review -->'));
     assert.match(review.slice(0, 2200), /latest verdict was `CHANGES`/);
     assert.match(review.slice(0, 2200), /`code`[^.]*always reruns/);
     assert.match(review.slice(0, 2200), /`security`[^.]*always reruns/);
     assert.match(review.slice(0, 2200), /Previous round head/);
-    const amend = text.slice(text.indexOf('<!-- rule: spec-amendment -->'));
-    assert.match(amend.slice(0, 2200), /job <id> amend/);
-    assert.match(amend.slice(0, 2200), /Mode: amend/);
-    assert.match(amend.slice(0, 2200), /spec-writer-amend/);
-    assert.match(amend.slice(0, 2200), /before the reviewers/i);
-    for (const status of ['invalid:', 'unverified:', 'escalate', 'needed:']) assert.ok(amend.slice(0, 2200).includes(status), `${file} must handle ${status}`);
     assert.match(review.slice(0, 2200), /review_paths/);
     assert.match(review.slice(0, 2200), /Carried: <lens> from R<n>/);
   });
@@ -120,5 +108,4 @@ test('AC-11: this repo declares review_paths for ui and ux; the skills and the p
   for (const lens of ['ui', 'ux']) assert.ok(config.review_paths[lens].includes('factory/dashboard.html'));
   for (const file of SKILLS) assert.match(read(file), /without it, touches any file outside docs and tests/);
   assert.match(read('docs/factory-efficiency-plan.md'), /Sin el campo, el motor es conservador/);
-  for (const file of SKILLS) assert.match(read(file), /The script enforces this: `to gate` and `to review` refuse/);
 });

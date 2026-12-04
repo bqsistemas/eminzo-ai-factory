@@ -22,7 +22,6 @@ spec-writer (opus) → spec.md (sonnet on low risk; lane xs skips it)
 spec-review        → only when `spec_review` asks for the job's risk: parked until the developer runs approve-spec or revise-spec
 builder            → commits; first round pushes + opens draft PR "Closes #<n>" (several repositories: pushes every branch; at gate the engine opens one linked draft PR per other repository and the main PR says "Refs #<n>")
 gate (script)      → checks.sh (+ visual check for ui); FAIL → builder gets the log, no reviewers spawned
-spec-writer (amend)→ only when build.md deviates from an AC (`job <id> amend`), before the reviewers
 reviewers (routed) → parallel, WAIT FOR ALL; round 2+: only CHANGES lenses, code, security; CHANGES → builder → gate → reviewers (max rounds)
 approver           → script on low/medium risk (`factory/bin/approve`, LLM only when inconclusive; several repositories: always inconclusive, the LLM decides), opus on high; `approver-llm` (by risk, sonnet on low/medium) when inconclusive
                      APPROVE: sync <base>, gate, gh pr merge (auto_merge: false → PR ready + comment, awaiting-merge)
@@ -35,7 +34,6 @@ approver           → script on low/medium risk (`factory/bin/approve`, LLM onl
 | Intake | fable |
 | Spec writer | sonnet on low risk, else opus (`models["spec-writer"]` is a map by risk) |
 | Approver | `script` on low and medium risk, opus on high; `approver-llm` when the script is inconclusive: sonnet on low and medium, opus on high (`models["approver-llm"]`) |
-| Spec amend | sonnet (`models["spec-writer-amend"]`) |
 | Builder | sonnet; opus when risk is high |
 | Code review | haiku when risk is low, else sonnet |
 | UI review | haiku, ui surface (it also covers everyday UX) |
@@ -83,7 +81,6 @@ factory/
   bin/base [fix-issue]  runs checks.sh on the tip of the base branch in `.worktrees/.base` (after its prepare step): `base: PASS|FAIL|UNKNOWN`, exit 0, 1, 3 → factory/jobs/.base/; `fix-issue` finds or creates the one open issue (`factory` and `factory:base-fix`) that fixes a failing base
   bin/dashboard [port]  serves the dashboard (Node, no dependencies; default port 8000)
   bin/setup             creates or updates every GitHub label in lib/labels.js, the one list (`/eminzo-factory setup` runs it)
-  bin/setup-spec-review creates only factory:spec-review; setup already creates it, kept for older docs
   roles/<role>.md       the role bodies, shared by Claude and Codex
   templates/project.md  the project.md template (required sections)
   board.json            all job.json files; the dashboard polls it
@@ -113,7 +110,7 @@ developer's spec review).
   `factory:needs-human`, `factory:xs`, `factory:spec-review`, `factory:base-fix` and Ask Eminzo's `eminzo-brief` and
   `eminzo-deliverable`), without changing issues. It tries every label, reports each failure and exits non-zero.
   Run it again after an update: it also adds labels that did not exist before.
-  `factory/bin/setup-spec-review` is the same script limited to `factory:spec-review`. If `factory/project.md` is missing, run `factory/bin/init` only to create its
+  If `factory/project.md` is missing, run `factory/bin/init` only to create its
   structural draft; that script is deterministic and shallow, so it is **not** the finished setup.
 - Then the LLM must analyze the repository and create or refresh `factory/project.md` using
   `factory/templates/project.md` as the required structure. Inspect evidence from manifests,
@@ -323,7 +320,7 @@ the next `/eminzo-factory run` moves the job to `merged`.
 | Agent | File | First line |
 |---|---|---|
 | intake | `intake.md` | `ACCEPT`, `NEEDS-INFO` or `REJECT` (then RISK, SURFACES, RESCOPED) |
-| spec-writer | `spec.md` | `# Spec: ...` (also in `Mode: amend`) |
+| spec-writer | `spec.md` | `# Spec: ...` |
 | builder | `build.md` | `STATUS: READY` (or `STATUS: BLOCKED`) |
 | review-<lens> | `round-N/review-<lens>.md` | `VERDICT: PASS` or `VERDICT: CHANGES` |
 | approver | `decision.md` | `APPROVE` or `ESCALATE` |
@@ -410,8 +407,7 @@ adds the plan to `spec.md` (`## Repositories`, one line per repository, provider
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
 `approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
-`job.json` (`plan`). A job made by an older engine build that delegated or hosted parts (`delegations`, `hosted`, `repo_wait`, `origin`) is
-refused by every `job` command that moves it: skip it and tell the person to close its pull request, remove its worktree and delete its job folder. At `to build` the engine makes one worktree per repository of the plan under
+`job.json` (`plan`). At `to build` the engine makes one worktree per repository of the plan under
 `.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
 included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
 branch `factory/<job-id>` already exists on its remote: tell the person, and the next `run` tries `to build` again. A plan of one repository changes nothing: the job
@@ -432,15 +428,13 @@ works from `intake.md` `## Scope`. An xs job has one round; a failed gate is ret
 
 <!-- rule: xs-promotion -->
 **XS promotion.** In lane xs, any of these runs `factory/bin/job <id> promote` instead of
-the usual way back: a `VERDICT: CHANGES`, builder `STATUS: BLOCKED`, a spec
-deviation that `amend` reports as `invalid`, `unverified` or `needed` (an xs job has no spec
-to amend), or an `inconclusive` approver script. The script then sets lane `normal` and
+the usual way back: a `VERDICT: CHANGES`, builder `STATUS: BLOCKED`, or an `inconclusive`
+approver script (a spec deviation in `build.md` makes it inconclusive). The script then sets lane `normal` and
 `promoted_from: xs`, keeps the XS round as round 1, re-routes the reviewers from the
 surfaces and puts the job at **spec**: spawn `eminzo-spec-writer` (prompt plus `Promoted from: xs`),
 then `job <id> to build` and continue the normal flow in round 2 with the same builder.
 `max_rounds` still counts the XS round. A merge conflict with `<base>` is not a trigger: it
-follows the normal merge path (`needs-human` with a note). A Goal deviation still goes to
-`needs-human`. A `GATE: FAIL` is not a trigger: the xs job goes back to build in the same lane and round
+follows the normal merge path (`needs-human` with a note). A `GATE: FAIL` is not a trigger: the xs job goes back to build in the same lane and round
 (`job <id> to build`, after `job <id> base`), within `checks.max_gate_retries`; when those are used up it
 goes to `needs-human` like any job. The script refuses `review → build` in lane xs and names `promote`.
 - **build**: the builder is one named agent per job, `eminzo-builder-<id>`, with
@@ -469,21 +463,6 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   - After a failed gate (`job <id> to build` kept the round): resume the same builder with
     `The gate failed. Read factory/jobs/<id>/round-<round>/gate-fail-<k>.md (the report; the full log is
     gate-fail-<k>.log), fix what failed, run your targeted tests, commit, push and write a new build.md.`
-  <!-- rule: spec-amendment -->
-  - **Spec amendment.** (Lane xs has no spec to amend: there `invalid`, `unverified` and
-    `needed` run `job <id> promote`, and `escalate` still goes to `needs-human`.) When `build.md` says `STATUS: READY`, run `factory/bin/job <id> amend`
-    before `to gate`, so the amend runs before the reviewers. It prints one status per
-    line; act on them in order. `invalid: <lines>` or `unverified: <ids>` (a malformed
-    deviation, or a cited blocker that does not exist): treat it as a normal blocker with
-    no tolerance and resume the builder with that line, without `to gate` or `to build`;
-    on a second failure, `job <id> to needs-human --note "builder: invalid spec deviations"`.
-    `escalate` (the Goal changes): `job <id> to needs-human --note "a spec deviation changes the Goal"`.
-    `needed: AC-n, ...`: spawn `eminzo-spec-writer` with the standard prompt plus `Mode: amend`
-    and the model in `job.json` `models["spec-writer-amend"]`, wait for it, then run `amend`
-    again. `spec.md` is edited in place, so do not delete it as stale; check that
-    `head -1 spec.md` still says `# Spec: ...`. A second `escalate` or `needed`: act as
-    above, or spawn it once more, then `needs-human`. `none`: continue. The script enforces this: `to gate` and
-    `to review` refuse while any status other than `none` is pending.
   <!-- rule: checks-before-gate -->
   - In lane xs, `STATUS: BLOCKED` runs `job <id> promote` instead of `needs-human`. `to gate`
     also checks the xs limits in the branch diff (at most 2 non-test files, none added or
@@ -540,7 +519,7 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   <!-- rule: routed-reviewers-only -->
   - Spawn only lenses that are keys of `agents.reviewers`: a job with no `ui`, `interaction` or
     `security` surface gets only `code`. Never spawn a lens that is not a key, even
-    though its agent exists (job 036 got `eminzo-review-ui` and `eminzo-review-ux` that way).
+    though its agent exists.
   <!-- rule: incremental-review -->
   - **Incremental re-review.** Round 1 runs every routed lens. From round 2, only the
     lenses whose latest verdict was `CHANGES` rerun, plus `code` (it always reruns and

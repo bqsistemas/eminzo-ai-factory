@@ -1,6 +1,6 @@
 // Plan P1-1: factory/bin/approve, the deterministic approver. APPROVE and ESCALATE write
 // decision.md; anything else is "inconclusive" and writes nothing (the LLM approver runs).
-// Inconclusive: sensitive paths, risk, security surface and accepted spec deviations (split from test/approve.test.js, D2).
+// Inconclusive: sensitive paths, risk, security surface and any spec deviation (split from test/approve.test.js, D2).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -27,7 +27,15 @@ describe('bin/approve: inconclusive (the LLM approver decides)', () => {
     inconclusive(fixture({ job: { intake: { decision: 'ACCEPT', risk: 'low', surfaces: ['security'], rescoped: false } } }), /security surface/);
   });
 
-  test('an accepted spec deviation that touches an AC forces the LLM', () => {
-    inconclusive(fixture({ build: 'STATUS: READY\n\n## Spec deviations\nAC-1 | ui round 1: moved\n' }), /spec deviation touches AC-1/);
+  test('a build.md with no Spec deviations section forces the LLM: a missing section is never read as no deviations', () => {
+    inconclusive(fixture({ build: 'STATUS: READY\n\n# Build\n' }), /build\.md has no Spec deviations section/);
+  });
+
+  test('a deviation under a sub-heading of the section still forces the LLM', () => {
+    inconclusive(fixture({ build: 'STATUS: READY\n\n## Spec deviations\n### Goal change\nThe feature now does Y\n\n## PR\n#1\n' }), /spec deviations in build\.md \(1\)/);
+  });
+
+  test('any spec deviation in build.md forces the LLM, in free text', () => {
+    inconclusive(fixture({ build: 'STATUS: READY\n\n## Spec deviations\nThe label moved to the footer, as the ui review of round 1 asked\n' }), /spec deviations in build\.md \(1\)/);
   });
 });

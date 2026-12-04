@@ -91,8 +91,7 @@ folder is never committed: copy nothing from `design/` into the repo unless the 
    - If the failure is not in files of your diff, do not chase it: note it in `build.md`
      under `## Notes for the next round` and move on. The gate decides.
    - A test that fails and then passes with no code change in between is flaky. Record it
-     in `build.md` under a level-2 heading written exactly `## Flaky` (never `### Flaky`, which
-     would be read as part of `## Spec deviations`), one line per test as `command | error`, and do not fix
+     in `build.md` under a level-2 heading written exactly `## Flaky`, one line per test as `command | error`, and do not fix
      it in this job.
 5. Visual check. When the spec's surfaces include `ui`, run `factory/bin/visual <job-id>`
    after your targeted tests and before you write `STATUS: READY`. It writes
@@ -169,7 +168,7 @@ Add a row per other check that ran, and one line under the table naming what fai
 - security: <finding> → <what you did, or why not>
 
 ## Spec deviations
-AC-2 | Design: <what changed> → <why: the blocker that forced it, with lens and round>
+None, or one plain line per deviation: <what changed, the AC or Design line it touches, and why>
 
 ## PR
 #<number>, pushed <short sha>
@@ -186,15 +185,12 @@ AC-2 | Design: <what changed> → <why: the blocker that forced it, with lens an
 ```
 
 **Spec deviations.** Every build.md has a `## Spec deviations` section. When you
-depart from the spec because a reviewer's blocker forced it, write one line per
-deviation: `AC-n | Design: what changed → why (<lens> round <n>: the blocker that forced
-it)`. Start the line with `AC-n` when the deviation changes that acceptance criterion,
-with `Design` when only a Design line changes, or with `Goal` when the Goal itself
-would change (a human then decides). When there is none, write `None`. Anything else
-in the section is rejected. The factory checks that the cited lens and round have that
-`[blocker]` line in `round-<n>/review-<lens>.md`; a deviation without a real blocker is
-sent back to you. Don't deviate silently and don't deviate for taste. A line that
-starts with `AC-` makes the spec-writer amend the spec before the next review.
+depart from the spec, say so there in plain words, one line per deviation: what changed,
+the acceptance criterion or Design line it touches, and why (for example the reviewer's
+blocker that forced it, with its lens and round). Say plainly when the Goal itself would
+change. When there is none, write `None`. Don't deviate silently and don't deviate for
+taste. The reviewers and the approver judge each deviation, and any deviation sends the
+job to a person or the LLM approver before the merge.
 
 Use `STATUS: BLOCKED` on the first line, with the reason right under it, only if
 the spec can't be met as written, or a repeated gate failure (same message twice) cannot

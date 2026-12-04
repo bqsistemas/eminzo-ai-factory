@@ -9,7 +9,7 @@
 //   Marker syntax: <!-- rule: kebab-case-name -->   (for example <!-- rule: output-contract -->)
 //   The test below fails when the two marker sets differ, so a rule written in one
 //   skill and not the other is a bug. Later plan steps add their markers here too:
-//   incremental-re-review, lane-xs, spec-amendment, and so on. Rename a marker only
+//   incremental-re-review, lane-xs, and so on. Rename a marker only
 //   in both skills at once. The wording of the rule may differ per provider; the
 //   marker may not.
 import { test } from 'node:test';
