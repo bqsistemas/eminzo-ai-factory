@@ -10,7 +10,7 @@ import { median } from '../metrics.js';
 import { readText } from '../util.js';
 import { isDateTime } from '../mcp/schema.js';
 import { diagnosis } from './diagnosis.js';
-import { jobView, readJobs } from './jobs.js';
+import { jobRoundsView, jobView, readJobs } from './jobs.js';
 import { periodSummary } from './queries.js';
 import { quantile, round, share } from './stats.js';
 
@@ -157,8 +157,8 @@ function collectFailures(jobs) {
 
 /** One period block over [a, b); `days` is the length used for deployments per week. */
 function block(ctx, a, b, days) {
-  const { root, now, views, failures, fixIssues } = ctx;
-  const range = { from: iso(a), to: iso(b), now };
+  const { root, now, jobs, detailOf, views, failures, fixIssues } = ctx;
+  const range = { from: iso(a), to: iso(b), now, jobs, detailOf };
   const summary = periodSummary(root, range);
   const diag = diagnosis(root, range);
 
@@ -260,7 +260,13 @@ export function deliveryMetrics(root, { days, from, to, weeks, now = Date.now() 
   const jobs = readJobs(root);
   const views = jobs.map((j) => jobView(j, now));
   const failures = collectFailures(jobs);
-  const ctx = { root, now, views, failures, fixIssues: new Set(failures.filter((f) => f.fix_issue !== null).map((f) => f.fix_issue)) };
+  // The jobs and each job's rounds are read once for the whole call (the blocks overlap); nothing outlives it.
+  const details = new Map();
+  const detailOf = (job) => {
+    if (!details.has(job)) details.set(job, jobRoundsView(root, job, now));
+    return details.get(job);
+  };
+  const ctx = { root, now, jobs, detailOf, views, failures, fixIssues: new Set(failures.filter((f) => f.fix_issue !== null).map((f) => f.fix_issue)) };
   const starts = views.map((v) => at(v.started)).filter((ms) => ms !== null);
   const dataStarts = starts.length ? Math.min(...starts) : null;
   const length = period.to - period.from;
