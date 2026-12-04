@@ -5,7 +5,7 @@
 // The proposals only describe a change; nothing here changes the config or a file. Each proposal needs a
 // minimum of evidence (see the thresholds below) so a handful of jobs does not produce advice.
 import { specReviewFor } from '../util.js';
-import { jobDetail, readJobs, roundCauses } from './jobs.js';
+import { jobRoundsView, readJobs, roundCauses } from './jobs.js';
 import { share, spread } from './stats.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -95,14 +95,16 @@ function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config
 /**
  * The diagnosis of the jobs that finished (merged or rejected) in [from, to), by default the last 30 days.
  * @param {string} root
- * @param {{ from?: string, to?: string, now?: number, config?: object }} [options]
+ * `jobs` (already read) and `detailOf(job)` (a job's rounds view) let a caller that asks for several periods read each
+ * job once; without them, the jobs are read here and each job's round files are read for this call only.
+ * @param {{ from?: string, to?: string, now?: number, config?: object, jobs?: object[], detailOf?: (job: object) => object }} [options]
  */
-export function diagnosis(root, { from, to, now = Date.now(), config = {} } = {}) {
+export function diagnosis(root, { from, to, now = Date.now(), config = {}, jobs, detailOf = (job) => jobRoundsView(root, job, now) } = {}) {
   const end = to === undefined ? now : at(to);
   const start = from === undefined ? end - 30 * DAY : at(from);
-  const details = readJobs(root)
+  const details = (jobs ?? readJobs(root))
     .filter((j) => FINISHED.has(j.stage) && at(j.finished) !== null && at(j.finished) >= start && at(j.finished) < end)
-    .map((j) => jobDetail(root, j, now));
+    .map((j) => detailOf(j));
 
   const causes = {};
   let extra = 0;

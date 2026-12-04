@@ -117,11 +117,14 @@ export function changesSince(root, { since, now = Date.now() } = {}) {
   return { summary, since: iso(from), finished, waiting, ...(onBase.length ? { waiting_for_base: onBase } : {}), started, moved };
 }
 
-/** How a period went (default: the 7 days before `now`): jobs started and finished, rounds, escalations and cost. */
-export function periodSummary(root, { from, to, now = Date.now() } = {}) {
+/**
+ * How a period went (default: the 7 days before `now`): jobs started and finished, rounds, escalations and cost.
+ * `jobs` is the list readJobs gave, for a caller that asks for several periods; without it the jobs are read here.
+ */
+export function periodSummary(root, { from, to, now = Date.now(), jobs } = {}) {
   const end = to === undefined ? now : at(to);
   const start = from === undefined ? end - 7 * DAY : at(from);
-  const views = readJobs(root).map((j) => jobView(j, now));
+  const views = (jobs ?? readJobs(root)).map((j) => jobView(j, now));
   const started = views.filter((v) => within(v.started, start, end));
   const finished = views.filter((v) => within(v.finished, start, end));
   const merged = finished.filter((v) => v.stage === 'merged');

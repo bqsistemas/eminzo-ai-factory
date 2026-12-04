@@ -196,7 +196,7 @@ export function factoryTools({ root, now = Date.now, gh, runner, home, env = pro
       },
       answer: (args, c) => {
         if (args.from !== undefined && args.to !== undefined && Date.parse(args.from) >= Date.parse(args.to)) throw new ToolError('from must be before to');
-        return periodSummary(c.root, { ...args, now: c.now });
+        return periodSummary(c.root, { from: args.from, to: args.to, now: c.now });
       },
     }, ctx),
     tool({
@@ -210,7 +210,7 @@ export function factoryTools({ root, now = Date.now, gh, runner, home, env = pro
       },
       answer: (args, c) => {
         if (args.from !== undefined && args.to !== undefined && Date.parse(args.from) >= Date.parse(args.to)) throw new ToolError('from must be before to');
-        return diagnosis(c.root, { ...args, now: c.now, config: effectiveConfig(c.root, { warn: () => {} }).config });
+        return diagnosis(c.root, { from: args.from, to: args.to, now: c.now, config: effectiveConfig(c.root, { warn: () => {} }).config });
       },
     }, ctx),
     tool({

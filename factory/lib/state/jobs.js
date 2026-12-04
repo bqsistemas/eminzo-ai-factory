@@ -1,7 +1,7 @@
 // The factory's jobs as people ask about them: one view per job, read from factory/jobs/<id>/job.json and the
 // round files beside it. Read-only and local: nothing here writes, runs git or calls GitHub.
 // Shared by `eminzo mcp` (Ask Eminzo); job.js stays the only writer of job.json.
-import { existsSync, readdirSync } from 'node:fs';
+import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { costAvailable } from '../../activity.js';
@@ -137,9 +137,44 @@ function reportSentence(text) {
 
 const countBlockers = (text) => (text === null ? 0 : (text.match(/^\s*[-*]?\s*\[blocker\]/gim) ?? []).length);
 
-/** One round as its files tell it: the gate result and each lens's verdict with its number of blockers. */
-function roundFiles(folder) {
+/**
+ * The start of a file as text, or null when it cannot be read. Enough for a machine line at the top (`GATE: FAIL`,
+ * `VERDICT: CHANGES`), which the readers match at the start of the file: the same match as on the whole text.
+ */
+function readHead(file) {
+  let fd = null;
+  try {
+    fd = openSync(file, 'r');
+    const buffer = Buffer.alloc(32);
+    let length = 0;
+    while (length < buffer.length) {
+      const n = readSync(fd, buffer, length, buffer.length - length, length);
+      if (n === 0) break; // end of file
+      length += n;
+    }
+    return buffer.toString('utf8', 0, length);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) closeSync(fd);
+  }
+}
+
+/**
+ * One round as its files tell it: the gate result and each lens's verdict with its number of blockers.
+ * `lean` reads only the first line of each file, so there is no gate summary and no blocker count (both null).
+ */
+function roundFiles(folder, { lean = false } = {}) {
   if (!existsSync(folder)) return { gate: null, gate_summary: null, reviews: {} };
+  if (lean) {
+    const head = readHead(join(folder, 'checks.md'));
+    const reviews = {};
+    for (const name of readdirSync(folder).sort()) {
+      const lens = name.match(/^review-([a-z][\w-]*)\.md$/)?.[1];
+      if (lens) reviews[lens] = { verdict: readHead(join(folder, name))?.match(/^VERDICT: (PASS|CHANGES)\b/)?.[1] ?? null, blockers: null };
+    }
+    return { gate: head?.match(/^GATE: (PASS|FAIL)\b/)?.[1] ?? null, gate_summary: null, reviews };
+  }
   const checks = readText(join(folder, 'checks.md'));
   const gate = checks === null ? null : (checks.match(/^GATE: (PASS|FAIL)\b/)?.[1] ?? null);
   const reviews = {};
@@ -180,17 +215,12 @@ export function roundReason(previous) {
   return reasons.length ? reasons.join('; ') : 'not recorded';
 }
 
-/**
- * Everything one job's folder says, for "why is this job in round 3" and "what did security find":
- * the view, one entry per round (gate, reviews, why it ran), the decision and the cost per agent role.
- */
-export function jobDetail(root, job, now = Date.now()) {
-  const folder = join(root, 'factory/jobs', job.id);
-  const view = jobView(job, now);
+/** The rounds of a job: for each, the gate, the reviews and why it ran (`lean`: see roundFiles). */
+function jobRounds(folder, job, view, lean) {
   const history = Array.isArray(job.history) ? job.history : [];
   const rounds = [];
   for (let n = 1; n <= view.round; n += 1) {
-    const files = roundFiles(join(folder, `round-${n}`));
+    const files = roundFiles(join(folder, `round-${n}`), { lean });
     const recorded = n <= history.length ? history[n - 1] : n === view.round ? { gate: job.gate, reviews: job.reviews } : null;
     const reviews = { ...files.reviews };
     for (const [lens, verdict] of Object.entries(isObject(recorded?.reviews) ? recorded.reviews : {})) {
@@ -204,10 +234,37 @@ export function jobDetail(root, job, now = Date.now()) {
       reviews,
     });
   }
+  return rounds;
+}
+
+const costByRole = (job) => {
+  const byRole = isObject(job.cost_by_agent?.by_role) ? job.cost_by_agent.by_role : {};
+  return Object.fromEntries(Object.entries(byRole)
+    .filter(([, v]) => Number.isFinite(v))
+    .map(([role, v]) => [role.replace(/^eminzo-/, ''), Math.round(v * 100) / 100]));
+};
+
+/**
+ * A job's view with its rounds and cost per role, from the first line of each round file and nothing else: what
+ * the diagnosis counts. Cheaper than jobDetail, and the same in every field the diagnosis reads (the view, the
+ * rounds' number, gate, reviews' verdicts and reason, and the cost per role); the rest of jobDetail is not here.
+ */
+export function jobRoundsView(root, job, now = Date.now()) {
+  const view = jobView(job, now);
+  return { ...view, rounds: jobRounds(join(root, 'factory/jobs', job.id), job, view, true), cost_by_role: costByRole(job) };
+}
+
+/**
+ * Everything one job's folder says, for "why is this job in round 3" and "what did security find":
+ * the view, one entry per round (gate, reviews, why it ran), the decision and the cost per agent role.
+ */
+export function jobDetail(root, job, now = Date.now()) {
+  const folder = join(root, 'factory/jobs', job.id);
+  const view = jobView(job, now);
+  const rounds = jobRounds(folder, job, view, false);
   const decisionText = readText(join(folder, 'decision.md'));
   const [decisionLine = '', reasonLine = ''] = decisionText === null ? [] : decisionText.replace(/^﻿/, '').split(/\r?\n/);
   const intakeLine = headLine(join(folder, 'intake.md'));
-  const byRole = isObject(job.cost_by_agent?.by_role) ? job.cost_by_agent.by_role : {};
   return {
     ...view,
     intake: { decision: intakeLine?.match(/^(ACCEPT|NEEDS-INFO|REJECT)\b/)?.[1] ?? textOrNull(job.intake?.decision), rescoped: job.intake?.rescoped === true },
@@ -218,9 +275,7 @@ export function jobDetail(root, job, now = Date.now()) {
       decision: decisionLine.match(/^(APPROVE|ESCALATE)\b/)?.[1] ?? null,
       reason: textOrNull(reasonLine)?.slice(0, 400) ?? null,
     },
-    cost_by_role: Object.fromEntries(Object.entries(byRole)
-      .filter(([, v]) => Number.isFinite(v))
-      .map(([role, v]) => [role.replace(/^eminzo-/, ''), Math.round(v * 100) / 100])),
+    cost_by_role: costByRole(job),
     files: existsSync(folder) ? readdirSync(folder).filter((n) => !n.startsWith('.') && !n.endsWith('.tmp')).sort() : [],
   };
 }
