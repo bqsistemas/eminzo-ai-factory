@@ -1797,8 +1797,9 @@ function pinGuidance(c, job, named = []) {
       ? jobRepos(job).filter((r) => !r.main).map((r) => ({ name: r.name, checkout: r.checkout && existsSync(r.checkout) ? r.checkout : null, remote: r.remote ?? remote, branch: r.base_branch ?? branch }))
       : [];
     const others = [...fromIntake.filter((r) => !fromPlan.some((p) => p.name === r.name)), ...fromPlan];
-    const pinned = pinJob({ dir: jobDir(c.root, job.id), jobId: job.id, repos: [main, ...others], previous: job.guidance });
+    const pinned = pinJob({ dir: jobDir(c.root, job.id), jobId: job.id, repos: [main, ...others], previous: job.guidance, org: c.config.org_guidance });
     job.guidance = pinned;
+    if (pinned.org?.missing) process.stderr.write(`warning: the organization standards of ${job.id} are not pinned (${pinned.org.reason}); the job goes on without them\n`);
   } catch (err) {
     if (!job.guidance) delete job.guidance;
     process.stderr.write(`warning: could not pin the guidance of ${job.id}: ${String(err.message ?? err)}; the job goes on without it\n`);
