@@ -1,4 +1,5 @@
-// P4: `## Lessons` in decision.md, `job lessons` into project.md, and the opt-in lessons.required check.
+// P4: `## Lessons` in decision.md, the lessons helpers and the opt-in lessons.required check. (`job lessons` itself, the
+// share of the learning records, is covered by learnings-plan, learnings-share and job-lessons-backfill.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -7,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { applyLessons, collectLessons, lessonsOf, normalizeLesson, rankLessons } from '../factory/lib/lessons.js';
+import { applyLessons, collectLessons, compareJobIds, existingLessons, lessonsOf, normalizeLesson, rankLessons, sanitizeLesson } from '../factory/lib/lessons.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -122,24 +123,6 @@ test('P4 AC-2: lessons that differ only in case and punctuation are one lesson',
   assert.equal(fmt.text, 'Run the formatter first.');
 });
 
-test('P4 AC-3: the section never exceeds 15 lines and keeps the most repeated lessons', () => {
-  const decisions = {};
-  for (let i = 1; i <= 20; i += 1) decisions[`${String(i).padStart(3, '0')}-j`] = decision(`Unique lesson number ${i}`, 'The repeated one', ...(i % 2 ? ['Odd jobs repeat this'] : []));
-  const t = setup({ decisions });
-  const out = ok(t.job('lessons', '--last', '20'));
-  assert.match(out, /15 lines/);
-  const pr = t.calls()[0];
-  assert.equal(pr.args[0], 'pr');
-  const branch = pr.args[pr.args.indexOf('--head') + 1];
-  const project = git(t.root, '--no-pager', 'show', `origin/${branch}:factory/project.md`);
-  const body = project.split('\n## Things the builder gets wrong\n')[1].split('\n## ')[0];
-  const bullets = body.split('\n').filter((l) => l.trim());
-  assert.ok(bullets.length <= 15 && bullets.length === 15, `${bullets.length} bullets`);
-  assert.equal(bullets[0], '- The repeated one');
-  assert.equal(bullets[1], '- Odd jobs repeat this');
-  assert.ok(project.includes('## Conventions'), 'the rest of project.md stays');
-});
-
 test('P4: rankLessons caps at 15 with the most repeated first, and applyLessons replaces an existing section', () => {
   const many = Array.from({ length: 30 }, (_, i) => ({ key: `k${i}`, text: `L${i}`, count: i % 5 + 1, order: i }));
   const ranked = rankLessons(many);
@@ -149,34 +132,6 @@ test('P4: rankLessons caps at 15 with the most repeated first, and applyLessons 
   assert.equal(once, '# P\n\n## Things the builder gets wrong\n- new\n\n## Conventions\n\n- c\n');
   assert.equal(applyLessons(once, [{ text: 'new' }]), once, 'idempotent');
 });
-
-test('P4 AC-4: the PR touches only factory/project.md and a human merges it; the main checkout is untouched', () => {
-  const t = setup({ decisions: { '001-a': decision('Write the test first.') } });
-  const out = ok(t.job('lessons'));
-  assert.match(out, /https:\/\/github\.com\/o\/r\/pull\/99/);
-  const [call] = t.calls();
-  assert.deepEqual(call.args.slice(0, 2), ['pr', 'create']);
-  assert.equal(call.args[call.args.indexOf('--base') + 1], 'main');
-  const branch = call.args[call.args.indexOf('--head') + 1];
-  assert.match(branch, /^factory\/lessons-\d{8}-\d{6}-[0-9a-f]{6}$/);
-  assert.equal(git(t.root, 'diff', '--name-only', 'origin/main', `origin/${branch}`), 'factory/project.md');
-  assert.match(git(t.root, 'log', '-1', '--format=%s', `origin/${branch}`), /^docs\(factory\): /);
-  assert.match(call.body, /Only `factory\/project\.md` changes/);
-  assert.equal(git(t.root, 'status', '--porcelain', '--', 'factory/project.md', 'factory/config.json'), '');
-  assert.equal(git(t.root, 'branch', '--list', branch), '', 'no leftover local branch');
-  assert.equal(readFileSync(join(t.root, 'factory/project.md'), 'utf8'), PROJECT);
-});
-
-test('P4: with no lessons, or nothing new, no branch and no PR', () => {
-  const none = setup({ decisions: { '001-a': decision() } });
-  assert.match(ok(none.job('lessons')), /no lessons/);
-  assert.deepEqual(none.calls(), []);
-  const bad = none.job('lessons', '--last', 'x');
-  assert.equal(bad.status, 2);
-});
-
-import { existsSync, readdirSync } from 'node:fs';
-import { existingLessons, sanitizeLesson, compareJobIds } from '../factory/lib/lessons.js';
 
 test('P4: lessons are sanitized because project.md is read by every builder', () => {
   assert.equal(sanitizeLesson('  Keep   it\tsimple  '), 'Keep it simple');
@@ -205,45 +160,3 @@ test('P4: job ids sort numerically, so 1000-x comes after 999-y', () => {
   assert.deepEqual(collectLessons(t.root, 1).map((e) => e.text), ['Newest.']);
 });
 
-test('P4: when nothing would change it returns before fetching anything', () => {
-  const t = setup({ decisions: { '001-a': decision('Write the test first.') } });
-  ok(t.job('lessons'));
-  // Merge the result locally the way a human would, then break the remote: a second run must not touch it.
-  const pr = t.calls()[0];
-  const branch = pr.args[pr.args.indexOf('--head') + 1];
-  git(t.root, 'merge', '-q', '--ff-only', `origin/${branch}`);
-  git(t.root, 'remote', 'set-url', 'origin', join(t.dir, 'missing.git'));
-  assert.match(ok(t.job('lessons')), /already up to date/);
-  const none = setup({ decisions: {} });
-  git(none.root, 'remote', 'set-url', 'origin', join(none.dir, 'missing.git'));
-  assert.match(ok(none.job('lessons')), /no lessons/);
-});
-
-test('P4: the branch name carries a random suffix and the temp worktree is gone afterwards', () => {
-  const t = setup({ decisions: { '001-a': decision('Write the test first.') } });
-  const tmp = mkdtempSync(join(tmpdir(), 'factory-lessons-tmp-'));
-  const res = spawnSync('sh', [join(repo, 'factory/bin/job'), 'lessons'], { encoding: 'utf8', cwd: t.root, env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: t.root, FACTORY_GH: join(t.dir, 'gh'), TMPDIR: tmp } });
-  assert.equal(res.status, 0, res.stderr);
-  const branch = t.calls()[0].args[t.calls()[0].args.indexOf('--head') + 1];
-  assert.match(branch, /^factory\/lessons-\d{8}-\d{6}-[0-9a-f]{6}$/);
-  assert.deepEqual(readdirSync(tmp), [], 'the temp folder is removed');
-  assert.equal(git(t.root, 'worktree', 'list', '--porcelain').split('\n').filter((l) => l.startsWith('worktree ')).length, 1);
-  assert.equal(git(t.root, 'branch', '--list', 'factory/lessons-*'), '');
-  assert.equal(existsSync(tmp), true);
-});
-
-test('P4: when gh pr create fails after the push, the remote branch is deleted and the error says so', () => {
-  const t = setup({ decisions: { '001-a': decision('Write the test first.') } });
-  writeFileSync(join(t.dir, 'gh'), `#!${process.execPath}\nprocess.stderr.write('HTTP 502\\n'); process.exit(1);\n`);
-  const res = t.job('lessons');
-  assert.equal(res.status, 1);
-  assert.match(res.stderr, /gh pr create failed/);
-  assert.match(res.stderr, /was deleted/);
-  assert.equal(git(t.root, 'ls-remote', '--heads', 'origin', 'factory/lessons-*'), '');
-  // And when the delete fails too, the error names the branch that is left behind.
-  const t2 = setup({ decisions: { '001-a': decision('Write the test first.') } });
-  writeFileSync(join(t2.dir, 'gh'), `#!${process.execPath}\nconst { execFileSync } = require('node:child_process');\nexecFileSync('git', ['remote', 'set-url', 'origin', '/nonexistent'], { cwd: ${JSON.stringify(t2.root)} });\nprocess.stderr.write('HTTP 502\\n'); process.exit(1);\n`);
-  const res2 = t2.job('lessons');
-  assert.equal(res2.status, 1);
-  assert.match(res2.stderr, /factory\/lessons-\d{8}-\d{6}-[0-9a-f]{6} is still on origin/);
-});

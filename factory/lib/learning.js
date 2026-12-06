@@ -22,7 +22,7 @@ const ROUND_FILE = /^round-(\d+)\/([^/]+)$/;
  * The record ends up in pull request bodies, so nothing in it may notify or link: `@user` and `#123` lose their sign and a
  * bare URL keeps only its host. `refs` keeps `#` (the header's own issue number).
  */
-function oneLine(text, max = MAX_LINE_CHARS, { refs = false } = {}) {
+export function oneLine(text, max = MAX_LINE_CHARS, { refs = false } = {}) {
   let line = String(text ?? '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')

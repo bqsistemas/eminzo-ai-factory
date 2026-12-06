@@ -4,6 +4,10 @@
 //   - the share of reviews that said `VERDICT: CHANGES`, per lens
 //   - minutes per kind of work, summed from job.json `time_by_kind` (jobs without it count for the rest)
 //   - lessons repeated in two or more decision.md files (see lessons.js)
+// With `records` (the learning records committed in the repo) the team's jobs count too, deduplicated by job id with the
+// local ones: the round-1 gate, rounds per job and lessons come from the record; per-lens rates and minutes stay local,
+// because a record keeps only what went wrong. A record with no `round 1: FAIL` line counts as a round-1 pass, and only
+// merged records feed the gate rate (merged and rejected feed rounds). The dashboard (`board.json`) reads local jobs only.
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -39,12 +43,17 @@ export function median(values) {
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-/** The last `last` job ids (numeric order) that have a readable job.json; only those files are read. */
-function readJobs(root, last) {
+/** The local job ids, oldest first. */
+function localNames(root) {
   const dir = join(root, 'factory/jobs');
-  if (!existsSync(dir)) return [];
+  return existsSync(dir) ? readdirSync(dir).filter((n) => JOB_ID.test(n)).sort(compareJobIds) : [];
+}
+
+/** The jobs of `names` (numeric order) that have a readable job.json; only those files are read. */
+function readJobs(root, names) {
+  const dir = join(root, 'factory/jobs');
   const jobs = [];
-  for (const name of readdirSync(dir).filter((n) => JOB_ID.test(n)).sort(compareJobIds).slice(-last)) {
+  for (const name of names) {
     const text = readText(join(dir, name, 'job.json'));
     if (text === null) continue;
     try {
@@ -55,8 +64,14 @@ function readJobs(root, last) {
 }
 
 /** @returns the metrics object printed by `job metrics --json`. */
-export function computeMetrics(root, last = DEFAULT_LAST) {
-  const jobs = readJobs(root, last);
+export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {}) {
+  const local = localNames(root);
+  const mine = new Set(local);
+  const team = records.filter((r) => r.id && !mine.has(r.id));
+  const window = [...local, ...team.map((r) => r.id)].sort(compareJobIds).slice(-last);
+  const inWindow = new Set(window);
+  const jobs = readJobs(root, local.filter((n) => inWindow.has(n)));
+  const theirs = team.filter((r) => inWindow.has(r.id));
   let passed = 0;
   let gated = 0;
   const rounds = [];
@@ -91,17 +106,22 @@ export function computeMetrics(root, last = DEFAULT_LAST) {
       }
     }
   }
+  for (const rec of theirs) {
+    if (!TERMINAL.has(rec.outcome)) continue;
+    if (rec.outcome === 'merged') { gated += 1; if (!rec.gate.some((l) => l.startsWith('round 1: FAIL'))) passed += 1; }
+    if (rec.rounds >= 1) rounds.push(rec.rounds);
+  }
   return {
     version: METRICS_SCHEMA_VERSION,
     last,
-    jobs: jobs.length,
+    jobs: jobs.length + theirs.length,
     gate_pass_round1: { passed, total: gated, rate: rate(passed, gated) },
     rounds_per_job: { median: median(rounds), jobs: rounds.length },
     changes_by_lens: Object.fromEntries(Object.entries(lenses).sort(([a], [b]) => a.localeCompare(b))
       .map(([lens, { changes, total }]) => [lens, { changes, total, rate: rate(changes, total) }])),
     minutes_by_kind: Object.fromEntries(Object.entries(minutes).sort(([a], [b]) => a.localeCompare(b))
       .map(([kind, { total, jobs: n }]) => [kind, { total: round1(total), jobs: n }])),
-    repeated_lessons: collectLessons(root, last).filter((e) => e.count >= 2)
+    repeated_lessons: collectLessons(root, last, theirs).filter((e) => e.count >= 2)
       .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).map((e) => ({ text: e.text, count: e.count })),
   };
 }

@@ -178,7 +178,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 | `eminzo job metrics [--last N] [--json]` | Gate pass rate, rounds per job, review changes and time over the last jobs |
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | Delivery metrics (deployments, lead time, failures, rework, cost, work in progress) of a period, from the local jobs only; see [Delivery metrics](#delivery-metrics) |
 | `eminzo job config [<key>]` | The effective configuration, and where each key comes from |
-| `eminzo job lessons [--last N]` | Turns repeated lessons from past jobs into a pull request for `factory/project.md` |
+| `eminzo job lessons [--last N] [--dry-run] [--backfill]` | Shares the learning records of finished jobs on one branch and one pull request; lessons seen in 2 or more jobs go into `factory/project.md` |
 | `eminzo mcp` | Serves the factory's state as read-only MCP tools on stdin/stdout, for Claude Code, Codex and Ask Eminzo (`eminzo install` registers it) |
 | `eminzo show roles/<role>.md` | Prints a role the agents follow |
 
@@ -214,6 +214,7 @@ Team settings live in `factory/config.json`; personal ones go in the gitignored 
 | `spec_review` | `false` | Stop after the spec for your approval (`true`, or a list of risks) |
 | `default_provider` | `claude` | `claude` or `codex`, for jobs made without `--provider` (each skill names its own: `/eminzo-factory` makes Claude jobs, `$eminzo-factory` Codex jobs) |
 | `protected_tests` | `[]` | Tests the builder cannot edit |
+| `learnings` | `{ "share": true }` | `{ "share": false }` keeps each job's learning record on your machine instead of sharing it on the `factory/learnings` branch |
 
 Routing, models, lanes and prices are in the same file. See the [user guide](docs/guide.md) for spec review, run mode and issue claims.
 

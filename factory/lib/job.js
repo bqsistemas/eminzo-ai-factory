@@ -39,10 +39,12 @@
 //                                      free, busy (repository, job, kind, since) or a leftover lock of a dead process; read-only
 //   job graph                          the pipeline as JSON (the content of factory/pipeline.json); read-only, touches no job
 //   job summary [--orchestrator]       one line per job, then a total (and the orchestrator sessions)
-//   job lessons [--last N]             the `## Lessons` of the last N decision.md (default 20), deduplicated, become project.md
-//                                      `## Things the builder gets wrong` (15 lines at most) on a branch; opens a PR for a human to merge
+//   job lessons [--last N] [--dry-run] [--backfill]   shares the learning records on the branch factory/learnings (one PR): a lesson
+//                                      seen in 2+ jobs enters project.md `## Things the builder gets wrong` (15 lines at most);
+//                                      --backfill first writes the records of finished jobs that have none; --dry-run pushes nothing
 //   job metrics [--last N] [--json]    GATE: PASS rate in round 1, rounds per job (median), CHANGES rate per lens, minutes per kind
-//                                      (job.json time_by_kind) and repeated lessons, over the last N jobs (default 20); a read.
+//                                      (job.json time_by_kind) and repeated lessons, over the last N jobs (default 20), plus the
+//                                      team's jobs from the records in the repo; a read.
 //                                      board.json also carries the same object as `metrics` for the dashboard
 //   job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]
 //                                      delivery metrics (DORA), cost and work in progress of a period (default: 30 days, 4 weeks), from
@@ -75,7 +77,8 @@ import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { guidanceConflicts, pinJob } from './guidance.js';
 import { writeLearning } from './learning.js';
-import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
+import { lessonsCommand, repoRecords, shareAfterFinish } from './learnings.js';
+import { hasLessonsSection, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
@@ -97,7 +100,7 @@ import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.j
 import { sectionLines } from './section.js';
 import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
 import {
-  JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, loadConfig, mustRun, now,
+  JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, learningsShare, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
 } from './util.js';
 
@@ -113,6 +116,7 @@ const ESCALATABLE = ['intake', 'spec', 'build', 'gate', 'review', 'approve', 'me
 /** Everything a command reads from the main checkout: the effective config and which keys came from config.local.json. */
 function contextAt(root) {
   const { config, overrides, localOnly } = effectiveConfig(root);
+  learningsShare(config); // a bad learnings key stops here, like a bad language
   return { root, config, overrides, localOnly, lang: configLanguage(config), gh: process.env.FACTORY_GH || 'gh' };
 }
 
@@ -1120,6 +1124,7 @@ function finish(c, job, stage, note) {
   job.finished = now();
   job.note = note;
   writeLearning(c, job); // reads the job folder only, never a worktree; never throws
+  shareAfterFinish(c); // best effort: a failure only warns, the record is sent with the next share
   removeWorktree(c, job);
   removeRelatedWorktrees(c, job);
 }
@@ -3309,7 +3314,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3354,10 +3359,10 @@ function main(args) {
     }
   } else if (first === 'metrics') {
     const json = args.includes('--json');
-    const m = computeMetrics(factoryRoot(), parseLast(args.slice(1).filter((a) => a !== '--json'), USAGE));
+    const m = computeMetrics(factoryRoot(), parseLast(args.slice(1).filter((a) => a !== '--json'), USAGE), { records: repoRecords(context()) });
     out = json ? JSON.stringify(m, null, 2) : metricsText(m);
   } else if (first === 'lessons') {
-    out = lessonsCommand(context(), parseLast(args.slice(1), USAGE));
+    out = lessonsCommand(context(), args.slice(1), USAGE);
   } else if (JOB_ID.test(first ?? '') && second === 'sync' && args.length === 2) {
     out = sync(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'profile' && args.length === 2) {
