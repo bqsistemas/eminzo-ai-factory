@@ -74,7 +74,7 @@ describe('selectGuides', () => {
 
 describe('parseAdr', () => {
   test('Nygard: a Status heading and its first non-empty line', () => {
-    assert.deepEqual(parseAdr('# 7. Cart on server\n\n## Status\n\nAccepted\n\n## Context\n', 'x.md'), { title: '7. Cart on server', status: 'accepted', by: null });
+    assert.deepEqual(parseAdr('# 7. Cart on server\n\n## Status\n\nAccepted\n\n## Context\n', 'x.md'), { title: '7. Cart on server', status: 'accepted', by: null, enforcedBy: null });
     assert.equal(parseAdr('# T\n## Status\nSuperseded by [ADR-011](0011-x.md)\n', 'x.md').by, 'ADR-011');
     assert.equal(parseAdr('# T\n## Status\nSuperseded by [ADR-011](0011-x.md)\n', 'x.md').status, 'superseded');
   });

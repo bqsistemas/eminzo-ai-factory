@@ -73,7 +73,16 @@ function normalizeStatus(raw) {
   return { status: word, by: by || null };
 }
 
-/** An ADR's `{ title, status, by }`, Nygard (`## Status` heading) or MADR (front matter or `* Status: x`). Never throws. */
+/** The value of an `Enforced by: <path or command>` line (a bullet or bold key is fine), or null. */
+function enforcedBy(text) {
+  const open = text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, '');
+  const raw = /^[ \t]*(?:[*+-][ \t]+)?\**[ \t]*enforced[ \t]+by[ \t]*\**[ \t]*:[ \t]*\**[ \t]*(.*?)[ \t]*$/im.exec(open)?.[1] ?? '';
+  const value = raw.startsWith('`') ? /^`+([^`]*)`/.exec(raw)?.[1] ?? raw.replace(/^`+/, '') : raw;
+  const v = value.trim();
+  return !v || /^(?:none|tbd|n\/a|-)$/i.test(v) ? null : v;
+}
+
+/** An ADR's `{ title, status, by, enforcedBy }`, Nygard (`## Status` heading) or MADR (front matter or `* Status: x`). Never throws. */
 export function parseAdr(text, fileName = '') {
   const { lines, body } = frontMatter(String(text ?? ''));
   const title = /^# +(.+?)\s*$/m.exec(body)?.[1] ?? fileName.replace(/^.*\//, '').replace(/\.md$/i, '');
@@ -86,7 +95,7 @@ export function parseAdr(text, fileName = '') {
     const next = at < 0 ? undefined : rows.slice(at + 1).find((l) => l.trim());
     raw = next && !/^#/.test(next) ? next : undefined;
   }
-  return { title, ...normalizeStatus(raw) };
+  return { title, ...normalizeStatus(raw), enforcedBy: enforcedBy(body) };
 }
 
 /** A skill's `description` (first sentence, at most 140 characters), or null. */

@@ -19,6 +19,7 @@ async function engineModule(name) {
 }
 const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
+const { adrCheckStatus } = await engineModule('adr-checks.js');
 const { probeSqlite } = await engineModule('index-db.js');
 
 // The root instruction files every agent reads. Advice only: the working tree is read, not the pinned commit.
@@ -140,6 +141,12 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   const long = ROOT_GUIDES.map((name) => ({ name, lines: rootGuideLines(root, name) })).filter((g) => g.lines > ROOT_GUIDE_LINES);
   if (long.length) {
     add('root_guides', 'warn', 'root instructions', `${long.map((g) => `${g.name} (${g.lines} lines)`).join(', ')} longer than ${ROOT_GUIDE_LINES} lines; the root file is read by every agent of every job, so move what only one folder needs into that folder's CLAUDE.md or AGENTS.md, .claude/rules or skills`);
+  }
+  const decisions = adrCheckStatus(root);
+  if (decisions.accepted) {
+    const n = decisions.accepted;
+    const noun = `${n} accepted decision${n === 1 ? '' : 's'}`;
+    add('adr_checks', 'ok', 'decisions with a check', decisions.missing.length ? `${noun}, ${decisions.missing.length} without a check (run eminzo init checks)` : `${noun}, all with a check`);
   }
   return done(repository);
 }
