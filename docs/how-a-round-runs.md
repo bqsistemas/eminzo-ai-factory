@@ -135,7 +135,14 @@ When a job ends (merged, or rejected because its pull request was closed, also w
 - `## Guidance used`, `## Guidance conflicts` and `## Spec deviations`: what the builder and the spec said about the guides;
 - `## Product map impact`: the product map statements the spec says the change alters.
 
-A section with nothing to say is left out, and an old job missing some of those files still gets a record. When a job is finished again the record is overwritten, never extended. If it cannot be written the engine only warns: the job's result does not change. The record stays in the job folder, on the machine that ran the job.
+A section with nothing to say is left out, and an old job missing some of those files still gets a record. When a job is finished again the record is overwritten, never extended. If it cannot be written the engine only warns: the job's result does not change. The record is also shared with the team:
+
+- **One branch, one pull request.** Right after writing the record, the engine puts it on the branch `factory/learnings` as `factory/learnings/<finish date>-<job id>.md` and opens one pull request, or updates the one that is already open. The branch is rebuilt each time from the latest base plus every record not yet merged, so two people finishing jobs at the same time end with one branch holding both records. Only this branch is ever force-pushed, with a lease; if someone else pushed in between, the engine rebuilds and tries again, up to 3 times.
+- **Lessons.** The same pull request rewrites `## Things the builder gets wrong` in `factory/project.md`: a lesson enters when it appears in 2 or more jobs, lines already there stay, and the section holds 15 lines at most. The pull request body lists the records added, the lessons that entered and a few suggestions with their evidence: a gate step that failed in several jobs, a decision named in several blockers (does it need a check?), a guide no recent job used and product map statements to update. A person merges it.
+- **Best effort.** Sharing never changes a job's result. With no network, no permission or no `gh`, the engine only warns and the record goes out with the next job's share.
+- **Turn it off.** Set `"learnings": { "share": false }` in `factory/config.json` and the records stay in the job folders.
+- **By hand.** `eminzo job lessons` runs the same share again (`--dry-run` prints the plan and pushes nothing). `eminzo job lessons --backfill` first writes records for finished jobs that have none, such as jobs from before this feature.
+- **History.** `eminzo job lessons` and `eminzo job metrics` also read the records already merged into the base branch, so the numbers are the team's, not one laptop's. A job counts once, even when it is both local and in the repository.
 
 ### What you can read afterwards
 
@@ -157,4 +164,4 @@ A section with nothing to say is left out, and an old job missing some of those 
 
   The engine updates only that section, and only when the PR is open.
 - **The engine version.** `job.json` records `engine_version` when the job starts, at every round and when a failed gate goes back to build.
-- **Lessons.** `decision.md` ends with `## Lessons`; `eminzo job lessons` turns repeated ones into a pull request for `factory/project.md`.
+- **Lessons.** `decision.md` ends with `## Lessons`; a lesson seen in 2 or more jobs reaches `factory/project.md` through the shared learning pull request (see "Learning record").
