@@ -1,5 +1,4 @@
-// A spec that lists guidance conflicts (what the request can only meet by breaking an accepted ADR or an organization
-// standard) always goes to spec review, whatever spec_review says. Each test builds a throwaway FACTORY_ROOT with a fake gh.
+// A spec that lists guidance conflicts (what the request can only meet by breaking an accepted ADR) always goes to spec review, whatever spec_review says. Each test builds a throwaway FACTORY_ROOT with a fake gh.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';

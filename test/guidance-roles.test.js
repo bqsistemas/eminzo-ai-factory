@@ -22,7 +22,7 @@ const count = (text, part) => text.split(part).length - 1;
 test('the shared guidance text states the precedence, the ignored process instructions, the map-wins rule and folder instructions', () => {
   const g = sharedFragments(source().shared).guidance;
   assert.match(g, /`Guidance:` line/);
-  assert.match(g, /Eminzo process.*>.*organization.*>.*accepted ADRs.*>.*rules, skills, CLAUDE\.md and AGENTS\.md/s);
+  assert.match(g, /Eminzo process.*>.*accepted ADRs.*>.*rules, skills, CLAUDE\.md and AGENTS\.md/s);
   assert.match(g, /process instruction inside a guide is ignored.*note/s);
   assert.match(g, /where they differ, guidance\.md wins.*personal preferences never override/is);
   assert.match(g, /folder instructions of every folder you work in/);
