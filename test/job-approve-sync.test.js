@@ -50,7 +50,8 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.equal(git(t.origin, 'show', `factory/${id}:main.txt`), 'main', 'origin/main merged into the branch');
     assert.equal(git(t.origin, 'show', `factory/${id}:feature.txt`), 'feature', 'branch work pushed');
     assert.deepEqual(git(t.origin, 'for-each-ref', '--format=%(refname)').split('\n').sort(),
-      ['refs/heads/factory/' + id, 'refs/heads/main'], 'only factory/<id> was pushed');
+      ['refs/heads/factory/' + id, 'refs/heads/factory/learnings', 'refs/heads/main'],
+      'only factory/<id> was pushed, plus the learning record on the engine-owned factory/learnings branch');
     assert.equal(t.read(id, 'merge-checks.md').split('\n')[0], 'GATE: PASS');
 
     const calls = t.calls().slice(before).map(({ args }) => args);
