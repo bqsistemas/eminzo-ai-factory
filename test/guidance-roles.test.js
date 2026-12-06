@@ -27,7 +27,7 @@ test('the shared guidance text states the precedence, the ignored process instru
   assert.match(g, /where they differ, guidance\.md wins.*personal preferences never override/is);
   assert.match(g, /folder instructions of every folder you work in/);
   assert.match(g, /spec\.md lists under `## Guidance conflicts` in a spec a person approved is neither a blocker nor a deviation/);
-  assert.match(g, /without a `Guidance:` line, work as before/i);
+  assert.match(g, /without a `Guidance:` line, read the root `CLAUDE\.md` and `AGENTS\.md`/i);
   assert.doesNotMatch(g, /Read tool|Agent tool|hooks?\b/i, 'provider-neutral wording');
   assert.doesNotMatch(g, /\n/, 'one line, so a wrapper grows by one line');
 });

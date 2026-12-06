@@ -223,7 +223,7 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   if (meta.guardTests) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
-  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: ' A stop hook checks this and will not let you finish otherwise.' }), hooks };
+  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: ' A stop hook checks this and will not let you finish otherwise.' }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
   return fill(claude, vars, `agent-claude.md (${role})`);
 }
 

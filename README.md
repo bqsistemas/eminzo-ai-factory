@@ -168,7 +168,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 |---|---|
 | `eminzo install [--dry-run] [--force] [--no-mcp]` | Installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds |
 | `eminzo uninstall [--dry-run]` | Removes what `install` added (files you changed and MCP entries you added yourself are kept) |
-| `eminzo doctor` | Checks the machine and, inside a repository, its engine range and setup |
+| `eminzo doctor` | Checks the machine and, inside a repository, its engine range and setup, and warns about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines |
 | `eminzo enable [--dry-run]` | The same as `/eminzo-factory enable`, from a terminal |
 | `eminzo base` | Checks that your `factory/checks.sh` passes on the base branch (`PASS`, `FAIL` or `UNKNOWN` when it could not run), in a reused worktree that installs the dependencies first; `eminzo base fix-issue` opens (or finds) the one issue that fixes a failing base |
 | `eminzo init checks` | Writes `factory/checks.sh` when it is missing; in an Nx or Turborepo repo whose file checks every project, prints the affected-only script as a suggestion and never overwrites |

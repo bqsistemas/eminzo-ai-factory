@@ -21,6 +21,13 @@ const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
 const { probeSqlite } = await engineModule('index-db.js');
 
+// The root instruction files every agent reads. Advice only: the working tree is read, not the pinned commit.
+const ROOT_GUIDES = ['CLAUDE.md', 'AGENTS.md'];
+const ROOT_GUIDE_LINES = 100;
+function rootGuideLines(root, name) {
+  try { return readFileSync(join(root, name), 'utf8').split('\n').filter((l, i, all) => i < all.length - 1 || l !== '').length; } catch { return 0; }
+}
+
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
 function onPath(name, env) {
@@ -129,6 +136,10 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   if (repository.setup && covered.length + uncovered.length) {
     add('related_setup', uncovered.length ? 'warn' : 'ok', 'related repositories in setup',
       uncovered.length ? `${uncovered.join(', ')} not in setup; configure their checkouts and run /eminzo-factory setup` : `${covered.length} described in factory/project.md`);
+  }
+  const long = ROOT_GUIDES.map((name) => ({ name, lines: rootGuideLines(root, name) })).filter((g) => g.lines > ROOT_GUIDE_LINES);
+  if (long.length) {
+    add('root_guides', 'warn', 'root instructions', `${long.map((g) => `${g.name} (${g.lines} lines)`).join(', ')} longer than ${ROOT_GUIDE_LINES} lines; the root file is read by every agent of every job, so move what only one folder needs into that folder's CLAUDE.md or AGENTS.md, .claude/rules or skills`);
   }
   return done(repository);
 }
