@@ -242,6 +242,33 @@ When intake is accepted, the factory pins your repository's own guides (`CLAUDE.
 
 **Company skills.** To have a company's standards in every job, commit them as skills in the repository: `.claude/skills/<name>/SKILL.md` for Claude Code, `.agents/skills/<name>/SKILL.md` for Codex, or both. The whole skill folder is copied, so a `SKILL.md` can point to its own references. Skills named `eminzo-*` or `atlas-*` are the factory's own and are not listed. The map lists each skill with its description, the spec names the ones the build must follow, and agents open a skill when it fits. A skill installed only on a developer's machine, such as a plugin from a marketplace or one in the home folder, is not seen by the factory's agents: it is not in the repository and may differ per machine.
 
+### Decisions with a check
+
+An accepted ADR is only a promise until something fails when it is broken. Name the check in the ADR with one line, anywhere in the file (a bullet or bold key is fine, the key is case-insensitive):
+
+```
+Enforced by: .dependency-cruiser.cjs
+Enforced by: npm run lint:arch
+```
+
+The value is a path in the repository or a command. A command is taken as is; a path must exist.
+
+- `eminzo init checks` lists the accepted ADRs with no `Enforced by:` line, or whose path is missing, as `suggestion:` lines, and names the structural tool of your stack (dependency-cruiser for Node, import-linter for Python, ArchUnit for Java and Kotlin; Semgrep fits any stack). It reads the ADRs your repository tracks, and it never writes into an existing `factory/checks.sh`.
+- `eminzo doctor` shows one line, for example `3 accepted decisions, 1 without a check (run eminzo init checks)`. It never warns or fails because of it, and the gate does not change: put the command of the check in `factory/checks.sh` yourself.
+
+Example for `tienda-web`: ADR-007 says "src/ui must not import src/db". Add a dependency-cruiser rule in `.dependency-cruiser.cjs` and write `Enforced by: .dependency-cruiser.cjs` in the ADR. The agent only sees the failure message, so make it say what to fix:
+
+```
+# Bad: the agent learns nothing
+Error: forbidden dependency (not-to-db)
+
+# Good: the rule, the place and the way out
+ADR-007: src/ui must not import src/db. src/ui/cart.ts imports src/db/orders.ts.
+Fix: call src/api/orders.ts instead, or move the query behind it.
+```
+
+In dependency-cruiser, put that text in the rule's `comment`. Name the ADR, the offending file and the allowed way.
+
 ### Checks run one at a time per machine
 
 Several factories (one per repository of a product) can run on the same computer, and the full checks (`factory/checks.sh`, in the gate and in `eminzo base`) are the heaviest thing they do. So they take turns: one checks run at a time on the whole machine, across every repository. Agents are not capped, and the builder's focused tests never wait.
@@ -348,10 +375,10 @@ reach the builder.
 |---|---|
 | `eminzo install [--dry-run] [--force]` | installs the skill and agents for Claude Code and Codex in your home folder |
 | `eminzo uninstall [--dry-run]` | removes what `install` wrote (files you changed are kept) |
-| `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines) |
+| `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
 | `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base`: fetches, checks out the tip, runs the prepare step (installs the dependencies; `checks.prepare` in `config.json` overrides it, `""` turns it off) and the checks. Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and `report: factory/jobs/.base/<key>/checks.md`; exit 0, 1 or 3. UNKNOWN means it could not run (install failed, git error, exit 126 or 127, a signal, a busy lock): it is never a failure and nothing waits for it. The last answer is in `factory/jobs/.base/state.json`. The check runs without the machine's `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_CLIENT_SECRET` or the factory's own variables (registry tokens such as `NPM_TOKEN` stay; dropping variables is defense in depth only, because a script that runs on your machine can still read your credential files, so do not run the checks of a repository you do not trust), stops `checks.sh` after `checks.base_timeout_minutes` (30) with SIGKILL (only the direct process: a grandchild that ignores it can outlive it), and reuses a FAIL for an hour at most. A lock is taken over when its process is gone, when it is older than the prepare and checks timeouts plus ten minutes (a reused pid), or, if it is empty, after a minute. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`, in the repository's language: `fix: #<n> created` or `fix: #<n> open`. The issue holds the base sha, the failing command and its exit code, and how to reproduce it, never log lines. The public command comes from an allowlist and shows only what can be checked: a known check tool (`pnpm`, `go`, `cargo`...), known verbs (`run`, `test`, `lint`...), after `run` of npm, pnpm, yarn or bun a script name only when the base's `package.json` defines it, after `exec` or `npx` only one of nx, turbo, tsc, eslint, jest, vitest, prettier or biome, and after `run` of any other tool no free word; at most three words, `…` for the rest (`pnpm run lint`, `pnpm exec nx …`). A command whose program is not on the list is not shown and the issue says `factory/checks.sh exited <code>`, because a trace shows the command after the shell expanded it, so no filter can promise to catch every secret; this one shows only known words. The full command stays in the local report. A second issue created by a racing machine is closed as `Duplicate of #n` |
-| `eminzo init checks` | writes `factory/checks.sh` when it is missing; when it exists in an Nx or Turborepo repo that checks every project, prints the affected-only script as a `suggestion:` and leaves the file byte-identical |
+| `eminzo init checks` | writes `factory/checks.sh` when it is missing; when it exists in an Nx or Turborepo repo that checks every project, prints the affected-only script as a `suggestion:` and leaves the file byte-identical; lists accepted ADRs without an `Enforced by:` check (see "Decisions with a check") |
 | `eminzo related` | for each `related_repos` entry, a JSON object with `repo`, `name`, `description`, `path` and `state` (`ok`, `mismatch`, `missing`) from the local `related_checkouts`, plus `factory` (`installed` or `not-installed`: the checkout has `factory/config.json` or `factory/.manifest.json` and no `factory/.installing`) when `state` is `ok`; read-only, no network. `[]` without related repositories |
 | `eminzo dashboard [port]` | serves the dashboard of the current repository (default port 8000) |
 | `eminzo job checks-lock [--json]` | who has the checks slot right now: `free`, or the repository, job and start time of the run that holds it. Read-only |
