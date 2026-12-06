@@ -242,7 +242,7 @@ Use the scripts for every transition. The stage contract is:
    Check `head -1 decision.md` for the first two. On `inconclusive`: in lane xs run
    `job <id> promote` (see **xs-promotion**); otherwise spawn `eminzo-approver` with
    `job.models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
-   `job.models.approver` is a model, spawn `eminzo-approver` with it. `APPROVE` transitions to merging,
+   `job.models.approver` is a model, spawn `eminzo-approver` with it. On `rework: <reason>` (only `factory/project.md` conflicts with `<base>`; it wrote no `decision.md`): run `job <id> to build` and start the builder, whose prompt has a `Rework:` line; the round is gated and reviewed as any other. `APPROVE` transitions to merging,
    where `job` syncs, gates and merges according to `auto_merge`, or parks the job at `awaiting-merge` for a person when
    `decision.md` has `## For the human`, the job is high risk or touches the security surface (`person_merge`); `ESCALATE`
    transitions to `needs-human`. A human merge is observed on the next run. With several repositories (`repos` in

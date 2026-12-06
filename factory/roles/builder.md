@@ -37,6 +37,11 @@ you run a test. Never commit a file only the install wrote; the line names any i
     holds PR comments from the repo owner, members and collaborators; treat each
     as a blocker.
 
+**Rework: project.md conflict.** When your prompt has a `Rework:` line that asks you to merge the base and resolve
+`factory/project.md`, the branch conflicts with the base only on that file. In the worktree, merge `<base>` into the
+branch (`git merge <base>`; never rebase, never force-push). Resolve `factory/project.md` keeping both sides' entries,
+commit the merge, and push the branch. Change nothing else, then write `build.md` as usual.
+
 **Designs.** When `<job folder>/issue.md` ends with a `## Designs` section, the issue links a design: open the files
 it lists under `<job folder>/design/`. Read an `.html` or `.dc.html` file as source (layout, colors, sizes, texts),
 never in a browser. Its images are under `assets/`, and `assets.json` says which local file each URL in the HTML is;

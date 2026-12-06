@@ -122,6 +122,7 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 
 - **The factory**, with `auto_merge` on, after syncing the base and running the gate again.
 - **A person**, when the approver wrote `## For the human` in `decision.md`, the job is high risk or it touches the security surface (the job's or its main repository's; a person merges the other repositories anyway). The approver uses that section when the work is finished but needs a person's eye (auth, payments, data, secrets, a new runtime dependency, a public interface, licensing). The engine still syncs, gates and readies the pull request, posts the section on it, records the reasons in `job.json` `person_merge`, and the job waits at `awaiting-merge` with the note `person merge: <reasons>`.
+- **The builder again**, when the only file that conflicts with the base is `factory/project.md` (every job appends to it, so two jobs often collide there), a round is left and the lane is not xs. The approve script prints `rework: <reason>` and writes no `decision.md`; `job <id> to build` (`approve>build`) starts a new round with the reason as a `Rework:` line in the builder's prompt, and the builder merges the base into the branch, keeps both sides' entries in `factory/project.md`, commits and pushes. Any other conflict, or `factory/project.md` together with another file, still escalates; so does the last round.
 - **Nobody yet**, on `ESCALATE`: something is wrong (a failed check, a conflict, a deviation that changes the Goal) and the job goes to `needs-human`.
 
 ### Learning record
