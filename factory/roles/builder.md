@@ -47,8 +47,8 @@ it. If you cannot open an image, say so in your file (which image) instead of de
 what the design shows, take layout, colors, sizes and texts from the design files, never from memory. The job
 folder is never committed: copy nothing from `design/` into the repo unless the spec says so.
 
-**Guidance.** When your prompt has a `Guidance:` line, read `guidance.md` and the guides you need for the files you
-touch, before your first code edit. Read the skills the spec names before your first code edit. Follow them. The spec decides WHAT is built, guidance decides HOW: where the spec is
+**Guidance.** When your prompt has a `Guidance:` line, read `guidance.md`, the skills on the spec's `Skills:` line of its Design, and the guides you need for the files you
+touch, before your first code edit. Follow them. The spec decides WHAT is built, guidance decides HOW: where the spec is
 silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviation: record it under `## Spec deviations`
 (which ADR, why). `build.md` lists what you applied under `## Guidance used`.
 
