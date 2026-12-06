@@ -19,6 +19,7 @@ async function engineModule(name) {
 }
 const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
+const { orgGuidanceProblems, resolveOrg } = await engineModule('org-guidance.js');
 const { probeSqlite } = await engineModule('index-db.js');
 
 // The root instruction files every agent reads. Advice only: the working tree is read, not the pinned commit.
@@ -57,6 +58,17 @@ function addRelatedRepos(add, configFile) {
   }).join('; ');
   add('related_repos', 'warn', 'related repositories', detail);
   return config;
+}
+
+/** The `org_guidance` check: nothing when the key is missing; otherwise the source and whether this machine can read it (a warning when not). */
+function addOrgGuidance(add, config, home) {
+  if (!config || !Object.hasOwn(config, 'org_guidance')) return;
+  const problems = orgGuidanceProblems(config);
+  if (problems.length) return add('org_guidance', 'warn', 'organization guidance', problems.join('; '));
+  const org = config.org_guidance;
+  const found = resolveOrg({ org, home, timeoutMs: 15_000 });
+  if (found.ok) add('org_guidance', 'ok', 'organization guidance', `${org.repo} @ ${org.ref} (${found.sha.slice(0, 12)}), ${org.paths.join(', ')}; readable`);
+  else add('org_guidance', 'warn', 'organization guidance', `${org.repo} @ ${org.ref} cannot be read: ${found.reason}; jobs go on without the organization standards`);
 }
 
 /**
@@ -127,6 +139,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     }
   }
   const related = { config: addRelatedRepos(add, configFile) };
+  addOrgGuidance(add, related.config, home);
   let project = '';
   try { project = readFileSync(join(root, 'factory', 'project.md'), 'utf8'); } catch { /* missing */ }
   const status = setupStatus(project, related.config);
