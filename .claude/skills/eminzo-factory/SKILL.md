@@ -300,7 +300,7 @@ the next `/eminzo-factory run` moves the job to `merged`.
   (`config.base` as is), `Base branch:` (the same value without the remote) and `Language:`
   (the effective `language`) computed by the script. Append only role lines (such as `First build.`) after it. Roles use
   them for every diff, merge and `gh pr create --base`; none of them names a branch.
-  `Guidance: factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides (see docs/how-a-round-runs.md); send it like every other line.
+  `Guidance: factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
   The script fails when `config.base` is missing. Send every field to every agent, including `eminzo-intake` and `eminzo-spec-writer`: the cost
   report attributes a session to a job only through `Job folder:` plus `Branch:`.
 - Each agent replies with one line, the first line of its file. Never read an agent's

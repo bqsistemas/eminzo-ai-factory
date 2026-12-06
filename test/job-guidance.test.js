@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { pinJob } from '../factory/lib/guidance.js';
@@ -96,7 +96,7 @@ describe('guidance at intake', { concurrency: true }, () => {
     t.write(id, 'intake.md', INTAKE('ACCEPT'));
     ok(t, await t.job(id, 'to', 'spec'));
     assert.ok(t.json(id).guidance.sha);
-    assert.match(t.read(id, 'guidance.md'), /factory\/review\.md|No guides found|Review policy/);
+    assert.match(t.read(id, 'guidance.md'), /No guides found in this repository\./);
   });
 });
 
@@ -168,6 +168,24 @@ describe('pinJob', () => {
     assert.ok(existsSync(join(jobDir, 'guidance/tienda-web/CLAUDE.md')));
   });
 
+  test('a skipped guide stays listed when the map is rendered again for a repository added later', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pinjob-'));
+    const web = repoWith(dir, 'tienda-web', { 'CLAUDE.md': '# web\n' });
+    symlinkSync('../../outside.md', join(web, 'AGENTS.md'));
+    g(web, 'add', '.');
+    g(web, 'commit', '-q', '-m', 'link');
+    g(web, 'push', '-q', 'origin', 'main');
+    const api = repoWith(dir, 'pagos-api', { 'CLAUDE.md': '# api\n' });
+    const jobDir = join(dir, 'job');
+    const main = { name: 'tienda-web', checkout: web, remote: 'origin', branch: 'main' };
+    const first = pinJob({ dir: jobDir, jobId: 'j-1', repos: [main] });
+    assert.deepEqual(first.skipped, [{ path: 'AGENTS.md', reason: 'outside the repo' }]);
+    const second = pinJob({ dir: jobDir, jobId: 'j-1', repos: [main, { name: 'pagos-api', checkout: api, remote: 'origin', branch: 'main' }], previous: first });
+    assert.match(readFileSync(join(jobDir, 'guidance.md'), 'utf8'), /^Skipped: AGENTS\.md \(outside the repo\)$/m);
+    assert.deepEqual(second.repos[0].skipped, first.skipped);
+    assert.equal(second.repos[0].sha, first.sha);
+  });
+
   test('a main repository that cannot be pinned throws and leaves no copies', () => {
     const dir = mkdtempSync(join(tmpdir(), 'pinjob-'));
     const web = repoWith(dir, 'tienda-web', { 'CLAUDE.md': '# web\n' });
@@ -176,5 +194,40 @@ describe('pinJob', () => {
     const jobDir = join(dir, 'job');
     assert.throws(() => pinJob({ dir: jobDir, jobId: 'j-1', repos: [{ name: 'tienda-web', checkout: web, remote: 'origin', branch: 'main' }] }));
     assert.ok(!existsSync(join(jobDir, 'guidance')));
+  });
+});
+
+describe('the pin is kept', { concurrency: true }, () => {
+  test('revise-spec keeps the pinned commit and its copies', async () => {
+    const t = setup();
+    commitGuides(t);
+    writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(t.root, 'factory/config.json'), 'utf8')), spec_review: false }, null, 2));
+    writeFileSync(join(t.root, 'factory/config.local.json'), JSON.stringify({ spec_review: ['high'] }));
+    const id = await newJob(t);
+    t.write(id, 'intake.md', INTAKE('ACCEPT', 'high'));
+    ok(t, await t.job(id, 'to', 'spec'));
+    const pinned = t.json(id).guidance;
+    t.write(id, 'spec.md', SPEC);
+    ok(t, await t.job(id, 'to', 'spec-review'));
+    put(t.root, 'CLAUDE.md', '# Moved\n');
+    git(t.root, 'commit', '-qam', 'move');
+    git(t.root, 'push', '-q', 'origin', 'main');
+    const notes = join(t.dir, 'notes.txt');
+    writeFileSync(notes, 'Please cover the empty cart.\n');
+    ok(t, await t.job(id, 'revise-spec', '--notes-file', notes));
+    assert.equal(t.json(id).stage, 'spec');
+    assert.deepEqual(t.json(id).guidance, pinned);
+    assert.match(readFileSync(join(t.root, 'factory/jobs', id, 'guidance.md'), 'utf8'), /^# Guidance for job /);
+  });
+
+  test('promote keeps the pinned commit', async () => {
+    const t = lane.setup();
+    const id = await lane.xsToBuild(t);
+    const pinned = t.json(id).guidance;
+    assert.ok(pinned.sha);
+    t.write(id, 'build.md', 'STATUS: BLOCKED\n\nNeeds a new file.\n');
+    ok(t, await t.job(id, 'promote'));
+    assert.equal(t.json(id).stage, 'spec');
+    assert.deepEqual(t.json(id).guidance, pinned);
   });
 });

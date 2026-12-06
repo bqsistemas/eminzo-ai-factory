@@ -2,7 +2,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describeGuides, parseAdr, parseRulePaths, parseSkill, pinRepo, renderGuidance, selectGuides } from '../factory/lib/guidance.js';
@@ -178,13 +178,12 @@ describe('pinRepo', () => {
     assert.ok(!existsSync(join(dest, 'src/app.js')));
   });
 
-  test('two clones at the same origin commit produce the same guidance.md', async () => {
+  test('two clones at the same origin commit produce the same guidance.md', () => {
     const a = repoWith(GUIDES);
     const clone2 = join(a.dir, 'clone2');
     git(a.dir, 'clone', '-q', a.origin, clone2);
-    const one = pinRepo({ ...opts(a, join(a.dir, 'o1')), now: undefined });
-    await new Promise((r) => setTimeout(r, 1100));
-    const two = pinRepo({ ...opts(a, join(a.dir, 'o2')), checkout: clone2, now: undefined });
+    const one = pinRepo({ ...opts(a, join(a.dir, 'o1')), now: '2026-12-06T10:00:00Z' });
+    const two = pinRepo({ ...opts(a, join(a.dir, 'o2')), checkout: clone2, now: '2026-12-06T10:00:07Z' });
     assert.notEqual(one.at, two.at, 'the pin times differ, the map must not carry them');
     assert.equal(one.sha, two.sha);
     assert.equal(renderGuidance('j-1', [one]), renderGuidance('j-1', [two]));
@@ -238,5 +237,80 @@ describe('folder instructions', () => {
   test('every nested CLAUDE.md and AGENTS.md stays in the map, however many there are', () => {
     const paths = Array.from({ length: 60 }, (_, i) => `pkg/m${i}/${i % 2 ? 'AGENTS' : 'CLAUDE'}.md`);
     assert.equal(selectGuides(paths).folders.length, 60);
+  });
+});
+
+/** Writes a commit whose tree has the given entries (raw, so a `..` name is possible) and points the tracking ref at it. */
+function forge(clone, entries) {
+  const tree = (rows) => Buffer.concat(rows.map(([mode, name, sha]) => Buffer.concat([Buffer.from(`${mode} ${name}\0`), Buffer.from(sha, 'hex')])));
+  const put = (type, data) => execFileSync('git', ['hash-object', '-w', '-t', type, '--literally', '--stdin'], { cwd: clone, env: ENV, input: data, encoding: 'utf8' }).trim();
+  const rows = entries.map(([mode, name, content]) => (mode === '40000'
+    ? [mode, name, put('tree', tree(content.map(([m, n, c]) => [m, n, put('blob', c)])))]
+    : [mode, name, put('blob', content)]));
+  const root = put('tree', tree(rows));
+  const commit = git(clone, 'commit-tree', root, '-m', 'forged');
+  git(clone, 'update-ref', 'refs/remotes/origin/main', commit);
+}
+
+describe('pinRepo safety and symlinks', () => {
+  const opts = (r, dest) => ({ checkout: r.clone, remote: 'origin', branch: 'main', dest, name: 'tienda-web', now: NOW });
+  const offline = (r) => git(r.clone, 'remote', 'set-url', 'origin', join(r.dir, 'gone.git'));
+
+  test('a tracked path with a .. segment is skipped and written nowhere, and the pin still succeeds', () => {
+    const r = repoWith({ 'a.txt': 'x\n' });
+    forge(r.clone, [['100644', 'CLAUDE.md', '# ok\n'], ['40000', '..', [['100644', 'CLAUDE.md', '# evil\n']]]]);
+    offline(r);
+    const dest = join(r.dir, 'deep', 'out');
+    const pin = pinRepo(opts(r, dest));
+    assert.equal(pin.ok, true, pin.reason);
+    assert.equal(readFileSync(join(dest, 'CLAUDE.md'), 'utf8'), '# ok\n');
+    assert.ok(!existsSync(join(r.dir, 'deep', 'CLAUDE.md')));
+    assert.deepEqual(pin.guides.skipped, [{ path: '../CLAUDE.md', reason: 'unsafe path' }]);
+    assert.match(renderGuidance('j-1', [pin]), /^Skipped: \.\.\/CLAUDE\.md \(unsafe path\)$/m);
+  });
+
+  test('a file over 1 MB is skipped and named in the map', () => {
+    const r = repoWith({ 'CLAUDE.md': 'x'.repeat(1024 * 1024 + 1), 'AGENTS.md': '# a\n' });
+    const dest = join(r.dir, 'out');
+    const pin = pinRepo(opts(r, dest));
+    assert.equal(pin.ok, true);
+    assert.ok(!existsSync(join(dest, 'CLAUDE.md')));
+    assert.match(renderGuidance('j-1', [pin]), /^Skipped: CLAUDE\.md \(over 1 MB\)$/m);
+  });
+
+  test('a symlink to a tracked file in the repo is copied as that file; one that leaves the repo is skipped', () => {
+    const r = repoWith({ 'CLAUDE.md': '# main\n', 'docs/agent-guide.md': '# guide\n', 'pkg/x.md': 'x\n' });
+    symlinkSync('CLAUDE.md', join(r.clone, 'AGENTS.md'));
+    symlinkSync('../docs/agent-guide.md', join(r.clone, 'pkg/CLAUDE.md'));
+    symlinkSync('../../outside.md', join(r.clone, 'pkg/AGENTS.md'));
+    symlinkSync('/etc/hosts', join(r.clone, 'docs/CLAUDE.md'));
+    git(r.clone, 'add', '.');
+    git(r.clone, 'commit', '-q', '-m', 'links');
+    git(r.clone, 'push', '-q', 'origin', 'main');
+    const dest = join(r.dir, 'out');
+    const pin = pinRepo(opts(r, dest));
+    assert.equal(pin.ok, true);
+    assert.equal(readFileSync(join(dest, 'AGENTS.md'), 'utf8'), '# main\n');
+    assert.equal(readFileSync(join(dest, 'pkg/CLAUDE.md'), 'utf8'), '# guide\n');
+    assert.ok(!existsSync(join(dest, 'pkg/AGENTS.md')) && !existsSync(join(dest, 'docs/CLAUDE.md')));
+    const text = renderGuidance('j-1', [pin]);
+    assert.equal(text.split('\n').filter((l) => l.startsWith('Skipped:')).length, 1, 'one Skipped line per repository');
+    assert.match(text, /^Skipped: docs\/CLAUDE\.md \(outside the repo\), pkg\/AGENTS\.md \(outside the repo\)$/m);
+    assert.match(text, /Root instructions \(always read\): guidance\/tienda-web\/AGENTS\.md \(1 lines\), guidance\/tienda-web\/CLAUDE\.md/);
+  });
+
+  test('a failure in the middle of the copy removes the half-written folder', () => {
+    const r = repoWith({ 'AGENTS.md': '# a\n', 'CLAUDE.md': '# c\n' });
+    offline(r);
+    const blob = git(r.clone, 'rev-parse', 'refs/remotes/origin/main:CLAUDE.md');
+    // Truncated: the listing still reads its size, but the copy cannot read the content.
+    const object = join(r.clone, '.git/objects', blob.slice(0, 2), blob.slice(2));
+    const bytes = readFileSync(object);
+    chmodSync(object, 0o644);
+    writeFileSync(object, bytes.subarray(0, bytes.length - 6));
+    const dest = join(r.dir, 'out');
+    const pin = pinRepo(opts(r, dest));
+    assert.equal(pin.ok, false);
+    assert.ok(!existsSync(dest), 'nothing half-written is left');
   });
 });

@@ -6,7 +6,7 @@
 // Pure parts: `selectGuides`, `parseAdr`, `parseSkill`, `parseRulePaths`, `describeGuides`, `renderGuidance`.
 // Thin I/O part: `pinRepo` (fetch, resolve the commit, list its files, copy the selected ones from the commit).
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix, resolve, sep } from 'node:path';
 import { MAP_PATH, STALE_AFTER_DAYS, mapStatus, parseProductMap } from './product-map.js';
 import { readText, run, writeAtomic } from './util.js';
 
@@ -162,7 +162,8 @@ function mapLine(m) {
 }
 
 function sectionLines(g) {
-  if (g.empty) return ['No guides found in this repository.'];
+  const skipped = g.skipped?.length ? [`Skipped: ${g.skipped.map((x) => `${x.path} (${x.reason})`).join(', ')}`] : [];
+  if (g.empty && !skipped.length) return ['No guides found in this repository.'];
   const adr = (a) => `- [${a.status === 'superseded' && a.by ? `superseded by ${a.by}` : a.status}] ${a.title} -> ${a.path}`;
   return [
     ...(g.root.length ? [`Root instructions (always read): ${g.root.map((r) => `${r.path} (${r.lines} lines)`).join(', ')}`] : []),
@@ -172,6 +173,7 @@ function sectionLines(g) {
     ...(g.adrs.length ? ['Decisions (ADRs):', ...g.adrs.map(adr)] : []),
     ...(g.map ? [mapLine(g.map)] : []),
     ...(g.review ? [`Review policy: ${g.review}`] : []),
+    ...skipped,
   ];
 }
 
@@ -195,17 +197,32 @@ export function renderGuidance(jobId, entries) {
   return `${out.join('\n')}\n`;
 }
 
-const GIT_QUIET = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
+/** True for a path that stays inside `dest`: no empty, `.` or `..` segment, and the joined path does not leave it. */
+function safePath(dest, p) {
+  if (p.split('/').some((seg) => seg === '' || seg === '.' || seg === '..')) return false;
+  const full = resolve(dest, p);
+  return full.startsWith(`${resolve(dest)}${sep}`);
+}
+
+/** The repository path a symlink at `link` points to, or null when it is absolute or leaves the repository. */
+function linkTarget(link, target) {
+  if (target.startsWith('/')) return null;
+  const to = posix.normalize(posix.join(posix.dirname(link), target));
+  return to === '..' || to.startsWith('../') ? null : to;
+}
 
 /**
- * Pins one repository: fetches `<remote> <branch>`, resolves the commit (when the fetch fails, the existing remote-tracking ref,
- * marked `fetched: false`, never the working tree), lists the tracked files of that commit and copies the selected ones from the
- * commit into `dest` (replacing it). Never throws: `{ name, ok: false, reason }` when it cannot pin.
+ * Pins one repository: fetches `<remote> <branch>` (like a normal `git fetch`, it updates `refs/remotes/<remote>/<branch>`),
+ * resolves the commit (when the fetch fails, the existing remote-tracking ref, marked `fetched: false`, never the working tree),
+ * lists the tracked files of that commit and copies the selected ones from the commit into `dest` (replacing it).
+ * A guide that is a symlink to a tracked file of the repository is copied as that file; one that points outside it, is over 1 MB
+ * or has an unsafe path is skipped and listed in `guides.skipped`. Never throws: `{ name, ok: false, reason }` when it cannot pin,
+ * and then `dest` is removed.
  */
 export function pinRepo({ checkout, remote, branch, dest, name, prefix = `guidance/${name}`, now = new Date().toISOString(), timeoutMs = 60_000 }) {
   const ref = `${remote}/${branch}`;
   const tracking = `refs/remotes/${remote}/${branch}`;
-  const git = (args, extra = {}) => run('git', args, { cwd: checkout, env: GIT_QUIET, ...extra });
+  const git = (args, extra = {}) => run('git', args, { cwd: checkout, ...extra });
   try {
     const fetch = git(['fetch', '--quiet', remote, `+refs/heads/${branch}:${tracking}`], { timeout: timeoutMs });
     const fetched = fetch.status === 0 && !fetch.error;
@@ -214,24 +231,52 @@ export function pinRepo({ checkout, remote, branch, dest, name, prefix = `guidan
     const commit = sha.stdout.trim();
     const tree = git(['ls-tree', '-r', '-l', '-z', commit]);
     if (tree.status !== 0) return { name, ok: false, reason: `the files of ${ref} could not be listed` };
-    const tracked = tree.stdout.split('\0').filter(Boolean).flatMap((row) => {
-      const m = /^100(?:644|755) blob \S+\s+(\d+)\t(.+)$/s.exec(row);
-      return m && Number(m[1]) <= MAX_BYTES ? [m[2]] : [];
-    });
-    const sel = selectGuides(tracked);
+    const entries = new Map();
+    for (const row of tree.stdout.split('\0').filter(Boolean)) {
+      const m = /^(100644|100755|120000) blob \S+\s+(\d+)\t(.+)$/s.exec(row);
+      if (m) entries.set(m[3], { link: m[1] === '120000', size: Number(m[2]) });
+    }
+    const sel = selectGuides([...entries.keys()]);
     rmSync(dest, { recursive: true, force: true });
     mkdirSync(dest, { recursive: true });
-    for (const p of sel.copy) {
+    const skipped = [];
+    const copied = new Set();
+    const show = (p) => {
       const blob = git(['show', `${commit}:${p}`], { encoding: 'buffer' });
       if (blob.status !== 0) throw new Error(`could not read ${p} at ${short(commit)}`);
+      return blob.stdout;
+    };
+    for (const p of sel.copy) {
+      const e = entries.get(p);
+      let from = p;
+      if (!safePath(dest, p)) { skipped.push({ path: p, reason: 'unsafe path' }); continue; }
+      if (e.link) {
+        from = linkTarget(p, show(p).toString('utf8'));
+        const target = from === null ? undefined : entries.get(from);
+        if (!target || target.link || !safePath(dest, from)) { skipped.push({ path: p, reason: 'outside the repo' }); continue; }
+        if (target.size > MAX_BYTES) { skipped.push({ path: p, reason: 'over 1 MB' }); continue; }
+      } else if (e.size > MAX_BYTES) { skipped.push({ path: p, reason: 'over 1 MB' }); continue; }
       mkdirSync(dirname(join(dest, p)), { recursive: true });
-      writeFileSync(join(dest, p), blob.stdout);
+      writeFileSync(join(dest, p), show(from));
+      copied.add(p);
     }
-    const guides = describeGuides(sel, prefix, (p) => readText(join(dest, p)), { now: Date.parse(now) });
+    const guides = describeGuides(keep(sel, copied), prefix, (p) => readText(join(dest, p)), { now: Date.parse(now) });
+    guides.skipped = skipped;
     return { name, ok: true, ref, sha: commit, fetched, at: now, guides };
   } catch (err) {
+    rmSync(dest, { recursive: true, force: true });
     return { name, ok: false, reason: String(err.message ?? err).slice(0, 200) };
   }
+}
+
+/** The selection limited to the paths that were copied. */
+function keep(sel, copied) {
+  const has = (p) => copied.has(p);
+  return {
+    ...sel,
+    root: sel.root.filter(has), folders: sel.folders.filter(has), rules: sel.rules.filter(has), adrs: sel.adrs.filter(has),
+    skills: sel.skills.filter((s) => has(s.file)), map: has(sel.map) ? sel.map : null, review: has(sel.review) ? sel.review : null,
+  };
 }
 
 const dirName = (name) => String(name).replace(/[^\w.-]/g, '_');
@@ -254,13 +299,13 @@ function describeCopy(dest, prefix, now) {
 export function pinJob({ dir, jobId, repos, previous = null, now = new Date().toISOString() }) {
   const root = join(dir, 'guidance');
   const mainName = repos[0].name;
-  const done = new Map((previous?.repos ?? (previous ? [{ name: mainName, sha: previous.sha, ref: previous.ref, fetched: previous.fetched }] : []))
+  const done = new Map((previous?.repos ?? (previous ? [{ name: mainName, sha: previous.sha, ref: previous.ref, fetched: previous.fetched, skipped: previous.skipped }] : []))
     .filter((r) => r.sha).map((r) => [r.name, r]));
   const names = [...repos.map((r) => r.name), ...[...done.keys()].filter((n) => !repos.some((r) => r.name === n))];
   try {
     const entries = names.map((name) => {
       const prior = done.get(name);
-      if (prior) return { name, ok: true, ref: prior.ref, sha: prior.sha, fetched: prior.fetched, guides: describeCopy(join(root, dirName(name)), `guidance/${dirName(name)}`, now) };
+      if (prior) return { name, ok: true, ref: prior.ref, sha: prior.sha, fetched: prior.fetched, guides: { ...describeCopy(join(root, dirName(name)), `guidance/${dirName(name)}`, now), skipped: prior.skipped ?? [] } };
       const r = repos.find((x) => x.name === name);
       return r.checkout
         ? pinRepo({ ...r, dest: join(root, dirName(name)), prefix: `guidance/${dirName(name)}`, now })
@@ -270,9 +315,10 @@ export function pinJob({ dir, jobId, repos, previous = null, now = new Date().to
     if (!main.ok) throw new Error(main.reason);
     if (previous && entries.every((e) => done.has(e.name))) return previous;
     writeAtomic(join(dir, 'guidance.md'), renderGuidance(jobId, entries));
+    const skipped = (e) => (e.guides.skipped?.length ? { skipped: e.guides.skipped } : {});
     return {
-      sha: main.sha, ref: main.ref, fetched: main.fetched, at: previous?.at ?? main.at,
-      ...(entries.length > 1 ? { repos: entries.map((e) => (e.ok ? { name: e.name, sha: e.sha, ref: e.ref, fetched: e.fetched } : { name: e.name, missing: true, reason: e.reason })) } : {}),
+      sha: main.sha, ref: main.ref, fetched: main.fetched, at: previous?.at ?? main.at, ...skipped(main),
+      ...(entries.length > 1 ? { repos: entries.map((e) => (e.ok ? { name: e.name, sha: e.sha, ref: e.ref, fetched: e.fetched, ...skipped(e) } : { name: e.name, missing: true, reason: e.reason })) } : {}),
     };
   } catch (err) {
     if (!previous) rmSync(root, { recursive: true, force: true });

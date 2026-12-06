@@ -97,6 +97,8 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 - **Several repositories.** Each repository is pinned once, when the job first knows it: the main one and those intake's `## Repositories` names when intake is accepted, and any repository the plan adds when the job enters build. A repository already pinned keeps its commit and its copies; the map gets a section per repository, and one without a usable checkout on this machine is listed as not pinned.
 - **Same commit, same map.** The map carries no time, so two machines at the same commit write the same text; the pin time is only in `job.json`.
 - **The prompt.** `job <id> prompt` adds `Guidance: factory/jobs/<id>/guidance.md` and drops the `Review policy` line, because `review.md` is in the map. A job started on an older engine has no `guidance` and keeps today's lines.
+- **The pin is a normal fetch.** Like `git fetch`, it updates `refs/remotes/<remote>/<branch>` in your checkout; it does not touch your branches or working tree.
+- **Symlinks and limits.** A guide that is a symlink to a tracked file of the repository (for example `AGENTS.md` pointing to `CLAUDE.md`) is copied as that file. A guide that points outside the repository, is over 1 MB or has an unsafe path is skipped and listed on one `Skipped:` line of the map.
 - **Failures.** If the fetch fails, the last known `origin/main` is used and the map says "not fetched"; the working tree is never used. If the pin fails altogether, the engine warns and the job goes on without guidance.
 
 ### Review policy (optional)
