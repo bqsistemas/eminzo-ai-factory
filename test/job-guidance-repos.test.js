@@ -64,3 +64,10 @@ test('a job that names no other repository keeps one pin and no repos list', () 
   assert.ok(t.json().guidance.sha);
   assert.equal(t.json().guidance.repos, undefined);
 });
+
+test('a job without guidance (older engine, or a failed pin) is not pinned later at build', () => {
+  const t = setup({ related: [{ name: 'api', options: { files: GUIDES } }, { name: 'docs' }] });
+  ok(t.job(ID, 'to', 'build'));
+  assert.equal(t.json().guidance, undefined);
+  assert.equal(existsSync(join(t.jobDir, 'guidance.md')), false);
+});

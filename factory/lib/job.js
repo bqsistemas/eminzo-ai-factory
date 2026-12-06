@@ -2138,7 +2138,8 @@ function enterBuildFromSpec(c, job) {
   if (job.promoted_from && job.round >= 2) return;
   // The last step that can be refused: a refusal here leaves nothing behind, because job.json is only saved when the move works.
   prepareRepos(c, job, text);
-  pinGuidance(c, job);
+  // Only a job that was pinned at intake: one started on an older engine, or whose pin failed, stays without guidance.
+  if (job.guidance) pinGuidance(c, job);
   job.round = 1;
   job.engine_version = engineVersion();
   job.gate = null;
