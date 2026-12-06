@@ -75,7 +75,7 @@ factory/
   bin/job               the only writer of job.json and board.json; every transition
   bin/gate <id>         runs checks.sh in the worktree, guards protected tests → round-N/checks.md
   bin/route <id>        prints the agent set for intake.md (job does this at intake → spec)
-  bin/approve <id>      the deterministic approver: approve | escalate: <reason> | inconclusive: <reasons>
+  bin/approve <id>      the deterministic approver: approve | escalate: <reason> | rework: <reason> | inconclusive: <reasons>
   bin/nudge             a manual tool: runs checks.sh in a job's worktree (focused by default, `--full` forces all); no agent runs it, the gate runs the full checks
   bin/init [review|checks]  writes a first factory/project.md from the repo when it is missing; `init review` adds the commented review.md template when absent; `init checks` writes a missing checks.sh and, for an Nx or Turborepo repo that checks everything, only prints an affected-only suggestion
   bin/base [fix-issue]  runs checks.sh on the tip of the base branch in `.worktrees/.base` (after its prepare step): `base: PASS|FAIL|UNKNOWN`, exit 0, 1, 3 → factory/jobs/.base/; `fix-issue` finds or creates the one open issue (`factory` and `factory:base-fix`) that fixes a failing base
@@ -552,6 +552,7 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   `inconclusive`: in lane xs run `job <id> promote` (see **xs-promotion**); otherwise spawn
   `eminzo-approver` with `models["approver-llm"]` and append `Script: <reasons>` to its prompt. When
   `models.approver` is a model, spawn `eminzo-approver` with it. Then:
+  - `rework: <reason>` (only `factory/project.md` conflicts with `<base>`; it wrote no `decision.md`): `job <id> to build` and resume the builder, whose prompt has a `Rework:` line. The round is gated and reviewed as any other.
   - `APPROVE`: `job <id> to merging`. The script syncs `<base>` into the branch,
     pushes `factory/<id>`, re-runs the gate into `merge-checks.md` (or, when the sync brought no changes, reuses the round's gate for that same head and says so there), marks the PR ready
     and, with `auto_merge` on, merges it. The job ends `merged`, or `needs-human` with

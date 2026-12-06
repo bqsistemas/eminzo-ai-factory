@@ -5,6 +5,9 @@
 //                 APPROVE with a `## For the human` section naming it: the factory then leaves the merge to a person (awaiting-merge)
 //   escalate      writes decision.md (ESCALATE) for a hard blocker; prints "escalate: <reason>"
 //   inconclusive  writes nothing; prints "inconclusive: <reasons>" and the orchestrator spawns the LLM approver
+//   rework        writes nothing (job.json records it); prints "rework: <reason>", exit 0, when the ONLY file that conflicts with the base is
+//                 factory/project.md and a round is left: the orchestrator runs `job <id> to build` and the builder merges the base and resolves it.
+//                 Any other conflict, a conflict mixed with another file, the xs lane and the last round stay `escalate`
 //
 // The repo-specific parts come from the job and factory/config.json (`base`, `protected_tests`); nothing here
 // names a stack, a file or a command of any one repo.
@@ -13,13 +16,21 @@ import { join } from 'node:path';
 
 import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
-import { approvalFacts, recordApproval, recordInconclusive } from './job.js';
+import { approvalFacts, recordApproval, clearRework, recordInconclusive, recordRework } from './job.js';
 import { acCriteria, specCriteriaLines } from './selfcheck.js';
 import { sectionLines } from './section.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
 const SENSITIVE = /auth|secret|credential|permission|migration|\.env/i;
+const PROJECT_MD = 'factory/project.md';
 const RUNTIME_KEYS = ['dependencies', 'optionalDependencies', 'peerDependencies'];
+
+/** The files `git merge-tree --write-tree --name-only -z` reports as conflicted: the names after the tree OID, up to the empty entry. */
+export function conflictedFiles(stdout) {
+  const parts = String(stdout).split('\0');
+  const end = parts.indexOf('', 1);
+  return parts.slice(1, end === -1 ? parts.length : end);
+}
 
 function runtimeDeps(text) {
   if (text === null) return null;
@@ -89,6 +100,7 @@ export function inspect(root, id) {
   const hard = [];
   const soft = [];
   const person = [];
+  const rework = [];
   const checks = [];
   const check = (label, ok, reason, list = soft) => {
     checks.push(`- [${ok ? 'x' : ' '}] ${label}${ok ? '' : `: ${reason}`}`);
@@ -115,9 +127,14 @@ export function inspect(root, id) {
     const git = (...args) => run('git', args, { cwd });
 
     // 3. the branch merges cleanly (a conflict is a hard blocker; an unreadable result is not an approval)
-    const merge = git('merge-tree', '--write-tree', base, branch);
+    const merge = git('merge-tree', '--write-tree', '--name-only', '-z', base, branch);
     if (merge.status === 0) check(`${at}Merges cleanly`, true);
-    else if (merge.status === 1) check(`${at}Merges cleanly`, false, `${at}the branch conflicts with ${base}; rework it onto ${base}`, hard);
+    else if (merge.status === 1) {
+      // Only factory/project.md in conflict (the team's shared notes, every job appends to it): the builder merges the base and resolves it.
+      const only = conflictedFiles(merge.stdout).join() === PROJECT_MD && job.lane !== 'xs' && job.round < job.max_rounds;
+      if (only) check(`${at}Merges cleanly`, false, `${at}only ${PROJECT_MD} conflicts with ${base}: merge ${base} into the branch and resolve it`, rework);
+      else check(`${at}Merges cleanly`, false, `${at}the branch conflicts with ${base}; rework it onto ${base}`, hard);
+    }
     else check(`${at}Merges cleanly`, false, `${at}git merge-tree could not run (exit ${merge.status})`);
 
     // 4. the diff is fully visible and stays inside the scope the spec set (xs jobs: intake's ## Scope)
@@ -204,7 +221,8 @@ export function inspect(root, id) {
   if (person.length) person.push(...manifestsForPerson);
 
   const head = found.find((f) => f.target.main).head;
-  return { result: hard.length ? 'escalate' : soft.length ? 'inconclusive' : 'approve', hard, soft, person, checks, dir: facts.dir, head, flags };
+  const result = hard.length ? 'escalate' : rework.length ? 'rework' : soft.length ? 'inconclusive' : 'approve';
+  return { result, hard, rework, soft, person, checks, dir: facts.dir, head, flags };
 }
 
 function decisionText(first, reason, checks, forHuman = []) {
@@ -222,12 +240,16 @@ function main(args) {
     if (err instanceof Refused || err instanceof Usage) throw err;
     throw new Refused(err.message);
   }
-  const { result, hard, soft, person, checks, dir, head, flags } = outcome;
+  const { result, hard, rework, soft, person, checks, dir, head, flags } = outcome;
+  if (result !== 'rework') clearRework(root, args[0]); // a rerun that is not a rework drops the earlier request
   if (result === 'approve') {
     const reason = person.length ? 'Every deterministic check passed; a person merges it to accept the dependency change.' : 'Every deterministic check passed.';
     writeAtomic(join(dir, 'decision.md'), decisionText('APPROVE', reason, checks, person));
     recordApproval(root, args[0], head); // job.js, the only writer of job.json, records who approved which head
     process.stdout.write('approve\n');
+  } else if (result === 'rework') {
+    recordRework(root, args[0], { head, reason: rework.join('; ') }); // job.js keeps it: `job <id> to build` reads it as the round's note
+    process.stdout.write(`rework: ${rework.join('; ')}\n`);
   } else if (result === 'escalate') {
     writeAtomic(join(dir, 'decision.md'), decisionText('ESCALATE', `${hard[0].replace(/\.$/, '')}.`, checks));
     process.stdout.write(`escalate: ${hard.join('; ')}\n`);

@@ -834,6 +834,8 @@ function nextRound(c, job) {
   job.history.push({ gate: job.gate, reviews: job.reviews, ...(Object.keys(job.carried ?? {}).length ? { carried: job.carried } : {}) });
   job.round += 1;
   delete job.gate_fail;
+  delete job.rework;
+  delete job.approval_rework;
   job.engine_version = engineVersion();
   job.gate = null;
   job.reviews = {};
@@ -2533,6 +2535,24 @@ export function recordInconclusive(root, id, { head, reasons, flags }) {
   saveJob(c, job);
 }
 
+/** Any other `approve` result at this stage supersedes an earlier rework request: `approve>build` must not act on a stale one. */
+export function clearRework(root, id) {
+  const c = contextAt(root);
+  const { job } = loadJob(c, id);
+  if (job.stage !== 'approve' || !job.approval_rework) return;
+  delete job.approval_rework;
+  saveJob(c, job);
+}
+
+/** `approve` found only factory/project.md in conflict: keeps the reason for `approve>build`, which hands it to the builder. */
+export function recordRework(root, id, { head, reason }) {
+  const c = contextAt(root);
+  const { job } = loadJob(c, id);
+  if (job.stage !== 'approve') throw new Refused(`${id} is at ${job.stage}, not approve`);
+  job.approval_rework = { round: job.round, head, at: now(), reason };
+  saveJob(c, job);
+}
+
 /**
  * What factory/bin/approve needs from a job, read with the same logic the transitions use: the
  * latest verdict of every routed lens (a lens that passed earlier is carried), the last round's gate,
@@ -2713,6 +2733,18 @@ export const TRANSITIONS = {
     nextRound(c, job);
     clearDecision(c, job);
   },
+  // The approve script found only factory/project.md in conflict with the base (it recorded `approval_rework`): the builder merges the base and resolves it.
+  'approve>build'(c, job) {
+    const rec = job.approval_rework;
+    if (!rec || rec.round !== job.round) throw new Refused(`${engineCommand('approve')} did not ask for a rework of round ${job.round}; run it first`);
+    assertNotXs(job, 'a conflict on factory/project.md');
+    if (!(job.round < job.max_rounds)) {
+      throw new Refused(`round ${job.round} is the last round (max_rounds ${job.max_rounds}); run: ${engineCommand('job')} ${job.id} to needs-human --note <reason>`);
+    }
+    nextRound(c, job);
+    job.rework = { round: job.round, note: String(rec.reason) };
+    clearDecision(c, job);
+  },
   'review>approve'(c, job) {
     const { ran, latest } = verdicts(c, job);
     if (Object.values(latest).includes('CHANGES')) assertNotXs(job, 'a review that asked for CHANGES');
@@ -2833,6 +2865,7 @@ const EDGE_META = {
   'gate>build': { kind: 'retry', label: 'GATE: FAIL' },
   'review>build': { kind: 'retry', label: 'VERDICT: CHANGES' },
   'review>approve': { kind: 'happy', label: 'reviews passed' },
+  'approve>build': { kind: 'retry', label: 'rework: project.md conflict' },
   'approve>merging': { kind: 'happy', label: 'APPROVE' },
   'needs-human>intake': { kind: 'resume', label: 'resumed by a human' },
   'needs-human>spec': { kind: 'resume', label: 'resumed by a human' },
@@ -3228,6 +3261,7 @@ function workerPrompt(c, id) {
     `Language: ${c.lang}`,
     ...(job.round >= 2 ? previousHeadLine(job) : []),
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
+    ...(job.stage === 'build' && job.rework?.round === job.round ? [`Rework: ${cleanText(job.rework.note)}`] : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     // A pinned job reads review.md from the guidance map; a job without `guidance` keeps the main checkout's file.
     ...(job.guidance ? [`Guidance: factory/jobs/${job.id}/guidance.md`] : []),

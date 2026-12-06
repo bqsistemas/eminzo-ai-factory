@@ -156,6 +156,12 @@
       "label": "VERDICT: CHANGES"
     },
     {
+      "from": "approve",
+      "to": "build",
+      "kind": "retry",
+      "label": "rework: project.md conflict"
+    },
+    {
       "from": "review",
       "to": "approve",
       "kind": "happy",

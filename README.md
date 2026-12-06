@@ -354,7 +354,7 @@ Any stack. `factory/checks.sh` holds your repository's own checks, so the gate r
 <details>
 <summary><strong>What happens when a job fails?</strong></summary>
 
-A failed gate sends the job back to the builder for another round, unless the base branch fails the same checks: then the job waits at the gate, without spending a round, until the `factory:base-fix` issue is fixed. After `max_rounds`, or when the approver escalates, the job stops as a pull request waiting for you. A job that needs more information is parked as a question on the issue.
+A failed gate sends the job back to the builder for another round, unless the base branch fails the same checks: then the job waits at the gate, without spending a round, until the `factory:base-fix` issue is fixed. A branch that conflicts with the base only on `factory/project.md` also goes back to the builder, who merges the base and keeps both sides' entries. After `max_rounds`, or when the approver escalates, the job stops as a pull request waiting for you. A job that needs more information is parked as a question on the issue.
 </details>
 
 ## Documentation
