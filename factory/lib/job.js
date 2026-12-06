@@ -75,6 +75,7 @@ import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { guidanceConflicts, pinJob } from './guidance.js';
 import { writeLearning } from './learning.js';
+import { shareAfterFinish } from './learnings.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
@@ -97,7 +98,7 @@ import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.j
 import { sectionLines } from './section.js';
 import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
 import {
-  JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, loadConfig, mustRun, now,
+  JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, learningsShare, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
 } from './util.js';
 
@@ -113,6 +114,7 @@ const ESCALATABLE = ['intake', 'spec', 'build', 'gate', 'review', 'approve', 'me
 /** Everything a command reads from the main checkout: the effective config and which keys came from config.local.json. */
 function contextAt(root) {
   const { config, overrides, localOnly } = effectiveConfig(root);
+  learningsShare(config); // a bad learnings key stops here, like a bad language
   return { root, config, overrides, localOnly, lang: configLanguage(config), gh: process.env.FACTORY_GH || 'gh' };
 }
 
@@ -1120,6 +1122,7 @@ function finish(c, job, stage, note) {
   job.finished = now();
   job.note = note;
   writeLearning(c, job); // reads the job folder only, never a worktree; never throws
+  shareAfterFinish(c); // best effort: a failure only warns, the record is sent with the next share
   removeWorktree(c, job);
   removeRelatedWorktrees(c, job);
 }

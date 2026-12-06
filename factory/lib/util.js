@@ -196,6 +196,16 @@ export function configLanguage(config) {
   throw new Error(`factory/config.json: language must be "en", "es" or "pt", got ${JSON.stringify(value) ?? String(value)}`);
 }
 
+/** True unless `learnings.share` is false in the config (records are then kept on this machine). Anything else is an error. */
+export function learningsShare(config) {
+  const value = config?.learnings;
+  if (value === undefined) return true;
+  if (!isPlainObject(value) || (value.share !== undefined && typeof value.share !== 'boolean')) {
+    throw new Error(`factory/config.json: learnings must be an object like { "share": false }, got ${JSON.stringify(value) ?? String(value)}`);
+  }
+  return value.share !== false;
+}
+
 /** The risk levels a `spec_review` list may name. */
 export const SPEC_REVIEW_RISKS = Object.freeze(['low', 'medium', 'high']);
 
