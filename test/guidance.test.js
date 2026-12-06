@@ -126,7 +126,7 @@ describe('renderGuidance', () => {
     const text = renderGuidance('041-cart', [entry]);
     assert.match(text, /^# Guidance for job 041-cart\n/);
     assert.match(text, /^Pinned: origin\/main @ 1a2b3c4d5e6f \(fetched\)$/m);
-    assert.match(text, /^Precedence: Eminzo process > organization > accepted ADRs > rules, skills, CLAUDE.md, AGENTS.md/m);
+    assert.match(text, /^Precedence: Eminzo process > accepted ADRs > rules, skills, CLAUDE.md, AGENTS.md/m);
     assert.match(text, /^## tienda-web$/m);
     assert.match(text, /^Root instructions \(always read\): guidance\/tienda-web\/CLAUDE.md \(2 lines\)$/m);
     assert.match(text, /^- src\/payments\/: guidance\/tienda-web\/src\/payments\/CLAUDE.md$/m);
