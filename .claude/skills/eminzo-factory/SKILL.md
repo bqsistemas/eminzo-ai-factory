@@ -578,8 +578,16 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
 - **merging** left over from a crash: `job <id> to needs-human --note "merge interrupted"`.
 
 Report each job that reaches `merged`, `awaiting-merge`, `needs-human`, `needs-info`, `spec-review` or `rejected` in
-one line: id, issue, stage, the note (a `spec-review` job waits for the developer's `approve-spec <n>` or
-`revise-spec <n> <notes>`).
+one line: id, issue, stage, the note. When the stage waits for a person, follow the line with a **Next:** line holding
+the exact action from this table, in the person's language (the commands stay as written):
+
+| Stage | Next |
+|---|---|
+| needs-info | The issue author answers the questions on issue #<n> (only the author's reply counts). Offer to post the person's answers for them as one comment with `gh` when they are the author. Then `/eminzo-factory run` takes the job back to intake. |
+| spec-review | `/eminzo-factory approve-spec <n>`, or `/eminzo-factory revise-spec <n> <notes>`. |
+| needs-human | Read the note. To accept the work, merge PR #<pr> yourself, then `/eminzo-factory run` marks the job merged. To ask for changes, leave review comments on the PR (or fix the cause when there is no PR), then `/eminzo-factory rework <n>`. |
+| awaiting-merge | A person merges PR #<pr> (with several repositories, in the order `job <id> merges` prints), then `/eminzo-factory run` marks the job merged. |
+| merged, rejected | Nothing. A changed request is a new issue. |
 
 ## Resume
 
