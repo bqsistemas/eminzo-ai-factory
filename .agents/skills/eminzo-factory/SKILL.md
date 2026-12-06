@@ -342,6 +342,8 @@ Never write this block by hand: `factory/bin/job <id> prompt` prints it, with `B
 by the script. Roles use them for every diff, merge and `gh pr create --base`; none of
 them names a branch. The script fails when `config.base` is missing.
 
+`Guidance: factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides (see docs/how-a-round-runs.md); send it like every other line.
+
 Send every field to every worker, including `eminzo-intake` and
 `eminzo-spec-writer`, with no extra lines before `Job folder:`. The cost report
 attributes a Codex session to a job only through `Job folder:` plus `Branch:`; a
