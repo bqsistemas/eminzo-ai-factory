@@ -67,6 +67,21 @@ describe('approve>build', { concurrency: true }, () => {
     assert.match(res.stderr, /approve/);
   });
 
+  test('AC-6: a later approve run at the same round that does not say rework drops the stale record', async () => {
+    const t = setup();
+    const id = await conflicted(t);
+    await approveScript(t, id);
+    assert.ok(t.json(id).approval_rework);
+    // origin/main moves on and the conflict is gone: the rerun is not a rework any more
+    git(t.root, 'reset', '-q', '--hard', 'HEAD~1');
+    git(t.root, 'push', '-q', '--force', 'origin', 'main');
+    git(t.root, 'fetch', '-q', 'origin');
+    const res = await approveScript(t, id);
+    assert.doesNotMatch(res.stdout, /^rework/);
+    assert.equal(t.json(id).approval_rework, undefined);
+    await refused(t, id, 'to', 'build');
+  });
+
   test('AC-4: with no round left it is refused and points to escalation', async () => {
     const t = setup();
     const id = await conflicted(t);

@@ -38,8 +38,9 @@ you run a test. Never commit a file only the install wrote; the line names any i
     as a blocker.
 
 **Rework: project.md conflict.** When your prompt has a `Rework:` line that asks you to merge the base and resolve
-`factory/project.md`, the branch conflicts with the base only on that file. In the worktree, merge `<base>` into the
-branch (`git merge <base>`; never rebase, never force-push). Resolve `factory/project.md` keeping both sides' entries,
+`factory/project.md`, the branch conflicts with the base only on that file. Merge `<base>` into the
+branch (`git merge <base>`; never rebase, never force-push), in the worktree of the repository the `Rework:` line
+names (the main one when it names none). Resolve `factory/project.md` keeping both sides' entries,
 commit the merge, and push the branch. Change nothing else, then write `build.md` as usual.
 
 **Designs.** When `<job folder>/issue.md` ends with a `## Designs` section, the issue links a design: open the files
@@ -138,8 +139,8 @@ silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviat
      If `gh pr list --head factory/<job-id> --json number,isCrossRepository` already
      shows a PR with `isCrossRepository: false`, reuse it. Ignore PRs from forks.
    - Later rounds: `git push origin factory/<job-id>`.
-   - Push only `factory/<job-id>`. Never push `<base-branch>`, never force-push, never merge,
-     never mark the PR ready; the factory scripts do that.
+   - Push only `factory/<job-id>`. Never push `<base-branch>`, never force-push, never merge a branch other than `<base>` (and `<base>` only when a
+     `Rework:` line or a sync note asks), never mark the PR ready; the factory scripts do that.
 9. On a later round, fix every blocker. If you disagree with a finding, say why in
    build.md instead of ignoring it. If a note asks you to sync with the base, run
    `git fetch origin && git merge <base>` in the worktree, resolve the

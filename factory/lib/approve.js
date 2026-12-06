@@ -16,7 +16,7 @@ import { join } from 'node:path';
 
 import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, scopeTokens, xsLimitProblems } from './diff.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
-import { approvalFacts, recordApproval, recordInconclusive, recordRework } from './job.js';
+import { approvalFacts, recordApproval, clearRework, recordInconclusive, recordRework } from './job.js';
 import { acCriteria, specCriteriaLines } from './selfcheck.js';
 import { sectionLines } from './section.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
@@ -241,6 +241,7 @@ function main(args) {
     throw new Refused(err.message);
   }
   const { result, hard, rework, soft, person, checks, dir, head, flags } = outcome;
+  if (result !== 'rework') clearRework(root, args[0]); // a rerun that is not a rework drops the earlier request
   if (result === 'approve') {
     const reason = person.length ? 'Every deterministic check passed; a person merges it to accept the dependency change.' : 'Every deterministic check passed.';
     writeAtomic(join(dir, 'decision.md'), decisionText('APPROVE', reason, checks, person));

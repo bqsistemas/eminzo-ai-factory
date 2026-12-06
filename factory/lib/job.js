@@ -2535,6 +2535,15 @@ export function recordInconclusive(root, id, { head, reasons, flags }) {
   saveJob(c, job);
 }
 
+/** Any other `approve` result at this stage supersedes an earlier rework request: `approve>build` must not act on a stale one. */
+export function clearRework(root, id) {
+  const c = contextAt(root);
+  const { job } = loadJob(c, id);
+  if (job.stage !== 'approve' || !job.approval_rework) return;
+  delete job.approval_rework;
+  saveJob(c, job);
+}
+
 /** `approve` found only factory/project.md in conflict: keeps the reason for `approve>build`, which hands it to the builder. */
 export function recordRework(root, id, { head, reason }) {
   const c = contextAt(root);
