@@ -92,7 +92,7 @@ export function collectLessons(root, last = DEFAULT_LAST, records = []) {
 const FENCE = /^\s*(```|~~~)/;
 
 /** `{ start, end }` line indexes of the level-2 lessons section (heading to the next `#`/`##` heading), outside code fences; null if absent. */
-function locateSection(lines) {
+export function locateSection(lines) {
   let fenced = false;
   let start = -1;
   for (let i = 0; i < lines.length; i += 1) {

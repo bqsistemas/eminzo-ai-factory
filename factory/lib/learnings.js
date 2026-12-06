@@ -7,10 +7,9 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
-import { applyLessons, compareJobIds, existingLessons, normalizeLesson, rankLessons } from './lessons.js';
+import { LESSONS_HEADING, MAX_LESSON_LINES, applyLessons, compareJobIds, existingLessons, locateSection, normalizeLesson, rankLessons, sanitizeLesson } from './lessons.js';
 import { sectionLines } from './section.js';
-import { writeLearning } from './learning.js';
-import { DEFAULT_LAST } from './lessons.js';
+import { oneLine, writeLearning } from './learning.js';
 import { JOB_ID, Refused, Usage, baseRef, jobDir, learningsShare, mustRun, readText, run, writeAtomic } from './util.js';
 
 export const LEARNINGS_BRANCH = 'factory/learnings';
@@ -97,7 +96,8 @@ export function planLearnings({ base = {}, remote = {}, local = {}, project = ''
 
   const lessons = new Map();
   window.forEach((r, order) => {
-    for (const text of new Set(r.lessons)) {
+    // A record may come from the remote branch or a hand edit: only plain one-line text reaches project.md.
+    for (const text of new Set(r.lessons.map((l) => sanitizeLesson(oneLine(l, 200))).filter(Boolean))) {
       const key = normalizeLesson(text);
       if (!key) continue;
       const seen = lessons.get(key) ?? { key, text, count: 0, order };
@@ -108,9 +108,8 @@ export function planLearnings({ base = {}, remote = {}, local = {}, project = ''
   });
   const current = existingLessons(project);
   const known = new Set(current.map(normalizeLesson));
-  const ranked = rankLessons([...lessons.values()].filter((l) => l.count >= PROMOTE_AT), current);
-  const promoted = ranked.filter((l) => !known.has(l.key));
-  const next = promoted.length && project ? applyLessons(project, ranked) : null;
+  const fresh = rankLessons([...lessons.values()].filter((l) => l.count >= PROMOTE_AT && !known.has(l.key)));
+  const { text: next, added: promoted } = appendLessons(project, fresh);
   return {
     files, added: Object.keys(files), promoted, records,
     project: next === project ? null : next,
@@ -118,37 +117,98 @@ export function planLearnings({ base = {}, remote = {}, local = {}, project = ''
   };
 }
 
+const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+/;
+
+/**
+ * The project.md text with the new lessons appended to `## Things the builder gets wrong` as `- ` lines, until the section
+ * has 15 bullet lines. What is already there is never rewritten or removed. Without the section, it is created.
+ */
+function appendLessons(project, entries) {
+  if (!project || !entries.length) return { text: project, added: [] };
+  const lines = project.split('\n');
+  const where = locateSection(lines);
+  if (!where) {
+    const added = entries.slice(0, MAX_LESSON_LINES);
+    return { text: applyLessons(project, added), added };
+  }
+  const room = MAX_LESSON_LINES - lines.slice(where.start + 1, where.end).filter((l) => BULLET.test(l)).length;
+  const added = entries.slice(0, Math.max(room, 0));
+  if (!added.length) return { text: project, added };
+  let at = where.end;
+  while (at > where.start + 1 && lines[at - 1].trim() === '') at -= 1;
+  lines.splice(at, 0, ...added.map((e) => `- ${e.text}`));
+  return { text: lines.join('\n'), added };
+}
+
 /** The body of the pull request: what the branch adds, the lessons that entered and the suggestions. */
 export function prBody(plan) {
+  // Everything printed comes from records that may be hand edited: no mention, issue reference, link or backtick gets through.
+  const plain = (t) => oneLine(t, 200);
   const list = (items) => (items.length ? items : ['None']).map((i) => `- ${i}`);
   return [
     'Learning records of finished jobs, one plain-text file per job in `factory/learnings/`, built from the job folders (no agent).',
     'Only `factory/learnings/` and the lessons section of `factory/project.md` change. A person merges this.',
-    '', `## Records added (${plan.added.length})`, ...list(plan.added.map((p) => `\`${p}\``)),
-    '', `## Lessons promoted to project.md (${plan.promoted.length})`, ...list(plan.promoted.map((l) => `${l.text} (${l.count} jobs)`)),
-    '', '## Suggestions', ...list(plan.suggestions), '',
+    '', `## Records added (${plan.added.length})`, ...list(plan.added.map((p) => `\`${plain(p)}\``)),
+    '', `## Lessons promoted to project.md (${plan.promoted.length})`, ...list(plan.promoted.map((l) => `${plain(l.text)} (${l.count} jobs)`)),
+    '', '## Suggestions', ...list(plan.suggestions.map(plain)), '',
   ].join('\n');
 }
 
 // --- git and gh ---------------------------------------------------------------------------------------------------
 
 const MAX_ATTEMPTS = 3;
-const GIT_TIMEOUT_MS = 60_000;
-const GH_TIMEOUT_MS = 30_000;
 const TITLE = 'docs(factory): share learning records';
 
+/** Time limits of one share: the longest a git network call and a gh call may take, and the total deadline (ms). */
+const MANUAL = Object.freeze({ gitMs: 60_000, ghMs: 30_000, totalMs: Infinity });
+/** What `finish()` allows: it must never hold a job for long; the next share sends what is left. */
+export const FINISH_LIMITS = Object.freeze({ gitMs: 20_000, ghMs: 15_000, totalMs: 90_000 });
+
 const gitEnv = { ...process.env, GIT_TERMINAL_PROMPT: '0' };
-const git = (cwd, args) => mustRun('git', args, { cwd, env: gitEnv, timeout: GIT_TIMEOUT_MS });
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** The learning records of a ref (a commit, never the working tree) as path -> text; {} when the ref or the folder is missing. */
-export function readRecordsAt(root, ref) {
-  const listed = run('git', ['ls-tree', '-r', '--name-only', ref, '--', `${LEARNINGS_DIR}/`], { cwd: root, env: gitEnv, timeout: GIT_TIMEOUT_MS });
-  if (listed.error || listed.status !== 0) return {};
+/** `{ gitMs, ghMs, deadline, now }`: every git and gh call asks it how long it may take, and refuses once the deadline passed. */
+function makeIo({ gitMs, ghMs, totalMs }, now = Date.now) {
+  return { gitMs, ghMs, now, deadline: now() + totalMs };
+}
+const DEFAULT_IO = Object.freeze({ ...MANUAL, now: Date.now, deadline: Infinity });
+function allowed(io, ms) {
+  const left = io.deadline - io.now();
+  if (left <= 0) throw new Refused('the time limit for sharing the learning records passed; the next share sends them');
+  return Math.min(ms, left);
+}
+const gitRun = (io, cwd, args, opts = {}) => run('git', args, { cwd, env: gitEnv, ...opts, timeout: allowed(io, io.gitMs) });
+function gitOut(io, cwd, args) {
+  const res = gitRun(io, cwd, args);
+  if (res.error || res.status !== 0) {
+    throw new Error(`git ${args.slice(0, 2).join(' ')} failed: ${(res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n').slice(-3).join(' ')}`);
+  }
+  return res.stdout;
+}
+
+/**
+ * The learning records of a ref (a commit, never the working tree) as path -> text, read with one `git cat-file --batch`.
+ * {} when the ref does not exist or has no records. A read that fails on a ref that exists THROWS: a share that
+ * rebuilt the branch from a partial read would delete records.
+ */
+export function readRecordsAt(root, ref, io = DEFAULT_IO) {
+  const found = gitRun(io, root, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+  if (found.error) throw new Error(`git rev-parse failed: ${found.error.message}`);
+  if (found.status !== 0) return {};
+  const paths = gitOut(io, root, ['ls-tree', '-r', '-z', '--name-only', ref, '--', `${LEARNINGS_DIR}/`]).split('\0').filter((p) => p.endsWith('.md'));
+  if (!paths.length) return {};
+  const wanted = Buffer.from(`${paths.map((p) => `${ref}:${p}`).join('\n')}\n`);
+  const res = gitRun(io, root, ['cat-file', '--batch'], { input: wanted, encoding: 'buffer' });
+  if (res.error || res.status !== 0) throw new Error(`git cat-file failed: ${String(res.stderr ?? res.error?.message ?? res.status).trim().slice(-200)}`);
+  const buf = res.stdout;
   const out = {};
-  for (const path of listed.stdout.split('\n').filter((p) => p.endsWith('.md'))) {
-    const shown = run('git', ['show', `${ref}:${path}`], { cwd: root, env: gitEnv, timeout: GIT_TIMEOUT_MS });
-    if (!shown.error && shown.status === 0) out[path] = shown.stdout;
+  let at = 0;
+  for (const path of paths) {
+    const eol = buf.indexOf(10, at);
+    const [, type, size] = eol < 0 ? [] : buf.toString('utf8', at, eol).split(' ');
+    if (type !== 'blob' || !/^\d+$/.test(size)) throw new Error(`git cat-file could not read ${ref}:${path}`);
+    out[path] = buf.toString('utf8', eol + 1, eol + 1 + Number(size));
+    at = eol + 1 + Number(size) + 1;
   }
   return out;
 }
@@ -166,45 +226,46 @@ export function readLocalRecords(root) {
 }
 
 /** Opens the pull request for the branch, or updates the body of the one that is open. Returns a line to print. */
-function openOrEditPr(c, plan, tmp, { changed }) {
+function openOrEditPr(c, plan, tmp, io, { changed }) {
   const { branch } = baseRef(c.config);
-  const opts = { cwd: c.root, timeout: GH_TIMEOUT_MS };
+  const opts = () => ({ cwd: c.root, timeout: allowed(io, io.ghMs) });
   const body = join(tmp, 'body.md');
   writeFileSync(body, prBody(plan));
   const fail = (what, res) => new Refused(`${what} failed (${(res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n').pop()}); the branch ${LEARNINGS_BRANCH} is pushed, run \`eminzo job lessons\` again to open the pull request`);
-  const list = run(c.gh, ['pr', 'list', '--head', LEARNINGS_BRANCH, '--state', 'open', '--json', 'number'], opts);
+  const list = run(c.gh, ['pr', 'list', '--head', LEARNINGS_BRANCH, '--state', 'open', '--json', 'number'], opts());
   if (list.error || list.status !== 0) throw fail('gh pr list', list);
   let open;
   try { open = JSON.parse(list.stdout); } catch { throw fail('gh pr list', { stderr: 'unreadable answer' }); }
   if (open.length && !changed) return null; // the branch did not change: the body is already right
   if (open.length) {
-    const edit = run(c.gh, ['pr', 'edit', String(open[0].number), '--body-file', body], opts);
+    const edit = run(c.gh, ['pr', 'edit', String(open[0].number), '--body-file', body], opts());
     if (edit.error || edit.status !== 0) throw fail('gh pr edit', edit);
     return `pull request #${open[0].number} updated`;
   }
-  const created = run(c.gh, ['pr', 'create', '--base', branch, '--head', LEARNINGS_BRANCH, '--title', TITLE, '--body-file', body], opts);
+  const created = run(c.gh, ['pr', 'create', '--base', branch, '--head', LEARNINGS_BRANCH, '--title', TITLE, '--body-file', body], opts());
   if (created.error || created.status !== 0) throw fail('gh pr create', created);
   return created.stdout.trim();
 }
 
 /** One attempt: build the branch in a temporary worktree from the fresh remote state and push it. */
-function attemptShare(c, { attempt, dryRun, last, hooks }, tmp) {
+function attemptShare(c, { attempt, dryRun, last, hooks }, tmp, io) {
   const { base, remote, branch } = baseRef(c.config);
   const root = c.root;
   const remoteRef = `refs/remotes/${remote}/${LEARNINGS_BRANCH}`;
-  git(root, ['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
-  const listed = git(root, ['ls-remote', '--heads', remote, `refs/heads/${LEARNINGS_BRANCH}`]).trim();
+  gitOut(io, root, ['fetch', '-q', remote, `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`]);
+  const listed = gitOut(io, root, ['ls-remote', '--heads', remote, `refs/heads/${LEARNINGS_BRANCH}`]).trim();
   let seen = '';
   if (listed) {
-    git(root, ['fetch', '-q', remote, `+refs/heads/${LEARNINGS_BRANCH}:${remoteRef}`]);
-    seen = git(root, ['rev-parse', '--verify', remoteRef]).trim();
+    gitOut(io, root, ['fetch', '-q', remote, `+refs/heads/${LEARNINGS_BRANCH}:${remoteRef}`]);
+    seen = gitOut(io, root, ['rev-parse', '--verify', remoteRef]).trim();
   }
+  hooks?.afterFetch?.({ root });
   const wt = join(tmp, 'wt');
-  git(root, ['worktree', 'add', '-q', '--detach', wt, base]);
+  gitOut(io, root, ['worktree', 'add', '-q', '--detach', wt, base]);
   try {
     const projectText = readText(join(wt, 'factory/project.md')) ?? '';
     const plan = planLearnings({
-      base: readRecordsAt(root, base), remote: seen ? readRecordsAt(root, remoteRef) : {}, local: readLocalRecords(root), project: projectText, last,
+      base: readRecordsAt(root, base, io), remote: seen ? readRecordsAt(root, remoteRef, io) : {}, local: readLocalRecords(root), project: projectText, last,
     });
     if (dryRun) {
       return { done: true, text: ['learnings: dry run, nothing pushed', `records added (${plan.added.length}):`, ...plan.added.map((p) => `  ${p}`),
@@ -216,20 +277,20 @@ function attemptShare(c, { attempt, dryRun, last, hooks }, tmp) {
       writeAtomic(join(wt, path), text);
     }
     if (plan.project !== null) writeAtomic(join(wt, 'factory/project.md'), plan.project);
-    git(wt, ['add', '-A', '--', 'factory']);
-    if (!git(wt, ['status', '--porcelain']).trim()) return { done: true, text: 'learnings: nothing new to share' };
-    git(wt, ['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', TITLE]);
-    const same = seen && git(wt, ['rev-parse', 'HEAD^{tree}']).trim() === git(root, ['rev-parse', `${remoteRef}^{tree}`]).trim();
+    gitOut(io, wt, ['add', '-A', '--', 'factory']);
+    if (!gitOut(io, wt, ['status', '--porcelain']).trim()) return { done: true, text: 'learnings: nothing new to share' };
+    gitOut(io, wt, ['commit', '-q', '--no-verify', '-m', TITLE]);
+    const same = seen && gitOut(io, wt, ['rev-parse', 'HEAD^{tree}']).trim() === gitOut(io, root, ['rev-parse', `${remoteRef}^{tree}`]).trim();
     if (!same) {
       hooks?.beforePush?.({ attempt });
-      const push = run('git', ['push', '-q', `--force-with-lease=${LEARNINGS_BRANCH}:${seen}`, remote, `HEAD:refs/heads/${LEARNINGS_BRANCH}`], { cwd: wt, env: gitEnv, encoding: 'utf8', timeout: GIT_TIMEOUT_MS });
+      const push = gitRun(io, wt, ['push', '-q', '--no-verify', `--force-with-lease=${LEARNINGS_BRANCH}:${seen}`, remote, `HEAD:refs/heads/${LEARNINGS_BRANCH}`]);
       if (push.error || push.status !== 0) {
-        const now = git(root, ['ls-remote', '--heads', remote, `refs/heads/${LEARNINGS_BRANCH}`]).split(/\s/)[0];
+        const now = gitOut(io, root, ['ls-remote', '--heads', remote, `refs/heads/${LEARNINGS_BRANCH}`]).split(/\s/)[0];
         if (now === seen) throw new Refused(`git push failed: ${(push.stderr || push.error?.message || '').trim().split('\n').pop()}`);
         return { lost: true }; // someone else pushed since we looked: rebuild from what is there now
       }
     }
-    const line = openOrEditPr(c, plan, tmp, { changed: !same });
+    const line = openOrEditPr(c, plan, tmp, io, { changed: !same });
     if (line === null) return { done: true, text: 'learnings: nothing new to share' };
     return { done: true, text: `learnings: ${plural(plan.added.length, 'record')} on ${LEARNINGS_BRANCH}\n${line}` };
   } finally {
@@ -242,15 +303,16 @@ function attemptShare(c, { attempt, dryRun, last, hooks }, tmp) {
  * Shares the records: builds `factory/learnings` from the fresh base, the records on the remote branch and the local ones,
  * force-pushes it with a lease (only this branch is ever force-pushed; a lost lease rebuilds, up to 3 times) and opens the
  * pull request or updates its body. `{ root, config, gh }` is the factory context. Returns the text to print; throws Refused.
- * `dryRun` prints the plan and pushes nothing; `hooks.beforePush` is a seam for tests.
+ * `dryRun` prints the plan and pushes nothing; `limits` are the time limits (see FINISH_LIMITS); `hooks` are seams for tests.
  */
-export function shareLearnings(c, { dryRun = false, last, hooks } = {}) {
+export function shareLearnings(c, { dryRun = false, last, hooks, limits = MANUAL } = {}) {
   if (!learningsShare(c.config)) return 'learnings: sharing is off (learnings.share is false); the records stay on this machine';
   if (!Object.keys(readLocalRecords(c.root)).length) return 'learnings: no local records to share';
   const tmp = mkdtempSync(join(tmpdir(), 'eminzo-learnings-'));
+  const io = makeIo(limits, hooks?.now);
   try {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-      const result = attemptShare(c, { attempt, dryRun, last, hooks }, tmp);
+      const result = attemptShare(c, { attempt, dryRun, last, hooks }, tmp, io);
       if (result.done) return result.text;
     }
     throw new Refused(`lost the race for ${LEARNINGS_BRANCH} ${MAX_ATTEMPTS} times; run \`eminzo job lessons\` again`);
@@ -260,9 +322,9 @@ export function shareLearnings(c, { dryRun = false, last, hooks } = {}) {
 }
 
 /** The share a finished job triggers. Best effort: any failure warns, the job's result never changes, the next share sends the record. */
-export function shareAfterFinish(c) {
+export function shareAfterFinish(c, hooks) {
   try {
-    const text = shareLearnings(c);
+    const text = shareLearnings(c, { limits: FINISH_LIMITS, hooks });
     if (/^learnings: (?!no local|nothing new|sharing is off)/.test(text)) process.stderr.write(`${text.split('\n')[0]}\n`);
   } catch (err) {
     process.stderr.write(`warning: learning records not shared: ${String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 300)}\n`);

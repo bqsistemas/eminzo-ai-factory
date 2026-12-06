@@ -1,7 +1,7 @@
 // PR 4.2: sharing the records on the stable `factory/learnings` branch, with bare remotes and a fake gh.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -168,4 +168,44 @@ test('learnings.share must be a boolean: anything else is a config error, absent
   assert.equal(learningsShare({ learnings: { share: false } }), false);
   assert.throws(() => learningsShare({ learnings: { share: 'no' } }), /learnings/);
   assert.throws(() => learningsShare({ learnings: false }), /learnings/);
+});
+
+test('a failed read of the remote branch aborts the share: no push, no lost records', () => {
+  const w = makeWorld();
+  const a = w.clone('a');
+  const b = w.clone('b');
+  addJob(b.root, { id: '002-b' });
+  shareLearnings(b);
+  addJob(a.root, { id: '001-a' });
+  const before = w.sha('factory/learnings');
+  assert.throws(() => shareLearnings(a, {
+    hooks: { afterFetch: ({ root }) => { // the fetched record blob disappears from the object store
+      const blob = git(root, 'rev-parse', 'refs/remotes/origin/factory/learnings:factory/learnings/2026-12-06-002-b.md');
+      rmSync(join(root, '.git/objects', blob.slice(0, 2), blob.slice(2)), { force: true });
+    } },
+  }));
+  assert.equal(w.sha('factory/learnings'), before);
+  assert.deepEqual(w.tree('factory/learnings'), ['factory/learnings/2026-12-06-002-b.md']);
+});
+
+test('the commit and the push skip the hooks', () => {
+  const w = makeWorld();
+  const a = w.clone('a');
+  addJob(a.root, { id: '001-a' });
+  const hooks = join(a.root, '.git/hooks');
+  writeFileSync(join(hooks, 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  writeFileSync(join(hooks, 'pre-push'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+  shareLearnings(a);
+  assert.equal(w.tree('factory/learnings').length, 1);
+});
+
+test('a share with a deadline warns and stops when the time is up, then the next share sends the record', () => {
+  const w = makeWorld();
+  const a = w.clone('a');
+  addJob(a.root, { id: '001-a' });
+  let t = 0;
+  assert.throws(() => shareLearnings(a, { limits: { gitMs: 20_000, ghMs: 15_000, totalMs: 90_000 }, hooks: { now: () => t, afterFetch: () => { t = 91_000; } } }), /time limit/);
+  assert.equal(w.sha('factory/learnings'), '');
+  shareLearnings(a);
+  assert.equal(w.tree('factory/learnings').length, 1);
 });

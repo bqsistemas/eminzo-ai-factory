@@ -6,7 +6,8 @@
 //   - lessons repeated in two or more decision.md files (see lessons.js)
 // With `records` (the learning records committed in the repo) the team's jobs count too, deduplicated by job id with the
 // local ones: the round-1 gate, rounds per job and lessons come from the record; per-lens rates and minutes stay local,
-// because a record keeps only what went wrong.
+// because a record keeps only what went wrong. A record with no `round 1: FAIL` line counts as a round-1 pass, and only
+// merged records feed the gate rate (merged and rejected feed rounds). The dashboard (`board.json`) reads local jobs only.
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 

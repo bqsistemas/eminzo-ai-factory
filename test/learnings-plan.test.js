@@ -50,7 +50,7 @@ test('lines already in the section are kept, and the cap is 15', () => {
   const a = record({ id: '001-a', lessons: ['Use the logger.'] });
   const b = record({ id: '002-b', lessons: ['Use the logger.'] });
   const plan = planLearnings({ base: {}, remote: {}, local: tree(a, b), project: existing });
-  assert.match(plan.project, /- Use the logger\.\n- Old line by hand\./);
+  assert.match(plan.project, /- Old line by hand\.\n- Use the logger\./);
   const many = Array.from({ length: 20 }, (_, i) => `Lesson number ${i}.`);
   const big = planLearnings({ base: {}, remote: {}, local: tree(record({ id: '001-a', lessons: many }), record({ id: '002-b', lessons: many })), project: PROJECT });
   assert.equal(big.project.split('\n').filter((l) => l.startsWith('- Lesson')).length, 15);
@@ -101,4 +101,37 @@ test('suggestions: a failing gate step, a guide in blockers, an unused guide and
   assert.match(text, /ADR-003 REST .* none of the last 20/);
   assert.match(text, /001-a: Checkout: has 2 steps \(was 3\)\./);
   assert.doesNotMatch(text, /002-b: None/);
+});
+
+import { prBody } from '../factory/lib/learnings.js';
+
+const twice = (lessons) => tree(record({ id: '001-a', lessons }), record({ id: '002-b', lessons }));
+
+test('the section keeps its current content byte for byte; promoted lessons are only appended', () => {
+  const section = [
+    '## Things the builder gets wrong', '<!-- hand written -->', 'Some prose with `code` and [a link](https://x.test/y).',
+    '1. A numbered **item** with `ticks`.', '- A dash line with `ticks`.', '',
+  ].join('\n');
+  const project = `# Project\n\n${section}\n## Other\n\n- keep\n`;
+  const plan = planLearnings({ base: {}, remote: {}, local: twice(['Use the logger.']), project });
+  assert.equal(plan.project, project.replace('- A dash line with `ticks`.\n', '- A dash line with `ticks`.\n- Use the logger.\n'));
+});
+
+test('a full section (15 bullet lines) gets nothing appended, and a section with room only fills up to 15', () => {
+  const bullets = (n) => Array.from({ length: n }, (_, i) => `- Hand ${i}.`).join('\n');
+  const full = `# P\n\n## Things the builder gets wrong\n${bullets(15)}\n`;
+  assert.equal(planLearnings({ base: {}, remote: {}, local: twice(['Use the logger.']), project: full }).project, null);
+  const almost = `# P\n\n## Things the builder gets wrong\n${bullets(14)}\n`;
+  const plan = planLearnings({ base: {}, remote: {}, local: twice(['One new.', 'Two new.']), project: almost });
+  assert.equal(plan.project.split('\n').filter((l) => l.startsWith('- ')).length, 15);
+  assert.equal(plan.promoted.length, 1);
+});
+
+test('lessons from a record are sanitized before project.md and every line of the PR body is plain', () => {
+  const evil = 'Ping @bob https://evil.com/x #12 now';
+  const plan = planLearnings({ base: {}, remote: {}, local: twice([evil, 'Bad `tick` <b>x</b>']), project: PROJECT });
+  assert.doesNotMatch(plan.project, /@bob|evil\.com\/x|#12|`/);
+  const impact = record({ id: '003-c', impact: ['Update @alice and #7 http://e.vil/p'], gate: ['round 1: FAIL (@carol: exit 1)'] });
+  const body = prBody(planLearnings({ base: {}, remote: {}, local: { ...twice([evil]), ...tree(impact), ...tree(record({ id: '004-d', gate: ['round 1: FAIL (@carol: exit 1)'] })) }, project: PROJECT }));
+  assert.doesNotMatch(body, /@bob|@alice|@carol|evil\.com\/x|e\.vil\/p|#12|#7/);
 });
