@@ -585,7 +585,7 @@ the exact action from this table, in the person's language (the commands stay as
 |---|---|
 | needs-info | The issue author answers the questions on issue #<n> (only the author's reply counts). Offer to post the person's answers for them as one comment with `gh` when they are the author. Then `/eminzo-factory run` takes the job back to intake. |
 | spec-review | `/eminzo-factory approve-spec <n>`, or `/eminzo-factory revise-spec <n> <notes>`. |
-| needs-human | Read the note, fix the cause (or review the PR), then `/eminzo-factory rework <n>`. |
+| needs-human | Read the note. To accept the work, merge PR #<pr> yourself, then `/eminzo-factory run` marks the job merged. To ask for changes, leave review comments on the PR (or fix the cause when there is no PR), then `/eminzo-factory rework <n>`. |
 | awaiting-merge | A person merges PR #<pr> (with several repositories, in the order `job <id> merges` prints), then `/eminzo-factory run` marks the job merged. |
 | merged, rejected | Nothing. A changed request is a new issue. |
 

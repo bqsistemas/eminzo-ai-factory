@@ -456,19 +456,19 @@ function readIntake(c, job, expected) {
 
 const INTAKE_NEXT = {
   ACCEPT: 'The factory will write a spec, build it on a branch and open a draft PR that closes this issue.',
-  'NEEDS-INFO': "Please answer by replying on this issue as its author: only the author's reply counts. The factory picks it up on its next run (`/eminzo-factory run`).",
+  'NEEDS-INFO': "Please answer by replying on this issue as its author: only the author's reply counts. The factory picks it up on its next run (`/eminzo-factory run` in Claude Code, `$eminzo-factory run` in Codex).",
   REJECT: 'The factory will not build this issue. Please close it; open a new issue if the request changes.',
 };
 
 const INTAKE_NEXT_LANG = {
   es: {
     ACCEPT: 'La factory escribirá un spec, lo construirá en una rama y abrirá un PR en borrador que cierra este issue.',
-    'NEEDS-INFO': 'Por favor respondé en este issue como autor de este issue: solo cuenta la respuesta del autor. La factory la toma en su próxima ejecución (`/eminzo-factory run`).',
+    'NEEDS-INFO': 'Por favor respondé en este issue, como su autor: solo cuenta la respuesta de quien lo abrió. La factory la toma en su próxima ejecución (`/eminzo-factory run` en Claude Code, `$eminzo-factory run` en Codex).',
     REJECT: 'La factory no va a construir este issue. Por favor cerralo; abrí uno nuevo si cambia el pedido.',
   },
   pt: {
     ACCEPT: 'A factory vai escrever um spec, construir em uma branch e abrir um PR em rascunho que fecha este issue.',
-    'NEEDS-INFO': 'Por favor responda neste issue como autor deste issue: só vale a resposta do autor. A factory a pega na próxima execução (`/eminzo-factory run`).',
+    'NEEDS-INFO': 'Por favor responda neste issue, como seu autor: só vale a resposta de quem o abriu. A factory a pega na próxima execução (`/eminzo-factory run` no Claude Code, `$eminzo-factory run` no Codex).',
     REJECT: 'A factory não vai construir este issue. Por favor feche-o; abra um novo se o pedido mudar.',
   },
 };

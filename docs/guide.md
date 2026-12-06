@@ -442,7 +442,7 @@ and collaborators reach the builder. A job that stopped before it had a PR (for
 example, a blocked spec) is resumed the same way, from the stage where it stopped. A
 NEEDS-INFO issue waits for its author to reply on the issue (only the author's reply counts); the next
 `/eminzo-factory run` picks the reply up. The orchestrator ends each report line for a waiting job with the next step:
-`approve-spec <n>` or `revise-spec <n> <notes>` for a spec review, `rework <n>` for needs-human, a person merging the PR
+`approve-spec <n>` or `revise-spec <n> <notes>` for a spec review, merging the PR or `rework <n>` for needs-human, a person merging the PR
 for awaiting-merge. A rejected issue should be closed.
 
 ### Optional spec review
