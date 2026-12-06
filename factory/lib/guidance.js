@@ -5,7 +5,7 @@
 //
 // Pure parts: `selectGuides`, `parseAdr`, `parseSkill`, `parseRulePaths`, `describeGuides`, `renderGuidance`.
 // Thin I/O part: `pinRepo` (fetch, resolve the commit, list its files, copy the selected ones from the commit).
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MAP_PATH, STALE_AFTER_DAYS, mapStatus, parseProductMap } from './product-map.js';
 import { readText, run, writeAtomic } from './util.js';
@@ -15,7 +15,7 @@ const ADR_DIRS = Object.freeze(['docs/adr', 'doc/adr', 'docs/decisions', 'docs/a
 const SKILL_ROOTS = Object.freeze(['.claude/skills', '.agents/skills']);
 const OWN_SKILL = /^(?:eminzo|atlas)-/;
 const NOT_ADR = /^(?:readme|index)\.md$|template/i;
-const SKIPPED_DIR = /(?:^|\/)(?:node_modules|vendor|\.git|\.worktrees|jobs)\//;
+const SKIPPED_DIR = /(?:^|\/)(?:node_modules|vendor)\/|^(?:factory\/jobs|\.worktrees)\//;
 const MAX_BYTES = 1024 * 1024;
 const STATUSES = Object.freeze(['accepted', 'proposed', 'superseded', 'deprecated', 'rejected']);
 
@@ -149,8 +149,9 @@ export function describeGuides(sel, prefix, read, { now = Date.now() } = {}) {
 
 const short = (sha) => String(sha).slice(0, 12);
 
+// No time in the map: two machines at the same commit must write the same text. The pin time lives in job.json.
 function pinnedLine(e) {
-  const how = e.fetched ? `fetched ${e.at}` : `not fetched: the last known ${e.ref}`;
+  const how = e.fetched ? 'fetched' : `not fetched: the last known ${e.ref}`;
   return `Pinned: ${e.ref} @ ${short(e.sha)} (${how})`;
 }
 
@@ -219,6 +220,7 @@ export function pinRepo({ checkout, remote, branch, dest, name, prefix = `guidan
     });
     const sel = selectGuides(tracked);
     rmSync(dest, { recursive: true, force: true });
+    mkdirSync(dest, { recursive: true });
     for (const p of sel.copy) {
       const blob = git(['show', `${commit}:${p}`], { encoding: 'buffer' });
       if (blob.status !== 0) throw new Error(`could not read ${p} at ${short(commit)}`);
@@ -234,27 +236,46 @@ export function pinRepo({ checkout, remote, branch, dest, name, prefix = `guidan
 
 const dirName = (name) => String(name).replace(/[^\w.-]/g, '_');
 
+/** The guides of an already pinned repository, read back from its copies (the copied files select to the same guides). */
+function describeCopy(dest, prefix, now) {
+  const files = readdirSync(dest, { recursive: true }).map(String).filter((p) => statSync(join(dest, p)).isFile());
+  return describeGuides(selectGuides(files), prefix, (p) => readText(join(dest, p)), { now: Date.parse(now) });
+}
+
 /**
- * Pins the guidance of a job: `repos` is `[{ name, checkout, remote, branch }]`, the main repository first, `checkout` null when
- * this machine has none. Copies go to `<dir>/guidance/<name>/`, the map to `<dir>/guidance.md`. Returns what job.json records:
- * `{ sha, ref, fetched, at }` of the main repository, plus `repos` (one entry each, `missing: true` when not pinned) when there
- * are several. Throws, leaving no copies, when the main repository cannot be pinned.
+ * Pins the guidance of a job, once per repository: `repos` is `[{ name, checkout, remote, branch, reason? }]`, the main
+ * repository first, `checkout` null when this machine has none (`reason` says why). `previous` is the `job.guidance` recorded
+ * so far: a repository already in it is never pinned again (its commit stays fixed), only the new ones are. Copies go to
+ * `<dir>/guidance/<name>/`, the map to `<dir>/guidance.md`, which is rendered again with every repository.
+ * Returns what job.json records: `{ sha, ref, fetched, at }` of the main repository plus, with several repositories,
+ * `repos` (`{ name, sha, ref, fetched }`, or `{ name, missing: true, reason }`). Throws, leaving no copies, when nothing was
+ * pinned before and the main repository cannot be pinned; a later failure keeps what is there.
  */
-export function pinJob({ dir, jobId, repos, now = new Date().toISOString() }) {
+export function pinJob({ dir, jobId, repos, previous = null, now = new Date().toISOString() }) {
   const root = join(dir, 'guidance');
+  const mainName = repos[0].name;
+  const done = new Map((previous?.repos ?? (previous ? [{ name: mainName, sha: previous.sha, ref: previous.ref, fetched: previous.fetched }] : []))
+    .filter((r) => r.sha).map((r) => [r.name, r]));
+  const names = [...repos.map((r) => r.name), ...[...done.keys()].filter((n) => !repos.some((r) => r.name === n))];
   try {
-    const entries = repos.map((r) => (r.checkout
-      ? pinRepo({ ...r, dest: join(root, dirName(r.name)), prefix: `guidance/${dirName(r.name)}`, now })
-      : { name: r.name, ok: false, reason: 'no local checkout of this repository on this machine' }));
-    if (!entries[0].ok) throw new Error(entries[0].reason);
+    const entries = names.map((name) => {
+      const prior = done.get(name);
+      if (prior) return { name, ok: true, ref: prior.ref, sha: prior.sha, fetched: prior.fetched, guides: describeCopy(join(root, dirName(name)), `guidance/${dirName(name)}`, now) };
+      const r = repos.find((x) => x.name === name);
+      return r.checkout
+        ? pinRepo({ ...r, dest: join(root, dirName(name)), prefix: `guidance/${dirName(name)}`, now })
+        : { name, ok: false, reason: r.reason ?? 'no local checkout of this repository on this machine' };
+    });
+    const main = entries.find((e) => e.name === mainName);
+    if (!main.ok) throw new Error(main.reason);
+    if (previous && entries.every((e) => done.has(e.name))) return previous;
     writeAtomic(join(dir, 'guidance.md'), renderGuidance(jobId, entries));
-    const { sha, ref, fetched, at } = entries[0];
     return {
-      sha, ref, fetched, at,
-      ...(entries.length > 1 ? { repos: entries.map((e) => (e.ok ? { name: e.name, sha: e.sha, ref: e.ref, fetched: e.fetched } : { name: e.name, missing: true })) } : {}),
+      sha: main.sha, ref: main.ref, fetched: main.fetched, at: previous?.at ?? main.at,
+      ...(entries.length > 1 ? { repos: entries.map((e) => (e.ok ? { name: e.name, sha: e.sha, ref: e.ref, fetched: e.fetched } : { name: e.name, missing: true, reason: e.reason })) } : {}),
     };
   } catch (err) {
-    rmSync(root, { recursive: true, force: true });
+    if (!previous) rmSync(root, { recursive: true, force: true });
     throw err;
   }
 }

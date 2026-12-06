@@ -61,6 +61,11 @@ describe('selectGuides', () => {
     assert.ok(!sel.copy.some((p) => /eminzo-|atlas-|app\.js|node_modules|README|template/.test(p)));
   });
 
+  test('node_modules and vendor are skipped at any depth, factory/jobs and the root .worktrees too, but a product jobs folder is a real guide', () => {
+    const sel = selectGuides(['src/jobs/CLAUDE.md', 'node_modules/a/CLAUDE.md', 'pkg/node_modules/a/AGENTS.md', 'vendor/x/CLAUDE.md', 'pkg/vendor/x/CLAUDE.md', 'factory/jobs/CLAUDE.md', '.worktrees/w/CLAUDE.md']);
+    assert.deepEqual(sel.folders, ['src/jobs/CLAUDE.md']);
+  });
+
   test('a repo with no guides selects nothing', () => {
     const sel = selectGuides(['src/app.js', 'package.json']);
     assert.deepEqual(sel.copy, []);
@@ -120,7 +125,7 @@ describe('renderGuidance', () => {
   test('one line per guide, paths to the copies, empty sections omitted', () => {
     const text = renderGuidance('041-cart', [entry]);
     assert.match(text, /^# Guidance for job 041-cart\n/);
-    assert.match(text, /^Pinned: origin\/main @ 1a2b3c4d5e6f \(fetched 2026-12-06T10:00:00Z\)$/m);
+    assert.match(text, /^Pinned: origin\/main @ 1a2b3c4d5e6f \(fetched\)$/m);
     assert.match(text, /^Precedence: Eminzo process > organization > accepted ADRs > rules, skills, CLAUDE.md, AGENTS.md/m);
     assert.match(text, /^## tienda-web$/m);
     assert.match(text, /^Root instructions \(always read\): guidance\/tienda-web\/CLAUDE.md \(2 lines\)$/m);
@@ -173,12 +178,14 @@ describe('pinRepo', () => {
     assert.ok(!existsSync(join(dest, 'src/app.js')));
   });
 
-  test('two clones at the same origin commit produce the same guidance.md', () => {
+  test('two clones at the same origin commit produce the same guidance.md', async () => {
     const a = repoWith(GUIDES);
     const clone2 = join(a.dir, 'clone2');
     git(a.dir, 'clone', '-q', a.origin, clone2);
-    const one = pinRepo(opts(a, join(a.dir, 'o1')));
-    const two = pinRepo({ ...opts(a, join(a.dir, 'o2')), checkout: clone2 });
+    const one = pinRepo({ ...opts(a, join(a.dir, 'o1')), now: undefined });
+    await new Promise((r) => setTimeout(r, 1100));
+    const two = pinRepo({ ...opts(a, join(a.dir, 'o2')), checkout: clone2, now: undefined });
+    assert.notEqual(one.at, two.at, 'the pin times differ, the map must not carry them');
     assert.equal(one.sha, two.sha);
     assert.equal(renderGuidance('j-1', [one]), renderGuidance('j-1', [two]));
   });
