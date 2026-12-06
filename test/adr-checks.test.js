@@ -53,3 +53,22 @@ test('adrsWithoutCheck: a command is accepted as is and never looked up', () => 
   const out = adrsWithoutCheck({ adrs: [accepted('a.md', 'npm run lint:arch'), accepted('b.md', 'semgrep --config rules/')], exists: () => { throw new Error('looked up'); } });
   assert.deepEqual(out, []);
 });
+
+test('parseAdr: a fenced example is not the check; the line outside the fence is', () => {
+  const fenced = adr('```\nEnforced by: example.sh\n```\n\n~~~\nEnforced by: other.sh\n~~~');
+  assert.equal(parseAdr(fenced, 'a.md').enforcedBy, null);
+  assert.equal(parseAdr(`${fenced}\nEnforced by: real.sh\n`, 'a.md').enforcedBy, 'real.sh');
+});
+
+test('parseAdr: a backticked value with trailing text gives the content of the first pair', () => {
+  assert.equal(parseAdr(adr('Enforced by: `scripts/a.sh` (CI)'), 'a.md').enforcedBy, 'scripts/a.sh');
+});
+
+test('parseAdr: placeholders mean no check', () => {
+  for (const v of ['none', 'TBD', 'N/A', '-', 'None']) assert.equal(parseAdr(adr(`Enforced by: ${v}`), 'a.md').enforcedBy, null, v);
+});
+
+test('adrsWithoutCheck: a URL or any scheme value is accepted as is, never looked up', () => {
+  const adrs = [accepted('a.md', 'https://x.io/rule'), accepted('b.md', 'semgrep:rules/arch.yml')];
+  assert.deepEqual(adrsWithoutCheck({ adrs, exists: () => { throw new Error('looked up'); } }), []);
+});

@@ -75,8 +75,11 @@ function normalizeStatus(raw) {
 
 /** The value of an `Enforced by: <path or command>` line (a bullet or bold key is fine), or null. */
 function enforcedBy(text) {
-  const raw = /^[ \t]*(?:[*+-][ \t]+)?\**[ \t]*enforced[ \t]+by[ \t]*\**[ \t]*:[ \t]*\**[ \t]*(.*?)[ \t]*$/im.exec(text)?.[1] ?? '';
-  return raw.replace(/^`+|`+$/g, '').trim() || null;
+  const open = text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\1[`~]*[ \t]*$|(?![\s\S]))/gm, '');
+  const raw = /^[ \t]*(?:[*+-][ \t]+)?\**[ \t]*enforced[ \t]+by[ \t]*\**[ \t]*:[ \t]*\**[ \t]*(.*?)[ \t]*$/im.exec(open)?.[1] ?? '';
+  const value = raw.startsWith('`') ? /^`+([^`]*)`/.exec(raw)?.[1] ?? raw.replace(/^`+/, '') : raw;
+  const v = value.trim();
+  return !v || /^(?:none|tbd|n\/a|-)$/i.test(v) ? null : v;
 }
 
 /** An ADR's `{ title, status, by, enforcedBy }`, Nygard (`## Status` heading) or MADR (front matter or `* Status: x`). Never throws. */

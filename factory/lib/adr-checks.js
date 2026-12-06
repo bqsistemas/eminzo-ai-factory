@@ -9,7 +9,7 @@ import { run } from './util.js';
 const PATH_EXT = /\.(?:[cm]?[jt]sx?|py|sh|json|ya?ml|toml|xml|gradle|kts|java|kt|go|rb|rs|md|cfg|ini|conf)$/i;
 
 /** Whether an `Enforced by` value names a file of the repository (a `/` or a known extension, no spaces) rather than a command. */
-const looksLikePath = (value) => !/\s/.test(value) && (value.includes('/') || PATH_EXT.test(value));
+const looksLikePath = (value) => !/\s/.test(value) && !/^[a-z][a-z0-9+.-]*:/i.test(value) && (value.includes('/') || PATH_EXT.test(value));
 
 /**
  * The accepted ADRs that have no check: no `Enforced by:` line, or a value that looks like a repository path that does not exist.

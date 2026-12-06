@@ -244,14 +244,14 @@ When intake is accepted, the factory pins your repository's own guides (`CLAUDE.
 
 ### Decisions with a check
 
-An accepted ADR is only a promise until something fails when it is broken. Name the check in the ADR with one line, anywhere in the file (a bullet or bold key is fine, the key is case-insensitive):
+An accepted ADR is only a promise until something fails when it is broken. Name the check in the ADR with one line in the body, with the value on the same line (a bullet or bold key is fine, the key is case-insensitive). Only the first `Enforced by:` line counts, and lines inside code fences are ignored:
 
 ```
 Enforced by: .dependency-cruiser.cjs
 Enforced by: npm run lint:arch
 ```
 
-The value is a path in the repository or a command. A command is taken as is; a path must exist.
+The value is a path in the repository or a command. A path must exist. A command, a URL, or a path with spaces is not checked for existence. `none`, `TBD`, `n/a` and `-` mean there is no check.
 
 - `eminzo init checks` lists the accepted ADRs with no `Enforced by:` line, or whose path is missing, as `suggestion:` lines, and names the structural tool of your stack (dependency-cruiser for Node, import-linter for Python, ArchUnit for Java and Kotlin; Semgrep fits any stack). It reads the ADRs your repository tracks, and it never writes into an existing `factory/checks.sh`.
 - `eminzo doctor` shows one line, for example `3 accepted decisions, 1 without a check (run eminzo init checks)`. It never warns or fails because of it, and the gate does not change: put the command of the check in `factory/checks.sh` yourself.
