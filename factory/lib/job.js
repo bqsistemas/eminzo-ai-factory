@@ -1954,7 +1954,7 @@ function postProcessWarnings(c, job) {
 const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
 
 /** Same, for a spec whose `## Guidance conflicts` lists what the request can only meet by breaking an accepted ADR or an organization standard. */
-const conflictApprovalReason = (conflicts) => `spec.md lists Guidance conflicts (${conflicts.length}), so a person must approve the spec, even when spec_review is off`;
+const conflictApprovalReason = (conflicts) => `spec.md lists Guidance conflicts (${conflicts.length}; first: ${conflicts[0].slice(0, 120)}), so a person must approve the spec, even when spec_review is off`;
 
 /** The main repository as `owner/name`, written as `repo` of factory/config.json writes it. */
 function mainSlugAsWritten(config) {

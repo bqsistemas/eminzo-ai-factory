@@ -116,7 +116,7 @@ Security, UX, UI, or compatibility concerns for the reviewers. "None" is fine.
 
 ## Guidance conflicts
 Only when your prompt has a `Guidance:` line: what the request can only meet by breaking an accepted ADR or an
-organization standard, one line each, naming the guide. `None` when there is nothing.
+organization standard, one line each, naming the guide. Write exactly `None` when there is nothing.
 
 ## Reclassify
 Only when the code shows a surface intake missed: `- Surfaces: <ui|security|interaction>, ...`

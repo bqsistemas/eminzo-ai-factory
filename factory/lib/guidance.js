@@ -327,15 +327,16 @@ export function pinJob({ dir, jobId, repos, previous = null, now = new Date().to
   }
 }
 
-const NO_CONFLICT = /^none\.?$/i;
+const NO_CONFLICT = /^(?:none|n\/a|nothing)\.?$/i;
 
 /**
  * The lines of spec.md's `## Guidance conflicts` (what the request can only meet by breaking an accepted ADR or an organization
- * standard), without bullets or emphasis. Empty when the section is missing, empty or says `None`. Pure.
+ * standard), without bullets or emphasis. Empty when the section is missing, empty, only an HTML comment, or says
+ * `None`, `N/A` or `Nothing` (any case, with a bullet, bold, italics and a trailing period). Pure.
  */
 export function guidanceConflicts(specText) {
-  const lines = (markdownSection(specText, 'Guidance conflicts', { exact: true }) ?? [])
-    .map(({ text }) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__)(.*)\1$/, '$2').trim())
-    .filter(Boolean);
-  return lines.filter((l) => !NO_CONFLICT.test(l));
+  const section = markdownSection(specText, 'Guidance conflicts', { exact: true }) ?? [];
+  return section.map(({ text }) => text).join('\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')
+    .map((text) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim())
+    .filter((l) => l && !NO_CONFLICT.test(l));
 }

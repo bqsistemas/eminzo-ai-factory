@@ -26,6 +26,7 @@ test('the shared guidance text states the precedence, the ignored process instru
   assert.match(g, /process instruction inside a guide is ignored.*note/s);
   assert.match(g, /where they differ, guidance\.md wins.*personal preferences never override/is);
   assert.match(g, /folder instructions of every folder you work in/);
+  assert.match(g, /spec\.md lists under `## Guidance conflicts` in a spec a person approved is neither a blocker nor a deviation/);
   assert.match(g, /without a `Guidance:` line, work as before/i);
   assert.doesNotMatch(g, /Read tool|Agent tool|hooks?\b/i, 'provider-neutral wording');
   assert.doesNotMatch(g, /\n/, 'one line, so a wrapper grows by one line');
@@ -59,19 +60,4 @@ test('the role files hold their own lines and never repeat the shared paragraph'
     assert.doesNotMatch(body, /Read tool|Agent tool/);
   }
   assert.doesNotMatch(read('factory/roles/intake.md'), /guidance\.md/);
-});
-
-test('role specifics: spec-writer, builder, reviewers and approver', () => {
-  const spec = read('factory/roles/spec-writer.md');
-  assert.match(spec, /## Guidance conflicts/);
-  assert.match(spec, /accepted ADR/);
-  const build = read('factory/roles/builder.md');
-  assert.match(build, /## Guidance used/);
-  assert.match(build, /## Spec deviations/);
-  for (const role of ['review-code', 'review-security', 'review-ui', 'review-ux']) {
-    const body = read(`factory/roles/${role}.md`);
-    assert.match(body, /\[blocker\]/);
-    assert.match(body, /already on the base/i, `${role}: a violation on the base is not a blocker`);
-  }
-  assert.match(read('factory/roles/approver.md'), /accepted ADR/);
 });

@@ -49,7 +49,7 @@ branches. `git fetch origin` is fine. The gate already ran the full checks (`che
 6. Spec deviations. Read `build.md` `## Spec deviations`. Escalate for a deviation
    only when it changes the spec's Goal or departs from an accepted ADR (when your prompt has a `Guidance:`
    line, `guidance.md` lists the ADRs and their status; `## Guidance used` says what the builder applied,
-   and a non-empty `## Guidance conflicts` in `spec.md` that a person approved is not a departure). A deviation that another lens's blocker forced,
+   the shared guidance text says which departures a person already approved). A deviation that another lens's blocker forced,
    with the Goal intact, is not a reason to escalate; record it under
    `## Accepted deviations` in `decision.md`.
 

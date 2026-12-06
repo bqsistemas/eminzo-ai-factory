@@ -50,6 +50,8 @@ function setup({ spec, team = {} }) {
   chmodSync(gh, 0o755);
   const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   return {
+    dir,
+    writeSpec: (text) => writeFileSync(join(jobDir, 'spec.md'), text),
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),
     json: () => JSON.parse(readFileSync(join(jobDir, 'job.json'), 'utf8')),
   };
@@ -59,7 +61,7 @@ const ok = (res) => { assert.equal(res.status, 0, `${res.stdout}\n${res.stderr}`
 
 test('guidanceConflicts reads the section: none, empty and missing give no conflict', () => {
   assert.deepEqual(guidanceConflicts(`${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}`), [CONFLICT.slice(2)]);
-  for (const body of ['None', 'none.', '- None', '**None**', '', '\n\n']) {
+  for (const body of ['None', 'none.', '- None', '**None**', '*None*', '_n/a_', 'N/A.', '- Nothing', '', '\n\n', '<!-- none yet -->', '<!--\nmultiline\n-->\nNone']) {
     assert.deepEqual(guidanceConflicts(`${HEAD}\n## Guidance conflicts\n${body}\n${ACS}`), [], JSON.stringify(body));
   }
   assert.deepEqual(guidanceConflicts(HEAD + ACS), []);
@@ -92,3 +94,43 @@ for (const [label, body] of [['None', '## Guidance conflicts\nNone\n'], ['an emp
     assert.match(res.stderr, /spec_review does not ask for a spec review/);
   });
 }
+
+test('approved conflicts: spec-review, approve-spec, then to build succeeds', () => {
+  const t = setup({ spec: `${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}` });
+  ok(t.job(ID, 'to', 'spec-review'));
+  ok(t.job(ID, 'approve-spec'));
+  assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+});
+
+test('revise-spec with the conflicts still listed: to build is refused again', () => {
+  const t = setup({ spec: `${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}` });
+  ok(t.job(ID, 'to', 'spec-review'));
+  const notes = join(t.dir, 'notes.md');
+  writeFileSync(notes, 'please reconsider\n');
+  ok(t.job(ID, 'revise-spec', '--notes-file', notes));
+  assert.equal(t.json().stage, 'spec');
+  const res = t.job(ID, 'to', 'build');
+  assert.equal(res.status, 1, res.stdout);
+  assert.match(res.stderr, /Guidance conflicts/);
+});
+
+test('revise-spec that removes the conflicts: to build works with spec_review off', () => {
+  const t = setup({ spec: `${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}` });
+  ok(t.job(ID, 'to', 'spec-review'));
+  const notes = join(t.dir, 'notes.md');
+  writeFileSync(notes, 'use the server cart\n');
+  ok(t.job(ID, 'revise-spec', '--notes-file', notes));
+  t.writeSpec(`${HEAD}\n## Guidance conflicts\nNone\n${ACS}`);
+  assert.equal(ok(t.job(ID, 'to', 'build')), `${ID} build`);
+});
+
+test('the refusal names the first conflict, cut to 120 characters', () => {
+  const long = `- ${'x'.repeat(200)}`;
+  const t = setup({ spec: `${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${long}\n${ACS}` });
+  const res = t.job(ID, 'to', 'build');
+  assert.match(res.stderr, /ADR-007 says the cart lives on the server/);
+  assert.doesNotMatch(res.stderr, /x{50}/);
+  const u = setup({ spec: `${HEAD}\n## Guidance conflicts\n${long}\n${ACS}` });
+  const cut = u.job(ID, 'to', 'build').stderr.match(/x+/)[0];
+  assert.equal(cut.length <= 120, true);
+});
