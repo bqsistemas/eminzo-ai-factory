@@ -191,7 +191,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 |---|---|
 | `factory` | The issue is work for the factory |
 | `factory:xs` | Asks for the light lane |
-| `factory:needs-info` | The factory asked a question: answer on the issue, then `/eminzo-factory run` |
+| `factory:needs-info` | The factory asked a question: the issue author answers on the issue (only the author's reply counts), then `/eminzo-factory run` |
 | `factory:needs-human` | The job needs you: merge its pull request, or comment and `/eminzo-factory rework <n>` |
 | `factory:spec-review` | The spec waits for `approve-spec` or `revise-spec` |
 | `factory:base-fix` | The issue that fixes the failing checks of the base branch; the engine creates it (with `factory`) or reuses the open one |
