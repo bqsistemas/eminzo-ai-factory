@@ -250,10 +250,10 @@ A team can keep its engineering standards in one repository and have every job r
 ```
 
 - `repo` is `owner/name` (GitHub) or any git URL.
-- `ref` is a tag or a full 40-character commit SHA, never a branch, so every laptop reads the same version. A branch name is refused with a message. To update the standards, publish a new tag and change `ref` in a pull request.
+- `ref` is a tag or a full 40-character commit SHA, never a branch, so every laptop reads the same version. A branch name is refused with a message. To update the standards, publish a new tag and change `ref` in a pull request. Use a tag your organization never moves, or a full commit SHA; a moved tag is not re-read on machines that already have it.
 - `paths` are the folders or files to read.
 
-Jobs copy those files from that ref into `factory/jobs/<id>/guidance/org/` and list them first in `guidance.md`, under `## Organization: <repo> @ <ref>`. An organization standard wins over the repository's guides unless an accepted ADR of the repository records the exception; without that ADR, the spec lists it under `## Guidance conflicts` and waits for your `approve-spec`. The clone is cached under `~/.eminzo/org/`, so you need read access to the repository once; if it cannot be read, the job warns and goes on, and its map says the organization source is missing and why. `eminzo doctor` shows the source and whether this machine can read it.
+Jobs copy those files from that ref into `factory/jobs/<id>/guidance/org/` and list them first in `guidance.md`, under `## Organization: <repo> @ <ref>`. An organization standard wins over the repository's guides unless an accepted ADR of the repository records the exception; without that ADR, the spec lists it under `## Guidance conflicts` and waits for your `approve-spec`. The clone is cached under `~/.eminzo/org/` (one folder per repository URL), so you need read access to the repository once; if it cannot be read, the job warns and goes on, and its map says the organization source is missing and why. `eminzo doctor` shows the source and whether this machine can read it.
 
 ### Checks run one at a time per machine
 

@@ -36,9 +36,10 @@ test('clone url: owner/name goes to GitHub, a URL or a path stays as written', (
 });
 
 test('cache folder: <home>/.eminzo/org/<owner>__<name>', () => {
-  assert.equal(orgCacheDir('/h', 'acme/eng-standards'), '/h/.eminzo/org/acme__eng-standards');
-  assert.equal(orgCacheDir('/h', 'https://github.com/Acme/Eng.git'), '/h/.eminzo/org/Acme__Eng');
-  assert.match(orgCacheDir('/h', '/tmp/x/eng-standards.git'), /^\/h\/\.eminzo\/org\/[\w.-]+__eng-standards$/);
+  assert.match(orgCacheDir('/h', 'acme/eng-standards'), /^\/h\/\.eminzo\/org\/acme__eng-standards-[0-9a-f]{8}$/);
+  assert.match(orgCacheDir('/h', 'https://github.com/Acme/Eng.git'), /^\/h\/\.eminzo\/org\/Acme__Eng-[0-9a-f]{8}$/);
+  assert.match(orgCacheDir('/h', '/tmp/x/eng-standards.git'), /^\/h\/\.eminzo\/org\/[\w.-]+__eng-standards-[0-9a-f]{8}$/);
+  assert.notEqual(orgCacheDir('/h', 'https://github.com/acme/x.git'), orgCacheDir('/h', 'https://ghe.example.com/acme/x.git'), 'one folder per URL');
 });
 
 test('resolve: a tag resolves to its commit and fills the cache', () => {

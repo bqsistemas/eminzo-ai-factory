@@ -3,6 +3,7 @@
 //
 // Pure parts: `orgGuidanceProblems`, `orgCloneUrl`, `orgCacheDir`.
 // Thin I/O part: `resolveOrg` (a bare clone under <home>/.eminzo/org/<owner>__<name>, the ref fetched only when it is missing).
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { run } from './util.js';
@@ -31,11 +32,15 @@ export function orgCloneUrl(repo) {
   return SLUG.test(repo) && !repo.startsWith('/') && !repo.startsWith('.') ? `https://github.com/${repo}.git` : repo;
 }
 
-/** `<home>/.eminzo/org/<owner>__<name>`; for a URL or a path, its last two segments. */
+/** Git never prompts: a private repository without credentials must fail fast, never wait on the terminal. */
+const gitEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0' });
+
+/** `<home>/.eminzo/org/<owner>__<name>-<8 hex of the URL's sha256>`; for a URL or a path, its last two segments. The hash keeps two hosts apart. */
 export function orgCacheDir(home, repo) {
   const parts = repo.replace(/\.git\/?$/, '').split(/[/:]/).filter(Boolean);
   const name = parts.slice(-2).join('__').replace(/[^\w.-]/g, '_');
-  return join(home, '.eminzo', 'org', name);
+  const key = createHash('sha256').update(orgCloneUrl(repo)).digest('hex').slice(0, 8);
+  return join(home, '.eminzo', 'org', `${name}-${key}`);
 }
 
 /**
@@ -48,14 +53,14 @@ export function resolveOrg({ org, home, timeoutMs = 60_000 }) {
   const dir = orgCacheDir(home, repo);
   const isSha = SHA.test(ref);
   try {
-    const git = (args) => run('git', args, { cwd: dir, timeout: timeoutMs });
+    const git = (args) => run('git', args, { cwd: dir, env: gitEnv(), timeout: timeoutMs, killSignal: 'SIGKILL' });
     const local = () => {
       const r = git(['rev-parse', '--verify', '--quiet', `${isSha ? ref : `refs/tags/${ref}`}^{commit}`]);
       return r.status === 0 ? r.stdout.trim() : null;
     };
     if (!existsSync(join(dir, 'HEAD'))) {
       mkdirSync(dir, { recursive: true });
-      const init = run('git', ['init', '--quiet', '--bare', dir]);
+      const init = run('git', ['init', '--quiet', '--bare', dir], { env: gitEnv(), timeout: timeoutMs, killSignal: 'SIGKILL' });
       if (init.status !== 0) return { ok: false, reason: `could not create the cache ${dir}` };
     }
     const cached = local();

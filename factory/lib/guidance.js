@@ -314,6 +314,7 @@ function keep(sel, copied) {
   };
 }
 
+// A bounded copy and a bounded map: a huge standards folder would bloat every job folder and every agent's reading.
 const MAX_ORG_FILES = 200;
 
 /**
@@ -374,8 +375,11 @@ export function pinJob({ dir, jobId, repos, previous = null, org = null, home = 
     .filter((r) => r.sha).map((r) => [r.name, r]));
   const names = [...repos.map((r) => r.name), ...[...done.keys()].filter((n) => !repos.some((r) => r.name === n))];
   try {
-    const orgEntry = previous?.org?.sha ? describeOrgCopy(previous.org, join(root, 'org'))
-      : org ? pinOrg({ org, home, dest: join(root, 'org') }) : null;
+    // Pinned once, at the job's first pin: a source missing then stays missing, and one added to the config later stays absent,
+    // so the builder never follows standards the spec writer did not see.
+    const orgEntry = !previous ? (org ? pinOrg({ org, home, dest: join(root, 'org') }) : null)
+      : previous.org?.sha ? describeOrgCopy(previous.org, join(root, 'org'))
+        : previous.org?.missing ? { repo: previous.org.repo, ref: previous.org.ref, ok: false, reason: previous.org.reason } : null;
     const entries = names.map((name) => {
       const prior = done.get(name);
       if (prior) return { name, ok: true, ref: prior.ref, sha: prior.sha, fetched: prior.fetched, guides: { ...describeCopy(join(root, dirName(name)), `guidance/${dirName(name)}`, now), skipped: prior.skipped ?? [] } };
@@ -386,7 +390,7 @@ export function pinJob({ dir, jobId, repos, previous = null, org = null, home = 
     });
     const main = entries.find((e) => e.name === mainName);
     if (!main.ok) throw new Error(main.reason);
-    if (previous && entries.every((e) => done.has(e.name)) && !(orgEntry && !previous.org?.sha)) return previous;
+    if (previous && entries.every((e) => done.has(e.name))) return previous;
     writeAtomic(join(dir, 'guidance.md'), renderGuidance(jobId, entries, orgEntry));
     const skipped = (e) => (e.guides.skipped?.length ? { skipped: e.guides.skipped } : {});
     return {

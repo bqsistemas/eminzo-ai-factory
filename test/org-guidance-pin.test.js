@@ -111,7 +111,7 @@ test('pinned once per job: a later pin keeps the commit and the copies even when
   assert.match(before, /Organization/);
 });
 
-test('a missing source is tried again at the next pin, and the map is rewritten when it works', () => {
+test('a missing source stays missing for the job, even when it can be read later', () => {
   const s = orgSource();
   const j = job();
   renameSync(s.bare, `${s.bare}.moved`);
@@ -119,8 +119,30 @@ test('a missing source is tried again at the next pin, and the map is rewritten 
   assert.equal(first.org.missing, true);
   renameSync(`${s.bare}.moved`, s.bare);
   const second = pinJob({ dir: j.jobDir, jobId: '041-cart', repos: [j.main, { name: 'pagos-api', checkout: null, reason: 'x' }], previous: first, org: orgOf(s), home: s.home });
-  assert.equal(second.org.sha, s.sha);
-  assert.ok(existsSync(join(j.jobDir, 'guidance/org/standards/security.md')));
+  assert.equal(second.org.missing, true);
+  assert.equal(second.org.sha, undefined);
+  assert.ok(!existsSync(join(j.jobDir, 'guidance/org')));
+  assert.match(mapOf(j), /## Organization: .* @ v1\nNot pinned: /);
+});
+
+test('org_guidance added to the config mid-job stays absent for that job', () => {
+  const s = orgSource();
+  const j = job();
+  const first = pin(j, s, undefined);
+  const second = pinJob({ dir: j.jobDir, jobId: '041-cart', repos: [j.main, { name: 'pagos-api', checkout: null, reason: 'x' }], previous: first, org: orgOf(s), home: s.home });
+  assert.equal(second.org, undefined);
+  assert.doesNotMatch(mapOf(j), /Organization/);
+  assert.ok(!existsSync(join(j.jobDir, 'guidance/org')));
+});
+
+test('more than 200 files: the extras are not copied and go on the Skipped line', () => {
+  const files = Object.fromEntries(Array.from({ length: 203 }, (_, i) => [`standards/s${String(i).padStart(3, '0')}.md`, `# ${i}\n`]));
+  const s = orgSource(files);
+  const j = job();
+  const g = pin(j, s, orgOf(s));
+  assert.equal(g.org.skipped.length, 3);
+  assert.ok(!existsSync(join(j.jobDir, 'guidance/org/standards/s202.md')));
+  assert.match(mapOf(j), /Skipped: standards\/s200\.md \(over 200 files\), standards\/s201\.md \(over 200 files\), standards\/s202\.md/);
 });
 
 test('without org_guidance nothing changes: no org key, no section', () => {

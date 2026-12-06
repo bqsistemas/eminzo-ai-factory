@@ -66,7 +66,7 @@ function addOrgGuidance(add, config, home) {
   const problems = orgGuidanceProblems(config);
   if (problems.length) return add('org_guidance', 'warn', 'organization guidance', problems.join('; '));
   const org = config.org_guidance;
-  const found = resolveOrg({ org, home, timeoutMs: 15_000 });
+  const found = resolveOrg({ org, home, timeoutMs: 5_000 });
   if (found.ok) add('org_guidance', 'ok', 'organization guidance', `${org.repo} @ ${org.ref} (${found.sha.slice(0, 12)}), ${org.paths.join(', ')}; readable`);
   else add('org_guidance', 'warn', 'organization guidance', `${org.repo} @ ${org.ref} cannot be read: ${found.reason}; jobs go on without the organization standards`);
 }
