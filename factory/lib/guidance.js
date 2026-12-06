@@ -336,6 +336,21 @@ export function pinJob({ dir, jobId, repos, previous = null, now = new Date().to
   }
 }
 
+/**
+ * `text` without its complete HTML comments, scanning left to right: each `<!--` closes at the first `-->` after it, text a removal joins together is never rescanned, and an unclosed `<!--` stays as text (so a line that holds one still counts as a conflict). Pure, with no multi-character replace.
+ */
+function stripHtmlComments(text) {
+  let out = '';
+  let from = 0;
+  for (;;) {
+    const open = text.indexOf('<!--', from);
+    const close = open < 0 ? -1 : text.indexOf('-->', open + 4);
+    if (close < 0) return out + text.slice(from);
+    out += text.slice(from, open);
+    from = close + 3;
+  }
+}
+
 const NO_CONFLICT = /^(?:none|n\/a|nothing)\.?$/i;
 
 /**
@@ -344,7 +359,8 @@ const NO_CONFLICT = /^(?:none|n\/a|nothing)\.?$/i;
  */
 export function guidanceConflicts(specText) {
   const section = markdownSection(specText, 'Guidance conflicts', { exact: true }) ?? [];
-  return section.map(({ text }) => text).join('\n').replace(/<!--[\s\S]*?-->/g, '').split('\n')
+  const joined = section.map(({ text }) => text).join('\n');
+  return stripHtmlComments(joined).split('\n')
     .map((text) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim())
     .filter((l) => l && !NO_CONFLICT.test(l));
 }
