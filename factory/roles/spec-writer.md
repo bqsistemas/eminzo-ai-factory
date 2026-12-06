@@ -118,6 +118,10 @@ Security, UX, UI, or compatibility concerns for the reviewers. "None" is fine.
 Only when your prompt has a `Guidance:` line: what the request can only meet by breaking an accepted ADR,
 one line each, naming the guide. Write exactly `None` when there is nothing.
 
+## Product map impact
+The statements of the product map this change alters, one line each (`<area>: <what is true after the change>`).
+Write exactly `None` when the change alters none, or when the repository has no product map.
+
 ## Reclassify
 Only when the code shows a surface intake missed: `- Surfaces: <ui|security|interaction>, ...`
 and `- Why: <one sentence>`. Omit the section otherwise.
