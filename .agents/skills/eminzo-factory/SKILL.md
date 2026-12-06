@@ -317,7 +317,17 @@ guard), so after a READY build go straight to `job <id> to gate`: do not run
 
 <!-- rule: sync-after-worker -->
 After every worker finishes, run `factory/bin/job <id> sync`. At the end run
-`factory/bin/job summary` and report each terminal or parked job in one line.
+`factory/bin/job summary` and report each terminal or parked job (`merged`, `awaiting-merge`, `needs-human`, `needs-info`, `spec-review` or `rejected`) in
+one line: id, issue, stage, the note. When the stage waits for a person, follow the line with a **Next:** line holding
+the exact action from this table, in the person's language (the commands stay as written):
+
+| Stage | Next |
+|---|---|
+| needs-info | The issue author answers the questions on issue #<n> (only the author's reply counts). Offer to post the person's answers for them as one comment with `gh` when they are the author. Then `$eminzo-factory run` takes the job back to intake. |
+| spec-review | `$eminzo-factory approve-spec <n>`, or `$eminzo-factory revise-spec <n> <notes>`. |
+| needs-human | Read the note, fix the cause (or review the PR), then `$eminzo-factory rework <n>`. |
+| awaiting-merge | A person merges PR #<pr> (with several repositories, in the order `job <id> merges` prints), then `$eminzo-factory run` marks the job merged. |
+| merged, rejected | Nothing. A changed request is a new issue. |
 
 ## Worker prompt contract
 
