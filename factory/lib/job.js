@@ -73,7 +73,7 @@ import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from '.
 import { gate as runGate, processWarnings, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
-import { pinJob } from './guidance.js';
+import { guidanceConflicts, pinJob } from './guidance.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
@@ -1953,6 +1953,9 @@ function postProcessWarnings(c, job) {
 /** Why a person must approve this spec even when spec_review is off, or null. */
 const planApprovalReason = (others) => `the plan in spec.md asks work from another repository (${others.join(', ')}), so a person must approve the spec, even when spec_review is off`;
 
+/** Same, for a spec whose `## Guidance conflicts` lists what the request can only meet by breaking an accepted ADR or an organization standard. */
+const conflictApprovalReason = (conflicts) => `spec.md lists Guidance conflicts (${conflicts.length}; first: ${conflicts[0].slice(0, 120)}), so a person must approve the spec, even when spec_review is off`;
+
 /** The main repository as `owner/name`, written as `repo` of factory/config.json writes it. */
 function mainSlugAsWritten(config) {
   return String(config.repo).replace(/\/+$/, '').replace(/\.git$/, '').split('/').slice(-2).join('/');
@@ -2590,6 +2593,10 @@ export const TRANSITIONS = {
     if (found?.others.length) {
       throw new Refused(`${planApprovalReason(found.others)}; run: ${engineCommand('job')} ${job.id} to spec-review, then the developer runs approve-spec`);
     }
+    const conflicts = guidanceConflicts(text);
+    if (conflicts.length) {
+      throw new Refused(`${conflictApprovalReason(conflicts)}; run: ${engineCommand('job')} ${job.id} to spec-review, then the developer runs approve-spec`);
+    }
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
     if (specReviewFor(c.config, job.intake?.risk)) {
@@ -2605,7 +2612,7 @@ export const TRANSITIONS = {
     const found = specPlan(c, text, job);
     if (found) job.plan = planSummary(found.plan);
     else delete job.plan;
-    if (!found?.others.length && !specReviewFor(c.config, job.intake?.risk)) {
+    if (!found?.others.length && !guidanceConflicts(text).length && !specReviewFor(c.config, job.intake?.risk)) {
       throw new Refused(`spec_review does not ask for a spec review of ${job.intake?.risk ?? 'this'}-risk jobs; run: ${engineCommand('job')} ${job.id} to build`);
     }
     reclassifyAsked(c, job);

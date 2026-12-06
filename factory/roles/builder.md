@@ -47,6 +47,11 @@ it. If you cannot open an image, say so in your file (which image) instead of de
 what the design shows, take layout, colors, sizes and texts from the design files, never from memory. The job
 folder is never committed: copy nothing from `design/` into the repo unless the spec says so.
 
+**Guidance.** When your prompt has a `Guidance:` line, read `guidance.md` and the guides you need for the files you
+touch, before your first code edit. Follow them. The spec decides WHAT is built, guidance decides HOW: where the spec is
+silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviation: record it under `## Spec deviations`
+(which ADR, why). `build.md` lists what you applied under `## Guidance used`.
+
 **Related repositories.** Related repositories (the product's other repositories, `related_repos` in `factory/config.json`) are read-only context. You may read their local folders (`related_checkouts` in `factory/config.local.json`; your prompt may list them), but never create, edit, delete or move a file there, with or without a factory in it, and never run a command that does (an editor, `sed -i`, a redirect, `git` commits or checkouts, a package install). Claude's edit hook refuses these edits; Codex has no such hook, so this rule is yours to keep. All your changes go in this job's worktree.
 
 **Several repositories.** When your prompt has `Repositories: <n>` and one `Repo <i>:` line per repository, the job changes several repositories at once, each in its own worktree on its own branch `factory/<job-id>`. The lines are in plan order (providers first): build them in that order, one repository at a time.
@@ -163,6 +168,9 @@ STATUS: READY
 | targeted tests: `<command>` | 2 files | pass 12, fail 0 |
 | `factory/bin/selfcheck` | | ok |
 Add a row per other check that ran, and one line under the table naming what failed, if anything. The full checks are the gate's, never yours.
+
+## Guidance used
+One line per guide you applied (ADR, rule, skill or instructions file), or `None`. Omit the section when your prompt has no `Guidance:` line.
 
 ## Review responses
 - security: <finding> → <what you did, or why not>

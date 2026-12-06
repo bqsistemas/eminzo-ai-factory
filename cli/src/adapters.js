@@ -164,7 +164,7 @@ export function sharedFragments(text) {
     const nl = block.indexOf('\n');
     const name = (nl < 0 ? block : block.slice(0, nl)).trim();
     const body = nl < 0 ? '' : block.slice(nl + 1).trim();
-    if (!['data-rule', 'language', 'finish'].includes(name)) throw new Error(`agent-shared.md: unexpected "## ${name}" (a fragment cannot contain a "## " line)`);
+    if (!['data-rule', 'language', 'finish', 'guidance'].includes(name)) throw new Error(`agent-shared.md: unexpected "## ${name}" (a fragment cannot contain a "## " line)`);
     if (name in out) throw new Error(`agent-shared.md: "## ${name}" appears twice`);
     out[name] = body;
   }
@@ -172,7 +172,7 @@ export function sharedFragments(text) {
   return out;
 }
 
-// Optional per role: protect and guardTests (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
+// Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect and guardTests (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
 const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'file', 'regex', 'tokens', 'inputs', 'rules'];
 
 function check(role, meta) {
@@ -183,6 +183,12 @@ function check(role, meta) {
   if (/['"\\]/.test(meta.regex)) throw new Error(`agents.json: ${role} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
 }
 
+/** The shared guidance paragraph (one line) a guided role carries; the roles themselves only add their own lines. */
+function guidanceLine(role, shared) {
+  if (!shared.guidance) throw new Error(`agent-shared.md has no "## guidance" block, which ${role} needs`);
+  return shared.guidance.replace(/\s*\n\s*/g, ' ');
+}
+
 /** The parts that change per provider only in how the output file is spelled and whether a Stop hook exists. */
 function parts(role, meta, shared, { path, hookNote }) {
   const vars = { path, file: meta.file, mustPrint: meta.mustPrint ?? meta.tokens, hookNote };
@@ -190,7 +196,7 @@ function parts(role, meta, shared, { path, hookNote }) {
     role,
     description: meta.description, codexDescription: meta.codexDescription, tools: meta.tools, model: meta.model,
     tokens: meta.tokens, inputs: meta.inputs, file: meta.file, path,
-    rules: meta.rules.join('\n'),
+    rules: [...meta.rules, ...(meta.guidance ? [guidanceLine(role, shared)] : [])].join('\n'),
     // Extra files a role may write next to its own (the builder's plan.md), spelled for each provider.
     'also-claude': (meta.alsoWrites ?? []).map((f) => ` and \`${f}\` in the same folder`).join(''),
     'also-codex': (meta.alsoWrites ?? []).map((f) => ` and \`${path.slice(0, path.length - meta.file.length)}${f}\``).join(''),

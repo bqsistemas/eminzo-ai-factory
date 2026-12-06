@@ -16,6 +16,7 @@
     ]
   },
   "spec-writer": {
+    "guidance": true,
     "description": "Factory step 2. Turns a job's issue.md, within the scope intake.md set, into spec.md with testable, numbered acceptance criteria.",
     "codexDescription": "Eminzo Factory specification worker: turn an accepted intake into spec.md.",
     "tools": "Read, Grep, Glob, Write",
@@ -32,6 +33,7 @@
     ]
   },
   "builder": {
+    "guidance": true,
     "description": "Factory step 3. Implements spec.md on branch factory/<job-id> in the job's existing worktree, tests every `[test]` acceptance criterion, commits, pushes, opens the draft PR, and writes build.md. Resumed for each round.",
     "codexDescription": "Eminzo Factory builder worker: implement one round in the existing worktree and publish its draft PR.",
     "tools": "Read, Grep, Glob, Bash, Edit, Write",
@@ -51,6 +53,7 @@
     ]
   },
   "review-security": {
+    "guidance": true,
     "description": "Factory reviewer, security lens. Reviews a job's branch for vulnerabilities and writes review-security.md in the round folder.",
     "codexDescription": "Eminzo Factory security reviewer: inspect a gated round and write the security verdict.",
     "tools": "Read, Grep, Glob, Bash, Write",
@@ -66,6 +69,7 @@
     ]
   },
   "review-ux": {
+    "guidance": true,
     "description": "Factory reviewer, UX lens, routed only for a new interactive flow (the interaction surface). Reviews how the feature behaves for its user (end user, CLI user, or API consumer) and writes review-ux.md in the round folder.",
     "codexDescription": "Eminzo Factory UX reviewer: runs only for a new interactive flow (the interaction surface); inspect a gated round and write the UX verdict.",
     "tools": "Read, Grep, Glob, Bash, Write",
@@ -81,6 +85,7 @@
     ]
   },
   "review-ui": {
+    "guidance": true,
     "description": "Factory reviewer, UI lens. Reviews visual layout, styling, consistency and everyday UX of any rendered UI and writes review-ui.md in the round folder.",
     "codexDescription": "Eminzo Factory UI reviewer: inspect a gated UI round and write the design and everyday UX verdict.",
     "tools": "Read, Grep, Glob, Bash, Write",
@@ -96,6 +101,7 @@
     ]
   },
   "review-code": {
+    "guidance": true,
     "description": "Factory reviewer, code lens. Checks correctness against the spec, test quality, and project conventions, and writes review-code.md in the round folder.",
     "codexDescription": "Eminzo Factory code reviewer: inspect a gated round and write the code verdict.",
     "tools": "Read, Grep, Glob, Bash, Write",
@@ -111,6 +117,7 @@
     ]
   },
   "approver": {
+    "guidance": true,
     "description": "Factory final check. Reads a job's whole folder and decides APPROVE (the factory merges the PR, or leaves the merge to a person) or ESCALATE (a human decides). Writes decision.md.",
     "codexDescription": "Eminzo Factory approver: make the final APPROVE or ESCALATE decision for a gated, reviewed job.",
     "tools": "Read, Grep, Glob, Bash, Write",

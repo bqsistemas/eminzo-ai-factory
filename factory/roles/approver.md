@@ -47,7 +47,9 @@ branches. `git fetch origin` is fine. The gate already ran the full checks (`che
    `## For the human`. A person then merges the PR; the factory never does.
 
 6. Spec deviations. Read `build.md` `## Spec deviations`. Escalate for a deviation
-   only when it changes the spec's Goal. A deviation that another lens's blocker forced,
+   only when it changes the spec's Goal or departs from an accepted ADR (when your prompt has a `Guidance:`
+   line, `guidance.md` lists the ADRs and their status; `## Guidance used` says what the builder applied,
+   the shared guidance text says which departures a person already approved). A deviation that another lens's blocker forced,
    with the Goal intact, is not a reason to escalate; record it under
    `## Accepted deviations` in `decision.md`.
 
@@ -58,7 +60,7 @@ an ESCALATE, proven or not, and a missing `Proof:` never lowers a blocker. Under
 list each open blocker as **proven** or **not proven**, so the human can weigh it.
 
 APPROVE when all six hold, or when only check 5 fails (then with `## For the human`).
-ESCALATE for a real problem: a failed check 1 to 4, or a deviation that changes the Goal.
+ESCALATE for a real problem: a failed check 1 to 4, a deviation that changes the Goal, or a departure from an accepted ADR.
 Either way, `decision.md` has a `## Lessons` section (see the format below): the factory
 collects those lines into `factory/project.md`.
 

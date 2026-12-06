@@ -276,7 +276,7 @@ adds the plan to `spec.md` (`## Repositories`, one line per repository, provider
 `job <id> to spec-review` read it and refuse an invalid plan with every problem: respawn the spec writer once with those problems. When
 the plan names a repository other than this one, `to build` is refused even when `spec_review` is off, and `to spec-review` is
 allowed: run it, and tell the person why the spec waits (the plan asks work from other repositories), then wait for their
-`approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The plan is stored in
+`approve-spec <n>` or `revise-spec <n> <notes>`. `approve-spec` stays a person's command: never run it yourself. The same holds when `spec.md` has a `## Guidance conflicts` section that lists anything other than `None`: `to build` is refused even when `spec_review` is off, `to spec-review` is allowed, and you tell the person which guides the request conflicts with. The plan is stored in
 `job.json` (`plan`). At `to build` the engine makes one worktree per repository of the plan under
 `.worktrees/repos/<name>/<job-id>` (branch `factory/<job-id>`, cut from that repository's own base) and writes them in `job.json` (`repos`, plan order, this repository
 included); it refuses, naming the repository, a repository whose checkout is not `ok` on this machine (`related_checkouts` in `factory/config.local.json`) or whose
