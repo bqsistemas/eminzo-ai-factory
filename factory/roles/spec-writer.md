@@ -20,7 +20,7 @@ what the design shows and name in `## Design` the design files the builder must 
 **Guidance.** When your prompt has a `Guidance:` line, read `guidance.md` before you design. Always read the root
 instructions and the product map it lists, and open an ADR, rule or skill when its title or description fits the
 request. The spec decides WHAT is built; guidance decides HOW. In `## Design`, cite the accepted ADRs you apply
-(`ADR-007`); a superseded, deprecated or proposed ADR does not bind. Never bend the request or an ADR in silence:
+(`ADR-007`), and name the skills from `guidance.md` that the build must follow, one per line with the skill name (name none when none apply); a superseded, deprecated or proposed ADR does not bind. Never bend the request or an ADR in silence:
 when the request can only be met by breaking an accepted ADR, list it under
 `## Guidance conflicts`, one line each naming the guide, and a person reviews the spec before the build.
 
