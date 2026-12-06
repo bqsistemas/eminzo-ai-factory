@@ -9,7 +9,9 @@ import { dirname, join } from 'node:path';
 
 import { applyLessons, compareJobIds, existingLessons, normalizeLesson, rankLessons } from './lessons.js';
 import { sectionLines } from './section.js';
-import { JOB_ID, Refused, baseRef, learningsShare, mustRun, readText, run, writeAtomic } from './util.js';
+import { writeLearning } from './learning.js';
+import { DEFAULT_LAST } from './lessons.js';
+import { JOB_ID, Refused, Usage, baseRef, jobDir, learningsShare, mustRun, readText, run, writeAtomic } from './util.js';
 
 export const LEARNINGS_BRANCH = 'factory/learnings';
 export const LEARNINGS_DIR = 'factory/learnings';
@@ -265,4 +267,59 @@ export function shareAfterFinish(c) {
   } catch (err) {
     process.stderr.write(`warning: learning records not shared: ${String(err?.message ?? err).replace(/\s+/g, ' ').slice(0, 300)}\n`);
   }
+}
+
+// --- `job lessons` and the history ---------------------------------------------------------------------------------
+
+/** The parsed records committed in the repo (`<remote>/<branch>` as last fetched; never the working tree); [] when unreadable. */
+export function repoRecords(c) {
+  try {
+    return Object.values(readRecordsAt(c.root, baseRef(c.config).base)).map(parseRecord).filter((r) => r.id);
+  } catch {
+    return [];
+  }
+}
+
+const TERMINAL = new Set(['merged', 'rejected']);
+
+/** Writes the record of every finished local job that has none. Tolerates old and broken folders. Returns the job ids. */
+export function backfillRecords(c, { dryRun = false } = {}) {
+  const dir = join(c.root, 'factory/jobs');
+  const done = [];
+  for (const id of existsSync(dir) ? readdirSync(dir).filter((n) => JOB_ID.test(n)).sort(compareJobIds) : []) {
+    if (existsSync(join(jobDir(c.root, id), 'learning.md'))) continue;
+    let job;
+    try { job = JSON.parse(readText(join(dir, id, 'job.json')) ?? ''); } catch { continue; }
+    if (!TERMINAL.has(job?.stage)) continue;
+    if (!dryRun) writeLearning(c, { ...job, id });
+    if (dryRun || existsSync(join(dir, id, 'learning.md'))) done.push(id);
+  }
+  return done;
+}
+
+/** `[--last N] [--dry-run] [--backfill]` after `job lessons`. */
+export function parseLessonsArgs(args, usage) {
+  const out = { last: undefined, dryRun: false, backfill: false };
+  for (let i = 0; i < args.length; i += 1) {
+    if (args[i] === '--dry-run') out.dryRun = true;
+    else if (args[i] === '--backfill') out.backfill = true;
+    else if (args[i] === '--last' && /^[1-9]\d*$/.test(args[i + 1] ?? '')) { out.last = Number(args[i + 1]); i += 1; }
+    else throw new Usage(usage);
+  }
+  return out;
+}
+
+/**
+ * `job lessons [--last N] [--dry-run] [--backfill]`: a manual run of the share. `--backfill` first writes the records of
+ * finished local jobs that have none; `--last N` counts lessons over the last N records only; `--dry-run` pushes nothing.
+ */
+export function lessonsCommand(c, args, usage) {
+  const { last, dryRun, backfill } = parseLessonsArgs(args, usage);
+  const lines = [];
+  if (backfill) {
+    const ids = backfillRecords(c, { dryRun });
+    lines.push(dryRun ? `backfill: would write ${plural(ids.length, 'record')}${ids.length ? ` (${ids.join(', ')})` : ''}` : `backfill: ${plural(ids.length, 'record')} written`);
+  }
+  lines.push(shareLearnings(c, { dryRun, last: last ?? undefined }));
+  return lines.join('\n');
 }

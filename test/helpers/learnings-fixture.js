@@ -28,7 +28,8 @@ else { process.stderr.write('unexpected gh call\\n'); process.exit(1); }
 `;
 
 /** A bare origin with main (config + project.md), a fake gh, and `clone(name)` for each machine. */
-export function makeWorld() {
+/** `records` (path -> text) are committed on main, like records a team already merged. */
+export function makeWorld({ records = {} } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-learnings-'));
   const origin = join(dir, 'origin.git');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
@@ -37,6 +38,10 @@ export function makeWorld() {
   git(seed, 'checkout', '-q', '-b', 'main');
   mkdirSync(join(seed, 'factory'), { recursive: true });
   writeFileSync(join(seed, 'factory/project.md'), PROJECT);
+  for (const [path, text] of Object.entries(records)) {
+    mkdirSync(join(seed, path, '..'), { recursive: true });
+    writeFileSync(join(seed, path), text);
+  }
   git(seed, 'add', '-A');
   git(seed, 'commit', '-q', '-m', 'init');
   git(seed, 'push', '-q', 'origin', 'main');
@@ -48,7 +53,9 @@ export function makeWorld() {
   const clone = (name) => {
     const root = join(dir, name);
     git(dir, 'clone', '-q', origin, root);
-    return { root, config: { base: 'origin/main' }, gh };
+    mkdirSync(join(root, 'factory'), { recursive: true });
+    writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
+    return { root, config: { base: 'origin/main' }, gh, env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh } };
   };
   return {
     dir, origin, gh, clone,
