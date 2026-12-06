@@ -226,3 +226,10 @@ describe('pinRepo', () => {
     assert.match(renderGuidance('j-1', [pin]), /No guides found/);
   });
 });
+
+describe('folder instructions', () => {
+  test('every nested CLAUDE.md and AGENTS.md stays in the map, however many there are', () => {
+    const paths = Array.from({ length: 60 }, (_, i) => `pkg/m${i}/${i % 2 ? 'AGENTS' : 'CLAUDE'}.md`);
+    assert.equal(selectGuides(paths).folders.length, 60);
+  });
+});

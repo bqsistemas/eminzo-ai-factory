@@ -8,7 +8,7 @@
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MAP_PATH, STALE_AFTER_DAYS, mapStatus, parseProductMap } from './product-map.js';
-import { readText, run } from './util.js';
+import { readText, run, writeAtomic } from './util.js';
 
 const REVIEW_PATH = 'factory/review.md';
 const ADR_DIRS = Object.freeze(['docs/adr', 'doc/adr', 'docs/decisions', 'docs/architecture/decisions', 'adr']);
@@ -16,7 +16,6 @@ const SKILL_ROOTS = Object.freeze(['.claude/skills', '.agents/skills']);
 const OWN_SKILL = /^(?:eminzo|atlas)-/;
 const NOT_ADR = /^(?:readme|index)\.md$|template/i;
 const SKIPPED_DIR = /(?:^|\/)(?:node_modules|vendor|\.git|\.worktrees|jobs)\//;
-const MAX_FOLDERS = 40;
 const MAX_BYTES = 1024 * 1024;
 const STATUSES = Object.freeze(['accepted', 'proposed', 'superseded', 'deprecated', 'rejected']);
 
@@ -49,7 +48,6 @@ export function selectGuides(paths) {
     else if (p === MAP_PATH) sel.map = p;
     else if (p === REVIEW_PATH) sel.review = p;
   }
-  sel.folders = sel.folders.slice(0, MAX_FOLDERS);
   const whole = all.filter((p) => [...skillDirs].some((d) => p.startsWith(d)));
   sel.copy = [...new Set([...sel.root, ...sel.folders, ...sel.rules, ...sel.adrs, ...whole, ...[sel.map, sel.review].filter(Boolean)])].sort();
   return sel;
@@ -231,5 +229,32 @@ export function pinRepo({ checkout, remote, branch, dest, name, prefix = `guidan
     return { name, ok: true, ref, sha: commit, fetched, at: now, guides };
   } catch (err) {
     return { name, ok: false, reason: String(err.message ?? err).slice(0, 200) };
+  }
+}
+
+const dirName = (name) => String(name).replace(/[^\w.-]/g, '_');
+
+/**
+ * Pins the guidance of a job: `repos` is `[{ name, checkout, remote, branch }]`, the main repository first, `checkout` null when
+ * this machine has none. Copies go to `<dir>/guidance/<name>/`, the map to `<dir>/guidance.md`. Returns what job.json records:
+ * `{ sha, ref, fetched, at }` of the main repository, plus `repos` (one entry each, `missing: true` when not pinned) when there
+ * are several. Throws, leaving no copies, when the main repository cannot be pinned.
+ */
+export function pinJob({ dir, jobId, repos, now = new Date().toISOString() }) {
+  const root = join(dir, 'guidance');
+  try {
+    const entries = repos.map((r) => (r.checkout
+      ? pinRepo({ ...r, dest: join(root, dirName(r.name)), prefix: `guidance/${dirName(r.name)}`, now })
+      : { name: r.name, ok: false, reason: 'no local checkout of this repository on this machine' }));
+    if (!entries[0].ok) throw new Error(entries[0].reason);
+    writeAtomic(join(dir, 'guidance.md'), renderGuidance(jobId, entries));
+    const { sha, ref, fetched, at } = entries[0];
+    return {
+      sha, ref, fetched, at,
+      ...(entries.length > 1 ? { repos: entries.map((e) => (e.ok ? { name: e.name, sha: e.sha, ref: e.ref, fetched: e.fetched } : { name: e.name, missing: true })) } : {}),
+    };
+  } catch (err) {
+    rmSync(root, { recursive: true, force: true });
+    throw err;
   }
 }
