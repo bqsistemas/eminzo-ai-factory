@@ -124,6 +124,19 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 - **A person**, when the approver wrote `## For the human` in `decision.md`, the job is high risk or it touches the security surface (the job's or its main repository's; a person merges the other repositories anyway). The approver uses that section when the work is finished but needs a person's eye (auth, payments, data, secrets, a new runtime dependency, a public interface, licensing). The engine still syncs, gates and readies the pull request, posts the section on it, records the reasons in `job.json` `person_merge`, and the job waits at `awaiting-merge` with the note `person merge: <reasons>`.
 - **Nobody yet**, on `ESCALATE`: something is wrong (a failed check, a conflict, a deviation that changes the Goal) and the job goes to `needs-human`.
 
+### Learning record
+
+When a job ends (merged, or rejected because its pull request was closed, also when the pull request was merged or closed outside the factory), the engine writes `factory/jobs/<id>/learning.md`. No agent or model writes it: it is built from the files already in the job folder, so the same folder always gives the same record. It holds, at most 40 lines of one line each:
+
+- the header: issue, outcome, rounds, finish date, engine version and the short commit of the guidance map the job was pinned to (`none` for a job that has no map);
+- `## Gate`: each failed gate, with the steps that failed;
+- `## Reviews`: each `CHANGES` review with its first `[blocker]`;
+- `## Lessons`: the approver's lessons;
+- `## Guidance used`, `## Guidance conflicts` and `## Spec deviations`: what the builder and the spec said about the guides;
+- `## Product map impact`: the product map statements the spec says the change alters.
+
+A section with nothing to say is left out, and an old job missing some of those files still gets a record. When a job is finished again the record is overwritten, never extended. If it cannot be written the engine only warns: the job's result does not change. The record stays in the job folder, on the machine that ran the job.
+
 ### What you can read afterwards
 
 - **One summary sentence.** Every artifact starts with its machine line (`ACCEPT`, `STATUS: READY`, `GATE: PASS`, `VERDICT: PASS`, `APPROVE`…), then one plain sentence, then short sections and tables.

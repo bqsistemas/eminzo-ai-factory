@@ -269,6 +269,8 @@ Fix: call src/api/orders.ts instead, or move the query behind it.
 
 In dependency-cruiser, put that text in the rule's `comment`. Name the ADR, the offending file and the allowed way.
 
+When a job ends, the engine also writes `factory/jobs/<id>/learning.md`, a short record of what the gate, the reviewers and the approver said, built from the job folder only (see [How a round runs](how-a-round-runs.md)).
+
 ### Checks run one at a time per machine
 
 Several factories (one per repository of a product) can run on the same computer, and the full checks (`factory/checks.sh`, in the gate and in `eminzo base`) are the heaviest thing they do. So they take turns: one checks run at a time on the whole machine, across every repository. Agents are not capped, and the builder's focused tests never wait.

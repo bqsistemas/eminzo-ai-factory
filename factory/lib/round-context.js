@@ -11,7 +11,7 @@ import { baseRef, firstLine, jobDir, readText, run } from './util.js';
 
 const CAP = 150;
 const AC_LINE = /^\s*(?:[-*]|\d+\.)\s*(?:\*\*|`)?AC-\d+/;
-const BLOCKER_LINE = /^\s*[-*]\s*\[blocker\]/i;
+export const BLOCKER_LINE = /^\s*[-*]\s*\[blocker\]/i;
 
 function capped(lines, empty) {
   if (!lines.length) return [empty];
