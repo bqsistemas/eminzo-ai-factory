@@ -8,6 +8,7 @@
 import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve, sep } from 'node:path';
 import { MAP_PATH, STALE_AFTER_DAYS, mapStatus, parseProductMap } from './product-map.js';
+import { sectionLines as markdownSection } from './section.js';
 import { readText, run, writeAtomic } from './util.js';
 
 const REVIEW_PATH = 'factory/review.md';
@@ -324,4 +325,17 @@ export function pinJob({ dir, jobId, repos, previous = null, now = new Date().to
     if (!previous) rmSync(root, { recursive: true, force: true });
     throw err;
   }
+}
+
+const NO_CONFLICT = /^none\.?$/i;
+
+/**
+ * The lines of spec.md's `## Guidance conflicts` (what the request can only meet by breaking an accepted ADR or an organization
+ * standard), without bullets or emphasis. Empty when the section is missing, empty or says `None`. Pure.
+ */
+export function guidanceConflicts(specText) {
+  const lines = (markdownSection(specText, 'Guidance conflicts', { exact: true }) ?? [])
+    .map(({ text }) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__)(.*)\1$/, '$2').trim())
+    .filter(Boolean);
+  return lines.filter((l) => !NO_CONFLICT.test(l));
 }
