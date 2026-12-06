@@ -61,7 +61,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
 import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
@@ -73,6 +73,7 @@ import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from '.
 import { gate as runGate, processWarnings, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
+import { pinJob } from './guidance.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
@@ -1771,6 +1772,39 @@ function reclassify(c, job) {
   job.reclassified = { from, to };
 }
 
+/**
+ * Pins the repository's guides at the commit of the base branch, once per repository (a later round, a re-run of the transition,
+ * revise-spec and promote keep every pin). The main repository and the other ones the job knows are pinned: those intake names
+ * (`named`) and, at build, those of `job.repos`. A repository without a usable checkout here is listed as missing. A failure
+ * only warns: the job goes on without `guidance`, or with the pins it already has.
+ */
+function pinGuidance(c, job, named = []) {
+  try {
+    const { remote, branch } = baseRef(c.config);
+    const main = { name: mainName(c.config) ?? basename(c.root), checkout: c.root, remote, branch };
+    const known = relatedRepos(c.config);
+    const fromIntake = named.map(({ name }) => {
+      const found = known.find((r) => r.name === name);
+      if (!found || found.state !== 'ok') return { name, checkout: null, reason: !found ? 'not a repository of this project' : found.state === 'mismatch' ? `the folder set for ${found.repo} in related_checkouts is not a checkout of it` : undefined };
+      try {
+        const base = repoBranch({ checkout: found.path, repo: found.repo, factory: found.factory === 'installed' });
+        return { name, checkout: found.path, remote: base.remote, branch: base.branch };
+      } catch (err) {
+        return { name, checkout: null, reason: String(err.message ?? err).slice(0, 160) };
+      }
+    });
+    const fromPlan = isMultiRepo(job)
+      ? jobRepos(job).filter((r) => !r.main).map((r) => ({ name: r.name, checkout: r.checkout && existsSync(r.checkout) ? r.checkout : null, remote: r.remote ?? remote, branch: r.base_branch ?? branch }))
+      : [];
+    const others = [...fromIntake.filter((r) => !fromPlan.some((p) => p.name === r.name)), ...fromPlan];
+    const pinned = pinJob({ dir: jobDir(c.root, job.id), jobId: job.id, repos: [main, ...others], previous: job.guidance });
+    job.guidance = pinned;
+  } catch (err) {
+    if (!job.guidance) delete job.guidance;
+    process.stderr.write(`warning: could not pin the guidance of ${job.id}: ${String(err.message ?? err)}; the job goes on without it\n`);
+  }
+}
+
 function acceptIntake(c, job, wanted) {
   const { intake, text } = readIntake(c, job, 'ACCEPT');
   const decision = 'ACCEPT';
@@ -1783,6 +1817,7 @@ function acceptIntake(c, job, wanted) {
   if (wanted === 'normal' && lane === 'xs') throw new Refused(`the lane is xs and skips the spec; run: ${engineCommand('job')} ${job.id} to build`);
   const agents = route(c.config, intake, provider, lane);
   ensureWorktree(c, job);
+  pinGuidance(c, job, intake.repositories ?? []);
   postIntake(c, job, text, decision);
   setIntake(job, intake);
   job.agents = agents;
@@ -2103,6 +2138,8 @@ function enterBuildFromSpec(c, job) {
   if (job.promoted_from && job.round >= 2) return;
   // The last step that can be refused: a refusal here leaves nothing behind, because job.json is only saved when the move works.
   prepareRepos(c, job, text);
+  // Only a job that was pinned at intake: one started on an older engine, or whose pin failed, stays without guidance.
+  if (job.guidance) pinGuidance(c, job);
   job.round = 1;
   job.engine_version = engineVersion();
   job.gate = null;
@@ -3178,7 +3215,9 @@ function workerPrompt(c, id) {
     ...(job.round >= 2 ? previousHeadLine(job) : []),
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
-    ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
+    // A pinned job reads review.md from the guidance map; a job without `guidance` keeps the main checkout's file.
+    ...(job.guidance ? [`Guidance: factory/jobs/${job.id}/guidance.md`] : []),
+    ...(!job.guidance && job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n');
 }

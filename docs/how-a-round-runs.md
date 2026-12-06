@@ -88,6 +88,19 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 - **build.md across rounds.** `build.md` lives in the job folder while its round runs. When the job goes back to build for a review with `CHANGES` or a rework, the engine moves it to `round-<n>/build.md`, so the next builder reads its handoff (`## Notes for the next round`) there and the job never loses it. The dashboard lists it as `round-<n>/build.md`. After a failed gate the round does not change (see below): the file moves to `round-<n>/build-gate-fail-<k>.md`.
 - **What review-code checks.** That the diff matches the plan, or that `build.md` explains why it does not.
 
+### Guidance map
+
+- **What it is.** When intake is accepted, the engine pins the repository's own guides at one commit of the base branch (`origin/main`, fetched first) and writes `factory/jobs/<id>/guidance.md`, a short map with one line per guide. Nothing is configured.
+- **What it lists.** Root and folder `CLAUDE.md` / `AGENTS.md`, `.claude/rules/`, skills (`.claude/skills/` and `.agents/skills/`, except the factory's own `eminzo-*` and `atlas-*`), ADRs with their status (accepted, proposed, superseded, deprecated, rejected or unknown), `factory/product-map.md` with its review state, and `factory/review.md`.
+- **Copies, not live files.** The listed files are copied from that commit into `factory/jobs/<id>/guidance/<repo>/`. A guide edited on the job branch or in a working tree never changes what the job follows, and two machines at the same commit read the same map. Later rounds, `revise-spec` and `promote` keep the pin.
+- **Folder instructions come from the map.** Claude Code and Codex agents read the same map. Codex never loads nested `AGENTS.md` files by itself, so the map lists every nested file and agents open the ones of the folders they work in.
+- **Several repositories.** Each repository is pinned once, when the job first knows it: the main one and those intake's `## Repositories` names when intake is accepted, and any repository the plan adds when the job enters build. A repository already pinned keeps its commit and its copies; the map gets a section per repository, and one without a usable checkout on this machine is listed as not pinned.
+- **Same commit, same map.** The map carries no time, so two machines at the same commit write the same text; the pin time is only in `job.json`.
+- **The prompt.** `job <id> prompt` adds `Guidance: factory/jobs/<id>/guidance.md` and drops the `Review policy` line, because `review.md` is in the map. A job started on an older engine has no `guidance` and keeps today's lines.
+- **The pin is a normal fetch.** Like `git fetch`, it updates `refs/remotes/<remote>/<branch>` in your checkout; it does not touch your branches or working tree.
+- **Symlinks and limits.** A guide that is a symlink to a tracked file of the repository (for example `AGENTS.md` pointing to `CLAUDE.md`) is copied as that file. A guide that points outside the repository, is over 1 MB or has an unsafe path is skipped and listed on one `Skipped:` line of the map.
+- **Failures.** If the fetch fails, the last known `origin/main` is used and the map says "not fetched"; the working tree is never used. If the pin fails altogether, the engine warns and the job goes on without guidance.
+
 ### Review policy (optional)
 
 - **The template.** `factory/bin/init review` (run by setup) writes a fully commented `factory/review.md`; it has no effect until a team edits it.

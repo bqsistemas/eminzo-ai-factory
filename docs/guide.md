@@ -236,6 +236,10 @@ engine refuses with `engine 0.2.0 does not satisfy "0.1.x" in factory/config.jso
 `factory/config.json`, `factory/checks.sh` and `factory/project.md`, the factory lines in
 `.gitignore` and `Bash(eminzo:*)` in `.claude/settings.json`.
 
+### Guidance map
+
+When intake is accepted, the factory pins your repository's own guides (`CLAUDE.md`, `AGENTS.md`, `.claude/rules/`, skills, ADRs, the product map and `factory/review.md`) at the current commit of the base branch. It copies them into `factory/jobs/<id>/guidance/` and writes `factory/jobs/<id>/guidance.md`, a one-line-per-guide map that every agent reads, on Claude Code and on Codex alike. You configure nothing: a repository with no guides gets a map that says so. See "Guidance map" in `docs/how-a-round-runs.md`.
+
 ### Checks run one at a time per machine
 
 Several factories (one per repository of a product) can run on the same computer, and the full checks (`factory/checks.sh`, in the gate and in `eminzo base`) are the heaviest thing they do. So they take turns: one checks run at a time on the whole machine, across every repository. Agents are not capped, and the builder's focused tests never wait.
