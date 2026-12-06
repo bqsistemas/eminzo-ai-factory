@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildLearning, MAX_RECORD_LINES, MAX_RECORD_CHARS } from '../factory/lib/learning.js';
+import { buildLearning, MAX_RECORD_LINES } from '../factory/lib/learning.js';
 
 const job = (extra = {}) => ({
   id: '041-cart-on-server', issue: 41, stage: 'merged', round: 2, finished: '2026-12-06T10:11:12.000Z', engine_version: '0.4.0',
@@ -137,7 +137,6 @@ test('the record is at most 40 lines and the oldest rounds go first', () => {
   assert.ok(!out.includes('round 1 code'), 'round 1 was dropped first');
   assert.match(out, /## Lessons/);
   assert.match(out, /## Product map impact/);
-  assert.ok(out.length <= MAX_RECORD_CHARS);
 });
 
 test('with no rounds left to drop the cap still holds', () => {
@@ -146,4 +145,48 @@ test('with no rounds left to drop the cap still holds', () => {
   const lines = buildLearning({ job: job(), files: f }).trimEnd().split('\n');
   assert.ok(lines.length <= 40);
   assert.ok(lines.every((l, i) => !l.startsWith('## ') || !(lines[i + 1] ?? '## ').startsWith('## ')), 'no heading without items');
+});
+
+test('mentions, issue references and bare URLs cannot notify or link anyone', () => {
+  const f = files();
+  f['round-1/review-code.md'] = 'VERDICT: CHANGES\n- [blocker] @alice and @org/team broke #123, see https://evil.example/path?q=1 and http://x.test\n';
+  f['decision.md'] = 'APPROVE\n\n## Lessons\n- Ask @bob about #45 at https://docs.example/a.\n';
+  const out = buildLearning({ job: job(), files: f });
+  assert.ok(!/@\w/.test(out), 'no @ before a word character');
+  assert.ok(!/#\d/.test(out.replace(/^Issue: #41/m, '')), 'no # before a digit (the header issue aside)');
+  assert.ok(!/https?:\/\//.test(out), 'no scheme');
+  assert.match(out, /alice/);
+  assert.match(out, /evil\.example/);
+  assert.ok(!out.includes('/path'), 'only the host is kept');
+});
+
+test('a link whose target has parentheses leaves no stray text', () => {
+  const f = files();
+  f['round-1/review-code.md'] = 'VERDICT: CHANGES\n- [blocker] see [the doc](http://a.test/x_(y)) now\n';
+  const out = buildLearning({ job: job(), files: f });
+  assert.match(out, /see the doc now/);
+});
+
+test('truncation never splits a surrogate pair', () => {
+  const f = files();
+  f['round-1/review-code.md'] = `VERDICT: CHANGES\n- [blocker] x${'😀'.repeat(200)}\n`;
+  const out = buildLearning({ job: job(), files: f });
+  const line = out.split('\n').find((l) => l.includes('😀'));
+  assert.ok(!/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(line), 'no lone surrogate');
+  assert.ok([...line].length <= 160);
+});
+
+test('a several-repository job reports each repository gate, prefixed with its name', () => {
+  const f = files();
+  f['round-1/checks.md'] = 'GATE: FAIL\n';
+  f['round-1/checks-pagos-api.md'] = CHECKS_FAIL;
+  f['round-1/checks-tienda-web.md'] = 'GATE: PASS\n';
+  f['round-1/gate-fail-1.md'] = 'GATE: FAIL\n';
+  f['round-1/gate-fail-1-pagos-api.md'] = CHECKS_FAIL;
+  f['round-1/gate-fail-1.visual.md'] = 'not a gate report\n';
+  const out = buildLearning({ job: job(), files: f });
+  assert.match(out, /- round 1 pagos-api: FAIL \(retry 1: Checks \(full mode\): exit 1 in 3s\)/);
+  assert.match(out, /- round 1 pagos-api: FAIL \(Checks \(full mode\): exit 1 in 3s\)/);
+  assert.ok(!out.includes('tienda-web'), 'a passing repository is not listed');
+  assert.ok(!out.includes('not a gate report'));
 });

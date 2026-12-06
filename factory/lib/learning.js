@@ -12,24 +12,31 @@ import { jobDir, readText, writeAtomic } from './util.js';
 
 export const MAX_RECORD_LINES = 40;
 export const MAX_LINE_CHARS = 160;
-export const MAX_RECORD_CHARS = MAX_RECORD_LINES * (MAX_LINE_CHARS + 1);
 
 const ITEM_MAX = MAX_LINE_CHARS - 2; // room for the `- ` bullet
 const NONE = /^none\.?$/i;
 const ROUND_FILE = /^round-(\d+)\/([^/]+)$/;
 
-/** One plain line: no control characters, backticks, tags, comments or links; whitespace collapsed; cut at 160 characters. */
-function oneLine(text, max = MAX_LINE_CHARS) {
-  const line = String(text ?? '')
+/**
+ * One plain line: no control characters, backticks, tags, comments or links; whitespace collapsed; cut at 160 code points.
+ * The record ends up in pull request bodies, so nothing in it may notify or link: `@user` and `#123` lose their sign and a
+ * bare URL keeps only its host. `refs` keeps `#` (the header's own issue number).
+ */
+function oneLine(text, max = MAX_LINE_CHARS, { refs = false } = {}) {
+  let line = String(text ?? '')
     .replace(/<!--[\s\S]*?-->/g, ' ')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/!?\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     .replace(/<\/?[A-Za-z][^>]*>/g, ' ')
+    .replace(/\bhttps?:\/\/([^\s/?#]+)\S*/gi, '$1')
     .replace(/[\p{Cc}\p{Cf}]+/gu, (m) => (/[\n\r\t]/.test(m) ? ' ' : ''))
     .replace(/[`<>]/g, '')
+    .replace(/@(?=\w)/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^#+\s*/, '')
     .trim();
-  return line.length > max ? `${line.slice(0, max - 1).trimEnd()}…` : line;
+  if (!refs) line = line.replace(/#(?=\d)/g, '');
+  const points = [...line];
+  return points.length > max ? `${points.slice(0, max - 1).join('').trimEnd()}…` : line;
 }
 
 const stripMarker = (line) => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^\[[ xX]\]\s*/, '').replace(/\*\*|__/g, '');
@@ -56,19 +63,23 @@ function failedSteps(text) {
   return out;
 }
 
-const gateLine = (n, text, retry) => {
+const gateLine = (n, text, retry, repo) => {
   const steps = failedSteps(text);
   const detail = [...(retry ? [`retry ${retry}`] : []), ...steps].join(retry && steps.length ? ': ' : '; ');
-  return { round: n, text: oneLine(`round ${n}: FAIL${detail ? ` (${detail})` : ''}`, ITEM_MAX) };
+  return { round: n, text: oneLine(`round ${n}${repo ? ` ${repo}` : ''}: FAIL${detail ? ` (${detail})` : ''}`, ITEM_MAX) };
 };
 
+/** A several-repository job also keeps `checks-<slug>.md` and `gate-fail-<k>-<slug>.md` per repository (the slug names it). */
 function gateItems(files, rounds) {
   const out = [];
   for (const n of rounds) {
-    const retries = Object.keys(files).map((k) => k.match(new RegExp(`^round-${n}/gate-fail-(\\d+)\\.md$`))?.[1]).filter(Boolean).map(Number).sort((a, b) => a - b);
-    for (const k of retries) out.push(gateLine(n, files[`round-${n}/gate-fail-${k}.md`], k));
-    const checks = files[`round-${n}/checks.md`];
-    if (checks !== undefined && /^GATE: FAIL\b/.test(headOf(checks))) out.push(gateLine(n, checks));
+    const mine = Object.keys(files).map((k) => k.match(new RegExp(`^round-${n}/(.+)$`))?.[1]).filter(Boolean);
+    const retries = mine.map((f) => f.match(/^gate-fail-(\d+)(?:-([\w.-]+))?\.md$/)).filter(Boolean)
+      .map((m) => ({ k: Number(m[1]), repo: m[2], file: m[0] })).sort((a, b) => a.k - b.k || (a.repo ?? '').localeCompare(b.repo ?? ''));
+    for (const { k, repo, file } of retries) out.push(gateLine(n, files[`round-${n}/${file}`], k, repo));
+    for (const f of mine.filter((x) => /^checks(?:-[\w.-]+)?\.md$/.test(x)).sort()) {
+      if (/^GATE: FAIL\b/.test(headOf(files[`round-${n}/${f}`]))) out.push(gateLine(n, files[`round-${n}/${f}`], 0, f.match(/^checks-(.+)\.md$/)?.[1]));
+    }
   }
   return out;
 }
@@ -110,7 +121,7 @@ export function buildLearning({ job, files = {} }) {
 
   const head = [
     `# Learning: ${job.id}`,
-    oneLine(`Issue: ${Number.isInteger(job.issue) ? `#${job.issue}` : 'none'} · Outcome: ${job.stage ?? 'unknown'} · Rounds: ${job.round ?? 0} · Finished: ${/^\d{4}-\d{2}-\d{2}/.test(job.finished ?? '') ? job.finished.slice(0, 10) : 'unknown'} · Engine: ${job.engine_version ?? 'unknown'} · Guidance: ${guidanceSha(job)}`),
+    oneLine(`Issue: ${Number.isInteger(job.issue) ? `#${job.issue}` : 'none'} · Outcome: ${job.stage ?? 'unknown'} · Rounds: ${job.round ?? 0} · Finished: ${/^\d{4}-\d{2}-\d{2}/.test(job.finished ?? '') ? job.finished.slice(0, 10) : 'unknown'} · Engine: ${job.engine_version ?? 'unknown'} · Guidance: ${guidanceSha(job)}`, MAX_LINE_CHARS, { refs: true }),
   ];
   const count = () => head.length + sections.reduce((n, s) => n + 1 + s.items.length, 0);
   const prune = (s, i) => { s.items.splice(i, 1); if (!s.items.length) sections.splice(sections.indexOf(s), 1); };
@@ -131,7 +142,7 @@ function readJobFiles(folder) {
   const take = (rel) => { const text = readText(join(folder, rel)); if (text !== null) files[rel] = text; };
   for (const rel of ['spec.md', 'build.md', 'decision.md']) take(rel);
   for (const dir of existsSync(folder) ? readdirSync(folder).filter((n) => /^round-\d+$/.test(n) && statSync(join(folder, n)).isDirectory()) : []) {
-    for (const name of readdirSync(join(folder, dir))) if (/^(?:checks|gate-fail-\d+|review-[a-z][\w-]*)\.md$/.test(name)) take(`${dir}/${name}`);
+    for (const name of readdirSync(join(folder, dir))) if (/^(?:checks(?:-[\w.-]+)?|gate-fail-\d+(?:-[\w.-]+)?|review-[a-z][\w-]*)\.md$/.test(name)) take(`${dir}/${name}`);
   }
   return files;
 }

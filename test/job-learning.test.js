@@ -39,9 +39,10 @@ describe('learning record written by finish', { concurrency: true }, () => {
     const id = await finishedJob(t, 'merged');
     const first = learning(t, id);
     t.write(id, 'decision.md', 'APPROVE\n\n## Lessons\n- Another lesson.\n');
-    // Same code path the engine runs on every finish: a second record replaces the first.
-    const { writeLearning } = await import('../factory/lib/learning.js');
-    writeLearning({ root: t.root }, t.json(id));
+    // Put the job back where a second finish can happen and let the engine finish it again: the PR is still merged.
+    const job = t.json(id);
+    t.write(id, 'job.json', `${JSON.stringify({ ...job, stage: 'review', finished: undefined, note: '' }, null, 2)}\n`);
+    assert.equal(ok(t, await t.job(id, 'to', 'merged')), `${id} merged`);
     const second = learning(t, id);
     assert.notEqual(second, first);
     assert.match(second, /Another lesson\./);
