@@ -74,6 +74,7 @@ import { gate as runGate, processWarnings, uncommitted } from './gate.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { guidanceConflicts, pinJob } from './guidance.js';
+import { writeLearning } from './learning.js';
 import { hasLessonsSection, lessonsCommand, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
@@ -1118,6 +1119,7 @@ function finish(c, job, stage, note) {
   job.stage = stage;
   job.finished = now();
   job.note = note;
+  writeLearning(c, job); // reads the job folder only, never a worktree; never throws
   removeWorktree(c, job);
   removeRelatedWorktrees(c, job);
 }
