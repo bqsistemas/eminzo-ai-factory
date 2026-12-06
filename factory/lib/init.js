@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_AC_PATTERN } from './selfcheck.js';
 import { simpleCommands, normalize } from './guard-tests.js';
 import { acPattern, checksFor, commands, knownSuiteCommands, detectStack, monorepoOf, packageManager, prepareCommand, scriptCommand as scriptFor, span, stacksIn } from './stacks.js';
+import { adrCheckStatus } from './adr-checks.js';
 import { Usage, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
 const readJson = (file) => {
@@ -243,6 +244,34 @@ export function suiteSuggestion(root, checksPath) {
  * @returns {string[]} the lines to print
  */
 export function initChecksReport(root) {
+  return [...checksLines(root), ...adrAdvice(root)];
+}
+
+const STRUCTURAL_TOOL = Object.freeze({
+  node: 'dependency-cruiser (a forbidden-dependency rule per decision)',
+  python: 'import-linter (an import contract per decision)',
+  maven: 'ArchUnit (an architecture test per decision)',
+  gradle: 'ArchUnit (an architecture test per decision)',
+});
+
+/**
+ * Advice on the accepted ADRs without a check (an `Enforced by:` line naming a file or a command), read from the tracked
+ * files; nothing when there are none. Never writes anything.
+ * @returns {string[]}
+ */
+function adrAdvice(root) {
+  const { missing } = adrCheckStatus(root);
+  if (!missing.length) return [];
+  const repo = repoOf(root);
+  const stack = detectStack(repo) === 'none' ? stacksIn(repo.files)[0] : detectStack(repo);
+  const tool = STRUCTURAL_TOOL[stack];
+  return [
+    ...missing.map((m) => `suggestion: ${m.title} (${m.file}) has no check: ${m.reason}. Add a line "Enforced by: <path or command>" once a check keeps it true`),
+    `suggestion: to check these decisions, ${tool ? `use ${tool}; ` : ''}Semgrep fits any stack. Make a failure say what to fix; see "Decisions with a check" in docs/guide.md`,
+  ];
+}
+
+function checksLines(root) {
   const checks = initChecks(root);
   if (checks.created) return [`wrote ${checks.path} for the ${checks.stack} stack; review it`];
   const lines = [`factory/checks.sh already exists; left untouched`];
