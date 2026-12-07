@@ -50,6 +50,7 @@ test('the round doc and the guide describe the Skills lines of a review, the app
   const round = flat('docs/how-a-round-runs.md');
   assert.match(round, /`Skills read: <names>`.*`Skills skipped: <name> \(<why>\)`/);
   assert.match(round, /approve is inconclusive when a routed review of the round leaves out a skill on the spec's `Skills:` line.*`Skills: none`.*xs lane/i);
-  assert.match(round, /in both `\.claude\/skills` and `\.agents\/skills`.*listed and pinned once, from `\.claude\/skills`/);
+  assert.match(round, /found in both `\.claude\/skills` and `\.agents\/skills` is listed and pinned once, from `\.claude\/skills`\./);
+  assert.match(round, /on one line of `## Design`, `Skills: <name>, <name>` \(or `Skills: none`\)/);
   assert.match(flat('docs/guide.md'), /in both folders.*listed once, from `\.claude\/skills`/);
 });
