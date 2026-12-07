@@ -25,16 +25,19 @@ const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 
 /**
  * What to copy from a list of tracked paths: `{ root, folders, rules, skills: [{ name, dir, file }], adrs, map, review, copy }`.
- * Skills named `eminzo-*` or `atlas-*` are the factory's own process and are skipped. A skill is copied whole.
+ * Skills named `eminzo-*` or `atlas-*` are the factory's own process and are skipped. A skill is copied whole. A name in both
+ * `.claude/skills` and `.agents/skills` is listed and pinned once, from `.claude/skills`.
  */
 export function selectGuides(paths) {
   const all = [...new Set(paths)].sort();
   const sel = { root: [], folders: [], rules: [], skills: [], adrs: [], map: null, review: null, copy: [] };
   const skillDirs = new Set();
+  const mirrored = new Set(all.flatMap((p) => /^\.claude\/skills\/([^/]+)\/SKILL\.md$/.exec(p)?.[1] ?? []));
   for (const p of all) {
     const skill = SKILL_ROOTS.map((r) => new RegExp(`^${r.replace('.', '\\.')}/([^/]+)/SKILL\\.md$`).exec(p)).find(Boolean);
     if (skill) {
       if (OWN_SKILL.test(skill[1])) continue;
+      if (p.startsWith('.agents/') && mirrored.has(skill[1])) continue; // one entry per name: the .claude/skills copy wins
       sel.skills.push({ name: skill[1], dir: dirOf(p), file: p });
       skillDirs.add(`${dirOf(p)}/`);
     }

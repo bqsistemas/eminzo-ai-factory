@@ -66,6 +66,23 @@ describe('selectGuides', () => {
     assert.deepEqual(sel.folders, ['src/jobs/CLAUDE.md']);
   });
 
+  test('AC-1: the same skill in .claude/skills and .agents/skills gives one entry and one pinned copy', () => {
+    const sel = selectGuides([
+      '.agents/skills/lint/SKILL.md', '.agents/skills/lint/refs/b.md',
+      '.claude/skills/lint/SKILL.md', '.claude/skills/lint/refs/a.md',
+    ]);
+    assert.deepEqual(sel.skills, [{ name: 'lint', dir: '.claude/skills/lint', file: '.claude/skills/lint/SKILL.md' }]);
+    assert.deepEqual(sel.copy, ['.claude/skills/lint/SKILL.md', '.claude/skills/lint/refs/a.md'].sort());
+    assert.ok(!sel.copy.some((p) => p.startsWith('.agents/')), 'the mirrored folder is not pinned');
+  });
+
+  test('AC-2: a skill only in .agents/skills is still listed and pinned', () => {
+    const sel = selectGuides(['.claude/skills/lint/SKILL.md', '.agents/skills/lint/SKILL.md', '.agents/skills/deploy/SKILL.md', '.agents/skills/deploy/refs/c.md']);
+    assert.deepEqual(sel.skills.map((s) => s.name), ['deploy', 'lint']);
+    assert.ok(sel.copy.includes('.agents/skills/deploy/SKILL.md') && sel.copy.includes('.agents/skills/deploy/refs/c.md'));
+    assert.ok(!sel.copy.includes('.agents/skills/lint/SKILL.md'));
+  });
+
   test('a repo with no guides selects nothing', () => {
     const sel = selectGuides(['src/app.js', 'package.json']);
     assert.deepEqual(sel.copy, []);
