@@ -45,3 +45,11 @@ test('the guide and the round doc explain company skills and that the spec names
   assert.match(guide, /only on a developer's machine.*not seen by the factory's agents/i);
   assert.match(flat('docs/how-a-round-runs.md'), /spec names the skills it applies/i);
 });
+
+test('the round doc and the guide describe the Skills lines of a review, the approve check and the single listing of a mirrored skill', () => {
+  const round = flat('docs/how-a-round-runs.md');
+  assert.match(round, /`Skills read: <names>`.*`Skills skipped: <name> \(<why>\)`/);
+  assert.match(round, /approve is inconclusive when a routed review of the round leaves out a skill on the spec's `Skills:` line.*`Skills: none`.*xs lane/i);
+  assert.match(round, /in both `\.claude\/skills` and `\.agents\/skills`.*listed and pinned once, from `\.claude\/skills`/);
+  assert.match(flat('docs/guide.md'), /in both folders.*listed once, from `\.claude\/skills`/);
+});
