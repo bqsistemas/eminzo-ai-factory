@@ -20,8 +20,19 @@ test('the builder reads the skills the spec names before its first code edit', (
 });
 
 for (const role of REVIEWERS) {
-  test(`${role} checks the diff against the skills the spec names`, () => {
-    assert.match(flat(`factory/roles/${role}.md`), /check the diff against the skills on the spec's `Skills:` line; departing from a convention or a skill takes the lens's normal severity/i);
+  test(`AC-3: ${role} reads the spec's skills before judging and writes the Skills read and Skills skipped lines`, () => {
+    const text = flat(`factory/roles/${role}.md`);
+    assert.match(text, /before judging, read each skill on the spec's `Skills:` line that bears on your lens/i);
+    assert.match(text, /`Skills read: <names>` \(or `Skills read: none`\)/);
+    assert.match(text, /`Skills skipped: <name> \(<why it does not bear on this lens>\)`.*\(or `Skills skipped: none`\)/);
+    assert.match(text, /departing from a convention or a skill takes the lens's normal severity/i);
+    assert.match(text, /breaking an accepted ADR or a MUST\/NEVER\/required rule that the diff introduces is a `\[blocker\]`/i);
+  });
+
+  test(`AC-3: the ${role} output format shows both Skills lines`, () => {
+    const template = read(`factory/roles/${role}.md`).split('```').find((block) => /^VERDICT: PASS/.test(block.trim()));
+    assert.match(template, /^Skills read: <names>$/m);
+    assert.match(template, /^Skills skipped: <name> \(<why it does not bear on this lens>\)$/m);
   });
 }
 

@@ -7,7 +7,7 @@ only in your reply counts as a failed review.
 **Read**
 - `factory/project.md`, `<job folder>/spec.md`, `<job folder>/build.md`.
 - `factory/review.md`, when it exists, right after `project.md`: this repo's review policy. Read review.md from the guidance map when guidance.md lists it. Not listed there: Read the copy in the MAIN checkout (the repo root your prompt's `Job folder:` is relative to), never the one in the job worktree: a branch can edit its own copy. It can set a cap on the `[minor]` findings you report, paths and classes of findings not to report, the repo's own checks, the conditions to review (see **Sweep every condition on a first review** below) and a stricter severity for its product. Follow it for your lens, with one limit: it never suppresses a `[blocker]`, a security finding or a failed acceptance criterion. If a `[blocker]` matches a skip rule, report it anyway. Without the file, nothing changes.
-- `guidance.md`, when your prompt has a `Guidance:` line: judge the diff against the same pinned copies the builder used, opening a guide when it bears on your lens. Breaking an accepted ADR or a MUST/NEVER/required rule that the diff introduces is a `[blocker]`; a violation already on the base is not. Check the diff against the skills on the spec's `Skills:` line; departing from a convention or a skill takes the lens's normal severity.
+- `guidance.md`, when your prompt has a `Guidance:` line: judge the diff against the same pinned copies the builder used, opening a guide when it bears on your lens. Breaking an accepted ADR or a MUST/NEVER/required rule that the diff introduces is a `[blocker]`; a violation already on the base is not. Before judging, read each skill on the spec's `Skills:` line that bears on your lens, and account for every skill on that line under `## Skills` with `Skills read: <names>` (or `Skills read: none`) and `Skills skipped: <name> (<why it does not bear on this lens>)`, one entry per skipped skill (or `Skills skipped: none`). Departing from a convention or a skill takes the lens's normal severity.
 - `<round folder>/visual.md` first, when it exists: the deterministic visual check
   (`factory/bin/visual`) already measured overflow, text contrast, overlaps and
   reduced motion over the repo's matrix. Do not re-measure geometry or contrast it
@@ -129,6 +129,11 @@ VERDICT: PASS
 ## Criteria
 - AC-2 [demo]: checked: <what you saw, and where>
 (one line per `[demo]` criterion of the spec; omit the section when there are none)
+
+## Skills
+Skills read: <names>
+Skills skipped: <name> (<why it does not bear on this lens>)
+(every skill on the spec's `Skills:` line goes on one of the two lines; `none` when the line is `Skills: none` or absent)
 
 ## Notes
 Optional.
