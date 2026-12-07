@@ -367,3 +367,32 @@ export function guidanceConflicts(specText) {
     .map((text) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim())
     .filter((l) => l && !NO_CONFLICT.test(l));
 }
+
+const bare = (s) => s.replace(/[*`]/g, '').replace(/[.\s]+$/, '').trim();
+
+/**
+ * The skill names on the spec's `Skills:` line (a bullet, bold key, backticks and a trailing period are fine), in order. `[]` for `Skills: none` or when there is no such line. Pure.
+ */
+export function specSkills(specText) {
+  const section = markdownSection(specText, 'Design', { exact: true }) ?? [];
+  for (const { text } of section) {
+    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills\**[ \t]*:\**[ \t]*(.*)$/i.exec(text);
+    if (!m) continue;
+    const names = m[1].split(',').map(bare).filter(Boolean);
+    return names.length === 1 && /^none$/i.test(names[0]) ? [] : names;
+  }
+  return [];
+}
+
+/**
+ * The skill names a review accounts for: those on its `Skills read:` and `Skills skipped:` lines (a skipped name is followed by `(why)`; the reason is not read). `none` counts as no name. Pure.
+ */
+export function reviewSkills(reviewText) {
+  const out = new Set();
+  for (const line of String(reviewText ?? '').replace(/\r/g, '').split('\n')) {
+    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills[ \t]+(?:read|skipped)\**[ \t]*:\**[ \t]*(.*)$/i.exec(line);
+    if (!m) continue;
+    for (const name of m[1].replace(/\([^)]*\)/g, '').split(/[,;]/).map(bare)) if (name && !/^none$/i.test(name)) out.add(name);
+  }
+  return out;
+}

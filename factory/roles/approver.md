@@ -36,7 +36,7 @@ branches. `git fetch origin` is fine. The gate already ran the full checks (`che
    criterion has no test by design: it needs the reviewer's confirmation, a bullet `- AC-n ...` under `## Criteria`
    of this round's `review-code.md` (`[inspect]`), or of `review-ui.md` or `review-ux.md` when routed, else of
    `review-code.md` (`[demo]`); a confirmation of an older round does not count. A `[demo]` or `[inspect]` criterion nobody confirmed, or one that changes
-   how code behaves, fails the check.
+   how code behaves, fails the check. A script reason "does not account for the skill(s)" means a review lacks a `Skills read:` or `Skills skipped:` entry for a skill on the spec's `Skills:` line: open the skill and the review and judge whether the diff departs from it.
 3. The diff matches the spec's scope, with nothing extra.
 4. The branch merges cleanly:
    `git merge-tree --write-tree <base> factory/<job-id>` exits 0.
