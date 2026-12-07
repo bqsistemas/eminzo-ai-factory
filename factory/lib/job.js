@@ -2567,6 +2567,7 @@ export function approvalFacts(id, root = factoryRoot()) {
     job,
     config: c.config,
     lenses: Object.fromEntries(lenses.map((lens) => [lens, latestVerdict(c, job, lens, job.round)?.verdict ?? null])),
+    reviewRounds: Object.fromEntries(lenses.flatMap((lens) => { const r = latestVerdict(c, job, lens, job.round)?.round; return r ? [[lens, r]] : []; })),
     gate: gateOf(file(c, job, `round-${job.round}/checks.md`)),
     deviations: specDeviations(readText(file(c, job, 'build.md')) ?? ''),
     spec: readText(file(c, job, 'spec.md')),

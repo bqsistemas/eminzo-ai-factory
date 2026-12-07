@@ -99,10 +99,11 @@ function unaccountedSkills(facts, job) {
   const skills = specSkills(facts.spec ?? '');
   if (!skills.length) return null;
   return Object.keys(facts.lenses).flatMap((lens) => {
-    const file = join(facts.dir, `round-${job.round}`, `review-${lens}.md`);
+    const round = facts.reviewRounds[lens] ?? job.round; // a carried lens keeps its review in the round that judged it
+    const file = join(facts.dir, `round-${round}`, `review-${lens}.md`);
     const seen = reviewSkills(existsSync(file) ? readFileSync(file, 'utf8') : '');
-    const missing = skills.filter((s) => !seen.has(s));
-    return missing.length ? [`review-${lens}.md does not account for the skill(s) ${missing.join(', ')} (Skills read: or Skills skipped:)`] : [];
+    const missing = skills.filter((s) => !seen.has(s.toLowerCase()));
+    return missing.length ? [`${round === job.round ? '' : `round-${round}/`}review-${lens}.md does not account for the skill(s) ${missing.join(', ')} (Skills read: or Skills skipped:)`] : [];
   });
 }
 

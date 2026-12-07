@@ -368,31 +368,65 @@ export function guidanceConflicts(specText) {
     .filter((l) => l && !NO_CONFLICT.test(l));
 }
 
+const FENCE = /^\s*(?:```|~~~)/;
 const bare = (s) => s.replace(/[*`]/g, '').replace(/[.\s]+$/, '').trim();
 
+/** `text` without its fenced code blocks (an unclosed fence hides the rest). */
+function withoutFences(text) {
+  let fenced = false;
+  return String(text ?? '').replace(/\r/g, '').split('\n').filter((line) => {
+    if (FENCE.test(line)) { fenced = !fenced; return false; }
+    return !fenced;
+  }).join('\n');
+}
+
+/** `text` split on `,` or `;` outside parentheses, each entry trimmed; empty entries dropped. */
+function topLevel(text, separators) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && separators.includes(ch)) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((e) => e.trim()).filter(Boolean);
+}
+
+/** A skill name from an entry: a path form (`.claude/skills/lint/SKILL.md`, `skills/lint`) is its folder name; otherwise the leading token (up to whitespace or `(`). */
+function skillName(entry) {
+  const token = bare(entry).split(/[\s(]/)[0].replace(/[:,;.]+$/, '');
+  const parts = token.replace(/\/+$/, '').split('/').filter(Boolean);
+  if (parts.length > 1 && /^skill\.md$/i.test(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1] ?? '';
+}
+
 /**
- * The skill names on the spec's `Skills:` line (a bullet, bold key, backticks and a trailing period are fine), in order. `[]` for `Skills: none` or when there is no such line. Pure.
+ * The skill names on the spec's `Skills:` line inside `## Design` (a bullet, bold key, backticks, a trailing period, a path form and parenthesized notes are fine), in order and in the case written. `[]` for `Skills: none` or when there is no such line. Pure.
  */
 export function specSkills(specText) {
-  const section = markdownSection(specText, 'Design', { exact: true }) ?? [];
-  for (const { text } of section) {
+  for (const { text } of markdownSection(withoutFences(specText), 'Design', { exact: true }) ?? []) {
     const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills\**[ \t]*:\**[ \t]*(.*)$/i.exec(text);
     if (!m) continue;
-    const names = m[1].split(',').map(bare).filter(Boolean);
+    const names = topLevel(m[1], ',').map(skillName).filter(Boolean);
     return names.length === 1 && /^none$/i.test(names[0]) ? [] : names;
   }
   return [];
 }
 
 /**
- * The skill names a review accounts for: those on its `Skills read:` and `Skills skipped:` lines (a skipped name is followed by `(why)`; the reason is not read). `none` counts as no name. Pure.
+ * The skill names (lower case) a review accounts for: those on the `Skills read:` and `Skills skipped:` lines of its `## Skills` section, outside code fences. An entry's name is its leading token, so a `(reason)` or a `- reason` after it is not read. `none` counts as no name. Pure.
  */
 export function reviewSkills(reviewText) {
   const out = new Set();
-  for (const line of String(reviewText ?? '').replace(/\r/g, '').split('\n')) {
-    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills[ \t]+(?:read|skipped)\**[ \t]*:\**[ \t]*(.*)$/i.exec(line);
+  for (const { text } of markdownSection(withoutFences(reviewText), 'Skills', { exact: true }) ?? []) {
+    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills[ \t]+(?:read|skipped)\**[ \t]*:\**[ \t]*(.*)$/i.exec(text);
     if (!m) continue;
-    for (const name of m[1].replace(/\([^)]*\)/g, '').split(/[,;]/).map(bare)) if (name && !/^none$/i.test(name)) out.add(name);
+    for (const entry of topLevel(m[1], ',;')) {
+      const name = skillName(entry).toLowerCase();
+      if (name && name !== 'none') out.add(name);
+    }
   }
   return out;
 }
