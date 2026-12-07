@@ -144,10 +144,11 @@ test('pin opens one pull request that changes only the engine value and leaves t
 
 test('pin takes an explicit range and prints the pull request in plain mode', () => {
   const t = setup({ engine: '0.0.1' });
-  const res = t.run(['  ^0.3.0  ']);
+  const base = minor.replace(/x$/, '0');
+  const res = t.run([`  ^${base}  `]);
   assert.equal(res.status, 0, res.stderr + res.stdout);
   assert.match(res.stdout, /pull\/9/);
-  assert.match(t.git(t.origin, 'show', 'chore/pin-engine-0.3.0:factory/config.json'), /"engine": "\^0\.3\.0"/);
+  assert.match(t.git(t.origin, 'show', `chore/pin-engine-${base}:factory/config.json`), new RegExp(`"engine": "\\^${base.replace(/\./g, '\\.')}"`));
 });
 
 test('pin refuses an invalid range, a range the installed eminzo does not satisfy, and the current value', () => {
