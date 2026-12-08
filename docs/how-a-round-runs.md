@@ -75,7 +75,7 @@ Whenever the spec leaves the spec stage (`to spec-review` or `to build`), the en
 
 The comment `to spec-review` posts on the issue also lists the criteria as the engine parsed them (`AC-1 [demo], AC-2 [test]`, one line per repository in a multi-repo spec), so the person approves what the factory will enforce, not only what the spec says.
 
-Review and approval follow the method: `review-code` asks `CHANGES` for a `[test]` criterion without a real test and for a behavior criterion tagged `[demo]` or `[inspect]`; a change-detector test is only a `[minor]`, because another round costs another gate. The script approver (`approve`) checks that every `[demo]` and `[inspect]` criterion has a bullet `- AC-n ...` under `## Criteria` in the review of the CURRENT round that should confirm it (a quote of the spec, a finding or an older round does not count; a lens that passed earlier and does not rerun leaves it unconfirmed) and is inconclusive otherwise, so the LLM approver decides; every `[test]` criterion rides on the gate and on the code reviewer: `selfcheck` only warns about an untested one, so the reviewer's `[blocker]` is the guard.
+Review and approval follow the method: `review-code` asks `CHANGES` for a `[test]` criterion without a real test and for a behavior criterion tagged `[demo]` or `[inspect]`; a change-detector test is only a `[minor]`, because another round costs another gate. The script approver (`approve`) checks that every `[demo]` and `[inspect]` criterion has a bullet `- AC-n ...` under `## Criteria` in the review of the CURRENT round that should confirm it (a quote of the spec, a finding or an older round does not count; a lens that passed earlier and does not rerun leaves it unconfirmed) and is inconclusive otherwise, so the LLM approver decides; every `[test]` criterion rides on the gate and on the code reviewer: `selfcheck` only warns about an untested one, so the reviewer's `[blocker]` is the guard. The code reviewer opens each criterion's test, not just its name, and writes `- AC-n [test]: ...` under `## Criteria` with the code change that would make it fail (in a repeat review, only for the criteria whose code or test the round changed); `approve` does not read these lines.
 
 ### The builder's plan and self-check
 
@@ -87,6 +87,11 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 - **Self-check.** Before `STATUS: READY` it runs `selfcheck` (see the command reference). Only a protected test changed or an uncommitted change fails it; process rules are warnings that the gate then lists in the round's `context.md`.
 - **build.md across rounds.** `build.md` lives in the job folder while its round runs. When the job goes back to build for a review with `CHANGES` or a rework, the engine moves it to `round-<n>/build.md`, so the next builder reads its handoff (`## Notes for the next round`) there and the job never loses it. The dashboard lists it as `round-<n>/build.md`. After a failed gate the round does not change (see below): the file moves to `round-<n>/build-gate-fail-<k>.md`.
 - **What review-code checks.** That the diff matches the plan, or that `build.md` explains why it does not.
+- **How much review-code reads.**
+  - It reads every hunk of the diff it reviews; `context.md` is a map, not a substitute.
+  - A passing gate is where it starts, not its evidence.
+  - Edge cases include a failure halfway through, concurrent calls and volume.
+  - `## Checks` ends with `Files not opened:`, naming each file of the reviewed diff (this round's in a repeat review) whose hunks it did not read and why, or `none`. The engine does not check that line: a person reads it.
 
 ### Guidance map
 
