@@ -18,6 +18,7 @@ import { diffEntries, isCiFile, isDenied, isManifest, isTestFile, opaqueReason, 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { approvalFacts, recordApproval, clearRework, recordInconclusive, recordRework } from './job.js';
 import { acCriteria, specCriteriaLines } from './selfcheck.js';
+import { reviewSkills, specSkills } from './guidance.js';
 import { sectionLines } from './section.js';
 import { Refused, Usage, baseRef, engineCommand, factoryRoot, isMain, run, runCli, writeAtomic } from './util.js';
 
@@ -90,6 +91,22 @@ function unconfirmedCriteria(facts, job) {
   return out;
 }
 
+/**
+ * The spec's skills a routed review of this round leaves out, as `review-<lens>.md does not account for the skill(s) a, b ...`. `null` (no check) without pinned guidance, in lane xs, or when the spec names none.
+ */
+function unaccountedSkills(facts, job) {
+  if (!job.guidance || job.lane === 'xs') return null;
+  const skills = specSkills(facts.spec ?? '');
+  if (!skills.length) return null;
+  return Object.keys(facts.lenses).flatMap((lens) => {
+    const round = facts.reviewRounds[lens] ?? job.round; // a carried lens keeps its review in the round that judged it
+    const file = join(facts.dir, `round-${round}`, `review-${lens}.md`);
+    const seen = reviewSkills(existsSync(file) ? readFileSync(file, 'utf8') : '');
+    const missing = skills.filter((s) => !seen.has(s.toLowerCase()));
+    return missing.length ? [`${round === job.round ? '' : `round-${round}/`}review-${lens}.md does not account for the skill(s) ${missing.join(', ')} (Skills read: or Skills skipped:)`] : [];
+  });
+}
+
 /** Runs every check and returns { result, hard, soft, person, checks }: `person` holds what a person accepts by merging the PR. `git` runs in the main checkout, or in each repository's worktree for a job of several. */
 export function inspect(root, id) {
   const facts = approvalFacts(id, root);
@@ -118,6 +135,10 @@ export function inspect(root, id) {
   // 2b. a demo or inspect criterion has no test: a reviewer must say they checked it
   const unconfirmed = unconfirmedCriteria(facts, job);
   check('Every demo and inspect criterion is confirmed by a reviewer', !unconfirmed.length, unconfirmed.join('; '));
+
+  // 2c. with pinned guidance, every routed review says it read or skipped each skill the spec names
+  const unaccounted = unaccountedSkills(facts, job);
+  if (unaccounted) check("Every routed review accounts for the spec's skills", !unaccounted.length, unaccounted.join('; '));
 
   const tokens = multi ? scopeTokens(facts.spec ?? '', 'Design') : null;
   const found = [];

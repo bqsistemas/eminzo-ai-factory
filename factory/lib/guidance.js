@@ -25,16 +25,19 @@ const baseOf = (p) => p.slice(p.lastIndexOf('/') + 1);
 
 /**
  * What to copy from a list of tracked paths: `{ root, folders, rules, skills: [{ name, dir, file }], adrs, map, review, copy }`.
- * Skills named `eminzo-*` or `atlas-*` are the factory's own process and are skipped. A skill is copied whole.
+ * Skills named `eminzo-*` or `atlas-*` are the factory's own process and are skipped. A skill is copied whole. A name in both
+ * `.claude/skills` and `.agents/skills` is listed and pinned once, from `.claude/skills`.
  */
 export function selectGuides(paths) {
   const all = [...new Set(paths)].sort();
   const sel = { root: [], folders: [], rules: [], skills: [], adrs: [], map: null, review: null, copy: [] };
   const skillDirs = new Set();
+  const mirrored = new Set(all.flatMap((p) => /^\.claude\/skills\/([^/]+)\/SKILL\.md$/.exec(p)?.[1] ?? []));
   for (const p of all) {
     const skill = SKILL_ROOTS.map((r) => new RegExp(`^${r.replace('.', '\\.')}/([^/]+)/SKILL\\.md$`).exec(p)).find(Boolean);
     if (skill) {
       if (OWN_SKILL.test(skill[1])) continue;
+      if (p.startsWith('.agents/') && mirrored.has(skill[1])) continue; // one entry per name: the .claude/skills copy wins
       sel.skills.push({ name: skill[1], dir: dirOf(p), file: p });
       skillDirs.add(`${dirOf(p)}/`);
     }
@@ -363,4 +366,67 @@ export function guidanceConflicts(specText) {
   return stripHtmlComments(joined).split('\n')
     .map((text) => text.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').replace(/^(\*\*|__|\*|_)(.*)\1$/, '$2').trim())
     .filter((l) => l && !NO_CONFLICT.test(l));
+}
+
+const FENCE = /^\s*(?:```|~~~)/;
+const bare = (s) => s.replace(/[*`]/g, '').replace(/[.\s]+$/, '').trim();
+
+/** `text` without its fenced code blocks (an unclosed fence hides the rest). */
+function withoutFences(text) {
+  let fenced = false;
+  return String(text ?? '').replace(/\r/g, '').split('\n').filter((line) => {
+    if (FENCE.test(line)) { fenced = !fenced; return false; }
+    return !fenced;
+  }).join('\n');
+}
+
+/** `text` split on `,` or `;` outside parentheses, each entry trimmed; empty entries dropped. */
+function topLevel(text, separators) {
+  const out = [];
+  let depth = 0;
+  let cur = '';
+  for (const ch of text) {
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && separators.includes(ch)) { out.push(cur); cur = ''; } else cur += ch;
+  }
+  out.push(cur);
+  return out.map((e) => e.trim()).filter(Boolean);
+}
+
+/** A skill name from an entry: a path form (`.claude/skills/lint/SKILL.md`, `skills/lint`) is its folder name; otherwise the leading token (up to whitespace or `(`). */
+function skillName(entry) {
+  const token = bare(entry).split(/[\s(]/)[0].replace(/[:,;.]+$/, '');
+  const parts = token.replace(/\/+$/, '').split('/').filter(Boolean);
+  if (parts.length > 1 && /^skill\.md$/i.test(parts[parts.length - 1])) parts.pop();
+  return parts[parts.length - 1] ?? '';
+}
+
+/**
+ * The skill names on the spec's `Skills:` line inside `## Design` (a bullet, bold key, backticks, a trailing period, a path form and parenthesized notes are fine), in order and in the case written. `[]` for `Skills: none` or when there is no such line. Pure.
+ */
+export function specSkills(specText) {
+  for (const { text } of markdownSection(withoutFences(specText), 'Design', { exact: true }) ?? []) {
+    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills\**[ \t]*:\**[ \t]*(.*)$/i.exec(text);
+    if (!m) continue;
+    const names = topLevel(m[1], ',').map(skillName).filter(Boolean);
+    return names.length === 1 && /^none$/i.test(names[0]) ? [] : names;
+  }
+  return [];
+}
+
+/**
+ * The skill names (lower case) a review accounts for: those on the `Skills read:` and `Skills skipped:` lines of its `## Skills` section, outside code fences. An entry's name is its leading token, so a `(reason)` or a `- reason` after it is not read. `none` counts as no name. Pure.
+ */
+export function reviewSkills(reviewText) {
+  const out = new Set();
+  for (const { text } of markdownSection(withoutFences(reviewText), 'Skills', { exact: true }) ?? []) {
+    const m = /^[ \t]*(?:[-*+][ \t]+)?\**skills[ \t]+(?:read|skipped)\**[ \t]*:\**[ \t]*(.*)$/i.exec(text);
+    if (!m) continue;
+    for (const entry of topLevel(m[1], ',;')) {
+      const name = skillName(entry).toLowerCase();
+      if (name && name !== 'none') out.add(name);
+    }
+  }
+  return out;
 }
