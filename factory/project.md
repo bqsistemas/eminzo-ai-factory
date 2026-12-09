@@ -146,7 +146,7 @@ Portable factory engine:
   `spec_review` (either way; `specReviewFor()` in `util.js` resolves it) and `discovery`; also `related_checkouts`
   (local only, not an override; `LOCAL_ONLY` in `util.js`).
 - `factory/bin/`: shell entrypoints for job, gate, route, nudge, selfcheck, protect-tests, guard-tests, approve, visual,
-  base, profile, mcp, related, setup, init, ensure-output and dashboard; implementation lives in `factory/lib/`.
+  base, profile, mcp, related, sync, setup, init, ensure-output and dashboard; implementation lives in `factory/lib/`.
 - `factory/lib/`: `job.js` state/transitions/GitHub; `route.js`/`intake.js` classification;
   `gate.js`/`nudge.js`/`check-stamp.js` checks and fingerprinted reuse; `report.js` readable gate
   reports; `selfcheck.js` the builder's pre-READY check; `guard-tests.js` the builder's Bash hook that refuses the full suite; `protect-tests.js` the builder's PreToolUse
@@ -162,6 +162,7 @@ Portable factory engine:
   check and `red-base.js` its held-job wording/facts; `lessons.js`, `metrics.js`, `profile.js`,
   `record-facts.js` (the PR record's facts line), `section.js`, `ensure-output.js`, `init.js`;
   `related-repos.js` pure validation of the team `related_repos` and the local `related_checkouts`, the valid entries, `remoteSlug`, names and `knownRepoNames` (used by `util.js`, `related.js` and `eminzo doctor`); `related.js` (`factory/bin/related`, `eminzo related`) the read-only state of each related checkout (`ok`/`mismatch`/`missing`, and whether an `ok` one has a factory); `protect-tests.js` also refuses builder file edits inside a related checkout; `setup-status.js` pure setup marker and related coverage line (used by `eminzo doctor` and the `setup_status` and `product_map` tools);
+  `sync.js` (`factory/bin/sync`, `eminzo sync --dry-run [--job <ref>]`) the `job.snapshot` events the engine would send to the web, read from the local index (read-only, never `title`), validated and printed; it sends nothing and uses no network; `job-snapshot.js` builds one event from a job with an allowlist (the fields the contract lists, copied one by one) and validates it; `json-schema.js` the dependency-free JSON Schema validator (fails on a keyword it does not know); `contracts/` the pinned copy of the `job.snapshot` v1 schema from `bqsistemas/eminzo-ai-dashboard` and `job-snapshot-v1.source.json` (its repository, commit and sha256 per file, with the fixtures in `test/fixtures/job-snapshot/`); changing the copy is an on-purpose edit of that file. `job.merged_at` is written when a job ends `merged`: GitHub's time when a person merged (none when GitHub gives none), `finished` when the factory merged, the latest of `repos[].merged_at` in a job of several repositories.
   `dashboard.js` the static dashboard server. Engine modules remain dependency-free.
 - `factory/lib/labels.js`: the single list of GitHub labels (factory and Ask Eminzo); edit only it.
 - `factory/lib/notifications.js`, `factory/lib/connectors/`: optional best-effort lifecycle

@@ -1,0 +1,112 @@
+{
+  "id": "056-with-merged-at",
+  "title": "Sentinel title of with-merged-at",
+  "note": "sentinel note",
+  "branch": "factory/with-merged-at",
+  "worktree": "/tmp/sentinel/with-merged-at",
+  "port": 3010,
+  "issue": 56,
+  "pr": 64,
+  "engine_version": "0.4.0",
+  "provider": "claude",
+  "lane": "normal",
+  "intake": {
+    "risk": "medium",
+    "size": "s",
+    "surfaces": [
+      "ui"
+    ]
+  },
+  "stage": "merged",
+  "stage_log": [
+    {
+      "stage": "intake",
+      "round": null,
+      "at": "2026-12-08T21:00:00.000Z"
+    },
+    {
+      "stage": "spec",
+      "round": null,
+      "at": "2026-12-08T21:05:10.120Z"
+    },
+    {
+      "stage": "build",
+      "round": 1,
+      "at": "2026-12-08T21:20:00.500Z"
+    },
+    {
+      "stage": "gate",
+      "round": 1,
+      "at": "2026-12-08T21:40:30.250Z"
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "at": "2026-12-08T21:45:00.000Z"
+    },
+    {
+      "stage": "approve",
+      "round": 1,
+      "at": "2026-12-08T22:00:00.000Z"
+    },
+    {
+      "stage": "merged",
+      "round": 1,
+      "at": "2026-12-08T22:50:12.345Z"
+    }
+  ],
+  "started": "2026-12-08T21:00:00.000Z",
+  "updated": "2026-12-08T23:10:00.000Z",
+  "finished": "2026-12-08T23:10:00.000Z",
+  "approve_entered": "2026-12-08T22:00:00.000Z",
+  "round": 1,
+  "max_rounds": 3,
+  "history": [
+    {
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS",
+        "security": "PASS"
+      }
+    }
+  ],
+  "reviews": {
+    "code": "PASS",
+    "security": "PASS"
+  },
+  "gate_retries_total": 0,
+  "decision": "APPROVE",
+  "cost_status": "available",
+  "cost_usd": 4.82,
+  "cost_by_agent": {
+    "by_role": {
+      "builder": 2.1,
+      "code": 1.2,
+      "security": 0.9,
+      "approver": 0.62
+    },
+    "by_round": {
+      "1": 4.2,
+      "unassigned": 0.62
+    }
+  },
+  "agents": {
+    "builder": "claude-opus-4-7",
+    "reviewers": {
+      "code": "claude-sonnet-4-6",
+      "security": "claude-sonnet-4-6"
+    }
+  },
+  "models": {
+    "builder": "claude-opus-4-7",
+    "approver": "claude-sonnet-4-6",
+    "reviewers": {
+      "code": "claude-sonnet-4-6",
+      "security": "claude-sonnet-4-6"
+    }
+  },
+  "person_merge": [
+    "sentinel reason"
+  ],
+  "merged_at": "2026-12-08T22:50:12.345Z"
+}

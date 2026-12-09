@@ -1,0 +1,44 @@
+{
+  "type": "job.snapshot",
+  "schema": 1,
+  "event_id": "github.com/acme/payments-api#12@2026-10-02T15:30:00.000Z",
+  "job": {
+    "repo": {
+      "host": "github.com",
+      "owner": "acme",
+      "name": "payments-api"
+    },
+    "issue": 12,
+    "pr": 13,
+    "stage": "merged",
+    "started": "2026-10-02T14:00:00.000Z",
+    "updated": "2026-10-02T15:30:00.000Z",
+    "finished": "2026-10-02T15:30:00.000Z",
+    "round": 1,
+    "max_rounds": 3,
+    "history": [
+      {
+        "gate": "PASS",
+        "reviews": {
+          "code": "PASS"
+        }
+      }
+    ],
+    "reviews": {
+      "code": "PASS"
+    },
+    "decision": "APPROVE",
+    "cost_status": "unavailable",
+    "cost_usd": null,
+    "intake": {
+      "risk": "low",
+      "surfaces": []
+    },
+    "agents": {
+      "builder": "claude-opus-4-5",
+      "reviewers": {
+        "code": "claude-sonnet-4-5"
+      }
+    }
+  }
+}
