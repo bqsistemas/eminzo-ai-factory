@@ -129,7 +129,7 @@
                background: var(--chip-bg); color: var(--pending); border: 1px solid var(--pending); vertical-align: middle; }
   @media (max-width: 720px) {
     .top { flex-wrap: wrap; row-gap: 4px; column-gap: 12px; padding: 4px 12px; }
-    .top-end { flex-wrap: wrap; margin-left: 0; }
+    .top-end { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; margin-left: 0; }
   }
   @media (max-width: 640px) {
     body { display: block; height: auto; overflow: visible; }
@@ -443,7 +443,7 @@
   .rr b { flex: 1 1 auto; min-width: 3ch; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
   .rr i { flex: none; max-width: 100%; margin-left: auto; text-align: right; font-style: normal; overflow-wrap: anywhere; }
   .rr i.t-run { color: var(--changes); }
-  .rr i.t-ok { color: var(--active); }
+  .rr i.t-ok { color: color-mix(in srgb, var(--active) 65%, var(--ink)); } /* the plain blue is under 4.5:1 on the card at this size */
   .rr i.t-done { color: var(--pass); }
   .rr i.t-bad { color: var(--alert); }
   .rr i.t-you { color: var(--alert); font-weight: 600; }
