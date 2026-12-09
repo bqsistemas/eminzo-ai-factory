@@ -23,8 +23,9 @@ Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n>
   | approve-spec <n> | revise-spec <n> <notes>   (Codex: $eminzo-factory ...)
 
 Engine commands (the skill and agents call these; they run on the repository of the current directory):
-  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | dashboard | init | related | setup | profile
+  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | dashboard | init | related | sync | setup | profile
   eminzo base                            do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3)
+  eminzo sync --dry-run [--job <ref>]    what would leave this machine for the web, validated; sends nothing, no network
   eminzo selfcheck <job-id>              the builder's check before READY (same as: eminzo job <job-id> selfcheck)
 
 Ask Eminzo (read-only tools for Claude Code, Codex and the desktop):

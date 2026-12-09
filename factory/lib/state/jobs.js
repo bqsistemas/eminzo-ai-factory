@@ -135,7 +135,7 @@ function reportSentence(text) {
   return line ? line.trim().slice(0, 300) : null;
 }
 
-const countBlockers = (text) => (text === null ? 0 : (text.match(/^\s*[-*]?\s*\[blocker\]/gim) ?? []).length);
+export const countBlockers = (text) => (text === null ? 0 : (text.match(/^\s*[-*]?\s*\[blocker\]/gim) ?? []).length);
 
 /**
  * The start of a file as text, or null when it cannot be read. Enough for a machine line at the top (`GATE: FAIL`,

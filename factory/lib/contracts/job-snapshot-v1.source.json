@@ -1,0 +1,76 @@
+{
+  "repo": "bqsistemas/eminzo-ai-dashboard",
+  "commit": "eaaa2c54af196261354fd214b49264659971b944",
+  "files": [
+    {
+      "from": "packages/schema/json-schema/job-snapshot-v1.schema.json",
+      "to": "factory/lib/contracts/job-snapshot-v1.schema.json",
+      "sha256": "ed35abaf5b857ddf2e8aeeb8cb3770b4afdfea01109259a9a24f566767deb99f"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/codex-with-cost.json",
+      "to": "test/fixtures/job-snapshot/valid/codex-with-cost.json",
+      "sha256": "06193f4c8d1c4cf1ea0a6a99b855bdff7bbc199d22efd3173d07d88e8122b481"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/codex-without-cost.json",
+      "to": "test/fixtures/job-snapshot/valid/codex-without-cost.json",
+      "sha256": "cc4ac33df6df544824f2658392670e47ea91d22092acd174570fa563e0387bd9"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/multi-repo.json",
+      "to": "test/fixtures/job-snapshot/valid/multi-repo.json",
+      "sha256": "68d479e7afd8a4ce1907ff5f0e92d9da605f5224ac3a434d3cc43fb916f387bc"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/no-cost.json",
+      "to": "test/fixtures/job-snapshot/valid/no-cost.json",
+      "sha256": "ed3e47f2aed7d4948903c20ce9da8f2921ee05cf3e7e14c78961c2f19e09f172"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/rejected.json",
+      "to": "test/fixtures/job-snapshot/valid/rejected.json",
+      "sha256": "1b19a0e6234a152232916b4eb2653cedad138dc610a0dd854e351a040ec52b3a"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/simple.json",
+      "to": "test/fixtures/job-snapshot/valid/simple.json",
+      "sha256": "8c203599bdbb656c34a78658722f49b5e5da8b2d4f4052996299c53362e15074"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/with-merged-at.json",
+      "to": "test/fixtures/job-snapshot/valid/with-merged-at.json",
+      "sha256": "6f9a9c035654f7bdd5a664ebf6c0f3e784af20932c253b557981a98ad3e17f44"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/without-merged-at.json",
+      "to": "test/fixtures/job-snapshot/valid/without-merged-at.json",
+      "sha256": "27a5bc520994bdf4c177b5f91479f496f4400b1e131db15bc203d4b2d83b96db"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/branch.json",
+      "to": "test/fixtures/job-snapshot/invalid/branch.json",
+      "sha256": "a67f222777f7e970dd55461850e6b6259e3bb5de51aaa432d8b4bd911c638d5b"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/local-path.json",
+      "to": "test/fixtures/job-snapshot/invalid/local-path.json",
+      "sha256": "55ae63afe9f8db1a1fabcfb6ebe25eb7c8c343722d701a62918dc7de57bf5877"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/title.json",
+      "to": "test/fixtures/job-snapshot/invalid/title.json",
+      "sha256": "f67b94aaa3051f41e6e4565f407164a7ca5597de4ce30d9f7df58dcdca70719e"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/unknown-field.json",
+      "to": "test/fixtures/job-snapshot/invalid/unknown-field.json",
+      "sha256": "733797983ae6d0281d96695fc20c671ee82fa6e577b85b6dbb9c123d199063c3"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/worktree.json",
+      "to": "test/fixtures/job-snapshot/invalid/worktree.json",
+      "sha256": "6912099b7501f079dab5198248f933cfde142a91c8e01066b9a6c932438ab935"
+    }
+  ]
+}

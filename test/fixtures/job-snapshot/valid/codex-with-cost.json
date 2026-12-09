@@ -1,0 +1,112 @@
+{
+  "type": "job.snapshot",
+  "schema": 1,
+  "event_id": "github.com/acme/payments-api#54@2026-12-08T22:26:35.503Z",
+  "job": {
+    "repo": {
+      "host": "github.com",
+      "owner": "acme",
+      "name": "payments-api"
+    },
+    "issue": 54,
+    "pr": 62,
+    "engine_version": "0.4.0",
+    "provider": "codex",
+    "lane": "normal",
+    "intake": {
+      "risk": "medium",
+      "size": "s",
+      "surfaces": ["ui"]
+    },
+    "stage": "merged",
+    "stage_log": [
+      {
+        "stage": "intake",
+        "round": null,
+        "at": "2026-12-08T21:00:00.000Z"
+      },
+      {
+        "stage": "spec",
+        "round": null,
+        "at": "2026-12-08T21:05:10.120Z"
+      },
+      {
+        "stage": "build",
+        "round": 1,
+        "at": "2026-12-08T21:20:00.500Z"
+      },
+      {
+        "stage": "gate",
+        "round": 1,
+        "at": "2026-12-08T21:40:30.250Z"
+      },
+      {
+        "stage": "review",
+        "round": 1,
+        "at": "2026-12-08T21:45:00.000Z"
+      },
+      {
+        "stage": "approve",
+        "round": 1,
+        "at": "2026-12-08T22:00:00.000Z"
+      },
+      {
+        "stage": "merged",
+        "round": 1,
+        "at": "2026-12-08T22:26:35.503Z"
+      }
+    ],
+    "started": "2026-12-08T21:00:00.000Z",
+    "updated": "2026-12-08T22:26:35.503Z",
+    "finished": "2026-12-08T22:26:35.503Z",
+    "approve_entered": "2026-12-08T22:00:00.000Z",
+    "round": 1,
+    "max_rounds": 3,
+    "history": [
+      {
+        "gate": "PASS",
+        "reviews": {
+          "code": "PASS",
+          "security": "PASS"
+        }
+      }
+    ],
+    "reviews": {
+      "code": "PASS",
+      "security": "PASS"
+    },
+    "gate_retries_total": 0,
+    "decision": "APPROVE",
+    "approval": {
+      "by": "script"
+    },
+    "cost_status": "available",
+    "cost_usd": 4.82,
+    "cost_by_agent": {
+      "by_role": {
+        "builder": 2.1,
+        "code": 1.2,
+        "security": 0.9,
+        "approver": 0.62
+      },
+      "by_round": {
+        "1": 4.2,
+        "unassigned": 0.62
+      }
+    },
+    "agents": {
+      "builder": "gpt-6.1-sol",
+      "reviewers": {
+        "code": "gpt-6.1-sol",
+        "security": "gpt-6.1-sol"
+      }
+    },
+    "models": {
+      "builder": "gpt-6.1-sol",
+      "reviewers": {
+        "code": "gpt-6.1-sol",
+        "security": "gpt-6.1-sol"
+      }
+    }
+  }
+}

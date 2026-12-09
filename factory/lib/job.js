@@ -1205,6 +1205,7 @@ function mergeHoldingSlot(c, job, slot) {
   res = run(c.gh, ['pr', 'merge', String(job.pr), '--merge', '--match-head-commit', head.stdout.trim()], { cwd: c.root });
   if (res.status !== 0) return stop('gh pr merge', why(res));
   finish(c, job, 'merged', `merged PR #${job.pr}`);
+  job.merged_at = job.finished; // the factory merged it just now
   return job;
 }
 
@@ -1293,6 +1294,16 @@ function recordMerged(job, states) {
     changed = true;
   }
   return changed;
+}
+
+/** The latest valid `merged_at` of the stored entries of `job.repos`, or null when none has one. */
+function latestMergedAt(job) {
+  let latest = null;
+  for (const entry of job.repos ?? []) {
+    const at = Date.parse(entry?.merged_at ?? '');
+    if (!Number.isNaN(at) && (latest === null || at > latest)) latest = at;
+  }
+  return latest === null ? null : new Date(latest).toISOString();
 }
 
 /** The inputs of the checks of one repository as they are now (what a gate would stamp), for reusing a gate that tested the same. */
@@ -1453,6 +1464,8 @@ function advanceMerges(c, job) {
     return job;
   }
   finish(c, job, 'merged', `merged ${order.length} pull requests`);
+  const mergedAt = latestMergedAt(job);
+  if (mergedAt) job.merged_at = mergedAt;
   closeIssue(c, job);
   return job;
 }
@@ -1601,9 +1614,11 @@ function prStateIn(c, job, entry) {
 
 /** Refuses unless job.pr is MERGED on GitHub; then finishes the job as merged. */
 function finishIfPrMerged(c, job, note, waitingHint = '') {
-  const { state } = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'state']));
+  const { state, mergedAt } = JSON.parse(gh(c, ['pr', 'view', String(job.pr), '--json', 'state,mergedAt']));
   if (state !== 'MERGED') throw new Refused(`PR #${job.pr} is ${state}, not MERGED${waitingHint}`);
   finish(c, job, 'merged', note);
+  const at = Date.parse(mergedAt ?? '');
+  if (!Number.isNaN(at)) job.merged_at = new Date(at).toISOString(); // GitHub's time; without it the field is left out, never the time of this run
 }
 
 /** Refuses unless job.pr is CLOSED (not merged) on GitHub; then comments and finishes the job as rejected. */
@@ -1658,6 +1673,8 @@ function mergedOutsideRepos(c, job, hint) {
   recordMerged(job, states);
   const during = job.stage;
   finish(c, job, 'merged', `${states.length} pull requests merged outside the factory during ${during}`);
+  const mergedAt = latestMergedAt(job);
+  if (mergedAt) job.merged_at = mergedAt;
   closeIssue(c, job);
 }
 
