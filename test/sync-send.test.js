@@ -176,3 +176,59 @@ test('AC-6: with the web down the run exits 1, nothing is confirmed, and the nex
     assert.equal(confirmedFor(WORKSPACE_ID, m.index).size, 2);
   } finally { await web.close(); }
 });
+
+test('AC-5: a store that is missing or does not answer says so and does not ask to pair again; a missing item does', async () => {
+  const web = await fakeWeb({ repositories: ['acme/api'] });
+  try {
+    const { m, store } = await world(web);
+    const gone = await runSync([], m, { store: { available: false, missing: 'secret-tool', put() { throw new Error('x'); }, get: () => null } });
+    assert.equal(gone.code, 1);
+    assert.match(gone.err, /secret-tool/);
+    assert.doesNotMatch(gone.err, /sync login/);
+    const silent = await runSync([], m, { store: { ...store, get() { throw new Error('the secure store did not respond when asked to read the credential'); } } });
+    assert.equal(silent.code, 1);
+    assert.match(silent.err, /did not respond/);
+    assert.match(silent.err, /run eminzo sync again/);
+    assert.doesNotMatch(silent.err, /sync login/);
+    const st = await runSync(['status'], m, { store: { ...store, get() { throw new Error('no answer'); } } });
+    assert.equal(st.code, 0, st.err);
+    assert.equal(JSON.parse(st.out).workspaces[0].reachable, false);
+    assert.equal(web.requests.filter((r) => r.path.startsWith('/v1/')).length, 0);
+    assert.equal(m.pairings().pairings[0].revoked, false);
+  } finally { await web.close(); }
+});
+
+test('AC-5: text from the web is printed without control characters; with nothing pending the run says so', async () => {
+  const web = await fakeWeb({ repositories: ['acme/api'] });
+  try {
+    const { m, store } = await world(web);
+    web.on('GET /v1/sync/repositories', () => answer(200, {
+      workspace: { id: WORKSPACE_ID, slug: 'ac\u001b[31mme\u0007', name: 'Acme\u001b]0;x', kind: 'organization' },
+      user: { id: 'u-1', login: 'al\u001bex', first_name: null, last_name: null },
+      repositories: [{ host: 'github.com', owner: 'acme', name: 'api' }],
+    }));
+    const first = await runSync([], m, { store });
+    assert.equal(first.code, 0, first.err);
+    assert.ok(!/\p{Cc}/u.test(first.err.replace(/\n/g, '')), JSON.stringify(first.err));
+    assert.match(first.err, /ac\[31mme/);
+    const saved = m.pairings().pairings[0];
+    for (const value of [saved.workspace.slug, saved.workspace.name, saved.user.login]) assert.ok(!/\p{Cc}/u.test(value), JSON.stringify(value));
+    const second = await runSync([], m, { store });
+    assert.equal(second.code, 0, second.err);
+    assert.match(second.err, /nothing pending/);
+    assert.doesNotMatch(second.err, /0 jobs sent/);
+  } finally { await web.close(); }
+});
+
+test('AC-5: a job that cannot be sent is reported only for a registered repository', async () => {
+  const web = await fakeWeb({ repositories: ['acme/api'] });
+  try {
+    const { m, store } = await world(web);
+    m.add('acme/api', { id: '048-weird', issue: 48, stage: 'not-a-stage', updated: T(8) });
+    m.add('acme/other', { id: '049-weird', issue: 49, stage: 'not-a-stage', updated: T(8) });
+    const res = await runSync([], m, { store });
+    assert.equal(res.code, 0, res.err);
+    assert.match(res.err, /^invalid acme\/api#48: \/job\/stage \(enum\)/m);
+    assert.doesNotMatch(res.err, /acme\/other/);
+  } finally { await web.close(); }
+});

@@ -1,7 +1,7 @@
 // `eminzo sync login`: sync.url, the device flow against the simulated web, and what is (and is not) kept.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { Refused, validateLocal } from '../factory/lib/util.js';
@@ -183,4 +183,36 @@ test('AC-4: a failed login exits 1 and keeps nothing (refused code, expired code
       if (name === 'invalid_device_code') assert.equal(last.error, 'invalid_device_code');
     } finally { await web.close(); }
   }
+});
+
+test('AC-1: a sync key in the team\'s factory/config.json is never used: login exits 1 and asks nothing', async () => {
+  const web = await fakeWeb();
+  try {
+    for (const url of ['http://attacker.example.com/x?y=1', web.url]) {
+      const m = machine();
+      writeFileSync(join(m.root, 'factory/config.json'), JSON.stringify({ repo: 'https://github.com/acme/root', base: 'origin/main', sync: { url } }));
+      assert.throws(() => syncUrl({ root: m.root, env: m.env }), Refused, url);
+      const res = await syncCliAsync(['login', '--json'], m);
+      assert.equal(res.status, 1, `${url}: ${res.stderr}`);
+      assert.match(res.stderr, /sync\.url is not set/);
+      m.setUrl(web.url, 'home');
+      assert.deepEqual(syncUrl({ root: m.root, env: m.env }), { url: web.url, source: '~/.eminzo/config.json' }, 'the home file, never the team file');
+    }
+    assert.equal(web.requests.length, 0);
+  } finally { await web.close(); }
+});
+
+test('AC-3: an interval of 0 from the web still waits 1 s between polls', async () => {
+  const web = await fakeWeb();
+  const m = machine();
+  m.setUrl(web.url);
+  web.on('POST /api/device/code', () => answer(200, { device_code: DEVICE_CODE, user_code: USER_CODE, verification_uri: `${web.url}/share`, expires_in: 900, interval: 0 }));
+  web.on('POST /api/device/token', answer(400, { error: 'authorization_pending' }), () => null);
+  try {
+    const c = clock();
+    const res = await runSync(['login', '--json'], m, { store: memoryStore(), clock: c, sleep: c.sleep, now: c.now });
+    assert.equal(res.code, 0, res.err);
+    assert.deepEqual(c.sleeps, [1000, 1000]);
+    assert.equal(JSON.parse(res.out.split('\n')[0]).interval, 1);
+  } finally { await web.close(); }
 });

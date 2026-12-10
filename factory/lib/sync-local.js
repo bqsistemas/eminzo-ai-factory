@@ -33,33 +33,36 @@ export function baseUrl(value) {
  */
 export function syncUrl({ root, env = process.env } = {}) {
   const bad = (where, why) => new Refused(`sync.url in ${where}: ${why}; ${HOW}`);
+  // Only what each person sets counts: the local file (never the team's versioned factory/config.json, which
+  // effectiveConfig merges in) and the home file. Each value is checked here, even when its file was validated already.
+  const take = (where, sync) => {
+    if (!isObject(sync) || Object.keys(sync).length !== 1 || !Object.hasOwn(sync, 'url')) throw bad(where, 'sync must be an object with only "url"');
+    const problem = syncUrlProblem(sync.url);
+    if (problem) throw bad(where, problem);
+    return { url: baseUrl(sync.url), source: where };
+  };
   if (root && existsSync(join(root, 'factory/config.json'))) {
-    let config;
+    let local;
     try {
-      config = effectiveConfig(root).config;
+      ({ local } = effectiveConfig(root));
     } catch (err) {
       throw new Refused(`${err.message}; sync.url: ${HOW}`);
     }
-    if (config.sync !== undefined) return { url: baseUrl(config.sync.url), source: LOCAL_CONFIG };
+    if (isObject(local) && local.sync !== undefined) return take(LOCAL_CONFIG, local.sync);
   }
   const file = join(homeOf(env), '.eminzo', 'config.json');
   if (existsSync(file)) {
     let data;
     try { data = JSON.parse(readFileSync(file, 'utf8')); } catch { throw bad(HOME_CONFIG, 'the file is not valid JSON'); }
-    if (isObject(data) && data.sync !== undefined) {
-      const sync = data.sync;
-      if (!isObject(sync) || Object.keys(sync).length !== 1 || !Object.hasOwn(sync, 'url')) throw bad(HOME_CONFIG, 'sync must be an object with only "url"');
-      const problem = syncUrlProblem(sync.url);
-      if (problem) throw bad(HOME_CONFIG, problem);
-      return { url: baseUrl(sync.url), source: HOME_CONFIG };
-    }
+    if (isObject(data) && data.sync !== undefined) return take(HOME_CONFIG, data.sync);
   }
-  throw new Refused(`sync.url is not set, so there is no web to pair with; ${HOW}`);
+  throw new Refused(`sync.url is not set, so there is no web to pair with (a sync key in the team's factory/config.json is never used); ${HOW}`);
 }
 
 // --- the pairings ------------------------------------------------------------------
 
-const text = (v, max = 256) => (typeof v === 'string' && v.length <= max ? v : null);
+// Text from the web is kept and printed without control characters (no terminal escape sequence gets through).
+const text = (v, max = 256) => (typeof v === 'string' && v.length <= max ? v.replace(/\p{Cc}/gu, '') : null);
 const textOrNull = (v, max = 256) => (v === null ? null : text(v, max));
 
 /** The `workspace` of GET /v1/sync/repositories, copied field by field, or null when it does not fit. */

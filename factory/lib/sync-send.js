@@ -26,13 +26,14 @@ const jobRef = (snapshot) => `${snapshot.job.repo.owner}/${snapshot.job.repo.nam
 
 /**
  * The jobs that could be sent, from the index: one per job_ref (the row with the latest `updated`), each with its event,
- * its size and its repository. Invalid and skipped ones are reported with `report` and left out. Null when the index is
+ * its size and its repository. Invalid and skipped ones are reported with `report(repo, text)` and left out. Null when the index is
  * unavailable (with the reason).
  */
 export function candidates({ path, report = () => {}, limits = LIMITS }) {
   const result = readSnapshots({ path });
   if (!result.available) return { available: false, reason: result.reason };
-  for (const { key, reason } of result.skipped) report(`skipped ${key}: ${reason}`);
+  const repoOf = (key) => key.split('#')[0].toLowerCase();
+  for (const { key, reason } of result.skipped) report(repoOf(key), `skipped ${key}: ${reason}`);
   const latest = new Map();
   for (const item of result.snapshots) {
     const ref = jobRef(item.snapshot);
@@ -41,10 +42,10 @@ export function candidates({ path, report = () => {}, limits = LIMITS }) {
   }
   const jobs = [];
   for (const [ref, { key, snapshot, errors }] of latest) {
-    if (errors.length) { report(`invalid ${key}: ${errors.map((e) => `${e.path || '/'} (${e.keyword})`).join(', ')}`); continue; }
+    if (errors.length) { report(repoOf(key), `invalid ${key}: ${errors.map((e) => `${e.path || '/'} (${e.keyword})`).join(', ')}`); continue; }
     const text = JSON.stringify(snapshot);
     // The largest envelope ("backfill" priority) must fit around it.
-    if (byteLength(text) + envelopeBytes('backfill') > limits.bytes) { report(`skipped ${key}: the snapshot is larger than a batch may be`); continue; }
+    if (byteLength(text) + envelopeBytes('backfill') > limits.bytes) { report(repoOf(key), `skipped ${key}: the snapshot is larger than a batch may be`); continue; }
     jobs.push({ ref, repo: `${snapshot.job.repo.owner}/${snapshot.job.repo.name}`.toLowerCase(), updated: snapshot.job.updated, snapshot, text });
   }
   jobs.sort((a, b) => (a.ref < b.ref ? -1 : a.ref > b.ref ? 1 : 0));
@@ -111,6 +112,25 @@ function problem(pairing, res, path, env, http) {
 }
 
 /**
+ * The credential of a pairing: `{ credential }`, or `{ message }` that says which of three things happened. Only a missing
+ * item asks for a new pairing: a store that is not installed or does not answer would refuse the pairing too.
+ */
+function credentialOf(store, pairing) {
+  const name = label(pairing);
+  if (!store?.available) {
+    return { message: `${name}: this computer has no secure store eminzo can use (${store?.missing ?? 'unknown'} was not found); install or repair it, then run eminzo sync again. The jobs stay pending` };
+  }
+  let credential;
+  try {
+    credential = store.get(credentialKey(pairing));
+  } catch {
+    return { message: `${name}: the secure store did not respond (is it locked, or is there no desktop session?); run eminzo sync again when it is available. The jobs stay pending` };
+  }
+  if (!credential) return { message: `${name}: its credential is not in the secure store of this computer; pair again with eminzo sync login` };
+  return { credential };
+}
+
+/**
  * Sends what is pending to every paired workspace that is not revoked. Returns the exit status: 0 when no workspace
  * failed, 1 when there is no pairing, the index is unavailable or a workspace failed.
  */
@@ -125,21 +145,23 @@ export async function sendPending({
   const active = all.filter((p) => !p.revoked);
   if (!all.length) { say('sync: this computer is not paired with any workspace; run eminzo sync login first'); return 1; }
   if (!active.length) { say('sync: every pairing of this computer was revoked; pair again with eminzo sync login'); return 1; }
-  try { snapshotSchema(); } catch (e) { say(`error: the pinned job.snapshot contract cannot be used (${String(e.message).split('\n')[0]})`); return 1; }
-  const pool = candidates({ path: indexPath, report: say, limits: lim });
+  try { snapshotSchema(); } catch (e) { say(`sync: the pinned job.snapshot contract cannot be used (${String(e.message).split('\n')[0]})`); return 1; }
+  // A job that cannot be sent is reported only when its repository is registered in a workspace read in this run:
+  // the index holds every repository of the machine, and the others would only be noise.
+  const notes = [];
+  const registeredAnywhere = new Set();
+  const pool = candidates({ path: indexPath, report: (repo, text) => notes.push({ repo, text }), limits: lim });
   if (!pool.available) { say(`sync: the job index is not available (${pool.reason})`); return 1; }
 
   let failed = false;
   for (const pairing of active) {
-    const credential = store?.available ? store.get(credentialKey(pairing)) : null;
-    if (!credential) {
-      say(`sync: ${label(pairing)}: its credential is not in the secure store of this computer; pair again with eminzo sync login`);
-      failed = true;
-      continue;
-    }
+    const found = credentialOf(store, pairing);
+    if (!found.credential) { say(`sync: ${found.message}`); failed = true; continue; }
+    const { credential } = found;
     const read = await readRemote(pairing, credential, { env, http });
     if (!read.ok) { say(`sync: ${read.message}`); failed = true; continue; }
     const name = read.remote.workspace.slug;
+    for (const r of read.remote.repositories) registeredAnywhere.add(`${r.owner}/${r.name}`.toLowerCase());
     const confirmed = confirmedFor(pairing.workspace_id, indexPath);
     if (!confirmed) { say(`sync: ${name}: the job index is not available`); failed = true; continue; }
     const pending = pendingOf(pool.jobs, read.remote, confirmed);
@@ -161,8 +183,10 @@ export async function sendPending({
     }
     if (stopped) { failed = true; continue; }
     if (pairing.backfill) setBackfill(env, pairing.url, pairing.workspace_id, false);
+    if (!pages.length) { say(`sync: ${name}: nothing pending`); continue; }
     say(`sync: ${name}: ${sent} job${sent === 1 ? '' : 's'} sent in ${pages.length} batch${pages.length === 1 ? '' : 'es'}${rejected ? ` (${rejected} not accepted by the web: their repository is not registered)` : ''}${pairing.backfill ? ' (backfill done)' : ''}`);
   }
+  for (const { repo, text } of notes) if (registeredAnywhere.has(repo)) say(text);
   return failed ? 1 : 0;
 }
 
@@ -191,7 +215,7 @@ export async function status({
     let reachable = false;
     let revoked = pairing.revoked;
     if (!revoked) {
-      const credential = store?.available ? store.get(credentialKey(pairing)) : null;
+      const { credential } = credentialOf(store, pairing);
       if (credential) {
         const read = await readRemote(pairing, credential, { env, http, retry: false });
         if (read.ok) {

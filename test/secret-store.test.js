@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 
-import { secretStore } from '../factory/lib/secret-store.js';
+import { secretStore, which } from '../factory/lib/secret-store.js';
 import { WORKSPACE_ID, credentialFor, fakeStoreCommands, fakeWeb, machine, syncCliAsync } from './helpers/fake-web.js';
 
 const SECRET = credentialFor(WORKSPACE_ID, 'Z');
@@ -117,4 +117,26 @@ test('AC-2: login through the system command (a fake one on PATH) stores the cre
     assert.ok(!readFileSync(join(m.home, '.eminzo/sync.json'), 'utf8').includes('S'.repeat(43)));
     assert.equal(statSync(join(m.home, '.eminzo/sync.json')).mode & 0o777, 0o600);
   } finally { await web.close(); }
+});
+
+test('AC-2: get tells an item that is not there (null) from a store that does not answer (a fixed error, never its stderr)', () => {
+  const missing = { darwin: { status: 44, stderr: 'could not be found' }, linux: { status: 1, stderr: '' }, win32: { status: 3, stderr: '' } };
+  const broken = { darwin: { status: 36, stderr: 'SECRET-STDERR keychain locked' }, linux: { status: 1, stderr: 'SECRET-STDERR Cannot autolaunch D-Bus' }, win32: { status: 1, stderr: 'SECRET-STDERR' } };
+  for (const platform of ['darwin', 'linux', 'win32']) {
+    const store = (res) => secretStore({ platform, run: () => ({ stdout: '', ...res }), which: (cmd) => `/fake/${cmd}` });
+    assert.equal(store(missing[platform]).get(KEY), null, `${platform}: not there`);
+    assert.throws(() => store(broken[platform]).get(KEY), (e) => /did not respond/.test(e.message) && !e.message.includes('SECRET-STDERR'), `${platform}: no answer`);
+    assert.throws(() => store({ status: null, error: new Error('spawn SECRET-STDERR') }).get(KEY), (e) => /did not respond/.test(e.message) && !e.message.includes('SECRET-STDERR'), `${platform}: could not run`);
+  }
+});
+
+test('AC-2: which() never takes a command from a relative PATH entry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sync-which-'));
+  const fake = fakeStoreCommands(dir);
+  const here = process.cwd();
+  try {
+    process.chdir(dir);
+    assert.equal(which('security', { PATH: 'fake-bin' }), null, 'relative entry skipped');
+    assert.equal(which('security', { PATH: `.${delimiter}fake-bin${delimiter}${fake.bindir}` }), join(fake.bindir, 'security'));
+  } finally { process.chdir(here); }
 });

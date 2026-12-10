@@ -17,6 +17,7 @@ const CREDENTIAL = /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const GENERIC_NAME = 'computer';
 const MAX_EXPIRES_S = 3600;
+const MIN_INTERVAL_S = 1;
 const MAX_INTERVAL_S = 60;
 
 /** The computer's suggested name: trimmed, without control characters, at most 64 code points; a fixed name when empty. */
@@ -87,7 +88,8 @@ export async function login({
   const link = userCode ? completeUri(b.verification_uri, userCode) : null;
   const deviceCode = typeof b.device_code === 'string' && b.device_code.length > 0 && b.device_code.length <= 512 ? b.device_code : null;
   const expiresIn = Number.isInteger(b.expires_in) && b.expires_in > 0 ? Math.min(b.expires_in, MAX_EXPIRES_S) : null;
-  const interval = Number.isInteger(b.interval) && b.interval >= 0 ? Math.min(b.interval, MAX_INTERVAL_S) : 5;
+  // At least 1 s between polls, whatever the web says (an interval of 0 would poll without a pause until the code expires).
+  const interval = Number.isInteger(b.interval) && b.interval >= 0 ? Math.min(Math.max(b.interval, MIN_INTERVAL_S), MAX_INTERVAL_S) : 5;
   if (!userCode || !link || !deviceCode || !expiresIn) return fail('invalid_response');
 
   if (json) {

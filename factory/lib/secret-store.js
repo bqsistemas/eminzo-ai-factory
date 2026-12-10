@@ -5,7 +5,7 @@
 // every failure has a fixed message, so nothing the store prints can carry the secret.
 import { spawnSync } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
+import { delimiter, isAbsolute, join } from 'node:path';
 
 const SERVICE = 'eminzo-sync';
 const LABEL = 'Eminzo sync';
@@ -19,10 +19,10 @@ function defaultRun(cmd, args, { input } = {}) {
   return spawnSync(cmd, args, { input: input ?? '', encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 1024 * 1024 });
 }
 
-/** The absolute path of `cmd` in PATH, or null. */
+/** The absolute path of `cmd` in PATH, or null. A relative entry (`.`, `node_modules/.bin`) is skipped: inside a repository it could plant a fake store. */
 export function which(cmd, env = process.env) {
   for (const dir of String(env.PATH ?? env.Path ?? '').split(delimiter)) {
-    if (!dir) continue;
+    if (!dir || !isAbsolute(dir)) continue;
     const file = join(dir, cmd);
     try {
       if (!statSync(file).isFile()) continue;
@@ -33,7 +33,9 @@ export function which(cmd, env = process.env) {
   return null;
 }
 
-const failed = (what) => new Error(`the secure store did not respond when asked to ${what}; nothing was kept, pair again with eminzo sync login`);
+const failed = (what) => new Error(what === 'read the credential'
+  ? 'the secure store did not respond when asked to read the credential (is it locked, or is there no desktop session?)'
+  : `the secure store did not respond when asked to ${what}; nothing was kept`);
 
 function checkInputs(key, secret) {
   if (!SAFE.test(String(key))) throw new Error('the secure store key has a character it cannot take');
@@ -82,8 +84,8 @@ function powershellArgs(target, body) {
 /**
  * The secure store of this platform: `{ available, missing, put(key, secret), get(key) }`. `missing` names the command
  * that was not found when `available` is false. `put` returns true or throws (a fixed message); after writing it reads the
- * secret back, so a store that said yes and kept nothing is a failure. `get` returns the secret, or null when the store has
- * none for `key` or does not answer. `run`, `which` and `platform` are for tests.
+ * secret back, so a store that said yes and kept nothing is a failure. `get` returns the secret, null when the store has
+ * none for `key`, and throws (a fixed message) when the store does not answer. `run`, `which` and `platform` are for tests.
  */
 export function secretStore({ platform = process.platform, run = defaultRun, which: find = which, env = process.env } = {}) {
   const command = Object.hasOwn(COMMANDS, platform) ? COMMANDS[platform] : null;
@@ -106,12 +108,24 @@ export function secretStore({ platform = process.platform, run = defaultRun, whi
     },
   }[platform];
 
+  // How each command says "there is no such item" (anything else that is not 0 means the store did not answer):
+  // security exits 44; secret-tool exits 1 and prints nothing; the PowerShell script exits 3.
+  const notFound = {
+    darwin: (res) => res.status === 44,
+    linux: (res) => res.status === 1 && !String(res.stderr ?? '').trim(),
+    win32: (res) => res.status === 3,
+  }[platform];
+
   const get = (key) => {
     checkInputs(key);
     let res;
-    try { res = ops.get(key); } catch { return null; }
-    if (!res || res.error || res.status !== 0 || typeof res.stdout !== 'string') return null;
-    const value = res.stdout.replace(/\r?\n$/, '');
+    try { res = ops.get(key); } catch { throw failed('read the credential'); }
+    if (!res || res.error || typeof res.status !== 'number') throw failed('read the credential');
+    if (res.status !== 0) {
+      if (notFound(res)) return null;
+      throw failed('read the credential');
+    }
+    const value = String(res.stdout ?? '').replace(/\r?\n$/, '');
     return value === '' ? null : value;
   };
 
@@ -123,7 +137,9 @@ export function secretStore({ platform = process.platform, run = defaultRun, whi
       let res;
       try { res = ops.put(key, secret); } catch { throw failed('save the credential'); }
       if (!res || res.error || res.status !== 0) throw failed('save the credential');
-      if (get(key) !== secret) throw failed('save the credential');
+      let back;
+      try { back = get(key); } catch { throw failed('save the credential'); }
+      if (back !== secret) throw failed('save the credential');
       return true;
     },
     get,
