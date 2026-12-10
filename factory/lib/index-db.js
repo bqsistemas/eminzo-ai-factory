@@ -11,7 +11,7 @@
 // must never stop or change a job. Imports stay literal (the desktop vendors this file's static import closure).
 // Node 22.13+ (node:sqlite).
 import { createRequire } from 'node:module';
-import { mkdirSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -390,4 +390,54 @@ export function indexStatus(path) {
     changeCounter: Number(one(db, "SELECT value FROM meta WHERE key = 'change_counter'")?.value ?? 0),
     jobs: one(db, 'SELECT COUNT(*) AS n FROM job').n,
   }), path);
+}
+
+// --- what the web confirmed (eminzo sync) -------------------------------------------
+//
+// sync_confirmed keeps, per paired workspace and job, the last `updated` the web acknowledged (no copy of the payload).
+// It is created on first use with IF NOT EXISTS and is not in TABLES or SCHEMA: SCHEMA_VERSION does not change, a
+// recreation of the index does not drop it, and writing it never moves change_counter. `job_ref` is the job's identity in
+// the web, `owner/name#issue` in lower case. Losing the file only makes every job pending again (a resend reuses the
+// same event_id, so the web does not duplicate).
+
+const CONFIRMED = `CREATE TABLE IF NOT EXISTS sync_confirmed (
+  workspace_id TEXT NOT NULL, job_ref TEXT NOT NULL, updated TEXT NOT NULL, PRIMARY KEY (workspace_id, job_ref))`;
+
+/** `Map<job_ref, updated>` of what `workspaceId` confirmed, or null when the index is unavailable. Never throws. */
+export function confirmedFor(workspaceId, path) {
+  return withIndex((db) => {
+    db.exec(CONFIRMED);
+    const map = new Map();
+    for (const row of rows(db, 'SELECT job_ref, updated FROM sync_confirmed WHERE workspace_id = ?', String(workspaceId))) map.set(row.job_ref, row.updated);
+    return map;
+  }, path);
+}
+
+/**
+ * Records that `workspaceId` confirmed each `{ job_ref, updated }` (a later `updated` never goes back). True when it
+ * wrote, false when the index is unavailable. Never throws.
+ */
+export function confirm(workspaceId, entries, path) {
+  return withIndex((db) => {
+    db.exec(CONFIRMED);
+    return transaction(db, () => {
+      const upsert = db.prepare(`INSERT INTO sync_confirmed (workspace_id, job_ref, updated) VALUES (?, ?, ?)
+        ON CONFLICT(workspace_id, job_ref) DO UPDATE SET updated = excluded.updated WHERE excluded.updated > sync_confirmed.updated`);
+      for (const { job_ref: ref, updated } of entries) upsert.run(String(workspaceId), String(ref), String(updated));
+      return true;
+    });
+  }, path) === true;
+}
+
+/**
+ * Forgets what `workspaceId` confirmed, so every job is pending again (a new pairing: the backfill). An index file that
+ * does not exist has nothing to forget and is not created. True when done. Never throws.
+ */
+export function clearConfirmed(workspaceId, path = indexPath()) {
+  if (!path || !existsSync(path)) return true;
+  return withIndex((db) => {
+    db.exec(CONFIRMED);
+    db.prepare('DELETE FROM sync_confirmed WHERE workspace_id = ?').run(String(workspaceId));
+    return true;
+  }, path) === true;
 }

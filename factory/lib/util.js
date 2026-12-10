@@ -71,12 +71,30 @@ export const LOCAL_CONFIG = 'factory/config.local.json';
 /** The only keys config.local.json may set. Every other key (routing, models, protected tests, ...) is team policy. */
 export const OVERRIDABLE = Object.freeze(['concurrency', 'default_provider', 'language', 'max_rounds', 'auto_merge', 'spec_review', 'discovery', 'run_mode']);
 /** Keys only config.local.json may set, with their own rule: personal data, not an override of a team value. */
-export const LOCAL_ONLY = Object.freeze(['related_checkouts']);
+export const LOCAL_ONLY = Object.freeze(['related_checkouts', 'sync']);
 /** The discovery methods of the product stage (see discovery.js): Eminzo's basic one, and Google's Elephant-Goldfish. */
 export const DISCOVERY_METHODS = Object.freeze(['eminzo', 'elephant-goldfish']);
 
 const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isCount = (v) => Number.isInteger(v) && v >= 1;
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * Why a `sync.url` is not allowed, or null: an absolute https:// URL (http:// only for localhost, 127.0.0.1 or ::1),
+ * without user, password, query or fragment. A base path is allowed. The rule of config.local.json and ~/.eminzo/config.json.
+ */
+export function syncUrlProblem(value) {
+  if (typeof value !== 'string' || !value.trim()) return 'url must be a non-empty string';
+  let url;
+  try { url = new URL(value); } catch { return 'url must be an absolute URL such as https://eminzo.example.com'; }
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && LOOPBACK.has(url.hostname))) {
+    return 'url must start with https:// (http:// only for localhost, 127.0.0.1 or ::1)';
+  }
+  if (url.username || url.password) return 'url must not carry a user or a password';
+  if (url.search || url.hash || value.includes('?') || value.includes('#')) return 'url must not have a query or a fragment';
+  return null;
+}
 
 /** Why a local value is not allowed, or null when it is. Reads the team config only through own keys. */
 function localProblem(team, key, value) {
@@ -107,6 +125,10 @@ function localProblem(team, key, value) {
     case 'related_checkouts':
       // Where this person cloned each related repository; a slug the team list lacks is tolerated.
       return relatedCheckoutsProblem(value);
+    case 'sync':
+      // The web this person pairs with (`eminzo sync login`): { "url": "<base URL>" } and nothing else.
+      if (!isPlainObject(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'url')) return 'must be an object with only "url", like { "url": "https://eminzo.example.com" }';
+      return syncUrlProblem(value.url);
     default:
       return `not an overridable key (allowed: ${[...OVERRIDABLE, ...LOCAL_ONLY].join(', ')})`;
   }
@@ -282,11 +304,12 @@ export function isMain(url) {
   }
 }
 
-/** Runs a CLI main, mapping Refused/Usage/other errors to exit codes 1/2/1. */
+/**
+ * Runs a CLI main, mapping Refused/Usage/other errors to exit codes 1/2/1. A main that returns a promise is awaited
+ * (the same mapping applies to its rejection); a synchronous main runs as before.
+ */
 export function runCli(main) {
-  try {
-    process.exitCode = main(process.argv.slice(2)) ?? 0;
-  } catch (err) {
+  const fail = (err) => {
     if (err instanceof Usage) {
       process.stderr.write(`usage: ${err.message}\n`);
       process.exitCode = 2;
@@ -297,7 +320,15 @@ export function runCli(main) {
       process.stderr.write(`error: ${err.message}\n`);
       process.exitCode = 1;
     }
+  };
+  try {
+    const result = main(process.argv.slice(2));
+    if (result && typeof result.then === 'function') return result.then((code) => { process.exitCode = code ?? 0; }, fail);
+    process.exitCode = result ?? 0;
+  } catch (err) {
+    fail(err);
   }
+  return undefined;
 }
 
 /**

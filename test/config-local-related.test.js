@@ -23,7 +23,7 @@ describe('related_checkouts', { concurrency: true }, () => {
       assert.doesNotThrow(() => eff(root));
     }
     assert.deepEqual([...OVERRIDABLE], ['concurrency', 'default_provider', 'language', 'max_rounds', 'auto_merge', 'spec_review', 'discovery', 'run_mode']);
-    assert.deepEqual([...LOCAL_ONLY], ['related_checkouts']);
+    assert.deepEqual([...LOCAL_ONLY], ['related_checkouts', 'sync']);
     assert.ok(Object.isFrozen(OVERRIDABLE) && Object.isFrozen(LOCAL_ONLY));
     for (const key of ['routing', 'related_repos', 'other']) {
       assert.throws(() => validateLocal(teamConfig(), { [key]: [] }), (e) => e instanceof Refused && e.message.startsWith(`config.local.json: ${key}: `));

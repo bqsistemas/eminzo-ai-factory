@@ -1,12 +1,18 @@
-// factory/bin/sync: the `job.snapshot` events the engine would send to the web, built from the local job index and
-// validated against the pinned contract. Today only `--dry-run` exists: nothing is sent and nothing here touches the
-// network (no gh, no fetch, no hostname). The index is opened read-only (index-read.js) and the `title` column is never read.
+// factory/bin/sync (`eminzo sync`): the `job.snapshot` events of the local job index and the web they go to.
 //
+//   sync                       send what is pending to every paired workspace (sync-send.js)
+//   sync login [--json]        pair this computer with a workspace (sync-login.js; device flow, secure store)
+//   sync status                the pairings as one JSON object on stdout (sync-send.js)
 //   sync --dry-run [--job <owner>/<name>#<issue> | #<issue> | <issue>]
 //
-// stdout: one JSON array with the snapshots that validate. stderr: one line per skipped job and per invalid snapshot
-// (job key and reason or error paths; never a value, a title or a path) and a summary. Exit 0 when no snapshot is invalid,
-// 1 when one is, the index is unavailable, the contract cannot be used or --job matches nothing, 2 for a wrong use.
+// This file only reads the index and dispatches: it never touches the network itself (no fetch, no hostname, no network or
+// process module). The modules that do (sync-login.js, sync-send.js, secret-store.js) are loaded with import() only for
+// the subcommands that need them, so --dry-run loads none of them and stays without network. The index is opened
+// read-only (index-read.js) and the `title` column is never read.
+//
+// --dry-run: stdout is one JSON array with the snapshots that validate. stderr: one line per skipped job and per invalid
+// snapshot (job key and reason or error paths; never a value, a title or a path) and a summary. Exit 0 when no snapshot is
+// invalid, 1 when one is, the index is unavailable, the contract cannot be used or --job matches nothing, 2 for a wrong use.
 import { isAbsolute, join } from 'node:path';
 
 import { buildSnapshot, blockersOf, snapshotSchema, validateSnapshot } from './job-snapshot.js';
@@ -14,7 +20,7 @@ import { indexPath, requireSqlite, repositorySlug } from './index-db.js';
 import { readIndex } from './index-read.js';
 import { JOB_ID, Refused, Usage, effectiveConfig, factoryRoot, isMain, runCli } from './util.js';
 
-const USAGE = 'sync --dry-run [--job <owner>/<name>#<issue> | #<issue> | <issue>] (sending to the web does not exist yet: only --dry-run)';
+const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>)';
 const GITHUB_REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 const MAX_ISSUE = 2147483647;
 
@@ -75,6 +81,16 @@ function parseRef(ref) {
 }
 
 function parseArgs(args) {
+  if (args.length === 0) return { kind: 'send' };
+  if (args[0] === 'login') {
+    if (args.length === 1) return { kind: 'login', json: false };
+    if (args.length === 2 && args[1] === '--json') return { kind: 'login', json: true };
+    throw new Usage(`login takes only --json\n${USAGE}`);
+  }
+  if (args[0] === 'status') {
+    if (args.length === 1) return { kind: 'status' };
+    throw new Usage(`status takes no option (its output is always JSON)\n${USAGE}`);
+  }
   let dryRun = false;
   let ref = null;
   for (let i = 0; i < args.length; i++) {
@@ -87,11 +103,42 @@ function parseArgs(args) {
     } else throw new Usage(`unknown option ${JSON.stringify(String(args[i]).slice(0, 40))}\n${USAGE}`);
   }
   if (!dryRun) throw new Usage(USAGE);
-  return { only: ref === null ? null : parseRef(ref) };
+  return { kind: 'dry-run', only: ref === null ? null : parseRef(ref) };
 }
 
-export function main(args, { env = process.env } = {}) {
-  const { only } = parseArgs(args);
+/**
+ * `args` as given on the command line. `deps` replaces parts for tests (root, out, err, fetch, sleep, random, now,
+ * hostname, store, limits, pauseMs). Returns the exit status, or a promise of it for the subcommands that use the network.
+ */
+export function main(args, { env = process.env, deps = {} } = {}) {
+  const command = parseArgs(args);
+  if (command.kind === 'dry-run') return dryRun(command.only, env);
+  return online(command, env, deps);
+}
+
+/** The root of the factory checkout of the current folder, or null outside one. */
+function rootOrNull() {
+  try { return factoryRoot(); } catch { return null; }
+}
+
+async function online(command, env, deps) {
+  const out = deps.out ?? ((text) => process.stdout.write(text));
+  const err = deps.err ?? ((text) => process.stderr.write(text));
+  const store = deps.store ?? (await import('./secret-store.js')).secretStore({ env });
+  const parts = { ...deps, env, out, err, store };
+  if (command.kind === 'login') {
+    const { login } = await import('./sync-login.js');
+    return login({ ...parts, root: deps.root === undefined ? rootOrNull() : deps.root, json: command.json });
+  }
+  const send = await import('./sync-send.js');
+  if (command.kind === 'status') {
+    out(`${JSON.stringify(await send.status(parts), null, 2)}\n`);
+    return 0;
+  }
+  return send.sendPending(parts);
+}
+
+function dryRun(only, env) {
   const err = (text) => process.stderr.write(`${text}\n`);
   if (only && only.repo === null) {
     let root;
