@@ -1,0 +1,113 @@
+// The sync of every job save: after a command saved a job (saveJob in job.js), one bounded and silent attempt sends what
+// is pending to each paired workspace, through the same path as `eminzo sync` (sync-send.js: only the repositories the web
+// returns as registered, the allowlisted snapshot validated against the contract, the credential only in
+// `Authorization: Bearer`, a 401 revokes). It never changes the command's result: nothing on stdout, at most one `sync:`
+// line on stderr when a send was tried and failed, and every error is swallowed.
+//
+// Bounds: the whole attempt (credential, GET /v1/sync/repositories, POST /v1/sync/batches, for every pairing) has
+// ON_SAVE_BUDGET_MS; no store or network step starts after it and each one gets only the time that is left. One try per
+// request (no retry, no backoff, no Retry-After wait) and at most one batch per workspace, newest `updated` first, so the
+// job just saved goes even with a long backlog; what does not fit stays pending for the next save or `eminzo sync`. The
+// index is read synchronously before the network.
+//
+// This module has no network code when it loads: sync-send.js, sync-http.js and secret-store.js (and job-snapshot.js,
+// which imports job.js back) are loaded with import() only inside syncOnSave, which job.js calls only when
+// syncOnSaveEnabled says so.
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+
+import { confirm, confirmedFor, indexPath } from './index-db.js';
+import { pairingsFile, readPairings, setBackfill } from './sync-local.js';
+
+export const ON_SAVE_BUDGET_MS = 3000;
+
+/**
+ * Whether a save should try to sync (synchronous, cheap, never throws): not with EMINZO_SYNC_ON_SAVE=off, not under the
+ * Node test runner unless EMINZO_SYNC_ON_SAVE=on, not with the index off, not without ~/.eminzo/sync.json.
+ */
+export function syncOnSaveEnabled(env = process.env) {
+  try {
+    if (env.EMINZO_SYNC_ON_SAVE === 'off') return false;
+    if (env.NODE_TEST_CONTEXT && env.EMINZO_SYNC_ON_SAVE !== 'on') return false;
+    if (!indexPath(env)) return false;
+    return existsSync(pairingsFile(env));
+  } catch {
+    return false;
+  }
+}
+
+const label = (p) => p.workspace?.slug ?? p.workspace_id;
+const byNewest = (a, b) => (a.updated < b.updated ? 1 : a.updated > b.updated ? -1 : 0);
+
+/**
+ * One attempt: `{ attempted, sent, failed }` (attempted: an active pairing was tried; sent: jobs the web took; failed:
+ * workspaces that could not be sent to). Never rejects. `fetch`, `now`, `store`, `budgetMs`, `limits` and `err` are for
+ * tests; without `store` the system's secure store is used with the time that is left as the timeout of its child.
+ */
+export async function syncOnSave({
+  env = process.env, fetch = globalThis.fetch, now = Date.now, store, budgetMs = ON_SAVE_BUDGET_MS, limits = {},
+  err = (text) => process.stderr.write(text),
+} = {}) {
+  const result = { attempted: false, sent: 0, failed: 0 };
+  const problems = [];
+  try {
+    const start = now();
+    const left = () => budgetMs - (now() - start);
+    const ms = () => Math.max(1, Math.ceil(left()));
+    const late = (pairing) => `${label(pairing)}: the web did not answer within ${budgetMs / 1000} s; the jobs stay pending for the next save or eminzo sync`;
+
+    let pairings;
+    try { ({ pairings } = readPairings(env)); } catch { return result; } // a broken sync.json: eminzo sync says so
+    const active = pairings.filter((p) => !p.revoked);
+    if (!active.length) return result;
+
+    const send = await import('./sync-send.js');
+    const { snapshotSchema } = await import('./job-snapshot.js');
+    const { validate } = await import('./json-schema.js');
+    const { request } = await import('./sync-http.js');
+    const path = indexPath(env);
+    try { snapshotSchema(); } catch { return result; }
+    const lim = { ...send.LIMITS, ...limits };
+    const pool = send.candidates({ path, limits: lim });
+    if (!pool.available) return result;
+
+    let secretStore = null;
+    for (const pairing of active) {
+      if (left() <= 0) { problems.push(late(pairing)); result.failed++; continue; }
+      result.attempted = true;
+      if (!store && !secretStore) secretStore = (await import('./secret-store.js')).secretStore;
+      const found = send.credentialOf(store ?? secretStore({ env, timeoutMs: ms() }), pairing);
+      if (!found.credential) { problems.push(found.message); result.failed++; continue; }
+      const { credential } = found;
+      const http = () => ({ fetch, now, timeoutMs: ms() });
+      // A failed answer that came only because the time ran out says so, not "could not be reached".
+      const explain = (res, fallback) => (res?.status === 0 && res.error === 'network' && left() <= 0 ? late(pairing) : fallback);
+
+      if (left() <= 0) { problems.push(late(pairing)); result.failed++; continue; }
+      const read = await send.readRemote(pairing, credential, { env, http: http(), retry: false });
+      if (!read.ok) { problems.push(/could not be reached/.test(read.message) ? explain({ status: 0, error: 'network' }, read.message) : read.message); result.failed++; continue; }
+      const confirmed = confirmedFor(pairing.workspace_id, path);
+      if (!confirmed) continue; // the index went away: nothing can be recorded, so nothing is sent
+      const pending = send.pendingOf(pool.jobs, read.remote, confirmed).sort(byNewest);
+      const priority = pairing.backfill ? 'backfill' : 'live';
+      const [first = []] = send.batchesOf(pending, priority, lim);
+      if (first.length) {
+        const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: first.map((j) => j.snapshot) };
+        if (validate(snapshotSchema(), batch).length) { problems.push(`${read.remote.workspace.slug}: a batch does not validate against the contract; nothing was sent`); result.failed++; continue; }
+        if (left() <= 0) { problems.push(late(pairing)); result.failed++; continue; }
+        const named = { ...pairing, workspace: read.remote.workspace };
+        const res = await request(pairing.url, 'POST', '/v1/sync/batches', { ...http(), credential, body: JSON.stringify(batch), retry: false });
+        if (res.status !== 202) { problems.push(explain(res, send.problem(named, res, '/v1/sync/batches', env, http()).message)); result.failed++; continue; }
+        confirm(pairing.workspace_id, first.map((j) => ({ job_ref: j.ref, updated: j.updated })), path);
+        result.sent += first.length;
+      }
+      if (pairing.backfill && first.length === pending.length) setBackfill(env, pairing.url, pairing.workspace_id, false);
+    }
+  } catch {
+    // best-effort: a failure here never reaches the command
+  }
+  if (problems.length) {
+    try { err(`sync: ${problems.map((p) => String(p).replace(/[\r\n]+/g, ' ')).join('; ')}\n`); } catch { /* stderr gone */ }
+  }
+  return result;
+}
