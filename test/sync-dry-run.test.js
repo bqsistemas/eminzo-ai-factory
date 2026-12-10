@@ -116,14 +116,14 @@ test('AC-6: two jobs of one key are both shown, told apart by updated', () => {
   assert.deepEqual(JSON.parse(res.stdout).map((e) => e.event_id.split('@')[1]), ['2026-12-08T22:26:35.503Z', '2026-12-09T08:00:00.000Z']);
 });
 
-test('AC-7: wrong use exits 2 with empty stdout and says sending does not exist yet', () => {
+test('AC-7: wrong use exits 2 with empty stdout and prints the usage', () => {
   const w = world({ withInvalid: false });
-  for (const args of [[], ['--job', '47'], ['--dry-run', '--wat'], ['--dry-run', '--job'], ['--dry-run', '--job', '--job', '4'], ['--dry-run', '--job', '4', '--job', '5'],
+  for (const args of [['--job', '47'], ['--dry-run', '--wat'], ['--dry-run', '--job'], ['--dry-run', '--job', '--job', '4'], ['--dry-run', '--job', '4', '--job', '5'],
     ['--dry-run', '--job', '047-simple'], ['--dry-run', '--job', '0'], ['--dry-run', '--job=4'], ['--dry-run', '--job', 'a/b/c#4']]) {
     const res = sync(args, { path: w.path, cwd: w.api });
     assert.equal(res.status, 2, `${args.join(' ')}: ${res.stderr}`);
     assert.equal(res.stdout, '', args.join(' '));
-    assert.match(res.stderr, /does not exist yet/, args.join(' '));
+    assert.match(res.stderr, /sync \[login \[--json\] \| status \| --dry-run \[--job <ref>\]\]/, args.join(' '));
     assert.equal(res.ghCalled, false);
   }
 });
