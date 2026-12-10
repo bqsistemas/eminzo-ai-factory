@@ -58,7 +58,8 @@ const isRedirect = (err) => /redirect/i.test(String(err?.cause?.message ?? '')) 
  * One request to the web: `base` (a sync.url, no trailing slash) + `path`. Returns `{ status, body, retryAfter, error }`:
  * `status` 0 with `error` `network` (no answer after the attempts) or `redirect` (a 3xx). `body` is the parsed JSON or
  * null. With `retry` (the default) a 429, 500, 503 or network error is tried again, up to `attempts`, waiting the backoff
- * or the 429's Retry-After; the same `body` is sent each time. `fetch`, `sleep`, `random`, `now` are for tests.
+ * or the 429's Retry-After; the same `body` is sent each time. With `retry: false` there is one attempt and it never
+ * sleeps (no backoff, no Retry-After), so `timeoutMs` bounds the whole call. `fetch`, `sleep`, `random`, `now` are for tests.
  */
 export async function request(base, method, path, {
   body, credential, fetch = globalThis.fetch, sleep = realSleep, random = Math.random, now = Date.now, retry = true,

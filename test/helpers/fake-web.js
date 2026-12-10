@@ -2,7 +2,7 @@
 // after a "down" phase). It answers with the exact shapes of the contract (issue #116, author's comment): errors are
 // `{ error }`, `authorization_pending` is a 400, a batch gets a 202 with `rejected`. Every request is recorded
 // (method, path, headers, parsed body) and every route can be programmed with a queue of answers (the last one repeats)
-// or a function. Accepted events are kept by `event_id`, so a resend never duplicates (as the real ingest does).
+// or a function (`{ destroy: true }` drops the connection, `{ hang: true }` never answers). Accepted events are kept by `event_id`, so a resend never duplicates (as the real ingest does).
 import { createServer } from 'node:http';
 
 export const WORKSPACE_ID = '0b6c8f8e-6d1a-4c55-9a0e-3f1f2a6b7c8d';
@@ -74,6 +74,7 @@ export async function fakeWeb({ workspaceId = WORKSPACE_ID, repositories = [], p
       requests.push(record);
       const out = answer(record);
       if (out.destroy) { req.socket.destroy(); return; }
+      if (out.hang) return; // a web that never answers (closed with the server)
       res.writeHead(out.status, { 'content-type': 'application/json', ...out.headers });
       res.end(out.body === undefined ? '' : JSON.stringify(out.body));
     });

@@ -14,9 +14,11 @@ const COMMANDS = Object.freeze({ darwin: 'security', linux: 'secret-tool', win32
 // command line of `security -i` or a PowerShell literal would read as syntax.
 const SAFE = /^[\x21\x23-\x26\x28-\x5b\x5d-\x7e]{1,1024}$/; // printable ASCII without space, " ' and \
 
-/** The child: stdin is `input`; the environment is this process's (which never holds the secret). */
-function defaultRun(cmd, args, { input } = {}) {
-  return spawnSync(cmd, args, { input: input ?? '', encoding: 'utf8', timeout: 30000, windowsHide: true, maxBuffer: 1024 * 1024 });
+export const STORE_TIMEOUT_MS = 30000;
+
+/** The child: stdin is `input`; the environment is this process's (which never holds the secret); killed after `timeoutMs`. */
+function defaultRun(cmd, args, { input, timeoutMs = STORE_TIMEOUT_MS } = {}) {
+  return spawnSync(cmd, args, { input: input ?? '', encoding: 'utf8', timeout: timeoutMs, windowsHide: true, maxBuffer: 1024 * 1024 });
 }
 
 /** The absolute path of `cmd` in PATH, or null. A relative entry (`.`, `node_modules/.bin`) is skipped: inside a repository it could plant a fake store. */
@@ -85,9 +87,11 @@ function powershellArgs(target, body) {
  * The secure store of this platform: `{ available, missing, put(key, secret), get(key) }`. `missing` names the command
  * that was not found when `available` is false. `put` returns true or throws (a fixed message); after writing it reads the
  * secret back, so a store that said yes and kept nothing is a failure. `get` returns the secret, null when the store has
- * none for `key`, and throws (a fixed message) when the store does not answer. `run`, `which` and `platform` are for tests.
+ * none for `key`, and throws (a fixed message) when the store does not answer. `timeoutMs` bounds each child (the sync of a
+ * job save passes the time it has left). `run`, `which` and `platform` are for tests.
  */
-export function secretStore({ platform = process.platform, run = defaultRun, which: find = which, env = process.env } = {}) {
+export function secretStore({ platform = process.platform, run: runChild = defaultRun, which: find = which, env = process.env, timeoutMs = STORE_TIMEOUT_MS } = {}) {
+  const run = (cmd, args, opts = {}) => runChild(cmd, args, { ...opts, timeoutMs });
   const command = Object.hasOwn(COMMANDS, platform) ? COMMANDS[platform] : null;
   if (!command) return { available: false, missing: 'security, secret-tool or powershell.exe', put() { throw failed('save the credential'); }, get: () => null };
   const path = find(command, env);

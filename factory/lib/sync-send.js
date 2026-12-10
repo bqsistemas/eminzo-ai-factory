@@ -56,7 +56,7 @@ export function candidates({ path, report = () => {}, limits = LIMITS }) {
 const envelopeBytes = (priority) => byteLength(JSON.stringify({ schema_version: 1, batch_id: '00000000-0000-4000-8000-000000000000', priority, events: [] }));
 
 /** The jobs registered for this workspace and not confirmed by it (or confirmed with an older `updated`). */
-function pendingOf(jobs, remote, confirmed) {
+export function pendingOf(jobs, remote, confirmed) {
   const registered = new Set(remote.repositories.filter((r) => r.host === 'github.com').map((r) => `${r.owner}/${r.name}`.toLowerCase()));
   return jobs.filter((j) => registered.has(j.repo) && (!confirmed.has(j.ref) || j.updated > confirmed.get(j.ref)));
 }
@@ -87,7 +87,7 @@ const label = (p) => p.workspace?.slug ?? p.workspace_id;
  * Reads GET /v1/sync/repositories for a pairing: `{ ok: true, remote }`, or `{ ok: false, revoked, message }`. A 401 marks
  * the pairing revoked. The answer is kept in sync.json.
  */
-async function readRemote(pairing, credential, { env, http, retry = true }) {
+export async function readRemote(pairing, credential, { env, http, retry = true }) {
   const res = await request(pairing.url, 'GET', '/v1/sync/repositories', { ...http, credential, retry });
   if (res.status === 200) {
     const remote = remoteOf(res.body);
@@ -99,7 +99,7 @@ async function readRemote(pairing, credential, { env, http, retry = true }) {
 }
 
 /** What a failed answer means for a pairing (and the revocation of a 401). */
-function problem(pairing, res, path, env, http) {
+export function problem(pairing, res, path, env, http) {
   const name = label(pairing);
   if (res.status === 401) {
     markRevoked(env, pairing.url, pairing.workspace_id, new Date(http.now()).toISOString());
@@ -115,7 +115,7 @@ function problem(pairing, res, path, env, http) {
  * The credential of a pairing: `{ credential }`, or `{ message }` that says which of three things happened. Only a missing
  * item asks for a new pairing: a store that is not installed or does not answer would refuse the pairing too.
  */
-function credentialOf(store, pairing) {
+export function credentialOf(store, pairing) {
   const name = label(pairing);
   if (!store?.available) {
     return { message: `${name}: this computer has no secure store eminzo can use (${store?.missing ?? 'unknown'} was not found); install or repair it, then run eminzo sync again. The jobs stay pending` };
