@@ -21,15 +21,16 @@ const json = (status, body, headers = {}) => ({ status, body, headers });
  * repositories it says are registered (`owner/name`), `pending` and `declined` the ones waiting for an owner or admin and
  * the ones declined (`owner/name`; `legacy: true` leaves both fields out of the GET, as an older web does). `role` is the
  * person's role for `POST /v1/sync/repository-requests`: `owner` registers at once, `member` leaves a pending request.
+ * `slug` is the workspace's slug in the GET answer (two webs with different slugs are two workspaces a person tells apart).
  */
 export async function fakeWeb({
-  workspaceId = WORKSPACE_ID, repositories = [], pending = [], declined = [], role = 'owner', legacy = false, port = 0, rejected = [], credential,
+  workspaceId = WORKSPACE_ID, repositories = [], pending = [], declined = [], role = 'owner', legacy = false, port = 0, rejected = [], credential, slug = 'acme',
 } = {}) {
   const requests = [];
   const events = new Map();
   const queues = new Map();
   const state = {
-    workspaceId, credential: credential ?? credentialFor(workspaceId), rejected: new Set(rejected), repositories, pending, declined, role, legacy,
+    workspaceId, slug, credential: credential ?? credentialFor(workspaceId), rejected: new Set(rejected), repositories, pending, declined, role, legacy,
   };
   const listed = (list) => list.map((slug) => ({ host: 'github.com', owner: slug.split('/')[0], name: slug.split('/')[1] }));
 
@@ -41,7 +42,7 @@ export async function fakeWeb({
     'GET /v1/sync/repositories': (req) => (req.headers.authorization !== `Bearer ${state.credential}`
       ? json(401, { error: 'unauthorized' })
       : json(200, {
-        workspace: { id: state.workspaceId, slug: 'acme', name: 'Acme', kind: 'organization' },
+        workspace: { id: state.workspaceId, slug: state.slug, name: 'Acme', kind: 'organization' },
         user: { id: 'u-1', login: 'alex', first_name: 'Alex', last_name: 'Doe' },
         repositories: listed(state.repositories),
         ...(state.legacy ? {} : { pending: listed(state.pending), declined: listed(state.declined) }),

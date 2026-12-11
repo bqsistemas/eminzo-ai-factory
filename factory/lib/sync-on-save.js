@@ -12,14 +12,19 @@
 // the web and never sends a repository that waits, was declined or is switched off here; it never sends a request for a
 // repository (the resend of `related_repos` is only `eminzo sync`'s).
 //
+// Each job goes only to its workspace (sync-send.js eligibleOf): markOnSave, called by saveJob on every save while the
+// hook is on, marks a job with the active workspace the first time it sees it with one (sync_destination; a mark never
+// changes); a job without a mark takes the active workspace right before the POST of the one batch it enters. With several
+// pairings and none active, jobs without a mark stay here and the attempt says nothing about it.
+//
 // This module has no network code when it loads: sync-send.js, sync-http.js and secret-store.js (and job-snapshot.js,
 // which imports job.js back) are loaded with import() only inside syncOnSave, which job.js calls only when
 // syncOnSaveEnabled says so.
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
-import { confirm, confirmedFor, indexPath } from './index-db.js';
-import { pairingsFile, readPairings, setBackfill } from './sync-local.js';
+import { claimDestination, confirm, confirmedFor, destinationsFor, indexPath } from './index-db.js';
+import { activePairing, pairingsFile, readPairings, setBackfill } from './sync-local.js';
 
 export const ON_SAVE_BUDGET_MS = 3000;
 
@@ -35,6 +40,19 @@ export function syncOnSaveEnabled(env = process.env) {
     return existsSync(pairingsFile(env));
   } catch {
     return false;
+  }
+}
+
+/**
+ * The save hook's mark (synchronous, never throws): when sync.json is readable and a workspace is active, marks `jobRef`
+ * (`owner/name#issue` in lower case) with it unless the job has a mark already. Nothing without an active workspace.
+ */
+export function markOnSave(env, jobRef, at = new Date().toISOString()) {
+  try {
+    const chosen = activePairing(readPairings(env));
+    if (chosen) claimDestination(chosen.workspace_id, [String(jobRef)], at, indexPath(env));
+  } catch {
+    // best-effort: the job takes its mark on its first send
   }
 }
 
@@ -58,9 +76,10 @@ export async function syncOnSave({
     const ms = () => Math.max(1, Math.ceil(left()));
     const late = (pairing) => `${label(pairing)}: the web did not answer within ${budgetMs / 1000} s; the jobs stay pending for the next save or eminzo sync`;
 
-    let pairings;
-    try { ({ pairings } = readPairings(env)); } catch { return result; } // a broken sync.json: eminzo sync says so
-    const active = pairings.filter((p) => !p.revoked);
+    let data;
+    try { data = readPairings(env); } catch { return result; } // a broken sync.json: eminzo sync says so
+    const active = data.pairings.filter((p) => !p.revoked);
+    const activeId = activePairing(data)?.workspace_id ?? null;
     if (!active.length) return result;
 
     const send = await import('./sync-send.js');
@@ -72,6 +91,8 @@ export async function syncOnSave({
     const lim = { ...send.LIMITS, ...limits };
     const pool = send.candidates({ path, limits: lim });
     if (!pool.available) return result;
+    const marks = destinationsFor(path);
+    if (!marks) return result;
 
     let secretStore = null;
     for (const pairing of active) {
@@ -91,9 +112,11 @@ export async function syncOnSave({
       const confirmed = confirmedFor(pairing.workspace_id, path);
       if (!confirmed) continue; // the index went away: nothing can be recorded, so nothing is sent
       const { states } = send.rememberRemote(pairing, read.remote, { indexPath: path, now });
-      const pending = send.pendingOf(pool.jobs, read.remote, confirmed, send.offOf(states)).sort(byNewest);
+      const pending = send.pendingOf(send.eligibleOf(pool.jobs, marks, pairing, activeId), read.remote, confirmed, send.offOf(states)).sort(byNewest);
       const priority = pairing.backfill ? 'backfill' : 'live';
-      const [first = []] = send.batchesOf(pending, priority, lim);
+      const [whole = []] = send.batchesOf(pending, priority, lim);
+      const first = send.claimBatch(whole, marks, pairing, new Date(now()).toISOString(), path);
+      if (!first) { problems.push(`${read.remote.workspace.slug}: the job index is not available (the destination of a job cannot be written); the jobs stay pending`); result.failed++; continue; }
       if (first.length) {
         const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: first.map((j) => j.snapshot) };
         if (validate(snapshotSchema(), batch).length) { problems.push(`${read.remote.workspace.slug}: a batch does not validate against the contract; nothing was sent`); result.failed++; continue; }
@@ -104,7 +127,7 @@ export async function syncOnSave({
         confirm(pairing.workspace_id, first.map((j) => ({ job_ref: j.ref, updated: j.updated })), path);
         result.sent += first.length;
       }
-      if (pairing.backfill && first.length === pending.length) setBackfill(env, pairing.url, pairing.workspace_id, false);
+      if (pairing.backfill && whole.length === pending.length) setBackfill(env, pairing.url, pairing.workspace_id, false);
     }
   } catch {
     // best-effort: a failure here never reaches the command
