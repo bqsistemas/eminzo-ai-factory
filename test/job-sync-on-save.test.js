@@ -324,6 +324,8 @@ test('AC-8: the save hook marks a job with the active workspace from its first s
     assert.equal(mark(7), undefined, 'the job saved with the hook off has no mark');
 
     assert.deepEqual(onRun.results, offRun.results, 'the same exit codes and stdout');
-    assert.equal(normalized(on, onRun.id), normalized(off, offRun.id), 'the same job.json');
+    // Each harness is its own git repository, so the guidance pin of `to spec` is a different commit in each.
+    const pinless = (w, id) => normalized(w, id).replace(/"sha": "[0-9a-f]{40}"/g, '"sha": "<sha>"');
+    assert.equal(pinless(on, onRun.id), pinless(off, offRun.id), 'the same job.json');
   } finally { await web.close(); await other.close(); }
 });
