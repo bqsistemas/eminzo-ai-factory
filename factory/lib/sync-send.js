@@ -7,9 +7,18 @@
 // one too: it is not sent again). A 401 marks the pairing revoked (never retried); a 404 is a wrong sync.url; any other
 // 4xx, or retries used up, stops that workspace for this run and leaves its jobs pending. During a backfill (after a
 // pairing) batches go with priority "backfill" and a pause between them; a run that leaves nothing pending ends it.
+//
+// What the workspace decided about each repository (GET: `repositories`, `pending`, `declined`) is kept in the index
+// (sync_repository) on every read. Only registered repositories send, and never one switched off here (`eminzo sync
+// share --off`): the work of a repository that waits, was declined, is not registered or is off stays on this computer
+// and is computed again on each run (there is no queue to drop). Before the batches, a repository shared from this
+// computer (switch on, registered or pending) whose `related_repos` changed on its base branch gets the new list
+// (sync-share.js, loaded with import() only then).
 import { randomUUID } from 'node:crypto';
 
-import { confirm, confirmedFor, indexPath as defaultIndexPath } from './index-db.js';
+import {
+  confirm, confirmedFor, indexPath as defaultIndexPath, recordRemoteStates, recordShared, remoteState, repoStatesFor,
+} from './index-db.js';
 import { snapshotSchema } from './job-snapshot.js';
 import { validate } from './json-schema.js';
 import { errorCode, realSleep, request } from './sync-http.js';
@@ -55,10 +64,69 @@ export function candidates({ path, report = () => {}, limits = LIMITS }) {
 /** The bytes of a batch with no events (`events: []`): a batch is that plus its events and the commas between them. */
 const envelopeBytes = (priority) => byteLength(JSON.stringify({ schema_version: 1, batch_id: '00000000-0000-4000-8000-000000000000', priority, events: [] }));
 
-/** The jobs registered for this workspace and not confirmed by it (or confirmed with an older `updated`). */
-export function pendingOf(jobs, remote, confirmed) {
-  const registered = new Set(remote.repositories.filter((r) => r.host === 'github.com').map((r) => `${r.owner}/${r.name}`.toLowerCase()));
-  return jobs.filter((j) => registered.has(j.repo) && (!confirmed.has(j.ref) || j.updated > confirmed.get(j.ref)));
+const slugsOf = (list) => new Set((Array.isArray(list) ? list : []).filter((r) => r.host === 'github.com').map((r) => `${r.owner}/${r.name}`.toLowerCase()));
+const unconfirmed = (j, confirmed) => !confirmed.has(j.ref) || j.updated > confirmed.get(j.ref);
+
+/**
+ * The jobs registered for this workspace and not confirmed by it (or confirmed with an older `updated`), leaving out the
+ * repositories in `off` (switched off on this computer).
+ */
+export function pendingOf(jobs, remote, confirmed, off = new Set()) {
+  const registered = slugsOf(remote.repositories);
+  return jobs.filter((j) => registered.has(j.repo) && !off.has(j.repo) && unconfirmed(j, confirmed));
+}
+
+/**
+ * The jobs that wait for the workspace: not confirmed, of repositories in `remote.pending` that are not registered and
+ * not in `off`.
+ */
+export function waitingOf(jobs, remote, confirmed, off = new Set()) {
+  const registered = slugsOf(remote.repositories);
+  const waiting = slugsOf(remote.pending);
+  return jobs.filter((j) => waiting.has(j.repo) && !registered.has(j.repo) && !off.has(j.repo) && unconfirmed(j, confirmed));
+}
+
+/** The repositories switched off in a `repoStatesFor` map. */
+export const offOf = (states) => new Set([...(states ?? new Map())].filter(([, s]) => s.switch === 'off').map(([repo]) => repo));
+
+/**
+ * After a valid GET: keeps the state of each repository in the index and returns the repositories switched off here.
+ * Never throws.
+ */
+export function rememberRemote(pairing, remote, { indexPath, now }) {
+  recordRemoteStates(pairing.workspace_id, remote, new Date(now()).toISOString(), indexPath);
+  return { states: repoStatesFor(pairing.workspace_id, indexPath) ?? new Map() };
+}
+
+/**
+ * Sends the new `related` list of each repository shared from this computer (shared_at set, switch on, registered or
+ * pending in `remote`) whose `related_repos` on the base branch differ from the last list the web accepted. Only
+ * `eminzo sync` calls it (never the save hook). `{ failed, revoked }`; a 401 revokes the pairing.
+ */
+async function resendRelated({ pairing, credential, remote, states, indexPath, env, http, say }) {
+  const due = [...states].filter(([repo, s]) => s.shared_at && s.switch === 'on' && ['registered', 'pending'].includes(remoteState(remote, repo)));
+  if (!due.length) return { failed: false, revoked: false };
+  const share = await import('./sync-share.js');
+  const named = { ...pairing, workspace: remote.workspace };
+  let failed = false;
+  for (const [repo, kept] of due) {
+    const related = share.relatedAtBase(repo, indexPath);
+    if (related === null || JSON.stringify(related) === JSON.stringify(kept.related)) continue;
+    const res = await share.requestRepository(pairing, credential, { repository: repo, related }, http);
+    const accepted = share.acceptedOf(res);
+    if (accepted) {
+      recordShared(pairing.workspace_id, repo, { state: accepted.status === 'pending' ? 'pending' : 'registered', related, at: new Date(http.now()).toISOString() }, indexPath);
+      continue;
+    }
+    if (res.status === 401) {
+      say(`sync: ${problem(named, res, share.REQUESTS_PATH, env, http).message}`);
+      return { failed: true, revoked: true };
+    }
+    failed = true;
+    const why = res.status ? `${res.status} ${errorCode(res)}` : (res.error ?? 'network');
+    say(`sync: ${label(named)}: the new related_repos of ${repo} could not be sent (${why}); the next eminzo sync tries again`);
+  }
+  return { failed, revoked: false };
 }
 
 /** Splits the jobs into batches of at most `limits.events` events and `limits.bytes` bytes of JSON. */
@@ -162,9 +230,13 @@ export async function sendPending({
     if (!read.ok) { say(`sync: ${read.message}`); failed = true; continue; }
     const name = read.remote.workspace.slug;
     for (const r of read.remote.repositories) registeredAnywhere.add(`${r.owner}/${r.name}`.toLowerCase());
+    const { states } = rememberRemote(pairing, read.remote, { indexPath, now });
+    const resent = await resendRelated({ pairing, credential, remote: read.remote, states, indexPath, env, http, say });
+    if (resent.failed) failed = true;
+    if (resent.revoked) continue;
     const confirmed = confirmedFor(pairing.workspace_id, indexPath);
     if (!confirmed) { say(`sync: ${name}: the job index is not available`); failed = true; continue; }
-    const pending = pendingOf(pool.jobs, read.remote, confirmed);
+    const pending = pendingOf(pool.jobs, read.remote, confirmed, offOf(states));
     const priority = pairing.backfill ? 'backfill' : 'live';
     const pages = batchesOf(pending, priority, lim);
     let sent = 0;
@@ -192,8 +264,11 @@ export async function sendPending({
 
 /**
  * The state of every pairing for `eminzo sync status` (the desktop reads it): who and where, whether it was revoked,
- * whether the web answered now, how many jobs are pending and whether a backfill is under way. A revoked pairing is
- * never asked; a 401 marks it revoked. Never holds a secret.
+ * whether the web answered now, how many jobs are pending (switched-off repositories left out) and whether a backfill
+ * is under way; and, per repository with jobs in the index or a row in sync_repository, its state (`registered`,
+ * `pending`, `declined`, `none`; the ones kept in the index when the web does not answer), its switch and how many jobs
+ * wait for the workspace (`waiting`, summed for the workspace). A revoked pairing is never asked; a 401 marks it
+ * revoked. Never holds a secret.
  */
 export async function status({
   env = process.env, fetch = globalThis.fetch, sleep = realSleep, random = Math.random, now = Date.now, store,
@@ -202,31 +277,48 @@ export async function status({
   const http = { fetch, sleep, random, now };
   const pairings = readPairings(env).pairings;
   let pool = null;
-  const pendingFor = (pairing, repositories) => {
-    if (!repositories) return null;
+  const jobs = () => {
     pool ??= candidates({ path: indexPath });
-    if (!pool.available) return null;
-    const confirmed = confirmedFor(pairing.workspace_id, indexPath);
-    return confirmed ? pendingOf(pool.jobs, { repositories }, confirmed).length : null;
+    return pool.available ? pool.jobs : null;
   };
   const workspaces = [];
   for (const pairing of pairings) {
     let current = pairing;
     let reachable = false;
     let revoked = pairing.revoked;
+    let remote = null;
     if (!revoked) {
       const { credential } = credentialOf(store, pairing);
       if (credential) {
         const read = await readRemote(pairing, credential, { env, http, retry: false });
         if (read.ok) {
           reachable = true;
+          remote = read.remote;
           current = { ...pairing, workspace: read.remote.workspace, user: read.remote.user, repositories: read.remote.repositories };
+          recordRemoteStates(pairing.workspace_id, remote, new Date(now()).toISOString(), indexPath);
         } else if (read.revoked) {
           revoked = true;
           reachable = true;
         }
       }
     }
+    const states = repoStatesFor(pairing.workspace_id, indexPath);
+    const off = offOf(states);
+    const all = jobs();
+    const confirmed = revoked || !all ? null : confirmedFor(pairing.workspace_id, indexPath);
+    // Without an answer now, the states kept in the index (and the registered list kept in sync.json) stand in for it.
+    const view = remote ?? {
+      repositories: current.repositories ?? [],
+      pending: [...(states ?? new Map())].filter(([, s]) => s.state === 'pending').map(([repo]) => ({ host: 'github.com', owner: repo.split('/')[0], name: repo.split('/')[1] })),
+    };
+    const waiting = confirmed ? waitingOf(all, view, confirmed, off) : null;
+    const names = new Set([...(all ?? []).map((j) => j.repo), ...(states ?? new Map()).keys()]);
+    const repositories = [...names].sort().map((repo) => ({
+      repo,
+      state: remote ? remoteState(remote, repo) : (states?.get(repo)?.state ?? null),
+      switch: states?.get(repo)?.switch ?? null,
+      waiting: waiting ? waiting.filter((j) => j.repo === repo).length : null,
+    }));
     workspaces.push({
       url: pairing.url,
       workspace: current.workspace ?? null,
@@ -234,8 +326,10 @@ export async function status({
       instance_id: pairing.instance_id,
       revoked,
       reachable,
-      pending: revoked ? null : pendingFor(pairing, current.repositories),
+      pending: revoked || !current.repositories || !confirmed ? null : pendingOf(all, { repositories: current.repositories }, confirmed, off).length,
       backfill: pairing.backfill,
+      waiting: waiting ? waiting.length : null,
+      repositories,
     });
   }
   return { paired: workspaces.some((w) => !w.revoked), workspaces };

@@ -8,7 +8,9 @@
 // ON_SAVE_BUDGET_MS; no store or network step starts after it and each one gets only the time that is left. One try per
 // request (no retry, no backoff, no Retry-After wait) and at most one batch per workspace, newest `updated` first, so the
 // job just saved goes even with a long backlog; what does not fit stays pending for the next save or `eminzo sync`. The
-// index is read synchronously before the network.
+// index is read synchronously before the network. Like `eminzo sync`, it keeps the state of each repository read from
+// the web and never sends a repository that waits, was declined or is switched off here; it never sends a request for a
+// repository (the resend of `related_repos` is only `eminzo sync`'s).
 //
 // This module has no network code when it loads: sync-send.js, sync-http.js and secret-store.js (and job-snapshot.js,
 // which imports job.js back) are loaded with import() only inside syncOnSave, which job.js calls only when
@@ -88,7 +90,8 @@ export async function syncOnSave({
       if (!read.ok) { problems.push(/could not be reached/.test(read.message) ? explain({ status: 0, error: 'network' }, read.message) : read.message); result.failed++; continue; }
       const confirmed = confirmedFor(pairing.workspace_id, path);
       if (!confirmed) continue; // the index went away: nothing can be recorded, so nothing is sent
-      const pending = send.pendingOf(pool.jobs, read.remote, confirmed).sort(byNewest);
+      const { states } = send.rememberRemote(pairing, read.remote, { indexPath: path, now });
+      const pending = send.pendingOf(pool.jobs, read.remote, confirmed, send.offOf(states)).sort(byNewest);
       const priority = pairing.backfill ? 'backfill' : 'live';
       const [first = []] = send.batchesOf(pending, priority, lim);
       if (first.length) {

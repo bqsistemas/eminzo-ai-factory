@@ -1,0 +1,289 @@
+// `eminzo sync share [--off] <owner/name>...`: asking for (or sharing) repositories with the paired workspace, with the
+// simulated web of test/helpers/fake-web.js and a checkout whose base branch is a local `origin/main` ref (no network).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+
+import { markRevoked } from '../factory/lib/sync-local.js';
+import { syncOnSave } from '../factory/lib/sync-on-save.js';
+import {
+  OTHER_WORKSPACE_ID, WORKSPACE_ID, answer, credentialFor, fakeWeb, machine, memoryStore, pair, runSync,
+} from './helpers/fake-web.js';
+
+const T = (m) => `2026-12-08T21:${String(m).padStart(2, '0')}:00.000Z`;
+const REQUESTS = '/v1/sync/repository-requests';
+const asks = (web) => web.to(REQUESTS);
+
+const git = (dir, ...args) => {
+  const res = spawnSync('git', ['-C', dir, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  assert.equal(res.status, 0, `git ${args.join(' ')}: ${res.stderr}`);
+  return res.stdout;
+};
+
+/** The checkout of `slug` that machine().add uses, as a git repository. */
+const checkoutOf = (m, slug) => join(m.dir, 'checkouts', slug.replace('/', '__'));
+
+/** Commits factory/config.json with `related` (`owner/name` list) and points refs/remotes/origin/main at it. */
+function commitBase(dir, slug, related) {
+  mkdirSync(join(dir, 'factory'), { recursive: true });
+  const config = {
+    repo: `https://github.com/${slug}`, base: 'origin/main',
+    related_repos: related.map((repo) => ({ repo, description: `The ${repo} service, private notes` })),
+  };
+  writeFileSync(join(dir, 'factory/config.json'), `${JSON.stringify(config, null, 2)}\n`);
+  git(dir, 'add', 'factory/config.json');
+  git(dir, 'commit', '-q', '-m', 'config');
+  git(dir, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return config;
+}
+
+/** A machine with one job of `slug` whose checkout is a git repository with `related` on origin/main. */
+function withCheckout(slug, related) {
+  const m = machine();
+  m.add(slug, { id: '001-job', issue: 1, updated: T(1) });
+  const dir = checkoutOf(m, slug);
+  spawnSync('git', ['init', '-q', dir]);
+  commitBase(dir, slug, related);
+  return { m, dir };
+}
+
+const parse = (res) => {
+  assert.doesNotThrow(() => JSON.parse(res.out), res.out);
+  return JSON.parse(res.out);
+};
+
+test('AC-1: share sends one request per repository with only repository and related from the base branch', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  try {
+    const { m, dir } = withCheckout('acme/app', ['Acme/API', 'acme/web', 'acme/api', 'acme/app']);
+    // The working tree and config.local.json say other things: neither is read.
+    writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({
+      repo: 'https://github.com/acme/app', base: 'origin/main',
+      related_repos: [{ repo: 'acme/uncommitted', description: 'not committed' }],
+    }));
+    writeFileSync(join(dir, 'factory/config.local.json'), JSON.stringify({ related_checkouts: { 'acme/local': { path: '/tmp/acme-local' } } }));
+    const store = memoryStore();
+    await pair(m, web, store);
+    const credential = credentialFor(WORKSPACE_ID);
+
+    const first = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(first.code, 0, first.err);
+    assert.equal(asks(web).length, 1);
+    const [req] = asks(web);
+    assert.equal(req.method, 'POST');
+    assert.equal(req.headers.authorization, `Bearer ${credential}`);
+    assert.deepEqual(Object.keys(req.body).sort(), ['related', 'repository']);
+    assert.equal(req.body.repository, 'acme/app');
+    assert.deepEqual(req.body.related, ['acme/api', 'acme/web'], 'lower case, no duplicates, no main repository, sorted');
+    for (const word of ['description', 'private notes', 'uncommitted', 'acme/local', dir, m.dir, 'github.com', '127.0.0.1', credential.split('.')[1]]) {
+      assert.ok(!req.raw.includes(word), `the body has no ${word}`);
+    }
+    const out = parse(first);
+    assert.equal(out.paired, true);
+    assert.equal(out.error, null);
+    assert.deepEqual(out.workspace, { id: WORKSPACE_ID, slug: null }, 'the slug is the one kept from the last read of the web: none yet');
+    assert.equal(out.results.length, 1);
+    assert.deepEqual(out.results[0], {
+      repo: 'acme/app', switch: 'on', status: 'pending', error: null, related: ['acme/api', 'acme/web'], product: null, stays: [], suggestions: 0,
+    });
+    assert.ok(!first.out.includes(credential) && !first.err.includes(credential));
+
+    const again = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(again.code, 0, again.err);
+    assert.equal(parse(again).results[0].status, 'pending', 'a member with a request already waiting: 200 pending');
+
+    web.state.role = 'owner';
+    assert.equal((await runSync(['status'], m, { store })).code, 0);
+    const owner = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(owner.code, 0, owner.err);
+    assert.deepEqual(parse(owner).workspace, { id: WORKSPACE_ID, slug: 'acme' });
+    assert.equal(parse(owner).results[0].status, 'registered');
+    assert.deepEqual(parse(owner).results[0].product, { id: '5f0c2a8e-1b2c-4d3e-8f9a-0b1c2d3e4f5a', name: 'App' });
+
+    const known = await runSync(['share', 'ACME/App'], m, { store });
+    assert.equal(known.code, 0, known.err);
+    assert.equal(parse(known).results[0].status, 'already_registered');
+    assert.equal(asks(web).length, 4, 'share always asks');
+    assert.equal(asks(web).at(-1).body.repository, 'acme/app');
+
+    // Text from the web is printed without control characters.
+    web.on(`POST ${REQUESTS}`, answer(201, {
+      status: 'registered', product: { id: 'p-1', name: 'Ac\u001b[31mme\u0007' },
+      stays: [{ owner: 'acme', name: 'web', product_name: 'Other\u001b]0;x' }], suggestions: 2,
+    }));
+    const odd = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(odd.code, 0, odd.err);
+    assert.ok(!/\p{Cc}/u.test(odd.out.replace(/\n/g, '')), JSON.stringify(odd.out));
+    const result = parse(odd).results[0];
+    assert.equal(result.product.name, 'Ac[31mme');
+    assert.deepEqual(result.stays, [{ owner: 'acme', name: 'web', product_name: 'Other]0;x' }]);
+    assert.equal(result.suggestions, 2);
+  } finally { await web.close(); }
+});
+
+test('AC-1: without a readable base branch the request goes without related and the output says so', async () => {
+  const web = await fakeWeb({ role: 'owner' });
+  try {
+    const m = machine();
+    m.add('acme/plain', { id: '001-job', issue: 1, updated: T(1) }); // a checkout that is not a git repository
+    const store = memoryStore();
+    await pair(m, web, store);
+    const res = await runSync(['share', 'acme/plain', 'acme/nowhere'], m, { store });
+    assert.equal(res.code, 0, res.err);
+    assert.deepEqual(asks(web).map((r) => Object.keys(r.body)), [['repository'], ['repository']]);
+    assert.deepEqual(parse(res).results.map((r) => [r.repo, r.status, r.related]), [['acme/plain', 'registered', null], ['acme/nowhere', 'registered', null]]);
+
+    // A base file whose repo is another repository is not used either.
+    const { m: other, dir } = withCheckout('acme/app', ['acme/api']);
+    commitBase(dir, 'acme/elsewhere', ['acme/api']);
+    await pair(other, web, store);
+    const wrong = await runSync(['share', 'acme/app'], other, { store });
+    assert.equal(wrong.code, 0, wrong.err);
+    assert.deepEqual(Object.keys(asks(web).at(-1).body), ['repository']);
+  } finally { await web.close(); }
+});
+
+test('AC-2: not paired, every pairing revoked or two active pairings: no request, the output says why, exit 1', async () => {
+  const web = await fakeWeb({ role: 'owner' });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'owner' });
+  try {
+    const lonely = machine();
+    lonely.setUrl(web.url);
+    const none = await runSync(['share', 'acme/app'], lonely, { store: memoryStore() });
+    assert.equal(none.code, 1);
+    assert.deepEqual(parse(none), { paired: false, error: 'not_paired', workspace: null, results: [] });
+    assert.match(none.err, /not paired/);
+    assert.equal(web.requests.length, 0);
+
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    const before = web.requests.length;
+    markRevoked(m.env, web.url, WORKSPACE_ID);
+    const revoked = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(revoked.code, 1);
+    assert.deepEqual(parse(revoked), { paired: false, error: 'not_paired', workspace: null, results: [] });
+    assert.match(revoked.err, /revoked/);
+    const off = await runSync(['share', '--off', 'acme/app'], m, { store });
+    assert.equal(off.code, 1, '--off needs a pairing too');
+    assert.equal(web.requests.length, before);
+
+    const two = machine();
+    await pair(two, web, store);
+    await pair(two, other, store);
+    const counts = [web.requests.length, other.requests.length];
+    const several = await runSync(['share', 'acme/app'], two, { store });
+    assert.equal(several.code, 1);
+    assert.deepEqual(parse(several), { paired: true, error: 'several_pairings', workspace: null, results: [] });
+    assert.match(several.err, /more than one/);
+    assert.deepEqual([web.requests.length, other.requests.length], counts);
+  } finally { await web.close(); await other.close(); }
+});
+
+test('AC-2: a 409 is not_now and the next repository is still asked; a 403 is forbidden; a 401 revokes and skips the rest', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    const credential = credentialFor(WORKSPACE_ID);
+
+    web.on(`POST ${REQUESTS}`, (req) => (req.body.repository === 'acme/one' ? answer(409, { error: 'conflict' }) : null));
+    const conflict = await runSync(['share', 'acme/one', 'acme/two'], m, { store });
+    assert.equal(conflict.code, 1);
+    assert.deepEqual(parse(conflict).results.map((r) => [r.repo, r.status, r.error]), [['acme/one', 'not_now', 'conflict'], ['acme/two', 'pending', null]]);
+    assert.equal(asks(web).length, 2);
+    assert.match(conflict.err, /acme\/one/);
+
+    web.on(`POST ${REQUESTS}`, answer(403, { error: 'forbidden' }));
+    const viewer = await runSync(['share', 'acme/one'], m, { store });
+    assert.equal(viewer.code, 1);
+    assert.deepEqual(parse(viewer).results.map((r) => [r.status, r.error]), [['forbidden', 'forbidden']]);
+
+    web.on(`POST ${REQUESTS}`, answer(400, { error: 'bad_request' }));
+    const bad = await runSync(['share', 'acme/one'], m, { store });
+    assert.equal(bad.code, 1);
+    assert.equal(parse(bad).results[0].status, 'failed');
+
+    web.on(`POST ${REQUESTS}`, answer(401, { error: 'unauthorized' }));
+    const before = asks(web).length;
+    const gone = await runSync(['share', 'acme/one', 'acme/two'], m, { store });
+    assert.equal(gone.code, 1);
+    assert.deepEqual(parse(gone).results.map((r) => [r.repo, r.status]), [['acme/one', 'revoked'], ['acme/two', 'skipped']]);
+    assert.equal(asks(web).length, before + 1, 'the skipped repository is not asked');
+    assert.equal(m.pairings().pairings[0].revoked, true);
+    assert.match(gone.err, /eminzo sync login/);
+    for (const res of [conflict, viewer, bad, gone]) assert.ok(!res.out.includes(credential) && !res.err.includes(credential));
+  } finally { await web.close(); }
+});
+
+test('AC-2: wrong use of share exits 2 and asks nothing', async () => {
+  const web = await fakeWeb();
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    const before = web.requests.length;
+    for (const args of [['share'], ['share', '--off'], ['share', 'not a slug'], ['share', 'acme/app', '--wat'], ['share', 'a/b/c'], ['share', '--off', '--off', 'acme/app']]) {
+      const res = await runSync(args, m, { store });
+      assert.equal(res.code, 2, args.join(' '));
+      assert.match(res.message, /share \[--off\] <owner\/name>/, args.join(' '));
+    }
+    assert.equal(web.requests.length, before);
+  } finally { await web.close(); }
+});
+
+test('AC-7: a change of related_repos on origin/main is sent once by the next eminzo sync, never by the save hook', async () => {
+  const web = await fakeWeb({ role: 'owner' });
+  try {
+    const { m, dir } = withCheckout('acme/app', ['acme/api']);
+    const store = memoryStore();
+    await pair(m, web, store);
+    const shared = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(shared.code, 0, shared.err);
+    assert.deepEqual(asks(web)[0].body, { repository: 'acme/app', related: ['acme/api'] });
+
+    const same = await runSync([], m, { store });
+    assert.equal(same.code, 0, same.err);
+    assert.equal(asks(web).length, 1, 'nothing changed: no request');
+
+    // Only an uncommitted change: the base branch did not move.
+    writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ repo: 'https://github.com/acme/app', base: 'origin/main', related_repos: [] }));
+    assert.equal((await runSync([], m, { store })).code, 0);
+    assert.equal(asks(web).length, 1);
+
+    commitBase(dir, 'acme/app', ['acme/web', 'acme/api']);
+    const changed = await runSync([], m, { store });
+    assert.equal(changed.code, 0, changed.err);
+    assert.equal(asks(web).length, 2);
+    assert.deepEqual(asks(web)[1].body, { repository: 'acme/app', related: ['acme/api', 'acme/web'] });
+    assert.equal(asks(web)[1].headers.authorization, `Bearer ${credentialFor(WORKSPACE_ID)}`);
+
+    const again = await runSync([], m, { store });
+    assert.equal(again.code, 0, again.err);
+    assert.equal(asks(web).length, 2, 'a second run with no change sends no request');
+
+    commitBase(dir, 'acme/app', ['acme/docs']);
+    m.add('acme/app', { id: '002-job', issue: 2, updated: T(2) });
+    let err = '';
+    const hook = await syncOnSave({ env: m.env, store, err: (t) => { err += t; } });
+    assert.equal(hook.sent, 1, err);
+    assert.equal(asks(web).length, 2, 'the save hook never asks');
+
+    web.on(`POST ${REQUESTS}`, answer(503, { error: 'unavailable' }));
+    const failing = await runSync([], m, { store });
+    assert.equal(failing.code, 1, 'a resend that fails makes the run fail');
+    assert.match(failing.err, /acme\/app/);
+    web.reset(`POST ${REQUESTS}`);
+    const retried = await runSync([], m, { store });
+    assert.equal(retried.code, 0, retried.err);
+    assert.deepEqual(asks(web).at(-1).body, { repository: 'acme/app', related: ['acme/docs'] }, 'the list kept was not changed by the failure');
+    assert.equal((await runSync([], m, { store })).code, 0);
+    assert.deepEqual(asks(web).at(-1).body.related, ['acme/docs']);
+    const count = asks(web).length;
+    assert.equal((await runSync([], m, { store })).code, 0);
+    assert.equal(asks(web).length, count);
+  } finally { await web.close(); }
+});
