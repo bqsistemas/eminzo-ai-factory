@@ -106,6 +106,9 @@ SIZE: xs
 ## Scope
 ACCEPT only: what to build, and what not to build.
 
+## Files seen
+Optional, ACCEPT only: the files your searches confirmed the request touches, one line each as `` `path`: why ``. It is not a design: list only what you opened or found, so the spec writer starts from there instead of searching again.
+
 ## Repositories
 Optional, ACCEPT only: `- <name>: change` or `- <name>: read` per related repository the task touches.
 

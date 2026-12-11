@@ -3274,6 +3274,16 @@ function reviewLines(c, job) {
   ];
 }
 
+/**
+ * `Budget: round <n> of <max>; <k> gate retries left`: what the builder has left, so it can pace the round.
+ * Left out when the job has no round or no max_rounds yet.
+ */
+function budgetLine(c, job) {
+  if (!(job.round >= 1) || !Number.isInteger(job.max_rounds)) return [];
+  const left = Math.max(0, maxGateRetries(c.config) - (job.gate_retries ?? 0));
+  return [`Budget: round ${job.round} of ${job.max_rounds}; ${left} gate ${left === 1 ? 'retry' : 'retries'} left`];
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
@@ -3297,6 +3307,7 @@ function workerPrompt(c, id) {
     ...(job.round >= 2 ? previousHeadLine(job) : []),
     ...(job.stage === 'build' && job.gate_fail?.round === job.round && Number.isInteger(job.gate_fail.k) ? [`Gate failed: read round-${job.round}/gate-fail-${job.gate_fail.k}.md`] : []),
     ...(job.stage === 'build' && job.rework?.round === job.round ? [`Rework: ${cleanText(job.rework.note)}`] : []),
+    ...(job.stage === 'build' ? budgetLine(c, job) : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     // A pinned job reads review.md from the guidance map; a job without `guidance` keeps the main checkout's file.
     ...(job.guidance ? [`Guidance: factory/jobs/${job.id}/guidance.md`] : []),

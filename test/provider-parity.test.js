@@ -148,8 +148,10 @@ test('every Claude wrapper has the Before you finish section (generated from the
     const section = /\*\*Before you finish\*\*([\s\S]*)$/.exec(body)?.[1];
     assert.ok(section, `${role} has no "Before you finish" section`);
     assert.match(section, /Write tool/, `${role}: step 1 must call the Write tool`);
-    assert.match(section, /head -1/, `${role}: step 2 must run head -1`);
-    assert.match(section, /Reply to the orchestrator with exactly one line/, `${role}: step 3 must reply with one line`);
+    // The Stop hook (ensure-output) already checks the first line, so the Claude wrapper does not repeat it with head -1.
+    assert.doesNotMatch(section, /head -1/, `${role}: the Stop hook checks the first line; no head -1 step`);
+    assert.match(body, /Stop:[\s\S]*factory\/bin\/ensure-output/, `${role}: the Stop hook must check the output`);
+    assert.match(section, /2\. Reply to the orchestrator with exactly one line/, `${role}: step 2 must reply with one line`);
   }
 });
 

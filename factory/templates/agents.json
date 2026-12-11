@@ -19,7 +19,7 @@
     "guidance": true,
     "description": "Factory step 2. Turns a job's issue.md, within the scope intake.md set, into spec.md with testable, numbered acceptance criteria.",
     "codexDescription": "Eminzo Factory specification worker: turn an accepted intake into spec.md.",
-    "tools": "Read, Grep, Glob, Write",
+    "tools": "Read, Grep, Glob, Bash, Write",
     "model": "opus",
     "scope": "job",
     "file": "spec.md",
@@ -29,14 +29,16 @@
     "inputs": "the supplied job folder",
     "rules": [
       "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
+      "Bash is for reading the code only (git grep, git log, git show, ls, rg, find, cat, head, `sed -n`): never run a command that writes, installs, builds or runs the project. In Claude Code a hook refuses it; elsewhere this rule is yours to keep.",
       "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
-    ]
+    ],
+    "readOnlyBash": true
   },
   "builder": {
     "guidance": true,
     "description": "Factory step 3. Implements spec.md on branch factory/<job-id> in the job's existing worktree, tests every `[test]` acceptance criterion, commits, pushes, opens the draft PR, and writes build.md. Resumed for each round.",
     "codexDescription": "Eminzo Factory builder worker: implement one round in the existing worktree and publish its draft PR.",
-    "tools": "Read, Grep, Glob, Bash, Edit, Write",
+    "tools": "Read, Grep, Glob, Bash, Edit, Write, TodoWrite",
     "model": "opus",
     "scope": "job",
     "file": "build.md",
@@ -44,7 +46,9 @@
     "tokens": "`STATUS: READY` or `STATUS: BLOCKED`",
     "protect": true,
     "guardTests": true,
-    "alsoWrites": ["plan.md"],
+    "alsoWrites": [
+      "plan.md"
+    ],
     "inputs": "all relevant files in the supplied job and round folders",
     "rules": [
       "Work only in the job's worktree; never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push.",

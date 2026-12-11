@@ -77,6 +77,18 @@ The comment `to spec-review` posts on the issue also lists the criteria as the e
 
 Review and approval follow the method: `review-code` asks `CHANGES` for a `[test]` criterion without a real test and for a behavior criterion tagged `[demo]` or `[inspect]`; a change-detector test is only a `[minor]`, because another round costs another gate. The script approver (`approve`) checks that every `[demo]` and `[inspect]` criterion has a bullet `- AC-n ...` under `## Criteria` in the review of the CURRENT round that should confirm it (a quote of the spec, a finding or an older round does not count; a lens that passed earlier and does not rerun leaves it unconfirmed) and is inconclusive otherwise, so the LLM approver decides; every `[test]` criterion rides on the gate and on the code reviewer: `selfcheck` only warns about an untested one, so the reviewer's `[blocker]` is the guard. The code reviewer opens each criterion's test, not just its name, and writes `- AC-n [test]: ...` under `## Criteria` with the code change that would make it fail (in a repeat review, only for the criteria whose code or test the round changed); `approve` does not read these lines.
 
+### Budget, task list and problems
+
+- **Budget.** In the build stage, `job <id> prompt` adds `Budget: round <n> of <max_rounds>; <k> gate retries left` once the job knows its `max_rounds`. The builder paces the round with it: in the last round, or with no gate retry left, it fixes what the findings and the gate ask first and writes down what it could not finish.
+- **Task list.** The Claude builder has `TodoWrite`, one item per acceptance criterion. Codex keeps its own plan.
+- **Problems.** `build.md` has a `## Problems` section (or `None`) for what got in the way outside the code: a missing file, a credential that fails, a command that fails with no useful error. The approver lists those lines under `## For the human` when it escalates, and the dashboard shows them with the rest of `build.md`.
+- **Before you finish.** The Claude wrappers no longer ask the agent to run `head -1` on its file: the `Stop` hook (`ensure-output`) already refuses to let it finish without the right first line. Codex has no hooks, so its profiles keep the `head -1` step.
+
+### The spec writer reads the code with a read-only shell
+
+- **Files seen.** Intake may end its `intake.md` with `## Files seen`, the files its searches confirmed, one line each. The spec writer starts there instead of searching again.
+- **Read-only Bash.** The spec writer has `Bash` to explore fast (`git grep`, `git log`, `git show`, `ls`, `rg`, `find`, `cat`, `head`, `sed -n`). On Claude a `PreToolUse` hook (`read-only-bash`) allows a command only when every part of it is on that read-only list and refuses the rest: other programs, git subcommands that are not reads, `git -c`, environment assignments in front of a command, `find -exec` or `-delete`, `sed -i` or a `sed` script that writes, output redirections to a file, `tee`, and command or process substitution. Unlike `guard-tests` it fails closed: input it cannot read is refused. Codex has no hooks, so the role text is its only guard.
+
 ### The builder's plan and self-check
 
 - **Plan.** Before its first code edit, the builder writes `factory/jobs/<id>/plan.md` (at most 30 lines) with four sections:

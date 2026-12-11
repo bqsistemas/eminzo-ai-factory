@@ -23,7 +23,7 @@ Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n>
   | approve-spec <n> | revise-spec <n> <notes>   (Codex: $eminzo-factory ...)
 
 Engine commands (the skill and agents call these; they run on the repository of the current directory):
-  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | dashboard | init | related | sync | setup | profile
+  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | setup | profile
   eminzo base                            do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3)
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to
                                          the system's secure store); --json prints the code and the link as JSON lines

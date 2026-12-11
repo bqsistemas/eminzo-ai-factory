@@ -96,7 +96,7 @@ ids. Always write this section. `None` when there is nothing to learn.
 What to look at, and what you would decide, one point per line. When escalating, and on an
 APPROVE that only check 5 stopped (each judgment point). When escalating, also list here
 every `command | error` line under build.md's `## Flaky`, so the human knows which checks
-are flaky. Leave it out of a plain APPROVE: any line here hands the merge to a person.
+are flaky, and every line under build.md's `## Problems` other than `None`, so the human can fix the environment. Leave it out of a plain APPROVE: any line here hands the merge to a person.
 ```
 
 An escalation has the same sections; only its first two lines differ:

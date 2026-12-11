@@ -23,7 +23,5 @@ Write only your own file (`review-ui.md`) and reply with its first line: `VERDIC
 1. Call the Write tool to create `<round folder>/review-ui.md`
    with the whole deliverable as its content. Do not paste it into your reply
    instead.
-2. Run `head -1 <round folder>/review-ui.md`. It must print
-   `VERDICT: PASS` or `VERDICT: CHANGES`. If the file is missing or the line is wrong, rewrite the file and check again. A stop hook checks this and will not let you finish otherwise.
-3. Reply to the orchestrator with exactly one line: the first line of
+2. Reply to the orchestrator with exactly one line: the first line of
    `review-ui.md`.
