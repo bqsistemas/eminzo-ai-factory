@@ -14,15 +14,24 @@
 // and is computed again on each run (there is no queue to drop). Before the batches, a repository shared from this
 // computer (switch on, registered or pending) whose `related_repos` changed on its base branch gets the new list
 // (sync-share.js, loaded with import() only then).
+//
+// Each job goes to one workspace only (sync_destination in the index): the one it is marked with, whatever the state of
+// that workspace or of its repository there; a job without a mark goes only to the active workspace (sync-local.js
+// activePairing) and takes its mark right before the POST of its batch. With several pairings and none active, jobs without
+// a mark stay here and one line asks for `eminzo sync use`.
 import { randomUUID } from 'node:crypto';
 
 import {
-  confirm, confirmedFor, indexPath as defaultIndexPath, recordRemoteStates, recordShared, remoteState, repoStatesFor,
+  claimDestination, confirm, confirmedFor, destinationsFor, indexPath as defaultIndexPath, recordRemoteStates, recordShared,
+  remoteState, repoStatesFor,
 } from './index-db.js';
 import { snapshotSchema } from './job-snapshot.js';
 import { validate } from './json-schema.js';
 import { errorCode, realSleep, request } from './sync-http.js';
-import { credentialKey, markRevoked, readPairings, remoteOf, saveRemote, setBackfill } from './sync-local.js';
+import {
+  activePairing, credentialKey, markRevoked, needsUse, readPairings, remoteOf, saveRemote, setBackfill,
+} from './sync-local.js';
+import { activeView } from './sync-use.js';
 import { readSnapshots } from './sync.js';
 
 export const LIMITS = Object.freeze({ events: 100, bytes: 1048576 });
@@ -66,6 +75,36 @@ const envelopeBytes = (priority) => byteLength(JSON.stringify({ schema_version: 
 
 const slugsOf = (list) => new Set((Array.isArray(list) ? list : []).filter((r) => r.host === 'github.com').map((r) => `${r.owner}/${r.name}`.toLowerCase()));
 const unconfirmed = (j, confirmed) => !confirmed.has(j.ref) || j.updated > confirmed.get(j.ref);
+
+/**
+ * The jobs that may go to `pairing`: the ones marked with its workspace (`marks`: Map<job_ref, workspace_id>) and, when
+ * its workspace is the active one (`activeId`, null when none), the ones without a mark.
+ */
+export function eligibleOf(jobs, marks, pairing, activeId) {
+  return jobs.filter((j) => {
+    const mark = marks.get(j.ref);
+    return mark === undefined ? activeId !== null && pairing.workspace_id === activeId : mark === pairing.workspace_id;
+  });
+}
+
+/**
+ * Before the POST of a batch to `pairing`: marks its jobs without a mark with the pairing's workspace (the batch goes only
+ * to the active one, so it is that) and returns the jobs of the batch whose mark is now that workspace (a job another
+ * process marked with another workspace meanwhile is left out). Null when the marks cannot be written: the batch must not
+ * go. `marks` is updated.
+ */
+export function claimBatch(page, marks, pairing, at, indexPath) {
+  const unmarked = page.filter((j) => !marks.has(j.ref)).map((j) => j.ref);
+  if (unmarked.length) {
+    const mine = claimDestination(pairing.workspace_id, unmarked, at, indexPath);
+    if (!mine) return null;
+    for (const ref of unmarked) marks.set(ref, mine.has(ref) ? pairing.workspace_id : null);
+  }
+  return page.filter((j) => marks.get(j.ref) === pairing.workspace_id);
+}
+
+/** The line `eminzo sync` writes when no workspace is active and several are paired. */
+export const NEEDS_USE = 'sync: this computer is paired with several workspaces and none is active, so jobs without a workspace stay here; choose one with eminzo sync use <workspace> (eminzo sync status lists them)';
 
 /**
  * The jobs registered for this workspace and not confirmed by it (or confirmed with an older `updated`), leaving out the
@@ -209,8 +248,10 @@ export async function sendPending({
   const say = (text) => err(`${text}\n`);
   const lim = { ...LIMITS, ...limits };
   const http = { fetch, sleep, random, now };
-  const all = readPairings(env).pairings;
+  const data = readPairings(env);
+  const all = data.pairings;
   const active = all.filter((p) => !p.revoked);
+  const activeId = activePairing(data)?.workspace_id ?? null;
   if (!all.length) { say('sync: this computer is not paired with any workspace; run eminzo sync login first'); return 1; }
   if (!active.length) { say('sync: every pairing of this computer was revoked; pair again with eminzo sync login'); return 1; }
   try { snapshotSchema(); } catch (e) { say(`sync: the pinned job.snapshot contract cannot be used (${String(e.message).split('\n')[0]})`); return 1; }
@@ -220,6 +261,9 @@ export async function sendPending({
   const registeredAnywhere = new Set();
   const pool = candidates({ path: indexPath, report: (repo, text) => notes.push({ repo, text }), limits: lim });
   if (!pool.available) { say(`sync: the job index is not available (${pool.reason})`); return 1; }
+  const marks = destinationsFor(indexPath);
+  if (!marks) { say('sync: the job index is not available (the destination of each job cannot be read)'); return 1; }
+  if (needsUse(data)) say(NEEDS_USE);
 
   let failed = false;
   for (const pairing of active) {
@@ -236,27 +280,32 @@ export async function sendPending({
     if (resent.revoked) continue;
     const confirmed = confirmedFor(pairing.workspace_id, indexPath);
     if (!confirmed) { say(`sync: ${name}: the job index is not available`); failed = true; continue; }
-    const pending = pendingOf(pool.jobs, read.remote, confirmed, offOf(states));
+    const pending = pendingOf(eligibleOf(pool.jobs, marks, pairing, activeId), read.remote, confirmed, offOf(states));
     const priority = pairing.backfill ? 'backfill' : 'live';
     const pages = batchesOf(pending, priority, lim);
     let sent = 0;
+    let posted = 0;
     let rejected = 0;
     let stopped = false;
     for (let i = 0; i < pages.length; i++) {
       if (i > 0 && pairing.backfill) await sleep(pauseMs);
-      const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: pages[i].map((j) => j.snapshot) };
+      const page = claimBatch(pages[i], marks, pairing, new Date(now()).toISOString(), indexPath);
+      if (!page) { say(`sync: ${name}: the job index is not available (the destination of a job cannot be written); nothing more goes to this workspace in this run`); stopped = true; break; }
+      if (!page.length) continue;
+      const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: page.map((j) => j.snapshot) };
       if (validate(snapshotSchema(), batch).length) { say(`sync: ${name}: a batch does not validate against the contract; nothing was sent`); stopped = true; break; }
       const body = JSON.stringify(batch);
       const res = await request(pairing.url, 'POST', '/v1/sync/batches', { ...http, credential, body });
       if (res.status !== 202) { say(`sync: ${problem({ ...pairing, workspace: read.remote.workspace }, res, '/v1/sync/batches', env, http).message}`); stopped = true; break; }
-      confirm(pairing.workspace_id, pages[i].map((j) => ({ job_ref: j.ref, updated: j.updated })), indexPath);
-      sent += pages[i].length;
+      confirm(pairing.workspace_id, page.map((j) => ({ job_ref: j.ref, updated: j.updated })), indexPath);
+      sent += page.length;
+      posted++;
       rejected += Array.isArray(res.body?.rejected) ? res.body.rejected.length : 0;
     }
     if (stopped) { failed = true; continue; }
     if (pairing.backfill) setBackfill(env, pairing.url, pairing.workspace_id, false);
-    if (!pages.length) { say(`sync: ${name}: nothing pending`); continue; }
-    say(`sync: ${name}: ${sent} job${sent === 1 ? '' : 's'} sent in ${pages.length} batch${pages.length === 1 ? '' : 'es'}${rejected ? ` (${rejected} not accepted by the web: their repository is not registered)` : ''}${pairing.backfill ? ' (backfill done)' : ''}`);
+    if (!posted) { say(`sync: ${name}: nothing pending`); continue; }
+    say(`sync: ${name}: ${sent} job${sent === 1 ? '' : 's'} sent in ${posted} batch${posted === 1 ? '' : 'es'}${rejected ? ` (${rejected} not accepted by the web: their repository is not registered)` : ''}${pairing.backfill ? ' (backfill done)' : ''}`);
   }
   for (const { repo, text } of notes) if (registeredAnywhere.has(repo)) say(text);
   return failed ? 1 : 0;
@@ -268,18 +317,30 @@ export async function sendPending({
  * is under way; and, per repository with jobs in the index or a row in sync_repository, its state (`registered`,
  * `pending`, `declined`, `none`; the ones kept in the index when the web does not answer), its switch and how many jobs
  * wait for the workspace (`waiting`, summed for the workspace). A revoked pairing is never asked; a 401 marks it
- * revoked. Never holds a secret.
+ * revoked. Each job counts only for the workspace it goes to (eligibleOf): `pending` and `waiting` leave out the jobs
+ * marked with another workspace and, for a workspace that is not active, the jobs without a mark. `active` (root: the
+ * active workspace or null; per workspace: a boolean), `needs_use` and `marked` (the jobs marked with that workspace that
+ * it has not confirmed, whatever the state of the pairing or the repository; null when the index is unavailable) are
+ * additive. Never holds a secret.
  */
 export async function status({
   env = process.env, fetch = globalThis.fetch, sleep = realSleep, random = Math.random, now = Date.now, store,
   indexPath = defaultIndexPath(env),
 }) {
   const http = { fetch, sleep, random, now };
-  const pairings = readPairings(env).pairings;
+  const data = readPairings(env);
+  const pairings = data.pairings;
+  const chosen = activePairing(data);
+  const activeId = chosen?.workspace_id ?? null;
   let pool = null;
   const jobs = () => {
     pool ??= candidates({ path: indexPath });
     return pool.available ? pool.jobs : null;
+  };
+  let marks;
+  const marksOf = () => {
+    if (marks === undefined) marks = jobs() ? destinationsFor(indexPath) : null;
+    return marks;
   };
   const workspaces = [];
   for (const pairing of pairings) {
@@ -305,13 +366,16 @@ export async function status({
     const states = repoStatesFor(pairing.workspace_id, indexPath);
     const off = offOf(states);
     const all = jobs();
-    const confirmed = revoked || !all ? null : confirmedFor(pairing.workspace_id, indexPath);
+    const mapped = marksOf();
+    const scoped = all && mapped ? eligibleOf(all, mapped, pairing, activeId) : null;
+    const seen = all && mapped ? confirmedFor(pairing.workspace_id, indexPath) : null;
+    const confirmed = revoked || !scoped ? null : seen;
     // Without an answer now, the states kept in the index (and the registered list kept in sync.json) stand in for it.
     const view = remote ?? {
       repositories: current.repositories ?? [],
       pending: [...(states ?? new Map())].filter(([, s]) => s.state === 'pending').map(([repo]) => ({ host: 'github.com', owner: repo.split('/')[0], name: repo.split('/')[1] })),
     };
-    const waiting = confirmed ? waitingOf(all, view, confirmed, off) : null;
+    const waiting = confirmed ? waitingOf(scoped, view, confirmed, off) : null;
     const names = new Set([...(all ?? []).map((j) => j.repo), ...(states ?? new Map()).keys()]);
     const repositories = [...names].sort().map((repo) => ({
       repo,
@@ -326,11 +390,13 @@ export async function status({
       instance_id: pairing.instance_id,
       revoked,
       reachable,
-      pending: revoked || !current.repositories || !confirmed ? null : pendingOf(all, { repositories: current.repositories }, confirmed, off).length,
+      pending: revoked || !current.repositories || !confirmed ? null : pendingOf(scoped, { repositories: current.repositories }, confirmed, off).length,
       backfill: pairing.backfill,
       waiting: waiting ? waiting.length : null,
       repositories,
+      active: chosen !== null && chosen.url === pairing.url && chosen.workspace_id === pairing.workspace_id,
+      marked: seen ? all.filter((j) => mapped.get(j.ref) === pairing.workspace_id && unconfirmed(j, seen)).length : null,
     });
   }
-  return { paired: workspaces.some((w) => !w.revoked), workspaces };
+  return { paired: workspaces.some((w) => !w.revoked), active: activeView(chosen), needs_use: needsUse(data), workspaces };
 }

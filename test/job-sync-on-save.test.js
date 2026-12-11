@@ -5,10 +5,12 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
-import { confirmedFor } from '../factory/lib/index-db.js';
+import { confirmedFor, destinationsFor } from '../factory/lib/index-db.js';
 import { markRevoked } from '../factory/lib/sync-local.js';
 import { INTAKE, setup } from './helpers/job-harness.js';
-import { WORKSPACE_ID, answer, credentialFor, fakeStoreCommands, fakeWeb, machine, memoryStore, pair } from './helpers/fake-web.js';
+import {
+  OTHER_WORKSPACE_ID, WORKSPACE_ID, answer, credentialFor, fakeStoreCommands, fakeWeb, machine, memoryStore, pair,
+} from './helpers/fake-web.js';
 
 const SLUG = 'bqsistemas/eminzo-ai-factory'; // the repo of the harness's factory/config.json
 const REF = (issue) => `${SLUG}#${issue}`;
@@ -38,7 +40,7 @@ async function world({ web, sync = 'on', paired = true } = {}) {
   else t.env.EMINZO_SYNC_ON_SAVE = sync;
   const storeCalls = () => (existsSync(fake.log) ? readFileSync(fake.log, 'utf8').split('\n').filter(Boolean).length : 0);
   const confirmed = (issue) => confirmedFor(WORKSPACE_ID, m.index)?.get(REF(issue));
-  return { t, m, fake, storeCalls, confirmed };
+  return { t, m, fake, store, storeCalls, confirmed };
 }
 
 /** job.json without what differs between two runs by itself (times, temp folders). */
@@ -279,4 +281,51 @@ test('AC-6: a 401 marks the pairing revoked, one line asks for eminzo sync login
     assert.equal(web.requests.length, requests, 'no request after the revocation');
     assert.equal(w.storeCalls(), calls, 'the store is not asked either');
   } finally { await web.close(); }
+});
+
+test('AC-8: the save hook marks a job with the active workspace from its first save and never moves it; with the hook off no mark; same result as off', { skip }, async () => {
+  const web = await fakeWeb({ repositories: [SLUG] });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, repositories: [SLUG], slug: 'other' });
+  try {
+    const on = await world({ web });
+    const off = await world({ web, sync: 'off' });
+    const mark = (issue) => destinationsFor(on.m.index)?.get(REF(issue));
+    const steps = async (w, after) => {
+      const results = [];
+      w.t.issue(5);
+      const created = await w.t.job('new', '5');
+      results.push([created.status, created.stdout]);
+      const id = created.stdout.trim();
+      await after?.('new', id);
+      w.t.write(id, 'intake.md', INTAKE('ACCEPT'));
+      const moved = await w.t.job(id, 'to', 'spec');
+      results.push([moved.status, moved.stdout]);
+      return { id, results };
+    };
+
+    const offRun = await steps(off);
+    // The GET fails during the first save, so the attempt claims nothing: the mark can only come from the hook.
+    web.on('GET /v1/sync/repositories', answer(503, { error: 'unavailable' }));
+    const onRun = await steps(on, async (step) => {
+      if (step !== 'new') return;
+      web.reset('GET /v1/sync/repositories');
+      assert.equal(mark(5), WORKSPACE_ID, 'marked with W1 at the first save');
+      await pair(on.m, other, on.store); // W2 becomes the active workspace
+      writeFileSync(on.fake.file, JSON.stringify(Object.fromEntries(on.store.map)));
+      assert.equal(on.m.pairings().active.workspace_id, OTHER_WORKSPACE_ID);
+    });
+    assert.equal(mark(5), WORKSPACE_ID, 'the mark did not move after the second save with W2 active');
+    assert.ok(!batches(other).some((b) => b.raw.includes(`#5@`)), 'job 5 never went to W2');
+
+    on.t.env.EMINZO_SYNC_ON_SAVE = 'off';
+    on.t.issue(7);
+    const unmarked = await on.t.job('new', '7');
+    assert.equal(unmarked.status, 0, unmarked.stderr);
+    assert.equal(mark(7), undefined, 'the job saved with the hook off has no mark');
+
+    assert.deepEqual(onRun.results, offRun.results, 'the same exit codes and stdout');
+    // Each harness is its own git repository, so the guidance pin of `to spec` is a different commit in each.
+    const pinless = (w, id) => normalized(w, id).replace(/"sha": "[0-9a-f]{40}"/g, '"sha": "<sha>"');
+    assert.equal(pinless(on, onRun.id), pinless(off, offRun.id), 'the same job.json');
+  } finally { await web.close(); await other.close(); }
 });

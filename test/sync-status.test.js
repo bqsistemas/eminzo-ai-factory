@@ -15,7 +15,7 @@ const status = async (m, store) => {
 };
 const of = (s, id) => s.workspaces.find((w) => w.workspace?.id === id || w.url.includes(String(id)));
 
-/** One machine paired with two webs: W1 and W2 (two servers, two workspaces). */
+/** One machine paired with two webs: W1 and W2 (two servers, two workspaces). W2, the last login, is the active one. */
 async function twoWorkspaces() {
   const w1 = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, repositories: ['acme/api'] });
   const w2 = await fakeWeb({ workspaceId: WORKSPACE_ID, repositories: ['acme/api'] });
@@ -66,6 +66,8 @@ test('AC-7: a 401 marks W1 revoked without retrying, W2 still gets its jobs, W1 
 test('AC-7: a 503 that never ends is not a revocation; a 404 is a sync.url error that leaves the jobs pending', async () => {
   const t = await twoWorkspaces();
   try {
+    // The jobs go to the active workspace only (issue #125): W1 is made active so its POST is the one that fails.
+    assert.equal((await runSync(['use', OTHER_WORKSPACE_ID], t.m)).code, 0);
     t.w1.on('POST /v1/sync/batches', answer(503, { error: 'unavailable' }));
     t.w2.on('GET /v1/sync/repositories', answer(404, { error: 'not_found' }));
     const c = clock();
@@ -158,7 +160,7 @@ test('AC-7: status with no pairing says paired false and exits 0; status takes n
   const m = machine();
   const res = await syncCliAsync(['status'], m);
   assert.equal(res.status, 0, res.stderr);
-  assert.deepEqual(JSON.parse(res.stdout), { paired: false, workspaces: [] });
+  assert.deepEqual(JSON.parse(res.stdout), { paired: false, active: null, needs_use: false, workspaces: [] });
   const wrong = await syncCliAsync(['status', '--json'], m);
   assert.equal(wrong.status, 2);
   assert.equal(wrong.stdout, '');

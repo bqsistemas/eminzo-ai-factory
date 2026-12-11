@@ -26,11 +26,14 @@ Engine commands (the skill and agents call these; they run on the repository of 
   eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | setup | profile
   eminzo base                            do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3)
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to
-                                         the system's secure store); --json prints the code and the link as JSON lines
-  eminzo sync                            send the pending jobs of the registered repositories to every paired workspace
+                                         the system's secure store) and make it the active one; --json prints the code and
+                                         the link as JSON lines
+  eminzo sync use [<workspace>]          set the active workspace (its id or slug) or, without one, print it (JSON; local,
+                                         no network); each job goes to the workspace active when it was first saved or sent
+  eminzo sync                            send the pending jobs of the registered repositories, each to its own workspace
                                          (never a repository that waits for approval, was declined or is switched off)
-  eminzo sync status                     the pairings as JSON: workspace, person, revoked, pending, backfill, waiting and
-                                         each repository's state, switch and waiting jobs
+  eminzo sync status                     the pairings as JSON: the active workspace, needs_use, and per workspace active,
+                                         person, revoked, pending, marked, backfill, waiting and each repository's state
   eminzo sync share [--off] <owner/name>...  ask the paired workspace for repositories (JSON); --off switches them off here
   eminzo sync --dry-run [--job <ref>]    what would leave this machine for the web, validated; sends nothing, no network
   eminzo selfcheck <job-id>              the builder's check before READY (same as: eminzo job <job-id> selfcheck)

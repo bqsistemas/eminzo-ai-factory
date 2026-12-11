@@ -442,6 +442,49 @@ export function clearConfirmed(workspaceId, path = indexPath()) {
   }, path) === true;
 }
 
+// --- where each job goes (eminzo sync use) ----------------------------------------
+//
+// sync_destination keeps, per job (`job_ref`, `owner/name#issue` in lower case), the one workspace it goes to: the active
+// workspace when the save hook first saw it, or when it first entered a batch to the active workspace. A mark is written
+// once and never changes: there is no function here that changes or deletes one. Like sync_confirmed it is created on use,
+// outside TABLES and SCHEMA (SCHEMA_VERSION and change_counter do not move); losing the index loses the marks and what was
+// confirmed together, and the jobs take the active workspace again on their first send.
+
+const DESTINATION = `CREATE TABLE IF NOT EXISTS sync_destination (
+  job_ref TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, marked_at TEXT NOT NULL)`;
+
+/** `Map<job_ref, workspace_id>` of every mark, or null when the index is unavailable. Never throws. */
+export function destinationsFor(path) {
+  return withIndex((db) => {
+    db.exec(DESTINATION);
+    const map = new Map();
+    for (const row of rows(db, 'SELECT job_ref, workspace_id FROM sync_destination')) map.set(row.job_ref, row.workspace_id);
+    return map;
+  }, path);
+}
+
+/**
+ * Marks each of `refs` with `workspaceId` unless it has a mark already (which stays). Returns the Set of the `refs` whose
+ * mark is now `workspaceId` (the new ones and the ones that already were), or null when the index is unavailable. Never
+ * throws.
+ */
+export function claimDestination(workspaceId, refs, at = new Date().toISOString(), path) {
+  return withIndex((db) => {
+    db.exec(DESTINATION);
+    return transaction(db, () => {
+      const insert = db.prepare(`INSERT INTO sync_destination (job_ref, workspace_id, marked_at) VALUES (?, ?, ?)
+        ON CONFLICT(job_ref) DO NOTHING`);
+      const read = db.prepare('SELECT workspace_id FROM sync_destination WHERE job_ref = ?');
+      const mine = new Set();
+      for (const ref of refs) {
+        insert.run(String(ref), String(workspaceId), String(at));
+        if (read.get(String(ref))?.workspace_id === String(workspaceId)) mine.add(String(ref));
+      }
+      return mine;
+    });
+  }, path);
+}
+
 // --- what each workspace decided about each repository (eminzo sync share) ----------------------
 //
 // sync_repository keeps, per paired workspace and repository (`owner/name` in lower case), the local switch (`switch`:

@@ -96,8 +96,8 @@ import { engineLines, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
-import { appendStageLog, indexJob, indexStatus, rebuildJobs } from './index-db.js';
-import { syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
+import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
+import { markOnSave, syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
 import { sectionLines } from './section.js';
 import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
 import {
@@ -195,14 +195,22 @@ function checksLockText(found, json) {
 }
 
 let syncScheduled = false;
+const SYNC_REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 
 /**
- * After a save, once per process: one bounded, silent attempt to send what is pending to the paired web (sync-on-save.js).
- * It runs after the command's synchronous work (so it sees every save of the command and its output is written) and never
- * touches the exit code, stdout or the saved job.
+ * After a save: on every save, the job's destination mark (the active workspace, the first time there is one; a mark never
+ * changes), synchronously; then, once per process, one bounded, silent attempt to send what is pending to the paired web
+ * (sync-on-save.js). The attempt runs after the command's synchronous work (so it sees every save of the command and its
+ * output is written). Neither touches the exit code, stdout or the saved job. Only a job of a GitHub owner/name with an
+ * issue number is marked, with the job_ref the send uses (`owner/name#issue`, lower case).
  */
-function scheduleSyncOnSave() {
-  if (syncScheduled || !syncOnSaveEnabled(process.env)) return;
+function scheduleSyncOnSave(c, job) {
+  if (!syncOnSaveEnabled(process.env)) return;
+  try {
+    const slug = repositorySlug(c.config, c.root);
+    if (SYNC_REPO.test(slug) && Number.isSafeInteger(job.issue) && job.issue >= 1) markOnSave(process.env, `${slug}#${job.issue}`.toLowerCase());
+  } catch { /* best-effort: the job takes its mark on its first send */ }
+  if (syncScheduled) return;
   syncScheduled = true;
   setImmediate(() => {
     try { void syncOnSave({ env: process.env }).catch(() => {}); } catch { /* best-effort */ }
@@ -220,7 +228,7 @@ function saveJob(c, job) {
   writeAtomic(join(jobDir(c.root, job.id), 'job.json'), `${JSON.stringify(job, null, 2)}\n`);
   writeBoard(c);
   writeIndex(c, job);
-  try { scheduleSyncOnSave(); } catch { /* best-effort: never the command's result */ }
+  try { scheduleSyncOnSave(c, job); } catch { /* best-effort: never the command's result */ }
   // Only effective persisted stage changes emit; sync/approval writes do not.
   // Delivery never affects the command's result or saved state.
   if (from !== undefined) {

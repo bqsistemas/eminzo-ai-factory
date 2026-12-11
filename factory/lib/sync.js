@@ -1,6 +1,7 @@
 // factory/bin/sync (`eminzo sync`): the `job.snapshot` events of the local job index and the web they go to.
 //
-//   sync                       send what is pending to every paired workspace (sync-send.js)
+//   sync                       send each job to its workspace: the one it is marked with, else the active one (sync-send.js)
+//   sync use [<workspace>]     set (or print) the active workspace, as one JSON object (sync-use.js; local, no network, no store)
 //   sync login [--json]        pair this computer with a workspace (sync-login.js; device flow, secure store)
 //   sync status                the pairings as one JSON object on stdout (sync-send.js)
 //   sync share [--off] <owner/name>...   ask the paired workspace for repositories, or switch them off here (sync-share.js)
@@ -8,7 +9,7 @@
 //
 // This file only reads the index and dispatches: it never touches the network itself (no fetch, no hostname, no network or
 // process module). The modules that do (sync-login.js, sync-send.js, sync-share.js, secret-store.js) are loaded with
-// import() only for the subcommands that need them, so --dry-run loads none of them and stays without network. The index is opened
+// import() only for the subcommands that need them, so --dry-run and use load none of them and stay without network. The index is opened
 // read-only (index-read.js) and the `title` column is never read.
 //
 // --dry-run: stdout is one JSON array with the snapshots that validate. stderr: one line per skipped job and per invalid
@@ -22,7 +23,7 @@ import { readIndex } from './index-read.js';
 import { isRepoSlug } from './related-repos.js';
 import { JOB_ID, Refused, Usage, effectiveConfig, factoryRoot, isMain, runCli } from './util.js';
 
-const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] | sync share [--off] <owner/name>... (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>)';
+const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] | sync use [<workspace>] | sync share [--off] <owner/name>... (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>; <workspace>: a workspace id or slug)';
 const GITHUB_REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 const MAX_ISSUE = 2147483647;
 
@@ -94,6 +95,7 @@ function parseArgs(args) {
     throw new Usage(`status takes no option (its output is always JSON)\n${USAGE}`);
   }
   if (args[0] === 'share') return parseShare(args.slice(1));
+  if (args[0] === 'use') return parseUse(args.slice(1));
   let dryRun = false;
   let ref = null;
   for (let i = 0; i < args.length; i++) {
@@ -107,6 +109,16 @@ function parseArgs(args) {
   }
   if (!dryRun) throw new Usage(USAGE);
   return { kind: 'dry-run', only: ref === null ? null : parseRef(ref) };
+}
+
+/** `use [<workspace>]`: at most one argument, not an option, without control characters, at most 256 characters. Never echoed. */
+function parseUse(args) {
+  if (args.length === 0) return { kind: 'use', target: null };
+  if (args.length > 1) throw new Usage(`use takes at most one workspace\n${USAGE}`);
+  const [target] = args;
+  if (target.startsWith('-')) throw new Usage(`use takes no option\n${USAGE}`);
+  if (!target || target.length > 256 || /\p{Cc}/u.test(target)) throw new Usage(`use takes a workspace id or slug (1 to 256 characters, no control characters)\n${USAGE}`);
+  return { kind: 'use', target };
 }
 
 /** `share [--off] <owner/name>...`: at least one repository, each `owner/name`, in lower case and without duplicates. */
@@ -132,7 +144,16 @@ function parseShare(args) {
 export function main(args, { env = process.env, deps = {} } = {}) {
   const command = parseArgs(args);
   if (command.kind === 'dry-run') return dryRun(command.only, env);
+  if (command.kind === 'use') return useActive(command.target, env, deps);
   return online(command, env, deps);
+}
+
+/** `use`: loaded before online() and without it, so the secure store and the network modules are never loaded. */
+async function useActive(target, env, deps) {
+  const out = deps.out ?? ((text) => process.stdout.write(text));
+  const err = deps.err ?? ((text) => process.stderr.write(text));
+  const { use } = await import('./sync-use.js');
+  return use({ env, target, out, err });
 }
 
 /** The root of the factory checkout of the current folder, or null outside one. */

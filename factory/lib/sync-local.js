@@ -2,8 +2,10 @@
 //
 // sync.url comes from factory/config.local.json (`sync.url`, more specific) or else from ~/.eminzo/config.json (only its
 // `sync` key is read). The pairings live in ~/.eminzo/sync.json, outside the job index (rebuilding or deleting the index
-// never loses them): `{ "version": 1, "pairings": [...] }`, one entry per web base URL and workspace, written atomically with
-// mode 0600. The credential of each pairing is only in the system's secure store (secret-store.js).
+// never loses them): `{ "version": 1, "active": { "url", "workspace_id" }, "pairings": [...] }`, one entry per web base URL
+// and workspace, written atomically with mode 0600. The credential of each pairing is only in the system's secure store
+// (secret-store.js). `active` (optional: an older eminzo drops it) is the workspace this computer's jobs go to: the one
+// `eminzo sync use` or the last `eminzo sync login` set; without it, the only pairing that is not revoked (activePairing).
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -128,30 +130,45 @@ function pairingOf(p) {
   };
 }
 
-/** `{ version: 1, pairings }` from ~/.eminzo/sync.json (none when the file does not exist). A broken file is a Refused, never overwritten. */
+const same = (p, url, workspaceId) => p.url === url && p.workspace_id === workspaceId;
+
+/** The `active` of sync.json, `{ url, workspace_id }` (a valid URL and a UUID), or null when it is missing or does not fit. */
+function activeOf(v) {
+  if (!isObject(v) || typeof v.url !== 'string' || syncUrlProblem(v.url) || !UUID.test(String(v.workspace_id))) return null;
+  return { url: baseUrl(v.url), workspace_id: v.workspace_id };
+}
+
+/**
+ * `{ version: 1, active, pairings }` from ~/.eminzo/sync.json (none when the file does not exist; `active` null when it
+ * is not set). A broken file is a Refused, never overwritten.
+ */
 export function readPairings(env = process.env) {
   const file = pairingsFile(env);
-  if (!existsSync(file)) return { version: 1, pairings: [] };
+  if (!existsSync(file)) return { version: 1, active: null, pairings: [] };
   let data;
   try { data = JSON.parse(readFileSync(file, 'utf8')); } catch { throw new Refused('~/.eminzo/sync.json is not valid JSON; fix or delete it, then pair again with eminzo sync login'); }
   if (!isObject(data) || data.version !== 1 || !Array.isArray(data.pairings)) {
     throw new Refused('~/.eminzo/sync.json is not a pairing file of this eminzo (version 1); fix or delete it, then pair again with eminzo sync login');
   }
-  return { version: 1, pairings: data.pairings.map(pairingOf).filter(Boolean) };
+  return { version: 1, active: activeOf(data.active), pairings: data.pairings.map(pairingOf).filter(Boolean) };
 }
 
-/** Writes ~/.eminzo/sync.json atomically, mode 0600 (its folder 0700 when this creates it). Never holds a secret. */
+/**
+ * Writes ~/.eminzo/sync.json atomically, mode 0600 (its folder 0700 when this creates it). Never holds a secret.
+ * `active` is written only when it names one of the pairings; otherwise it is left out.
+ */
 export function writePairings(env, data) {
   const file = pairingsFile(env);
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-  const body = { version: 1, pairings: data.pairings.map(pairingOf).filter(Boolean) };
+  const pairings = data.pairings.map(pairingOf).filter(Boolean);
+  const active = activeOf(data.active);
+  const named = active && pairings.some((p) => same(p, active.url, active.workspace_id));
+  const body = named ? { version: 1, active, pairings } : { version: 1, pairings };
   const tmp = `${file}.${process.pid}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(body, null, 2)}\n`, { mode: 0o600 });
   chmodSync(tmp, 0o600);
   renameSync(tmp, file);
 }
-
-const same = (p, url, workspaceId) => p.url === url && p.workspace_id === workspaceId;
 
 /** Changes the pairing of `url` and `workspaceId` with `fn(pairing)`; nothing when there is none. Returns the new pairing or null. */
 function change(env, url, workspaceId, fn) {
@@ -165,7 +182,8 @@ function change(env, url, workspaceId, fn) {
 
 /**
  * Adds or replaces the pairing of `url` and `workspace_id` after a login: a new pairing starts a backfill and is not
- * revoked; what was read from the web before is dropped (another person may have paired).
+ * revoked, and its workspace becomes the active one; what was read from the web before is dropped (another person may
+ * have paired).
  */
 export function upsertPairing(env, { url, workspace_id: workspaceId, instance_id: instanceId, at = new Date().toISOString() }) {
   const data = readPairings(env);
@@ -174,6 +192,7 @@ export function upsertPairing(env, { url, workspace_id: workspaceId, instance_id
     workspace: null, user: null, repositories: null, read_at: null,
   };
   data.pairings = [...data.pairings.filter((p) => !same(p, url, workspaceId)), entry];
+  data.active = { url, workspace_id: workspaceId };
   writePairings(env, data);
   return entry;
 }
@@ -193,3 +212,26 @@ export const saveRemote = (env, url, workspaceId, remote, at = new Date().toISOS
 
 /** The key of a pairing's credential in the secure store: the base URL and the workspace id. */
 export const credentialKey = (p) => `${p.url}|${p.workspace_id}`;
+
+/**
+ * The pairing this computer's jobs go to (`data` as readPairings returns it), or null: the one `active` names when it is
+ * kept and not revoked; else the only pairing that is not revoked. Never one chosen by date or by guess.
+ */
+export function activePairing(data) {
+  const live = (data?.pairings ?? []).filter((p) => !p.revoked);
+  const chosen = data?.active ? live.find((p) => same(p, data.active.url, data.active.workspace_id)) : null;
+  if (chosen) return chosen;
+  return live.length === 1 ? live[0] : null;
+}
+
+/** True when there are two or more pairings that are not revoked and none is active: `eminzo sync use` is needed. */
+export const needsUse = (data) => (data?.pairings ?? []).filter((p) => !p.revoked).length >= 2 && !activePairing(data);
+
+/** Sets the active workspace in ~/.eminzo/sync.json (atomic, mode 0600). False, writing nothing, when no such pairing is kept. */
+export function setActive(env, url, workspaceId) {
+  const data = readPairings(env);
+  if (!data.pairings.some((p) => same(p, url, workspaceId))) return false;
+  data.active = { url, workspace_id: workspaceId };
+  writePairings(env, data);
+  return true;
+}
