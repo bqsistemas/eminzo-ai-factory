@@ -31,13 +31,101 @@ const GIT_READS = new Set([
 const GIT_VALUE_OPTIONS = new Set(['-C', '--git-dir', '--work-tree', '--namespace']);
 
 const FIND_ACTIONS = /^-(exec|execdir|ok|okdir|delete|fprint|fprint0|fprintf|fls)$/;
-const WRITE_OPTIONS = /^(--output(=|$)|--open-files-in-pager|-O|--ext-diff$|--textconv$|--pre(=|$))/;
+/**
+ * Long options that write a file or run a program (git --output, git grep --open-files-in-pager, git diff --ext-diff
+ * and --textconv, rg --pre, sort --output and --compress-program). git, sort and sed accept any unambiguous prefix of a
+ * long option (`--op` is `--open-files-in-pager`), so a prefix of one of these names is refused too.
+ */
+const WRITE_LONG_OPTIONS = ['output', 'open-files-in-pager', 'ext-diff', 'textconv', 'pre', 'compress-program'];
+const writesOrRuns = (arg) => {
+  if (arg.startsWith('-O')) return true; // git grep -O[<pager>]
+  const m = /^--([^=]+)/.exec(arg);
+  return !!m && WRITE_LONG_OPTIONS.some((name) => name.startsWith(m[1]));
+};
 /** Programs whose `-o <file>` writes a file. */
 const DASH_O_WRITES = new Set(['sort', 'tree']);
-const SED_IN_PLACE = /^(-i|--in-place)|^-[a-zA-Z]*i/;
-// A sed script command that writes or runs: `w file`, `W file`, `e`, or an `s///` flag w or e.
-const SED_WRITE_SCRIPT = /(^|[;\s{}])[wWe](\s|$)|\/[gpIiMm0-9]*[we](\s|$|;)/;
+/** sed short options that take no value and only change how it reads or prints: -n -E -r -s -u -z. */
+const SED_FLAGS = new Set([...'nErsuz']);
+/** sed long options that take no value and only read; any unambiguous prefix of one is accepted, as sed does. */
+const SED_LONG_FLAGS = ['quiet', 'silent', 'regexp-extended', 'separate', 'unbuffered', 'null-data', 'zero-terminated', 'posix', 'debug', 'sandbox', 'help', 'version'];
+/** sed commands that only read or print: p P d D q Q n N l = and the hold space h H g G x. */
+const SED_READ_COMMANDS = new Set([...'pPdDqQnNl=hHgGx']);
 const SAFE_TARGET = /^\/dev\/(null|stdout|stderr)$|^&\d$/;
+
+/**
+ * The scripts of a sed command line, or the reason it is not a read. Fails closed: an option it does not know is
+ * refused, because sed has options that write (-i), run a script file (-f), or take a value it would misread.
+ */
+function sedScripts(args) {
+  const scripts = [];
+  let positional = null;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--') { if (!scripts.length && positional === null) positional = args[i + 1] ?? ''; break; }
+    if (a.startsWith('--')) {
+      const [name, value] = a.slice(2).split(/=(.*)/s);
+      if (name && 'expression'.startsWith(name)) { scripts.push(value ?? args[++i] ?? ''); continue; }
+      if (name && 'in-place'.startsWith(name)) return { problem: '`sed -i` edits a file' };
+      if (name && 'file'.startsWith(name)) return { problem: '`sed -f` runs a script file' };
+      if (name && value === undefined && SED_LONG_FLAGS.some((flag) => flag.startsWith(name))) continue;
+      return { problem: `\`sed ${a}\` is an option that is not a read` };
+    }
+    if (a.startsWith('-') && a.length > 1) {
+      for (let k = 1; k < a.length; k++) {
+        const ch = a[k];
+        if (SED_FLAGS.has(ch)) continue;
+        if (ch === 'e') { scripts.push(k + 1 < a.length ? a.slice(k + 1) : args[++i] ?? ''); break; }
+        if (ch === 'i') return { problem: '`sed -i` edits a file' };
+        if (ch === 'f') return { problem: '`sed -f` runs a script file' };
+        return { problem: `\`sed -${ch}\` is an option that is not a read` };
+      }
+      continue;
+    }
+    if (positional === null) positional = a;
+  }
+  if (!scripts.length && positional !== null) scripts.push(positional);
+  return { scripts };
+}
+
+/**
+ * Whether a sed script only reads: addresses (numbers, $, first~step, +N, /re/ and \cREc with I or M), ranges, !,
+ * braces, the read commands above, and s/// or y/// whose flags are g, p, i, I, m, M or a number. Anything else is
+ * refused, among them w, W, e, r, R, a, i, c, labels and the s flags w and e, however they are spaced.
+ */
+function sedScriptReads(script) {
+  const s = String(script);
+  // The index after the delimiter that closes the field opened at s[open], or -1. A backslash escapes the next char.
+  const close = (open) => {
+    const d = s[open];
+    if (d === undefined || d === '\\' || d === '\n') return -1;
+    for (let j = open + 1; j < s.length; j++) {
+      if (s[j] === '\\') j++;
+      else if (s[j] === d) return j + 1;
+    }
+    return -1;
+  };
+  let i = 0;
+  while (i < s.length) {
+    const c = s[i];
+    if (/[\s;{}!,0-9$~+]/.test(c) || SED_READ_COMMANDS.has(c)) { i++; continue; }
+    if (c === '/' || c === '\\') {
+      i = close(c === '/' ? i : i + 1);
+      if (i < 0) return false;
+      while (s[i] === 'I' || s[i] === 'M') i++;
+      continue;
+    }
+    if (c === 's' || c === 'y') {
+      const afterPattern = close(i + 1);
+      if (afterPattern < 0) return false;
+      i = close(afterPattern - 1);
+      if (i < 0) return false;
+      if (c === 's') while (i < s.length && /[gpiImM0-9]/.test(s[i])) i++;
+      continue;
+    }
+    return false;
+  }
+  return true;
+}
 
 /** The reason a raw command text cannot run, before it is split: substitutions and output redirections. */
 function rawProblem(text) {
@@ -65,19 +153,13 @@ function commandProblem(tokens) {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(name)) return 'an environment assignment in front of a command';
   const base = name.split('/').pop();
   if (!PROGRAMS.has(base)) return `\`${base}\` is not a read-only command`;
-  if (args.some((a) => WRITE_OPTIONS.test(a))) return `\`${base}\` with an option that writes or runs something`;
+  if (base !== 'sed' && args.some(writesOrRuns)) return `\`${base}\` with an option that writes or runs something`;
   if (DASH_O_WRITES.has(base) && args.some((a) => /^-[a-zA-Z]*o/.test(a))) return `\`${base} -o\` writes a file`;
   if (base === 'find' && args.some((a) => FIND_ACTIONS.test(a))) return '`find` with an action that runs or writes (-exec, -delete, -fprint ...)';
   if (base === 'sed') {
-    if (args.some((a) => SED_IN_PLACE.test(a))) return '`sed -i` edits a file';
-    const scripts = [];
-    for (let i = 0; i < args.length; i++) {
-      if (args[i] === '-e' || args[i] === '--expression') scripts.push(args[++i] ?? '');
-      else if (args[i].startsWith('--expression=')) scripts.push(args[i].slice(13));
-      else if (args[i] === '-f' || args[i] === '--file') return '`sed -f` runs a script file';
-    }
-    if (!scripts.length) { const first = args.find((a) => !a.startsWith('-')); if (first !== undefined) scripts.push(first); }
-    if (scripts.some((sc) => SED_WRITE_SCRIPT.test(sc))) return 'a `sed` script that writes or runs (w, W, e)';
+    const { problem, scripts } = sedScripts(args);
+    if (problem) return problem;
+    if (!scripts.every(sedScriptReads)) return 'a `sed` script that writes or runs, or is not only reads (allowed: addresses, p, d, q, n, l, =, s/// and y/// without the w or e flag)';
   }
   if (base === 'git') {
     let i = 0;
