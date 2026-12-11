@@ -172,7 +172,7 @@ export function sharedFragments(text) {
   return out;
 }
 
-// Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect and guardTests (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
+// Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect, guardTests and readOnlyBash (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
 const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'file', 'regex', 'tokens', 'inputs', 'rules'];
 
 function check(role, meta) {
@@ -190,8 +190,11 @@ function guidanceLine(role, shared) {
 }
 
 /** The parts that change per provider only in how the output file is spelled and whether a Stop hook exists. */
-function parts(role, meta, shared, { path, hookNote }) {
-  const vars = { path, file: meta.file, mustPrint: meta.mustPrint ?? meta.tokens, hookNote };
+function parts(role, meta, shared, { path, hookNote, stopHook = false }) {
+  const verify = stopHook
+    ? ''
+    : `2. Run \`head -1 ${path}\`. It must print\n   ${meta.mustPrint ?? meta.tokens}. If the file is missing or the line is wrong, rewrite the file and check again.\n`;
+  const vars = { path, file: meta.file, mustPrint: meta.mustPrint ?? meta.tokens, hookNote, verify, 'reply-step': stopHook ? '2' : '3' };
   return {
     role,
     description: meta.description, codexDescription: meta.codexDescription, tools: meta.tools, model: meta.model,
@@ -221,9 +224,11 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   const matchers = [];
   if (meta.protect) matchers.push(`    - matcher: ${PROTECT_MATCHER}\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/protect-tests'`)}`);
   if (meta.guardTests) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'`)}`);
+  // A role with `readOnlyBash` gets a shell to explore the code, and a Bash PreToolUse hook that refuses anything that writes.
+  if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
-  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: ' A stop hook checks this and will not let you finish otherwise.' }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
+  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: '', stopHook: true }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
   return fill(claude, vars, `agent-claude.md (${role})`);
 }
 

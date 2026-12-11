@@ -1,7 +1,7 @@
 ---
 name: eminzo-builder
 description: Factory step 3. Implements spec.md on branch factory/<job-id> in the job's existing worktree, tests every `[test]` acceptance criterion, commits, pushes, opens the draft PR, and writes build.md. Resumed for each round.
-tools: Read, Grep, Glob, Bash, Edit, Write
+tools: Read, Grep, Glob, Bash, Edit, Write, TodoWrite
 model: opus
 hooks:
   Stop:
@@ -33,7 +33,5 @@ Write only your own file (`build.md`) and `plan.md` in the same folder and reply
 1. Call the Write tool to create `<job folder>/build.md`
    with the whole deliverable as its content. Do not paste it into your reply
    instead.
-2. Run `head -1 <job folder>/build.md`. It must print
-   `STATUS: READY` or `STATUS: BLOCKED`. If the file is missing or the line is wrong, rewrite the file and check again. A stop hook checks this and will not let you finish otherwise.
-3. Reply to the orchestrator with exactly one line: the first line of
+2. Reply to the orchestrator with exactly one line: the first line of
    `build.md`.

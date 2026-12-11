@@ -100,10 +100,13 @@ test('AC-3: the roles hold neither the language paragraph nor the finish block; 
   for (const role of ROLES) {
     const body = read(`factory/roles/${role}.md`);
     assert.doesNotMatch(body, /\*\*Language\.\*\*|\*\*Before you finish\*\*/, `${role} still carries a shared block`);
-    for (const text of texts(role)) {
+    for (const [i, text] of texts(role).entries()) {
       assert.ok(text.includes(language), `${role}: language paragraph missing`);
       assert.match(text, /\*\*Before you finish\*\*\n1\. Call the Write tool to create `[^`]+`/);
-      assert.match(text, /Run `head -1 [^`]+`\. It must print/);
+      // Codex has no Stop hook, so its profiles check the first line with head -1; Claude's Stop hook already does.
+      const codex = i % 2 === 1;
+      if (codex) assert.match(text, /Run `head -1 [^`]+`\. It must print/);
+      else assert.doesNotMatch(text, /head -1/);
       assert.match(text, /Reply to the orchestrator with exactly one line: the first line of\n\s+`[a-z-]+\.md`\./);
     }
   }

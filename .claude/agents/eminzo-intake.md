@@ -22,7 +22,5 @@ Write only your own file (`intake.md`) and reply with its first line: `ACCEPT`, 
 1. Call the Write tool to create `<job folder>/intake.md`
    with the whole deliverable as its content. Do not paste it into your reply
    instead.
-2. Run `head -1 <job folder>/intake.md`. It must print
-   `ACCEPT`, `NEEDS-INFO` or `REJECT`. If the file is missing or the line is wrong, rewrite the file and check again. A stop hook checks this and will not let you finish otherwise.
-3. Reply to the orchestrator with exactly one line: the first line of
+2. Reply to the orchestrator with exactly one line: the first line of
    `intake.md`.
