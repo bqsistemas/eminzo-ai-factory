@@ -3,11 +3,12 @@
 //   sync                       send what is pending to every paired workspace (sync-send.js)
 //   sync login [--json]        pair this computer with a workspace (sync-login.js; device flow, secure store)
 //   sync status                the pairings as one JSON object on stdout (sync-send.js)
+//   sync share [--off] <owner/name>...   ask the paired workspace for repositories, or switch them off here (sync-share.js)
 //   sync --dry-run [--job <owner>/<name>#<issue> | #<issue> | <issue>]
 //
 // This file only reads the index and dispatches: it never touches the network itself (no fetch, no hostname, no network or
-// process module). The modules that do (sync-login.js, sync-send.js, secret-store.js) are loaded with import() only for
-// the subcommands that need them, so --dry-run loads none of them and stays without network. The index is opened
+// process module). The modules that do (sync-login.js, sync-send.js, sync-share.js, secret-store.js) are loaded with
+// import() only for the subcommands that need them, so --dry-run loads none of them and stays without network. The index is opened
 // read-only (index-read.js) and the `title` column is never read.
 //
 // --dry-run: stdout is one JSON array with the snapshots that validate. stderr: one line per skipped job and per invalid
@@ -18,9 +19,10 @@ import { isAbsolute, join } from 'node:path';
 import { buildSnapshot, blockersOf, snapshotSchema, validateSnapshot } from './job-snapshot.js';
 import { indexPath, requireSqlite, repositorySlug } from './index-db.js';
 import { readIndex } from './index-read.js';
+import { isRepoSlug } from './related-repos.js';
 import { JOB_ID, Refused, Usage, effectiveConfig, factoryRoot, isMain, runCli } from './util.js';
 
-const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>)';
+const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] | sync share [--off] <owner/name>... (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>)';
 const GITHUB_REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 const MAX_ISSUE = 2147483647;
 
@@ -91,6 +93,7 @@ function parseArgs(args) {
     if (args.length === 1) return { kind: 'status' };
     throw new Usage(`status takes no option (its output is always JSON)\n${USAGE}`);
   }
+  if (args[0] === 'share') return parseShare(args.slice(1));
   let dryRun = false;
   let ref = null;
   for (let i = 0; i < args.length; i++) {
@@ -104,6 +107,22 @@ function parseArgs(args) {
   }
   if (!dryRun) throw new Usage(USAGE);
   return { kind: 'dry-run', only: ref === null ? null : parseRef(ref) };
+}
+
+/** `share [--off] <owner/name>...`: at least one repository, each `owner/name`, in lower case and without duplicates. */
+function parseShare(args) {
+  let off = false;
+  const repos = [];
+  for (const arg of args) {
+    if (arg === '--off') {
+      if (off) throw new Usage(`--off given twice\n${USAGE}`);
+      off = true;
+    } else if (arg.startsWith('-')) throw new Usage(`unknown option ${JSON.stringify(String(arg).slice(0, 40))}\n${USAGE}`);
+    else if (!isRepoSlug(arg)) throw new Usage(`${JSON.stringify(String(arg).slice(0, 140))} is not <owner>/<name>\n${USAGE}`);
+    else repos.push(arg.toLowerCase());
+  }
+  if (!repos.length) throw new Usage(`share needs at least one <owner>/<name>\n${USAGE}`);
+  return { kind: 'share', off, repos: [...new Set(repos)] };
 }
 
 /**
@@ -129,6 +148,10 @@ async function online(command, env, deps) {
   if (command.kind === 'login') {
     const { login } = await import('./sync-login.js');
     return login({ ...parts, root: deps.root === undefined ? rootOrNull() : deps.root, json: command.json });
+  }
+  if (command.kind === 'share') {
+    const { share } = await import('./sync-share.js');
+    return share({ ...parts, repos: command.repos, off: command.off });
   }
   const send = await import('./sync-send.js');
   if (command.kind === 'status') {

@@ -28,7 +28,10 @@ Engine commands (the skill and agents call these; they run on the repository of 
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to
                                          the system's secure store); --json prints the code and the link as JSON lines
   eminzo sync                            send the pending jobs of the registered repositories to every paired workspace
-  eminzo sync status                     the pairings as JSON: workspace, person, revoked, pending, backfill
+                                         (never a repository that waits for approval, was declined or is switched off)
+  eminzo sync status                     the pairings as JSON: workspace, person, revoked, pending, backfill, waiting and
+                                         each repository's state, switch and waiting jobs
+  eminzo sync share [--off] <owner/name>...  ask the paired workspace for repositories (JSON); --off switches them off here
   eminzo sync --dry-run [--job <ref>]    what would leave this machine for the web, validated; sends nothing, no network
   eminzo selfcheck <job-id>              the builder's check before READY (same as: eminzo job <job-id> selfcheck)
 

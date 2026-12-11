@@ -18,13 +18,20 @@ const json = (status, body, headers = {}) => ({ status, body, headers });
 
 /**
  * Starts the simulated web. `workspaceId` is the workspace this server pairs with and serves; `repositories` the
- * repositories it says are registered (`owner/name`).
+ * repositories it says are registered (`owner/name`), `pending` and `declined` the ones waiting for an owner or admin and
+ * the ones declined (`owner/name`; `legacy: true` leaves both fields out of the GET, as an older web does). `role` is the
+ * person's role for `POST /v1/sync/repository-requests`: `owner` registers at once, `member` leaves a pending request.
  */
-export async function fakeWeb({ workspaceId = WORKSPACE_ID, repositories = [], port = 0, rejected = [], credential } = {}) {
+export async function fakeWeb({
+  workspaceId = WORKSPACE_ID, repositories = [], pending = [], declined = [], role = 'owner', legacy = false, port = 0, rejected = [], credential,
+} = {}) {
   const requests = [];
   const events = new Map();
   const queues = new Map();
-  const state = { workspaceId, credential: credential ?? credentialFor(workspaceId), rejected: new Set(rejected), repositories };
+  const state = {
+    workspaceId, credential: credential ?? credentialFor(workspaceId), rejected: new Set(rejected), repositories, pending, declined, role, legacy,
+  };
+  const listed = (list) => list.map((slug) => ({ host: 'github.com', owner: slug.split('/')[0], name: slug.split('/')[1] }));
 
   const defaults = {
     'POST /api/device/code': () => json(200, {
@@ -36,8 +43,26 @@ export async function fakeWeb({ workspaceId = WORKSPACE_ID, repositories = [], p
       : json(200, {
         workspace: { id: state.workspaceId, slug: 'acme', name: 'Acme', kind: 'organization' },
         user: { id: 'u-1', login: 'alex', first_name: 'Alex', last_name: 'Doe' },
-        repositories: state.repositories.map((slug) => ({ host: 'github.com', owner: slug.split('/')[0], name: slug.split('/')[1] })),
+        repositories: listed(state.repositories),
+        ...(state.legacy ? {} : { pending: listed(state.pending), declined: listed(state.declined) }),
       })),
+    // The rules of bqsistemas/eminzo-ai-dashboard#115: an owner registers (201), a member asks (201, or 200 when a request
+    // already waits), a registered repository answers 200 already_registered and creates nothing.
+    'POST /v1/sync/repository-requests': (req) => {
+      if (req.headers.authorization !== `Bearer ${state.credential}`) return json(401, { error: 'unauthorized' });
+      const repo = String(req.body?.repository ?? '').toLowerCase();
+      const product = { id: '5f0c2a8e-1b2c-4d3e-8f9a-0b1c2d3e4f5a', name: 'App' };
+      if (state.repositories.includes(repo)) return json(200, { status: 'already_registered', product, stays: [], suggestions: 0 });
+      if (state.role === 'owner') {
+        state.repositories = [...state.repositories, repo];
+        state.pending = state.pending.filter((r) => r !== repo);
+        state.declined = state.declined.filter((r) => r !== repo);
+        return json(201, { status: 'registered', product, stays: [], suggestions: 0 });
+      }
+      if (state.pending.includes(repo)) return json(200, { status: 'pending', product: null, stays: [], suggestions: 0 });
+      state.pending = [...state.pending, repo];
+      return json(201, { status: 'pending', product: null, stays: [], suggestions: 0 });
+    },
     'POST /v1/sync/batches': (req) => {
       if (req.headers.authorization !== `Bearer ${state.credential}`) return json(401, { error: 'unauthorized' });
       const rejectedOut = [];

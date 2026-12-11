@@ -94,15 +94,20 @@ function repositoriesOf(v) {
 }
 
 /**
- * The answer of GET /v1/sync/repositories reduced to what is kept (`{ workspace, user, repositories }`, every field copied
- * one by one), or null when it does not have the contract's shape.
+ * The answer of GET /v1/sync/repositories reduced to what is used (`{ workspace, user, repositories, pending, declined }`,
+ * every field copied one by one), or null when it does not have the contract's shape. `pending` (requests waiting for an
+ * owner or admin) and `declined` (last decision a decline) have the shape of `repositories`; an older web leaves them out
+ * and they are then empty, but present and of another shape they make the answer not the contract. Only `workspace`,
+ * `user` and `repositories` are kept in sync.json (saveRemote).
  */
 export function remoteOf(body) {
   if (!isObject(body)) return null;
   const workspace = workspaceOf(body.workspace);
   const user = userOf(body.user);
   const repositories = repositoriesOf(body.repositories);
-  return workspace && user && repositories ? { workspace, user, repositories } : null;
+  const pending = body.pending === undefined ? [] : repositoriesOf(body.pending);
+  const declined = body.declined === undefined ? [] : repositoriesOf(body.declined);
+  return workspace && user && repositories && pending && declined ? { workspace, user, repositories, pending, declined } : null;
 }
 
 /** One pairing as stored, rebuilt field by field; null when it is not a pairing (it is then dropped). */

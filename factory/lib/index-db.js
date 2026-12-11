@@ -441,3 +441,107 @@ export function clearConfirmed(workspaceId, path = indexPath()) {
     return true;
   }, path) === true;
 }
+
+// --- what each workspace decided about each repository (eminzo sync share) ----------------------
+//
+// sync_repository keeps, per paired workspace and repository (`owner/name` in lower case), the local switch (`switch`:
+// null when nobody set it, which sends as before; `on` or `off`, set by `eminzo sync share [--off]`), the last state read
+// from GET /v1/sync/repositories (`registered`, `pending`, `declined` or `none`), the last `related` list the web accepted
+// for it (JSON, or null) and when it was shared from this computer (`shared_at`). Like sync_confirmed it is created on
+// use, outside TABLES and SCHEMA, and SCHEMA_VERSION does not change. It is never a queue: what is pending is computed on
+// each run, so a declined repository has nothing to drop and a later registration sends its jobs the normal way.
+
+const REPOSITORY_STATE = `CREATE TABLE IF NOT EXISTS sync_repository (
+  workspace_id TEXT NOT NULL, repo TEXT NOT NULL,
+  "switch" TEXT CHECK ("switch" IS NULL OR "switch" IN ('on', 'off')),
+  state TEXT NOT NULL DEFAULT 'none' CHECK (state IN ('registered', 'pending', 'declined', 'none')),
+  related TEXT, shared_at TEXT, read_at TEXT, PRIMARY KEY (workspace_id, repo))`;
+
+const REPO_STATES = new Set(['registered', 'pending', 'declined', 'none']);
+const GITHUB_SLUG = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
+
+/** The JSON list kept in `related`, or null when there is none or it is not a list of text. */
+function relatedOf(value) {
+  if (value === null || value === undefined) return null;
+  try {
+    const list = JSON.parse(String(value));
+    return Array.isArray(list) && list.every((r) => typeof r === 'string') ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * `Map<repo, { switch, state, related, shared_at, read_at }>` of what is kept for `workspaceId`, or null when the index is
+ * unavailable. Never throws.
+ */
+export function repoStatesFor(workspaceId, path) {
+  return withIndex((db) => {
+    db.exec(REPOSITORY_STATE);
+    const map = new Map();
+    for (const row of rows(db, 'SELECT repo, "switch", state, related, shared_at, read_at FROM sync_repository WHERE workspace_id = ?', String(workspaceId))) {
+      map.set(row.repo, { switch: row.switch ?? null, state: row.state, related: relatedOf(row.related), shared_at: row.shared_at ?? null, read_at: row.read_at ?? null });
+    }
+    return map;
+  }, path);
+}
+
+/** Sets the switch (`on`, `off` or null) of each repository for `workspaceId`. True when it wrote. Never throws. */
+export function setSwitch(workspaceId, repos, value, path) {
+  if (value !== null && value !== 'on' && value !== 'off') return false;
+  return withIndex((db) => {
+    db.exec(REPOSITORY_STATE);
+    return transaction(db, () => {
+      const upsert = db.prepare(`INSERT INTO sync_repository (workspace_id, repo, "switch") VALUES (?, ?, ?)
+        ON CONFLICT(workspace_id, repo) DO UPDATE SET "switch" = excluded."switch"`);
+      for (const repo of repos) upsert.run(String(workspaceId), String(repo).toLowerCase(), value);
+      return true;
+    });
+  }, path) === true;
+}
+
+/**
+ * Records a request the web accepted for `repo`: its state (`registered` or `pending`), the `related` list sent with it
+ * (null when none went) and when. True when it wrote. Never throws.
+ */
+export function recordShared(workspaceId, repo, { state, related = null, at = new Date().toISOString() }, path) {
+  if (!REPO_STATES.has(state)) return false;
+  return withIndex((db) => {
+    db.exec(REPOSITORY_STATE);
+    db.prepare(`INSERT INTO sync_repository (workspace_id, repo, state, related, shared_at) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(workspace_id, repo) DO UPDATE SET state = excluded.state, related = excluded.related, shared_at = excluded.shared_at`)
+      .run(String(workspaceId), String(repo).toLowerCase(), state, Array.isArray(related) ? JSON.stringify(related) : null, String(at));
+    return true;
+  }, path) === true;
+}
+
+/** The state of `repo` in a GET /v1/sync/repositories answer: `registered` wins over `pending`, which wins over `declined`. */
+export function remoteState(remote, repo) {
+  const has = (list) => (Array.isArray(list) ? list : []).some((r) => r.host === 'github.com' && `${r.owner}/${r.name}`.toLowerCase() === repo);
+  if (has(remote?.repositories)) return 'registered';
+  if (has(remote?.pending)) return 'pending';
+  if (has(remote?.declined)) return 'declined';
+  return 'none';
+}
+
+/**
+ * Records the state of each repository from a GET /v1/sync/repositories answer (`remote`, as remoteOf returns it): every
+ * repository in `pending` or `declined`, every one that already has a row and every GitHub repository with jobs in the
+ * index. A row that is in no list becomes `none`. The switch, `related` and `shared_at` are kept. True when it wrote.
+ * Never throws.
+ */
+export function recordRemoteStates(workspaceId, remote, at = new Date().toISOString(), path) {
+  return withIndex((db) => {
+    db.exec(REPOSITORY_STATE);
+    return transaction(db, () => {
+      const slugs = (list) => (Array.isArray(list) ? list : []).filter((r) => r.host === 'github.com').map((r) => `${r.owner}/${r.name}`.toLowerCase());
+      const repos = new Set([...slugs(remote?.pending), ...slugs(remote?.declined)]);
+      for (const { repo } of rows(db, 'SELECT repo FROM sync_repository WHERE workspace_id = ?', String(workspaceId))) repos.add(repo);
+      for (const { id } of rows(db, 'SELECT DISTINCT repository_id AS id FROM job')) if (GITHUB_SLUG.test(String(id))) repos.add(String(id));
+      const upsert = db.prepare(`INSERT INTO sync_repository (workspace_id, repo, state, read_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(workspace_id, repo) DO UPDATE SET state = excluded.state, read_at = excluded.read_at`);
+      for (const repo of repos) upsert.run(String(workspaceId), repo, remoteState(remote, repo), String(at));
+      return true;
+    });
+  }, path) === true;
+}
