@@ -54,7 +54,7 @@ const parse = (res) => {
   return JSON.parse(res.out);
 };
 
-test('AC-1: share sends one request per repository with only repository and related from the base branch', async () => {
+test('AC-1: share sends one request per repository with only the repository, never related_repos', async () => {
   const web = await fakeWeb({ role: 'member' });
   try {
     const { m, dir } = withCheckout('acme/app', ['Acme/API', 'acme/web', 'acme/api', 'acme/app']);
@@ -74,10 +74,10 @@ test('AC-1: share sends one request per repository with only repository and rela
     const [req] = asks(web);
     assert.equal(req.method, 'POST');
     assert.equal(req.headers.authorization, `Bearer ${credential}`);
-    assert.deepEqual(Object.keys(req.body).sort(), ['related', 'repository']);
+    assert.deepEqual(Object.keys(req.body), ['repository']);
     assert.equal(req.body.repository, 'acme/app');
-    assert.deepEqual(req.body.related, ['acme/api', 'acme/web'], 'lower case, no duplicates, no main repository, sorted');
-    for (const word of ['description', 'private notes', 'uncommitted', 'acme/local', dir, m.dir, 'github.com', '127.0.0.1', credential.split('.')[1]]) {
+    assert.ok(!('related' in req.body), 'related_repos is local only: the web groups repositories itself');
+    for (const word of ['acme/api', 'acme/web', 'description', 'private notes', 'uncommitted', 'acme/local', dir, m.dir, 'github.com', '127.0.0.1', credential.split('.')[1]]) {
       assert.ok(!req.raw.includes(word), `the body has no ${word}`);
     }
     const out = parse(first);
@@ -86,7 +86,7 @@ test('AC-1: share sends one request per repository with only repository and rela
     assert.deepEqual(out.workspace, { id: WORKSPACE_ID, slug: null }, 'the slug is the one kept from the last read of the web: none yet');
     assert.equal(out.results.length, 1);
     assert.deepEqual(out.results[0], {
-      repo: 'acme/app', switch: 'on', status: 'pending', error: null, related: ['acme/api', 'acme/web'], product: null, stays: [], suggestions: 0,
+      repo: 'acme/app', switch: 'on', status: 'pending', error: null, related: null, product: null, stays: [], suggestions: 0,
     });
     assert.ok(!first.out.includes(credential) && !first.err.includes(credential));
 
@@ -123,7 +123,7 @@ test('AC-1: share sends one request per repository with only repository and rela
   } finally { await web.close(); }
 });
 
-test('AC-1: without a readable base branch the request goes without related and the output says so', async () => {
+test('AC-1: a checkout without a readable base branch asks the same way: only the repository, related null', async () => {
   const web = await fakeWeb({ role: 'owner' });
   try {
     const m = machine();
@@ -235,7 +235,7 @@ test('AC-2: wrong use of share exits 2 and asks nothing', async () => {
   } finally { await web.close(); }
 });
 
-test('AC-7: a change of related_repos on origin/main is sent once by the next eminzo sync, never by the save hook', async () => {
+test('AC-7: a change of related_repos on origin/main sends nothing: eminzo sync never resends related', async () => {
   const web = await fakeWeb({ role: 'owner' });
   try {
     const { m, dir } = withCheckout('acme/app', ['acme/api']);
@@ -243,47 +243,35 @@ test('AC-7: a change of related_repos on origin/main is sent once by the next em
     await pair(m, web, store);
     const shared = await runSync(['share', 'acme/app'], m, { store });
     assert.equal(shared.code, 0, shared.err);
-    assert.deepEqual(asks(web)[0].body, { repository: 'acme/app', related: ['acme/api'] });
+    assert.deepEqual(asks(web)[0].body, { repository: 'acme/app' });
 
     const same = await runSync([], m, { store });
     assert.equal(same.code, 0, same.err);
     assert.equal(asks(web).length, 1, 'nothing changed: no request');
 
-    // Only an uncommitted change: the base branch did not move.
-    writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ repo: 'https://github.com/acme/app', base: 'origin/main', related_repos: [] }));
-    assert.equal((await runSync([], m, { store })).code, 0);
-    assert.equal(asks(web).length, 1);
-
     commitBase(dir, 'acme/app', ['acme/web', 'acme/api']);
     const changed = await runSync([], m, { store });
     assert.equal(changed.code, 0, changed.err);
-    assert.equal(asks(web).length, 2);
-    assert.deepEqual(asks(web)[1].body, { repository: 'acme/app', related: ['acme/api', 'acme/web'] });
-    assert.equal(asks(web)[1].headers.authorization, `Bearer ${credentialFor(WORKSPACE_ID)}`);
-
-    const again = await runSync([], m, { store });
-    assert.equal(again.code, 0, again.err);
-    assert.equal(asks(web).length, 2, 'a second run with no change sends no request');
+    assert.equal(asks(web).length, 1, 'related_repos changed on the base branch: still no request');
 
     commitBase(dir, 'acme/app', ['acme/docs']);
     m.add('acme/app', { id: '002-job', issue: 2, updated: T(2) });
     let err = '';
     const hook = await syncOnSave({ env: m.env, store, err: (t) => { err += t; } });
     assert.equal(hook.sent, 1, err);
-    assert.equal(asks(web).length, 2, 'the save hook never asks');
+    assert.equal(asks(web).length, 1, 'the save hook never asks');
 
+    // A web that would fail the requests is not even asked: the run does not fail because of related_repos.
     web.on(`POST ${REQUESTS}`, answer(503, { error: 'unavailable' }));
-    const failing = await runSync([], m, { store });
-    assert.equal(failing.code, 1, 'a resend that fails makes the run fail');
-    assert.match(failing.err, /acme\/app/);
+    commitBase(dir, 'acme/app', []);
+    const quiet = await runSync([], m, { store });
+    assert.equal(quiet.code, 0, quiet.err);
+    assert.equal(asks(web).length, 1);
+
+    // share asked again carries no related either, whatever the base branch lists now.
     web.reset(`POST ${REQUESTS}`);
-    const retried = await runSync([], m, { store });
-    assert.equal(retried.code, 0, retried.err);
-    assert.deepEqual(asks(web).at(-1).body, { repository: 'acme/app', related: ['acme/docs'] }, 'the list kept was not changed by the failure');
-    assert.equal((await runSync([], m, { store })).code, 0);
-    assert.deepEqual(asks(web).at(-1).body.related, ['acme/docs']);
-    const count = asks(web).length;
-    assert.equal((await runSync([], m, { store })).code, 0);
-    assert.equal(asks(web).length, count);
+    commitBase(dir, 'acme/app', ['acme/web']);
+    assert.equal((await runSync(['share', 'acme/app'], m, { store })).code, 0);
+    assert.deepEqual(asks(web).at(-1).body, { repository: 'acme/app' });
   } finally { await web.close(); }
 });

@@ -486,3 +486,17 @@ describe('eminzo doctor: node:sqlite', () => {
     assert.match(check.detail, /Node\.js 22\.13 or newer/);
   });
 });
+
+test('an index row an older engine wrote with related keeps working: related is never read, kept or sent again', async () => {
+  const { recordRemoteStates, recordShared, repoStatesFor } = await import('../factory/lib/index-db.js');
+  const path = join(temp(), 'index.sqlite');
+  const ws = '11111111-1111-4111-8111-111111111111';
+  assert.equal(recordShared(ws, 'acme/web', { state: 'registered', at: '2026-12-01T00:00:00.000Z' }, path), true);
+  const old = new DatabaseSync(path);
+  try { old.prepare('UPDATE sync_repository SET related = ? WHERE repo = ?').run('["acme/site"]', 'acme/web'); } finally { old.close(); }
+
+  assert.deepEqual(repoStatesFor(ws, path).get('acme/web'), { switch: null, state: 'registered', shared_at: '2026-12-01T00:00:00.000Z', read_at: null });
+  assert.equal(recordShared(ws, 'acme/web', { state: 'pending', at: '2026-12-02T00:00:00.000Z' }, path), true);
+  assert.equal(recordRemoteStates(ws, { repositories: [{ host: 'github.com', owner: 'acme', name: 'web' }] }, '2026-12-03T00:00:00.000Z', path), true);
+  assert.equal(repoStatesFor(ws, path).get('acme/web').state, 'registered');
+});

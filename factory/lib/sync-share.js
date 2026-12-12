@@ -2,69 +2,32 @@
 // owner or admin), and keeps the local switch of each repository in the job index (sync_repository, index-db.js).
 //
 // One POST /v1/sync/repository-requests per repository, with the instance credential only in `Authorization: Bearer` and
-// a body built field by field: `{ "repository": "owner/name", "related": ["owner/other", ...] }` and nothing else (never a
-// description, a local path or a host). `related` comes from the `related_repos` of the factory/config.json committed on
-// the base branch of the repository's checkout on this computer (the `base` ref of its working-tree config, read with
-// `git show`, never fetched; config.local.json is never read); without a checkout, a readable ref or a file whose `repo`
-// is that repository, the request goes without it. `--off` asks nothing: it only switches the repositories off.
+// a body built field by field: `{ "repository": "owner/name" }` and nothing else (never a description, a local path or a
+// host). The `related_repos` of factory/config.json are local only (they serve to run jobs across repositories on this
+// computer): this computer sends data per repository and never tells the web how to group them; in the web the person
+// groups repositories into products. `--off` asks nothing: it only switches the repositories off.
 //
 // share needs exactly one pairing that is not revoked (the workspace is the one of the credential). stdout is one JSON
 // object, also when it refuses: `{ paired, error, workspace, results: [{ repo, switch, status, error, related, product,
 // stays, suggestions }] }`. stderr has one line per problem, never the credential. Exit 0 when every request got a 200 or
-// 201 (or with --off), 1 otherwise. Loaded with import() by sync.js; sync-send.js loads it for the resend of `related`.
-import { readFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
-
+// 201 (or with --off), 1 otherwise. `related` stays in each result for the desktop that parses it, always null. Loaded with import() by sync.js.
 import { indexPath as defaultIndexPath, recordShared, setSwitch } from './index-db.js';
-import { readIndex } from './index-read.js';
-import { RELATED_REPOS_MAX, mainRepoSlug, validRelatedRepos } from './related-repos.js';
 import { errorCode, realSleep, request } from './sync-http.js';
 import { readPairings } from './sync-local.js';
 import { credentialOf, problem } from './sync-send.js';
-import { baseRef, run } from './util.js';
 
 export const REQUESTS_PATH = '/v1/sync/repository-requests';
 const ACCEPTED = ['registered', 'pending', 'already_registered'];
-// A ref git reads as a revision, never as an option: no leading `-`, no `..`, no spaces or special characters.
-const SAFE_REF = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/;
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 // Text from the web is printed without control characters (no terminal escape sequence gets through).
 const clean = (v, max = 256) => (typeof v === 'string' && v.length <= max ? v.replace(/\p{Cc}/gu, '') : null);
 
 /**
- * The `related_repos` of `repo` on the base branch of its checkout: the `owner/name` of the valid entries, in lower case,
- * without duplicates or the repository itself, sorted, at most RELATED_REPOS_MAX; `[]` when the file lists none. Null
- * when there is no checkout in the index, its config has no valid `base`, the ref or the file cannot be read, or the
- * file's `repo` is another repository. Never throws.
- */
-export function relatedAtBase(repo, path) {
-  try {
-    const slug = String(repo).toLowerCase();
-    const read = readIndex(path, (db) => db.prepare('SELECT local_path FROM repository WHERE id = ?').get(slug));
-    const local = read.available ? read.value?.local_path : null;
-    if (typeof local !== 'string' || !isAbsolute(local)) return null;
-    let base;
-    try { ({ base } = baseRef(JSON.parse(readFileSync(join(local, 'factory/config.json'), 'utf8')))); } catch { return null; }
-    if (!SAFE_REF.test(base) || base.includes('..')) return null;
-    const res = run('git', ['-C', local, 'show', '--no-textconv', `${base}:factory/config.json`], { timeout: 10000, maxBuffer: 1024 * 1024, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
-    if (res.error || res.status !== 0) return null;
-    let team;
-    try { team = JSON.parse(res.stdout); } catch { return null; }
-    if (mainRepoSlug(team) !== slug) return null;
-    const list = [...new Set(validRelatedRepos(team).map((r) => r.repo.toLowerCase()))].filter((r) => r !== slug).sort();
-    return list.slice(0, RELATED_REPOS_MAX);
-  } catch {
-    return null;
-  }
-}
-
-/**
  * POST /v1/sync/repository-requests for one repository, with the same retries as the batches. The body has only
- * `repository` and, when `related` is a list, `related`. Returns what request() returns.
+ * `repository`. Returns what request() returns.
  */
-export function requestRepository(pairing, credential, { repository, related = null }, http) {
+export function requestRepository(pairing, credential, { repository }, http) {
   const body = { repository: String(repository) };
-  if (Array.isArray(related)) body.related = related.map(String);
   return request(pairing.url, 'POST', REQUESTS_PATH, { ...http, credential, body: JSON.stringify(body) });
 }
 
@@ -143,12 +106,11 @@ export async function share({
   let revoked = false;
   for (const repo of repos) {
     if (revoked) { results.push(result(repo, 'skipped')); continue; }
-    const related = relatedAtBase(repo, indexPath);
-    const res = await requestRepository(pairing, credential, { repository: repo, related }, http);
+    const res = await requestRepository(pairing, credential, { repository: repo }, http);
     const accepted = acceptedOf(res);
     if (accepted) {
-      recordShared(workspaceId, repo, { state: accepted.status === 'pending' ? 'pending' : 'registered', related, at: new Date(now()).toISOString() }, indexPath);
-      results.push(result(repo, accepted.status, { related, product: accepted.product, stays: accepted.stays, suggestions: accepted.suggestions }));
+      recordShared(workspaceId, repo, { state: accepted.status === 'pending' ? 'pending' : 'registered', at: new Date(now()).toISOString() }, indexPath);
+      results.push(result(repo, accepted.status, { product: accepted.product, stays: accepted.stays, suggestions: accepted.suggestions }));
       continue;
     }
     failed = true;
@@ -156,12 +118,12 @@ export async function share({
     if (res.status === 401) {
       revoked = true;
       say(problem(pairing, res, REQUESTS_PATH, env, http).message.replace(/; nothing more goes to it/, '; nothing more is asked'));
-      results.push(result(repo, 'revoked', { error, related }));
+      results.push(result(repo, 'revoked', { error }));
       continue;
     }
     const { status, line } = refusal(repo, res);
     say(line);
-    results.push(result(repo, status, { error, related }));
+    results.push(result(repo, status, { error }));
   }
   return finish(results, failed ? 1 : 0);
 }

@@ -10,7 +10,7 @@
 // job just saved goes even with a long backlog; what does not fit stays pending for the next save or `eminzo sync`. The
 // index is read synchronously before the network. Like `eminzo sync`, it keeps the state of each repository read from
 // the web and never sends a repository that waits, was declined or is switched off here; it never sends a request for a
-// repository (the resend of `related_repos` is only `eminzo sync`'s).
+// repository.
 //
 // Each job goes only to its workspace (sync-send.js eligibleOf): markOnSave, called by saveJob on every save while the
 // hook is on, marks a job with the active workspace the first time it sees it with one (sync_destination; a mark never
