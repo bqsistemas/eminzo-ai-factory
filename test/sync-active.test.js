@@ -386,3 +386,19 @@ test('AC-7: with two credentials each web gets only its own Bearer and only the 
     }
   } finally { await t.close(); }
 });
+
+test('markOnSave with a revoked active pairing: the single live pairing takes over; with none live there is no mark', async () => {
+  const t = await two();
+  try {
+    for (const w of [W1, W2]) recordShared(w, 'acme/api', { state: 'registered', at: T(0) }, t.m.index);
+    markRevoked(t.m.env, t.w2.url, W2); // W2 was the active one
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    markOnSave(t.m.env, 'acme/api#1');
+    assert.deepEqual(marks(t.m), { 'acme/api#1': W1 }, 'W1 is the only live pairing, so it is the active one');
+
+    markRevoked(t.m.env, t.w1.url, W1);
+    t.m.add('acme/api', { id: '002-job', issue: 2, updated: T(2) });
+    markOnSave(t.m.env, 'acme/api#2');
+    assert.deepEqual(marks(t.m), { 'acme/api#1': W1 }, 'no live pairing: no mark');
+  } finally { await t.close(); }
+});

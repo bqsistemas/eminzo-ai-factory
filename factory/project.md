@@ -26,7 +26,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   The engine sends on `eminzo sync` (the full send, backfill included), after every `saveJob()` (`sync-on-save.js`: one
   bounded best-effort attempt per command, `EMINZO_SYNC_ON_SAVE=off` turns it off) and when the desktop's timer runs `eminzo sync`.
   Each job goes to one workspace only: the active one (`eminzo sync use`, else the last login, else the only pairing) when
-  it was first saved or first sent; that mark (`sync_destination` in the index) never changes. With several pairings and
+  the job is first saved, if its repository is already registered or pending there; otherwise the active one when it is first
+  sent (only if registered there); that mark (`sync_destination` in the index) never changes. With several pairings and
   none active, jobs without a mark stay on the computer.
 - **Domain:** a job binds an issue, provider/models, risk, surfaces, lane, branch,
   worktree, port, round and PR. Markdown stage artifacts explain decisions;

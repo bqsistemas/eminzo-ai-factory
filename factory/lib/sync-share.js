@@ -77,7 +77,8 @@ export async function share({
     return 1;
   }
   if (needsUse(data)) {
-    say('this computer is paired with several workspaces and none is active; choose one with eminzo sync use <workspace> (eminzo sync status lists them). Nothing was asked');
+    const gone = data.active && all.some((p) => p.revoked && p.workspace_id === data.active.workspace_id && p.url === data.active.url);
+    say(`${gone ? "the active workspace's pairing was revoked and several others are paired" : 'this computer is paired with several workspaces and none is active'}; choose one with eminzo sync use <workspace> (eminzo sync status lists them). Nothing was asked`);
     print({ paired: true, error: 'several_pairings', workspace: null, results: [] });
     return 1;
   }

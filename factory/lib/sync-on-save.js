@@ -50,6 +50,9 @@ export function syncOnSaveEnabled(env = process.env) {
  * `registered` or `pending` in that workspace (the state the index kept from the last GET /v1/sync/repositories) and is not
  * switched off here. An unknown, `declined` or `none` state leaves the job without a mark: it takes one right before the
  * POST of its batch (claimBatch), in the workspace that has the repository registered. Nothing without an active workspace.
+ * Tradeoff: the hook reads only the index (states kept by the last `eminzo sync`, `status` or `share`), never the web, so a
+ * job saved before any read stays unmarked and goes to the workspace active at its first send; and a stale `registered`
+ * state can still mark a job for a workspace that later declined the repository.
  */
 export function markOnSave(env, jobRef, at = new Date().toISOString()) {
   try {
