@@ -1,7 +1,8 @@
 // `eminzo <engine command>`: runs one engine script on the repository of the current directory.
 // The packaged engine runs with EMINZO_ENGINE set (it then finds its own files there and names
 // commands `eminzo <name>`); the repo's data still comes from the repo. A repository that commits
-// its own engine keeps running that one, exactly as `factory/bin/<command>` would.
+// its own engine keeps running that one, exactly as `factory/bin/<command>` would. `eminzo sync`
+// also runs outside an enabled repository: its state lives in ~/.eminzo.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
@@ -80,8 +81,11 @@ export async function runEngine(command, args, { dist, version, env = process.en
     return runEngine('job', JOB_ALIASES[command](args), { dist, version, env, cwd });
   }
   const root = repoRoot(cwd, env);
+  const configFile = root ? join(root, 'factory', 'config.json') : null;
+  // `eminzo sync` belongs to the computer (~/.eminzo), not to a repository: outside an enabled repo (Eminzo desktop runs it
+  // from the home folder) it runs the packaged engine with no repository checks. Inside one it follows the rules below.
+  if (command === 'sync' && !(configFile && existsSync(configFile))) return runPackaged(command, args, { dist, version, env, cwd });
   if (!root) throw new CliError('not inside a git repository');
-  const configFile = join(root, 'factory', 'config.json');
   if (!existsSync(configFile)) throw new CliError('no factory in this repo; run /eminzo-factory enable (Codex: $eminzo-factory enable)');
 
   if (Object.hasOwn(JOB_ALIASES, command) && (!args[0] || args[0].startsWith('-'))) throw new CliError(`usage: eminzo ${command} <job-id>`, 2);
@@ -108,7 +112,11 @@ export async function runEngine(command, args, { dist, version, env = process.en
   const warning = checkEngineRange(config, version);
   // The protect-tests and guard-tests hooks' stderr is the reason Claude shows when it denies a call: keep it clean.
   if (warning && !['protect-tests', 'guard-tests', 'read-only-bash'].includes(command)) process.stderr.write(`${warning}\n`);
+  return runPackaged(command, args, { dist, version, env, cwd });
+}
 
+/** Runs `command` from the packaged engine, once the installed skill and agents match it. */
+function runPackaged(command, args, { dist, version, env, cwd }) {
   const installed = readInstallManifest(homeDir(env));
   if (installed && installed.version === PARTIAL) {
     throw new CliError('the last eminzo install skipped files (changed by you or not written by eminzo); run: eminzo install --force, or remove those files and run eminzo install');

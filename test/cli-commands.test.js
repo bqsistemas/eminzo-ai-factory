@@ -72,6 +72,48 @@ test('an engine command outside an enabled repo says to enable the factory', () 
   assert.match(res.stderr, /no factory in this repo; run \/eminzo-factory enable/);
 });
 
+test('an engine command outside a git repository is refused', () => {
+  const t = sandbox();
+  const res = t.run(['job', 'summary'], { cwd: t.home });
+  assert.equal(res.status, 1);
+  assert.match(res.stderr, /not inside a git repository/);
+});
+
+test('eminzo sync runs the packaged engine outside a git repository (Eminzo desktop runs it from the home folder)', () => {
+  const t = sandbox();
+  const used = t.run(['sync', 'use'], { cwd: t.home });
+  assert.equal(used.status, 0, used.stderr);
+  assert.deepEqual(JSON.parse(used.stdout), { active: null, needs_use: false, error: null });
+  const shared = t.run(['sync', 'share', 'acme/shop'], { cwd: t.home });
+  assert.equal(shared.status, 1);
+  assert.doesNotMatch(shared.stderr, /not inside a git repository|no factory in this repo/);
+  assert.equal(JSON.parse(shared.stdout).error, 'not_paired');
+});
+
+test('eminzo sync runs the packaged engine in a git repository without a factory', () => {
+  const t = sandbox();
+  const root = repoWith(t.dir, { config: false });
+  const used = t.run(['sync', 'use'], { cwd: root });
+  assert.equal(used.status, 0, used.stderr);
+  assert.equal(JSON.parse(used.stdout).error, null);
+});
+
+test('inside an enabled repo, eminzo sync keeps the repo\'s engine range and committed engine', () => {
+  const t = sandbox();
+  const pinned = repoWith(join(t.dir, 'a'), { engine: '9.9.x' });
+  const refused = t.run(['sync', 'use'], { cwd: pinned });
+  assert.equal(refused.status, 1);
+  assert.ok(refused.stderr.includes(`engine ${version} does not satisfy "9.9.x" in factory/config.json`), refused.stderr);
+  const own = repoWith(join(t.dir, 'b'));
+  mkdirSync(join(own, 'factory/lib'), { recursive: true });
+  mkdirSync(join(own, 'factory/bin'), { recursive: true });
+  writeFileSync(join(own, 'factory/lib/job.js'), '// committed engine\n');
+  writeFileSync(join(own, 'factory/bin/sync'), '#!/bin/sh\necho "repo sync $*"\n', { mode: 0o755 });
+  const res = t.run(['sync', 'use'], { cwd: own });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.trim(), 'repo sync use');
+});
+
 test('an engine command runs the packaged engine on the repo of the current directory', () => {
   const t = sandbox();
   const root = repoWith(t.dir);
