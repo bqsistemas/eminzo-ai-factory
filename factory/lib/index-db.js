@@ -559,7 +559,7 @@ export function remoteState(remote, repo) {
 /**
  * Records the state of each repository from a GET /v1/sync/repositories answer (`remote`, as remoteOf returns it): every
  * repository in `pending` or `declined`, every one that already has a row and every GitHub repository with jobs in the
- * index. A row that is in no list becomes `none`. The switch, `related` and `shared_at` are kept. True when it wrote.
+ * index. A row that is in no list becomes `none`. The switch and `shared_at` are kept. True when it wrote.
  * Never throws.
  */
 export function recordRemoteStates(workspaceId, remote, at = new Date().toISOString(), path) {
