@@ -489,8 +489,9 @@ export function claimDestination(workspaceId, refs, at = new Date().toISOString(
 //
 // sync_repository keeps, per paired workspace and repository (`owner/name` in lower case), the local switch (`switch`:
 // null when nobody set it, which sends as before; `on` or `off`, set by `eminzo sync share [--off]`), the last state read
-// from GET /v1/sync/repositories (`registered`, `pending`, `declined` or `none`), the last `related` list the web accepted
-// for it (JSON, or null) and when it was shared from this computer (`shared_at`). Like sync_confirmed it is created on
+// from GET /v1/sync/repositories (`registered`, `pending`, `declined` or `none`) and when it was shared from this
+// computer (`shared_at`). The `related` column of older index files is no longer written or read (nothing is sent
+// about `related_repos` any more); it stays in the table so existing files keep working. Like sync_confirmed it is created on
 // use, outside TABLES and SCHEMA, and SCHEMA_VERSION does not change. It is never a queue: what is pending is computed on
 // each run, so a declined repository has nothing to drop and a later registration sends its jobs the normal way.
 
@@ -503,27 +504,16 @@ const REPOSITORY_STATE = `CREATE TABLE IF NOT EXISTS sync_repository (
 const REPO_STATES = new Set(['registered', 'pending', 'declined', 'none']);
 const GITHUB_SLUG = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 
-/** The JSON list kept in `related`, or null when there is none or it is not a list of text. */
-function relatedOf(value) {
-  if (value === null || value === undefined) return null;
-  try {
-    const list = JSON.parse(String(value));
-    return Array.isArray(list) && list.every((r) => typeof r === 'string') ? list : null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * `Map<repo, { switch, state, related, shared_at, read_at }>` of what is kept for `workspaceId`, or null when the index is
+ * `Map<repo, { switch, state, shared_at, read_at }>` of what is kept for `workspaceId`, or null when the index is
  * unavailable. Never throws.
  */
 export function repoStatesFor(workspaceId, path) {
   return withIndex((db) => {
     db.exec(REPOSITORY_STATE);
     const map = new Map();
-    for (const row of rows(db, 'SELECT repo, "switch", state, related, shared_at, read_at FROM sync_repository WHERE workspace_id = ?', String(workspaceId))) {
-      map.set(row.repo, { switch: row.switch ?? null, state: row.state, related: relatedOf(row.related), shared_at: row.shared_at ?? null, read_at: row.read_at ?? null });
+    for (const row of rows(db, 'SELECT repo, "switch", state, shared_at, read_at FROM sync_repository WHERE workspace_id = ?', String(workspaceId))) {
+      map.set(row.repo, { switch: row.switch ?? null, state: row.state, shared_at: row.shared_at ?? null, read_at: row.read_at ?? null });
     }
     return map;
   }, path);
@@ -544,16 +534,15 @@ export function setSwitch(workspaceId, repos, value, path) {
 }
 
 /**
- * Records a request the web accepted for `repo`: its state (`registered` or `pending`), the `related` list sent with it
- * (null when none went) and when. True when it wrote. Never throws.
+ * Records a request the web accepted for `repo`: its state (`registered` or `pending`) and when. True when it wrote. Never throws.
  */
-export function recordShared(workspaceId, repo, { state, related = null, at = new Date().toISOString() }, path) {
+export function recordShared(workspaceId, repo, { state, at = new Date().toISOString() }, path) {
   if (!REPO_STATES.has(state)) return false;
   return withIndex((db) => {
     db.exec(REPOSITORY_STATE);
-    db.prepare(`INSERT INTO sync_repository (workspace_id, repo, state, related, shared_at) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT(workspace_id, repo) DO UPDATE SET state = excluded.state, related = excluded.related, shared_at = excluded.shared_at`)
-      .run(String(workspaceId), String(repo).toLowerCase(), state, Array.isArray(related) ? JSON.stringify(related) : null, String(at));
+    db.prepare(`INSERT INTO sync_repository (workspace_id, repo, state, shared_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(workspace_id, repo) DO UPDATE SET state = excluded.state, shared_at = excluded.shared_at`)
+      .run(String(workspaceId), String(repo).toLowerCase(), state, String(at));
     return true;
   }, path) === true;
 }
