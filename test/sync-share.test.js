@@ -2,7 +2,7 @@
 // simulated web of test/helpers/fake-web.js and a checkout whose base branch is a local `origin/main` ref (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
@@ -174,10 +174,16 @@ test('AC-2: not paired, every pairing revoked or two active pairings: no request
     await pair(two, web, store);
     await pair(two, other, store);
     const counts = [web.requests.length, other.requests.length];
+    // The last login is the active workspace: share works with it. Without an active one it refuses.
+    const file = join(two.home, '.eminzo/sync.json');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    delete data.active;
+    writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
     const several = await runSync(['share', 'acme/app'], two, { store });
     assert.equal(several.code, 1);
     assert.deepEqual(parse(several), { paired: true, error: 'several_pairings', workspace: null, results: [] });
-    assert.match(several.err, /more than one/);
+    assert.match(several.err, /several workspaces and none is active/);
+    assert.match(several.err, /eminzo sync use <workspace>/);
     assert.deepEqual([web.requests.length, other.requests.length], counts);
   } finally { await web.close(); await other.close(); }
 });
@@ -274,4 +280,28 @@ test('AC-7: a change of related_repos on origin/main sends nothing: eminzo sync 
     assert.equal((await runSync(['share', 'acme/app'], m, { store })).code, 0);
     assert.deepEqual(asks(web).at(-1).body, { repository: 'acme/app' });
   } finally { await web.close(); }
+});
+
+test('with several pairings, share asks the active workspace only and the JSON names it', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    await pair(m, other, store); // the last login is the active one
+    const res = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(parse(res).error, null);
+    assert.equal(parse(res).workspace.id, OTHER_WORKSPACE_ID);
+    assert.equal(asks(other).length, 1);
+    assert.equal(asks(web).length, 0);
+
+    assert.equal((await runSync(['use', WORKSPACE_ID], m)).code, 0);
+    const back = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(back.code, 0, back.err);
+    assert.equal(parse(back).workspace.id, WORKSPACE_ID);
+    assert.equal(asks(web).length, 1);
+    assert.equal(asks(other).length, 1);
+  } finally { await web.close(); await other.close(); }
 });
