@@ -203,7 +203,8 @@ eminzo CLI (npm package `@eminzo/factory` 0.2.3; this repo runs its own committe
   `eminzo <command>`, roles embedded; both skills for Claude Code and Codex) and `build.json`.
 - `cli/bin/eminzo.js`, `cli/src/`: `main.js` commands; `engine.js` runs an engine script with
   `EMINZO_ENGINE` set and the repo's `engine` range enforced (a repo that commits its engine runs
-  its own); `install.js`, `doctor.js`, `enable.js` (pull request with the repo footprint),
+  its own; `sync` also runs outside an enabled repo, with the packaged engine and no repo checks);
+  `install.js`, `doctor.js`, `enable.js` (pull request with the repo footprint),
   `mcp-register.js` (adds/removes only the `eminzo` MCP entry through each tool's own command),
   `semver.js`, `paths.js`.
 - `cli/scripts/`: `sync-agents.mjs` renders the committed agent adapters from the roles.
