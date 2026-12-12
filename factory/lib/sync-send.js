@@ -16,8 +16,9 @@
 //
 // Each job goes to one workspace only (sync_destination in the index): the one it is marked with, whatever the state of
 // that workspace or of its repository there; a job without a mark goes only to the active workspace (sync-local.js
-// activePairing) and takes its mark right before the POST of its batch. With several pairings and none active, jobs without
-// a mark stay here and one line asks for `eminzo sync use`.
+// activePairing) and takes its mark right before the POST of its batch. Only the jobs of repositories registered there
+// (pendingOf) enter a batch, so a mark is never written by the send path for a repository not registered in the active
+// workspace. With several pairings and none active, jobs without a mark stay here and one line asks for `eminzo sync use`.
 import { randomUUID } from 'node:crypto';
 
 import {

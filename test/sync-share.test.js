@@ -2,10 +2,11 @@
 // simulated web of test/helpers/fake-web.js and a checkout whose base branch is a local `origin/main` ref (no network).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 
+import { repoStatesFor } from '../factory/lib/index-db.js';
 import { markRevoked } from '../factory/lib/sync-local.js';
 import { syncOnSave } from '../factory/lib/sync-on-save.js';
 import {
@@ -174,10 +175,16 @@ test('AC-2: not paired, every pairing revoked or two active pairings: no request
     await pair(two, web, store);
     await pair(two, other, store);
     const counts = [web.requests.length, other.requests.length];
+    // The last login is the active workspace: share works with it. Without an active one it refuses.
+    const file = join(two.home, '.eminzo/sync.json');
+    const data = JSON.parse(readFileSync(file, 'utf8'));
+    delete data.active;
+    writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
     const several = await runSync(['share', 'acme/app'], two, { store });
     assert.equal(several.code, 1);
     assert.deepEqual(parse(several), { paired: true, error: 'several_pairings', workspace: null, results: [] });
-    assert.match(several.err, /more than one/);
+    assert.match(several.err, /several workspaces and none is active/);
+    assert.match(several.err, /eminzo sync use <workspace>/);
     assert.deepEqual([web.requests.length, other.requests.length], counts);
   } finally { await web.close(); await other.close(); }
 });
@@ -274,4 +281,92 @@ test('AC-7: a change of related_repos on origin/main sends nothing: eminzo sync 
     assert.equal((await runSync(['share', 'acme/app'], m, { store })).code, 0);
     assert.deepEqual(asks(web).at(-1).body, { repository: 'acme/app' });
   } finally { await web.close(); }
+});
+
+test('with several pairings, share asks the active workspace only and the JSON names it', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    await pair(m, other, store); // the last login is the active one
+    const res = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(parse(res).error, null);
+    assert.equal(parse(res).workspace.id, OTHER_WORKSPACE_ID);
+    assert.equal(asks(other).length, 1);
+    assert.equal(asks(web).length, 0);
+    const kept = repoStatesFor(OTHER_WORKSPACE_ID, m.index)?.get('acme/app');
+    assert.equal(kept?.switch, 'on', 'the switch lands under the active workspace');
+    assert.equal(kept?.state, 'pending', 'so does the shared state');
+    assert.equal(repoStatesFor(WORKSPACE_ID, m.index)?.get('acme/app'), undefined, 'nothing under the other workspace');
+
+    assert.equal((await runSync(['use', WORKSPACE_ID], m)).code, 0);
+    const back = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(back.code, 0, back.err);
+    assert.equal(parse(back).workspace.id, WORKSPACE_ID);
+    assert.equal(asks(web).length, 1);
+    assert.equal(asks(other).length, 1);
+  } finally { await web.close(); await other.close(); }
+});
+
+const dropActive = (m) => {
+  const file = join(m.home, '.eminzo/sync.json');
+  const data = JSON.parse(readFileSync(file, 'utf8'));
+  delete data.active;
+  writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+};
+
+test('active names a revoked pairing and one other is live: share falls back to the single live pairing', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    await pair(m, other, store); // active
+    markRevoked(m.env, other.url, OTHER_WORKSPACE_ID);
+    const res = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(parse(res).workspace.id, WORKSPACE_ID);
+    assert.equal(asks(web).length, 1);
+    assert.equal(asks(other).length, 0);
+  } finally { await web.close(); await other.close(); }
+});
+
+test('active names a revoked pairing and two others are live: several_pairings, and the line says the active one was revoked', async () => {
+  const a = await fakeWeb({ role: 'member' });
+  const b = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'member' });
+  const c = await fakeWeb({ workspaceId: '9a8b7c6d-2222-4a2b-8c3d-1e2f3a4b5c6d', role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, a, store);
+    await pair(m, b, store);
+    await pair(m, c, store); // active
+    markRevoked(m.env, c.url, '9a8b7c6d-2222-4a2b-8c3d-1e2f3a4b5c6d');
+    const res = await runSync(['share', 'acme/app'], m, { store });
+    assert.equal(res.code, 1);
+    assert.deepEqual(parse(res), { paired: true, error: 'several_pairings', workspace: null, results: [] });
+    assert.match(res.err, /active workspace's pairing was revoked/);
+    assert.match(res.err, /eminzo sync use <workspace>/);
+    assert.equal(asks(a).length + asks(b).length + asks(c).length, 0);
+  } finally { await a.close(); await b.close(); await c.close(); }
+});
+
+test('share --off with several pairings and none active is refused too, and switches nothing', async () => {
+  const web = await fakeWeb({ role: 'member' });
+  const other = await fakeWeb({ workspaceId: OTHER_WORKSPACE_ID, role: 'member' });
+  try {
+    const m = machine();
+    const store = memoryStore();
+    await pair(m, web, store);
+    await pair(m, other, store);
+    dropActive(m);
+    const res = await runSync(['share', '--off', 'acme/app'], m, { store });
+    assert.equal(res.code, 1);
+    assert.deepEqual(parse(res), { paired: true, error: 'several_pairings', workspace: null, results: [] });
+    for (const w of [WORKSPACE_ID, OTHER_WORKSPACE_ID]) assert.equal(repoStatesFor(w, m.index)?.get('acme/app')?.switch ?? null, null);
+  } finally { await web.close(); await other.close(); }
 });

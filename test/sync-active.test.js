@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { claimDestination, confirmedFor, destinationsFor, setSwitch } from '../factory/lib/index-db.js';
+import { claimDestination, confirmedFor, destinationsFor, recordShared, setSwitch } from '../factory/lib/index-db.js';
 import { markRevoked, saveRemote, setBackfill } from '../factory/lib/sync-local.js';
 import { markOnSave, syncOnSave } from '../factory/lib/sync-on-save.js';
 import {
@@ -132,9 +132,47 @@ test('AC-1: use sets and prints the active workspace locally, refuses unknown, a
   } finally { await t.close(); }
 });
 
+test('a job is marked only where its repository is registered or pending and not switched off; later it takes the mark where it is registered', async () => {
+  const t = await two({ r1: ['acme/other'], r2: ['acme/api'] });
+  try {
+    const at = T(0);
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    markOnSave(t.m.env, 'acme/api#1');
+    assert.deepEqual(marks(t.m), {}, 'no state kept for the repository: unknown, no mark');
+    for (const state of ['declined', 'none']) {
+      recordShared(W2, 'acme/api', { state, at }, t.m.index);
+      markOnSave(t.m.env, 'acme/api#1');
+      assert.deepEqual(marks(t.m), {}, `${state}: no mark`);
+    }
+    recordShared(W2, 'acme/api', { state: 'registered', at }, t.m.index);
+    setSwitch(W2, ['acme/api'], 'off', t.m.index);
+    markOnSave(t.m.env, 'acme/api#1');
+    assert.deepEqual(marks(t.m), {}, 'switched off here: no mark');
+    setSwitch(W2, ['acme/api'], 'on', t.m.index);
+    markOnSave(t.m.env, 'acme/api#1');
+    assert.deepEqual(marks(t.m), { 'acme/api#1': W2 }, 'registered and on: marked');
+
+    t.m.add('acme/api', { id: '002-job', issue: 2, updated: T(2) });
+    recordShared(W2, 'acme/api', { state: 'pending', at }, t.m.index);
+    markOnSave(t.m.env, 'acme/api#2');
+    assert.equal(marks(t.m)['acme/api#2'], W2, 'pending counts as shared');
+
+    // Unmarked job of a repository only W1 has registered: it stays unmarked and goes nowhere from here.
+    t.m.add('acme/other', { id: '003-job', issue: 3, updated: T(3) });
+    markOnSave(t.m.env, 'acme/other#3');
+    assert.equal(marks(t.m)['acme/other#3'], undefined);
+    t.m.add('acme/api', { id: '004-job', issue: 4, updated: T(4) });
+    const res = await runSync([], t.m, { store: t.store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(marks(t.m)['acme/other#3'], undefined, 'the send path of the active W2 does not claim a job of a repository it does not have');
+    assert.equal(marks(t.m)['acme/api#4'], W2, 'a job of a repository registered in W2 is claimed right before its POST');
+  } finally { await t.close(); }
+});
+
 test('AC-2: a job goes to the workspace active at its first save; after use W1 it stays with W2 and new jobs go to W1; the events are those of --dry-run', async () => {
   const t = await two();
   try {
+    for (const w of [W1, W2]) recordShared(w, 'acme/api', { state: 'registered', at: T(0) }, t.m.index);
     t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
     markOnSave(t.m.env, 'acme/api#1');
     assert.deepEqual(marks(t.m), { 'acme/api#1': W2 });
@@ -346,5 +384,21 @@ test('AC-7: with two credentials each web gets only its own Bearer and only the 
         assert.ok(!text.includes(secret), `no credential in ${where}`);
       }
     }
+  } finally { await t.close(); }
+});
+
+test('markOnSave with a revoked active pairing: the single live pairing takes over; with none live there is no mark', async () => {
+  const t = await two();
+  try {
+    for (const w of [W1, W2]) recordShared(w, 'acme/api', { state: 'registered', at: T(0) }, t.m.index);
+    markRevoked(t.m.env, t.w2.url, W2); // W2 was the active one
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    markOnSave(t.m.env, 'acme/api#1');
+    assert.deepEqual(marks(t.m), { 'acme/api#1': W1 }, 'W1 is the only live pairing, so it is the active one');
+
+    markRevoked(t.m.env, t.w1.url, W1);
+    t.m.add('acme/api', { id: '002-job', issue: 2, updated: T(2) });
+    markOnSave(t.m.env, 'acme/api#2');
+    assert.deepEqual(marks(t.m), { 'acme/api#1': W1 }, 'no live pairing: no mark');
   } finally { await t.close(); }
 });

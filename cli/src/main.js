@@ -29,7 +29,8 @@ Engine commands (the skill and agents call these; they run on the repository of 
                                          the system's secure store) and make it the active one; --json prints the code and
                                          the link as JSON lines
   eminzo sync use [<workspace>]          set the active workspace (its id or slug) or, without one, print it (JSON; local,
-                                         no network); each job goes to the workspace active when it was first saved or sent
+                                         no network); each job goes to the workspace active when first saved (its repository already
+                                         registered or pending there) or else when first sent (registered there); never changes
   eminzo sync                            send the pending jobs of the registered repositories, each to its own workspace
                                          (never a repository that waits for approval, was declined or is switched off)
   eminzo sync status                     the pairings as JSON: the active workspace, needs_use, and per workspace active,

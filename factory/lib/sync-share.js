@@ -7,13 +7,15 @@
 // computer): this computer sends data per repository and never tells the web how to group them; in the web the person
 // groups repositories into products. `--off` asks nothing: it only switches the repositories off.
 //
-// share needs exactly one pairing that is not revoked (the workspace is the one of the credential). stdout is one JSON
+// share works with the active workspace (activePairing: the one `eminzo sync use` or the last login set, else the only
+// pairing that is not revoked) and asks only it; with two or more live pairings and none active it refuses
+// (`several_pairings`), asking nothing. The workspace is the one of the credential. stdout is one JSON
 // object, also when it refuses: `{ paired, error, workspace, results: [{ repo, switch, status, error, related, product,
 // stays, suggestions }] }`. stderr has one line per problem, never the credential. Exit 0 when every request got a 200 or
 // 201 (or with --off), 1 otherwise. `related` stays in each result for the desktop that parses it, always null. Loaded with import() by sync.js.
 import { indexPath as defaultIndexPath, recordShared, setSwitch } from './index-db.js';
 import { errorCode, realSleep, request } from './sync-http.js';
-import { readPairings } from './sync-local.js';
+import { activePairing, needsUse, readPairings } from './sync-local.js';
 import { credentialOf, problem } from './sync-send.js';
 
 export const REQUESTS_PATH = '/v1/sync/repository-requests';
@@ -65,21 +67,22 @@ export async function share({
 }) {
   const say = (text) => err(`sync share: ${String(text).replace(/[\r\n]+/g, ' ')}\n`);
   const print = (value) => out(`${JSON.stringify(value, null, 2)}\n`);
-  const all = readPairings(env).pairings;
-  const active = all.filter((p) => !p.revoked);
-  if (!active.length) {
+  const data = readPairings(env);
+  const all = data.pairings;
+  if (!all.some((p) => !p.revoked)) {
     say(all.length
       ? 'every pairing of this computer was revoked; pair again with eminzo sync login. Nothing was asked'
       : 'this computer is not paired with any workspace; run eminzo sync login first. Nothing was asked');
     print({ paired: false, error: 'not_paired', workspace: null, results: [] });
     return 1;
   }
-  if (active.length > 1) {
-    say('this computer is paired with more than one workspace and share works with exactly one; nothing was asked');
+  if (needsUse(data)) {
+    const gone = data.active && all.some((p) => p.revoked && p.workspace_id === data.active.workspace_id && p.url === data.active.url);
+    say(`${gone ? "the active workspace's pairing was revoked and several others are paired" : 'this computer is paired with several workspaces and none is active'}; choose one with eminzo sync use <workspace> (eminzo sync status lists them). Nothing was asked`);
     print({ paired: true, error: 'several_pairings', workspace: null, results: [] });
     return 1;
   }
-  const [pairing] = active;
+  const pairing = activePairing(data);
   const workspaceId = pairing.workspace_id;
   const workspace = { id: workspaceId, slug: pairing.workspace?.slug ?? null };
   const switchTo = off ? 'off' : 'on';
