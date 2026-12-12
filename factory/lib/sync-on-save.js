@@ -13,8 +13,9 @@
 // repository.
 //
 // Each job goes only to its workspace (sync-send.js eligibleOf): markOnSave, called by saveJob on every save while the
-// hook is on, marks a job with the active workspace the first time it sees it with one (sync_destination; a mark never
-// changes); a job without a mark takes the active workspace right before the POST of the one batch it enters. With several
+// hook is on, marks a job with the active workspace the first time it sees it with one, but only when its repository is
+// registered or pending there and not switched off here (the state the index kept from the web; sync_destination; a mark
+// never changes), so a job of a repository that other workspace shares is not tied to this one; a job without a mark takes the active workspace right before the POST of the one batch it enters. With several
 // pairings and none active, jobs without a mark stay here and the attempt says nothing about it.
 //
 // This module has no network code when it loads: sync-send.js, sync-http.js and secret-store.js (and job-snapshot.js,
@@ -23,7 +24,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
-import { claimDestination, confirm, confirmedFor, destinationsFor, indexPath } from './index-db.js';
+import { claimDestination, confirm, confirmedFor, destinationsFor, indexPath, repoStatesFor } from './index-db.js';
 import { activePairing, pairingsFile, readPairings, setBackfill } from './sync-local.js';
 
 export const ON_SAVE_BUDGET_MS = 3000;
@@ -45,12 +46,21 @@ export function syncOnSaveEnabled(env = process.env) {
 
 /**
  * The save hook's mark (synchronous, never throws): when sync.json is readable and a workspace is active, marks `jobRef`
- * (`owner/name#issue` in lower case) with it unless the job has a mark already. Nothing without an active workspace.
+ * (`owner/name#issue` in lower case) with it unless the job has a mark already, and only when the job's repository is
+ * `registered` or `pending` in that workspace (the state the index kept from the last GET /v1/sync/repositories) and is not
+ * switched off here. An unknown, `declined` or `none` state leaves the job without a mark: it takes one right before the
+ * POST of its batch (claimBatch), in the workspace that has the repository registered. Nothing without an active workspace.
  */
 export function markOnSave(env, jobRef, at = new Date().toISOString()) {
   try {
     const chosen = activePairing(readPairings(env));
-    if (chosen) claimDestination(chosen.workspace_id, [String(jobRef)], at, indexPath(env));
+    if (!chosen) return;
+    const ref = String(jobRef);
+    const repo = ref.replace(/#\d+$/, '');
+    const path = indexPath(env);
+    const kept = repoStatesFor(chosen.workspace_id, path)?.get(repo);
+    if (!kept || kept.switch === 'off' || (kept.state !== 'registered' && kept.state !== 'pending')) return;
+    claimDestination(chosen.workspace_id, [ref], at, path);
   } catch {
     // best-effort: the job takes its mark on its first send
   }

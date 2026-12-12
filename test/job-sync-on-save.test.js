@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
-import { confirmedFor, destinationsFor } from '../factory/lib/index-db.js';
+import { confirmedFor, destinationsFor, recordShared } from '../factory/lib/index-db.js';
 import { markRevoked } from '../factory/lib/sync-local.js';
 import { INTAKE, setup } from './helpers/job-harness.js';
 import {
@@ -290,6 +290,8 @@ test('AC-8: the save hook marks a job with the active workspace from its first s
     const on = await world({ web });
     const off = await world({ web, sync: 'off' });
     const mark = (issue) => destinationsFor(on.m.index)?.get(REF(issue));
+    // The hook marks only a repository the index already knows as registered there (kept from an earlier GET).
+    recordShared(WORKSPACE_ID, SLUG, { state: 'registered', at: new Date().toISOString() }, on.m.index);
     const steps = async (w, after) => {
       const results = [];
       w.t.issue(5);
