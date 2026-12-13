@@ -40,9 +40,11 @@
 //   (project-map.js). The gate reports the same finding as informational and never fails on it, so
 //   selfcheck does not fail on it either.
 // - plan.md is longer than 30 lines.
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
+import { contextWorktree } from './context.js';
 import { isTestFile } from './diff.js';
 import { isDocsPath } from './docs-paths.js';
 import { protectedChanges, uncommitted } from './gate.js';
@@ -332,7 +334,26 @@ export function planFindings(root, job) {
  * @returns {{problems: string[], warnings: string[]}} problems fail the check; warnings and notes are only printed
  */
 export function selfcheckFindings(root, job, config) {
-  if (isMultiRepo(job)) return multiRepoFindings(root, job, config);
+  const found = isMultiRepo(job) ? multiRepoFindings(root, job, config) : singleRepoFindings(root, job, config);
+  return { ...found, problems: [...found.problems, ...contextProblems(root, job)] };
+}
+
+/**
+ * A context worktree (the read-only copy of a related repository's base) with changes is a problem: only the builder's hook guards it,
+ * the spec writer and the reviewers rely on the role text. A worktree that is not there is no problem. The path is derived, never
+ * read from job.json.
+ */
+function contextProblems(root, job) {
+  const problems = [];
+  for (const name of Object.keys(job.context ?? {})) {
+    const worktree = contextWorktree(root, name, job.id);
+    if (!existsSync(worktree)) continue;
+    problems.push(...uncommitted(worktree).map((p) => `context ${name}: ${p}`));
+  }
+  return problems;
+}
+
+function singleRepoFindings(root, job, config) {
   const { base } = baseRef(config);
   const worktree = job.worktree;
   if (!worktree) return { problems: ['the job has no worktree'], warnings: [] };

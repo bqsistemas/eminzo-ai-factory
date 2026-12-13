@@ -6,7 +6,8 @@
 //   job new <issue> [--provider <name>] print the job id; idempotent per issue. Only when it creates
 //                                      the job it claims the issue: refused if assigned to someone else
 //                                      or if factory/<id> exists on the base remote, else assigned to @me
-//   job run-mode                       "own" (default) or "queue", from config.run_mode (a read)
+//   job run-mode                       "own" (default) or "queue", from config.run_mode; stdout is only the mode, but it also sweeps the
+//                                      orphan context worktrees (.worktrees/context) of finished or gone jobs, warnings on stderr
 //   job config [<key>]                 the effective config, one "<key> <team|local> <json>" line per top-level key,
 //                                      sorted (config.json plus factory/config.local.json; a read, nothing is written)
 //   job <id> to <stage> [--note <t>]   one transition; prints "<id> <stage>"
@@ -84,8 +85,9 @@ import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
-import { relatedRepos } from './related.js';
-import { branchOnRemote, createRepoWorktree, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
+import { relatedRepos, remoteFor } from './related.js';
+import { contextWorktree, ensureContextWorktree, fetchBase, removeContextWorktree, sweepContextWorktrees } from './context.js';
+import { branchOnRemote, createRepoWorktree, defaultBranch, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, prepareWorktree, resolveTip, setFixIssue, short } from './base.js';
 import { BASE_FIX_LABEL } from './labels.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
@@ -1154,6 +1156,7 @@ function finish(c, job, stage, note) {
   shareAfterFinish(c); // best effort: a failure only warns, the record is sent with the next share
   removeWorktree(c, job);
   removeRelatedWorktrees(c, job);
+  removeContextWorktrees(c, job);
 }
 
 /** The worktrees of the other repositories of a multi-repository job go with the job; the branches stay on the remotes. */
@@ -1856,6 +1859,105 @@ function pinGuidance(c, job, named = []) {
   }
 }
 
+/** The name of a related repository the job has a usable checkout of, from the effective config; null when it has none. */
+function usableCheckout(known, name) {
+  const found = known.find((r) => r.name === name);
+  return found && found.state === 'ok' ? found : null;
+}
+
+const warnLine = (text) => process.stderr.write(`${text}\n`);
+
+/**
+ * The read-only context of the related repositories the job knows (see context.js): for each one `job.guidance.repos` pinned (not
+ * the main one, not missing) that has no context yet and is not a repository of the job (`job.repos` has its own worktree), a
+ * detached worktree at the commit the guidance pinned. A failure for one repository only warns: it stays without context.
+ */
+function pinContext(c, job) {
+  const pinned = (job.guidance?.repos ?? []).slice(1);
+  if (!pinned.length) return;
+  const known = relatedRepos(c.config);
+  const own = new Set((job.repos ?? []).filter((r) => !r.main).map((r) => r.name));
+  for (const g of pinned) {
+    if (g.missing || !g.sha || job.context?.[g.name] || own.has(g.name)) continue;
+    const found = usableCheckout(known, g.name);
+    if (!found) continue;
+    try {
+      ensureContextWorktree({ checkout: found.path, worktree: contextWorktree(c.root, g.name, job.id), sha: g.sha });
+      job.context = { ...job.context, [g.name]: { sha: g.sha, ref: g.ref, fetched: g.fetched === true, at: now(), round: job.round } };
+    } catch (err) {
+      warnLine(`warning: could not make the context worktree of ${g.name}: ${cleanText(err.message)}; the job goes on without it`);
+    }
+  }
+}
+
+/** The remote and the base branch of a related repository for its context: its factory's base, else the default branch of its remote; the entry's own ref when neither answers. */
+function contextBase(found, entry) {
+  const remote = remoteFor(found.path, found.repo) ?? String(entry.ref).split('/')[0];
+  let branch = null;
+  if (found.factory === 'installed') {
+    try { branch = baseRef(loadConfig(found.path)).branch; } catch { /* the factory has no usable base: the default branch */ }
+  }
+  branch ??= defaultBranch(found.path, remote);
+  return { remote, branch: branch ?? String(entry.ref).slice(remote.length + 1) };
+}
+
+/**
+ * A job entering build: the context of a repository that now has its own worktree (`job.repos`) is dropped, new ones are pinned,
+ * and at a new round (`job.round` above the round of the entry) each one is fetched again and its worktree moved when the base
+ * commit changed (`moved: { from, round }`). Nothing here refuses the transition: a failure is a warning and the entry keeps its commit.
+ */
+function refreshContext(c, job) {
+  if (!job.context && !job.guidance?.repos) return;
+  try {
+    const known = relatedRepos(c.config);
+    for (const entry of (job.repos ?? []).filter((r) => !r.main)) {
+      if (!job.context?.[entry.name]) continue;
+      removeContextWorktree({ worktree: contextWorktree(c.root, entry.name, job.id), checkout: usableCheckout(known, entry.name)?.path }, warnLine, c.root);
+      delete job.context[entry.name];
+    }
+    pinContext(c, job);
+    for (const [name, entry] of Object.entries(job.context ?? {})) {
+      if (!(job.round > entry.round)) continue;
+      const found = usableCheckout(known, name);
+      entry.round = job.round;
+      if (!found) {
+        warnLine(`warning: no checkout of ${name} on this machine to refresh its context; it stays at ${short(entry.sha)}`);
+        continue;
+      }
+      const base = contextBase(found, entry);
+      const fetched = fetchBase({ checkout: found.path, ...base });
+      if (!fetched) {
+        warnLine(`warning: could not fetch ${base.remote}/${base.branch} for the context of ${name}; it stays at ${short(entry.sha)}`);
+        entry.fetched = false;
+        entry.at = now();
+        continue;
+      }
+      if (!fetched.fetched) warnLine(`warning: could not fetch ${fetched.ref} for the context of ${name} (${cleanText(fetched.reason)}); it stays at the remote commit already known, ${short(fetched.sha)}`);
+      try {
+        ensureContextWorktree({ checkout: found.path, worktree: contextWorktree(c.root, name, job.id), sha: fetched.sha });
+      } catch (err) {
+        warnLine(`warning: could not move the context worktree of ${name}: ${cleanText(err.message)}; it stays at ${short(entry.sha)}`);
+        continue;
+      }
+      delete entry.moved;
+      if (fetched.sha !== entry.sha) entry.moved = { from: entry.sha, round: job.round };
+      Object.assign(entry, { sha: fetched.sha, ref: fetched.ref, fetched: fetched.fetched, at: now() });
+    }
+    if (job.context && !Object.keys(job.context).length) delete job.context;
+  } catch (err) {
+    warnLine(`warning: could not refresh the context of ${job.id}: ${cleanText(err.message)}`);
+  }
+}
+
+/** The context worktrees of a finished job go with it. Paths come from the root, the name and the id, never from job.json. */
+function removeContextWorktrees(c, job) {
+  const names = Object.keys(job.context ?? {});
+  if (!names.length) return;
+  let known = [];
+  try { known = relatedRepos(c.config); } catch { /* the checkout is then found from the worktree's own git */ }
+  for (const name of names) removeContextWorktree({ worktree: contextWorktree(c.root, name, job.id), checkout: usableCheckout(known, name)?.path }, warnLine, c.root);
+}
+
 function acceptIntake(c, job, wanted) {
   const { intake, text } = readIntake(c, job, 'ACCEPT');
   const decision = 'ACCEPT';
@@ -1886,6 +1988,7 @@ function acceptIntake(c, job, wanted) {
     job.gate = null;
     job.reviews = {};
   }
+  pinContext(c, job); // last: nothing after it can refuse, so no worktree is left behind by a refusal
 }
 
 /** Deletes a decision.md left by an earlier approve stage: it must never carry into a new one. */
@@ -3122,7 +3225,10 @@ function transition(c, id, to, note) {
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
     if (note && job.stage !== 'needs-human') job.note = note;
   }
-  if (job.stage === 'build' && from !== 'build') prepareForBuild(c, job);
+  if (job.stage === 'build' && from !== 'build') {
+    refreshContext(c, job);
+    prepareForBuild(c, job);
+  }
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);
   if (job.stage !== 'gate') endWait(job, now()); // a job that leaves the gate is no longer held
   saveJob(c, job);
@@ -3138,6 +3244,7 @@ function slug(title) {
 }
 
 function newJob(c, n, requestedProvider) {
+  sweepContextWorktrees(c.root);
   const provider = requestedProvider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   providerConfig(c.config, provider);
   const existing = allJobs(c.root).find((j) => j.issue === n);
@@ -3320,8 +3427,20 @@ function workerPrompt(c, id) {
     // A pinned job reads review.md from the guidance map; a job without `guidance` keeps the main checkout's file.
     ...(job.guidance ? [`Guidance: factory/jobs/${job.id}/guidance.md`] : []),
     ...(!job.guidance && job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
+    ...contextLines(c, job),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n');
+}
+
+/** One `Context` line per context worktree, in order of name, and `moved` when the commit changed this round. The path is derived, never read from job.json. */
+function contextLines(c, job) {
+  const hex = (v) => typeof v === 'string' && /^[0-9a-f]{40}$/.test(v);
+  return Object.keys(job.context ?? {}).sort().flatMap((name) => {
+    const e = job.context[name];
+    if (!hex(e?.sha)) return [];
+    const moved = e.moved?.round === job.round && hex(e.moved.from) ? [`Context ${name} moved: ${short(e.moved.from)} → ${short(e.sha)}`] : [];
+    return [`Context ${name}: ${contextWorktree(c.root, name, job.id)} at ${short(e.sha)} (${cleanText(e.ref)})`, ...moved];
+  });
 }
 
 /** What the builder reads about a repository's checks: its factory, or the checks the engine generates for it. */
@@ -3424,7 +3543,9 @@ function main(args) {
     if (args.length === 4 && third !== '--provider') throw new Usage(USAGE);
     out = newJob(context(), Number(second), args.length === 4 ? rest[0] : undefined);
   } else if (first === 'run-mode' && args.length === 1) {
-    out = runMode(context().config);
+    const ctx = context();
+    sweepContextWorktrees(ctx.root);
+    out = runMode(ctx.config);
   } else if (first === 'config' && (args.length === 1 || args.length === 2)) {
     out = configLines(context(), args.length === 2 ? second : undefined);
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
