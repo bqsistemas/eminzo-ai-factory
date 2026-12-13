@@ -20,7 +20,7 @@ export function nameSlug(name) {
 /** `<main>/.worktrees/repos/<name>/<id>`. */
 export const repoWorktree = (root, name, id) => join(root, '.worktrees', 'repos', nameSlug(name), id);
 
-function git(cwd, args, options = {}) {
+export function git(cwd, args, options = {}) {
   const env = { ...process.env };
   for (const name of GIT_VARS) delete env[name];
   return run('git', ['-C', cwd, ...args], { env, ...options });
@@ -105,20 +105,20 @@ export function createRepoWorktree({ checkout, worktree, id, repo, branch }) {
 }
 
 /** The real path of the git common dir of `cwd`, or null when `cwd` is not in a git repository. */
-function commonDir(cwd) {
+export function commonDir(cwd) {
   const res = git(cwd, ['rev-parse', '--git-common-dir']);
   if (res.status !== 0) return null;
   try { return realpathSync(resolve(cwd, res.stdout.trim())); } catch { return null; }
 }
 
 /** True when `worktree` is a worktree (or the checkout itself) of the repository at `checkout`: both share one git common dir. */
-function sameRepository(checkout, worktree) {
+export function sameRepository(checkout, worktree) {
   const theirs = commonDir(worktree);
   return theirs !== null && theirs === commonDir(checkout);
 }
 
 /** realpath of `path`, or, when it does not exist (yet), of its deepest existing folder with the rest appended. */
-function realOr(path) {
+export function realOr(path) {
   const full = resolve(path);
   try { return realpathSync(full); } catch { /* not there: resolve the part that is */ }
   const parent = dirname(full);

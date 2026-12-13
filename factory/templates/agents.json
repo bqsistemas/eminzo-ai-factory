@@ -30,7 +30,8 @@
     "rules": [
       "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
       "Bash is for reading the code only (git grep, git log, git show, ls, rg, find, cat, head, `sed -n`): never run a command that writes, installs, builds or runs the project. In Claude Code a hook refuses it; elsewhere this rule is yours to keep.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. A related repository without a `Context` line may be read from its local folder as possibly outdated context: say so in `## Assumptions`."
     ],
     "readOnlyBash": true
   },
@@ -53,7 +54,8 @@
     "rules": [
       "Work only in the job's worktree; never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push.",
       "Write only `build.md` and `plan.md` in the main checkout.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, its local folder may be outdated: say so in `build.md`. On a `Context <name> moved` line, check whether what you used from that repository changed and write it in `build.md` `## Notes for the next round`."
     ]
   },
   "review-security": {
@@ -69,7 +71,8 @@
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, the local folder may be outdated."
     ]
   },
   "review-ux": {
@@ -85,7 +88,8 @@
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, the local folder may be outdated."
     ]
   },
   "review-ui": {
@@ -101,7 +105,8 @@
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, the local folder may be outdated."
     ]
   },
   "review-code": {
@@ -117,7 +122,8 @@
     "inputs": "the supplied job, worktree, and round files",
     "rules": [
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, the local folder may be outdated."
     ]
   },
   "approver": {

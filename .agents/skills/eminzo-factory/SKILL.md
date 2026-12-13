@@ -134,7 +134,7 @@ Use the scripts for every transition. The stage contract is:
     line, a block headed `Related repositories (read-only context; never write there):` with one line per entry:
     `<name> - <description>`, then ` - <path>` when `state` is `ok` (nothing for `mismatch` or `missing`), and
     ` - factory: installed` or ` - factory: not-installed` from its `factory` field. Their checkouts are read-only for
-    every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account.
+    every agent: the roles say so (Codex has no edit hook). Never paste a remote or an account. The `Context <name>: <path> at <sha> (<ref>)` lines of `job <id> prompt` come before that local folder: they name a read-only worktree of the related repository pinned at its base commit, and an agent reads that repository there. `job run-mode` and `job new` sweep the context worktrees of finished or vanished jobs.
 3. **spec**: spawn `eminzo-spec-writer` using `job.models.spec-writer`; when `spec.md` is valid, run
    `job <id> to build`. A job's first `to build` (here, or from intake in lane xs) installs the
    dependencies in its worktree, for up to about 8 minutes: run it in the foreground with a 10-minute

@@ -12,6 +12,8 @@
 //      job `<id>` lists `<name>` in its job.json `repos` (not merged) and is at stage `build`, and the session is that job's
 //      (or no job can be told). Those worktrees are the only place a builder writes outside its own: the related checkouts
 //      stay locked (3), and the repository's own protected tests still apply there.
+//   5. write inside a context worktree (`<main>/.worktrees/context/<name>/<id>`: the read-only copy of a related repository's base
+//      that a job reads), whatever the job, its stage and the session. Only the builder's hook covers this; the other roles rely on their text.
 //
 // The target path is resolved like the kernel does: symlinks first (the leaf included), then `..`, and
 // relative to the hook's cwd. It is then taken relative to the git work tree that holds it, so the same
@@ -35,6 +37,7 @@ import { JOB_ID, isMain, run } from './util.js';
 export const REASON = 'protected test; the gate fails the round';
 export const MAIN_REASON = "the main checkout is read-only for the builder except this job's build.md and plan.md";
 export const RELATED_REASON = 'related repositories are read-only for factory jobs';
+export const CONTEXT_REASON = 'context worktrees of related repositories are read-only: read them, never write there';
 const FILE_KEYS = ['file_path', 'notebook_path'];
 const JOB_FILE = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/(?:build|plan)\.md$/;
 
@@ -140,8 +143,10 @@ function projectOf(cwd, env) {
   }
   // No project dir and the session is inside a worktree of a related repository: its own git says the project is that related
   // checkout, which is not the project the factory runs for. The project is the main checkout that holds `.worktrees/repos`.
-  const inRepos = realOr(cwd).split(`${sep}.worktrees${sep}repos${sep}`);
-  if (inRepos.length > 1 && inRepos[0]) return repoOf(inRepos[0]) ?? { error: `${inRepos[0]} holds .worktrees/repos but is not a repository` };
+  for (const kind of ['repos', 'context']) {
+    const inside = realOr(cwd).split(`${sep}.worktrees${sep}${kind}${sep}`);
+    if (inside.length > 1 && inside[0]) return repoOf(inside[0]) ?? { error: `${inside[0]} holds .worktrees/${kind} but is not a repository` };
+  }
   return repoOf(cwd);
 }
 
@@ -154,6 +159,14 @@ const realOr = (path) => { try { return realpathSync(path); } catch { return res
 export function decide(input, env = process.env) {
   const { lockNote, ...verdict } = decideInner(input, env);
   return verdict.allow && !verdict.note && lockNote ? { ...verdict, note: lockNote } : verdict;
+}
+
+/** True when `file` is inside `<projectMain>/.worktrees/context/<folder>/<id>` (real paths): the read-only context of a job. */
+function inContextWorktree(file, projectMain) {
+  const rel = relative(join(realOr(projectMain), '.worktrees', 'context'), file);
+  if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return false;
+  const parts = rel.split(sep);
+  return parts.length >= 2 && JOB_ID.test(parts[1]);
 }
 
 /** `{ folder, id }` when `top` is `<projectMain>/.worktrees/repos/<folder>/<id>` (two levels, real paths), else null. */
@@ -191,6 +204,7 @@ function decideInner(input, env) {
   if (!project || project.error) {
     lockNote = `related lock not checked: ${project?.error ?? 'the project repository is unknown'}`;
   } else {
+    if (inContextWorktree(file, project.main)) return { deny: CONTEXT_REASON };
     const { related, why } = relatedCheckoutAt(repo.top, project.main);
     if (related) return { deny: `${RELATED_REASON}: ${related.name} is a checkout of ${related.repo}; read it, never write there` };
     if (why) lockNote = `related lock not checked: ${why}`;
