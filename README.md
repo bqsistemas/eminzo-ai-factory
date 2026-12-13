@@ -179,6 +179,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | Delivery metrics (deployments, lead time, failures, rework, cost, work in progress) of a period, from the local jobs only; see [Delivery metrics](#delivery-metrics) |
 | `eminzo job config [<key>]` | The effective configuration, and where each key comes from |
 | `eminzo job lessons [--last N] [--dry-run] [--backfill]` | Shares the learning records of finished jobs on one branch and one pull request; lessons seen in 2 or more jobs go into `factory/project.md` |
+| `eminzo job label-prs` | Puts the label `factory:pr` once on this repository's existing pull requests from `factory/<job id>` branches (forks and `factory/learnings` are skipped) |
 | `eminzo mcp` | Serves the factory's state as read-only MCP tools on stdin/stdout, for Claude Code, Codex and Ask Eminzo (`eminzo install` registers it) |
 | `eminzo show roles/<role>.md` | Prints a role the agents follow |
 
@@ -195,6 +196,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 | `factory:needs-human` | The job needs you: merge its pull request, or comment and `/eminzo-factory rework <n>` |
 | `factory:spec-review` | The spec waits for `approve-spec` or `revise-spec` |
 | `factory:base-fix` | The issue that fixes the failing checks of the base branch; the engine creates it (with `factory`) or reuses the open one |
+| `factory:pr` | A pull request of a factory job: the engine puts it in each repository of the job, so you can count the factory's PRs and merges on GitHub (`is:pr is:merged label:factory:pr`). The engine creates it the first time; or `factory/bin/setup factory:pr` |
 | `eminzo-brief` | An approved brief created by Eminzo: the record of an initiative, not edited afterwards |
 | `eminzo-deliverable` | A deliverable of an approved brief; it enters the factory when the tech lead adds `factory` |
 

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
-const { LABELS, BRIEF_ISSUE_LABEL, DELIVERABLE_LABEL } = await import('../factory/lib/labels.js');
+const { LABELS, ENGINE_LABELS, PR_LABEL, BRIEF_ISSUE_LABEL, DELIVERABLE_LABEL } = await import('../factory/lib/labels.js');
 const { BRIEF_ISSUE_LABEL: HANDOFF_BRIEF, DELIVERABLE_LABEL: HANDOFF_DELIVERABLE } = await import('../factory/lib/handoff.js');
 
 const EXPECTED = ['factory', 'factory:needs-info', 'factory:needs-human', 'factory:xs', 'factory:spec-review', 'factory:base-fix', 'eminzo-brief', 'eminzo-deliverable'];
@@ -82,4 +82,22 @@ test('setup with a label name creates only that label, from the same list', () =
   assert.equal(res.status, 0, res.stderr);
   const spec = LABELS.find((l) => l.name === 'factory:spec-review');
   assert.deepEqual(g.calls().map((c) => c.args), [['label', 'create', spec.name, '--color', spec.color, '--description', spec.description, '--force']]);
+});
+
+test('AC-1: factory:pr is an engine label with a hex color and a short one-line description, outside LABELS', () => {
+  const l = ENGINE_LABELS.find((x) => x.name === PR_LABEL);
+  assert.equal(PR_LABEL, 'factory:pr');
+  assert.match(l.color, /^[0-9a-f]{6}$/i);
+  assert.ok(l.description.length > 0 && l.description.length <= 100);
+  assert.doesNotMatch(l.description, /[\t\n]/);
+  assert.equal(LABELS.some((x) => x.name === PR_LABEL), false, 'setup without arguments keeps its exact list');
+});
+
+test('AC-1: the CLI prints factory:pr by name and only LABELS without arguments', () => {
+  const file = join(repo, 'factory/lib/labels.js');
+  const one = spawnSync(process.execPath, [file, 'factory:pr'], { encoding: 'utf8' });
+  const l = ENGINE_LABELS.find((x) => x.name === PR_LABEL);
+  assert.equal(one.stdout, `${l.name}\t${l.color}\t${l.description}\n`);
+  const all = spawnSync(process.execPath, [file], { encoding: 'utf8' });
+  assert.equal(all.stdout, LABELS.map((x) => `${x.name}\t${x.color}\t${x.description}\n`).join(''));
 });

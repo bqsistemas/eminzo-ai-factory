@@ -8,6 +8,8 @@
 //                                      or if factory/<id> exists on the base remote, else assigned to @me
 //   job run-mode                       "own" (default) or "queue", from config.run_mode; stdout is only the mode, but it also sweeps the
 //                                      orphan context worktrees (.worktrees/context) of finished or gone jobs, warnings on stderr
+//   job label-prs                      puts the label factory:pr on this repository's existing PRs whose branch is factory/<job id> (open,
+//                                      closed, merged; never a fork or factory/learnings); once, safe to repeat; writes no job.json
 //   job config [<key>]                 the effective config, one "<key> <team|local> <json>" line per top-level key,
 //                                      sorted (config.json plus factory/config.local.json; a read, nothing is written)
 //   job <id> to <stage> [--note <t>]   one transition; prints "<id> <stage>"
@@ -89,7 +91,8 @@ import { relatedRepos, remoteFor } from './related.js';
 import { contextWorktree, ensureContextWorktree, fetchBase, removeContextWorktree, sweepContextWorktrees } from './context.js';
 import { branchOnRemote, createRepoWorktree, defaultBranch, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, prepareWorktree, resolveTip, setFixIssue, short } from './base.js';
-import { BASE_FIX_LABEL } from './labels.js';
+import { BASE_FIX_LABEL, PR_LABEL } from './labels.js';
+import { addPrLabel, prsToLabel } from './pr-label.js';
 import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-base.js';
 import { claimIssue } from './claim.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
@@ -353,6 +356,33 @@ function prGh(c, entry, args) {
 function prGhWithBody(c, entry, args, body) {
   const other = otherEntry(entry);
   return other ? crossGhWithBody(c, other.slug, [...args, ...repoArgs(other.slug)], body) : ghWithBody(c, args, body);
+}
+
+/**
+ * Puts the label `factory:pr` on every unmerged PR of the job (the main one and, in a job of several repositories, each other one) that
+ * does not carry its mark yet. It never throws and never refuses: a failure is a `warning:` line and the next step tries again
+ * (build > gate, gate > review, approve > merging). The mark `pr_labeled` (the PR number) is local data: top level for the main
+ * repository, the stored `job.repos` entry for the others.
+ */
+function labelJobPrs(c, job) {
+  for (const entry of jobRepos(job)) {
+    if (!entry.pr || entry.merged) continue;
+    const stored = entry.main ? job : job.repos?.find((r) => r.name === entry.name);
+    if (!stored || stored.pr_labeled === entry.pr) continue;
+    const where = entry.main || !entry.slug ? `#${entry.pr}` : `${entry.slug}#${entry.pr}`;
+    let result;
+    try {
+      result = addPrLabel((args) => prGh(c, entry, args), entry.pr);
+    } catch (err) {
+      result = { ok: false, error: String(err?.message ?? err) };
+    }
+    if (result.ok) {
+      stored.pr_labeled = entry.pr;
+    } else {
+      const hint = entry.main || !entry.slug ? ` (create the label with ${engineCommand('setup')} factory:pr)` : '';
+      process.stderr.write(`warning: could not label PR ${where} with ${PR_LABEL}: ${cleanText(result.error)}${hint}; the next step tries again\n`);
+    }
+  }
 }
 
 /**
@@ -2845,6 +2875,7 @@ export const TRANSITIONS = {
     if (isMultiRepo(job)) { resetRepoGates(job); routeRepos(c, job, { widen: false }); }
     delete job.gate_fail;
     delete job.building;
+    labelJobPrs(c, job);
   },
   'gate>review'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
@@ -2862,6 +2893,7 @@ export const TRANSITIONS = {
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
     postProcessWarnings(c, job);
+    labelJobPrs(c, job);
   },
   'gate>build'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
@@ -2940,6 +2972,7 @@ export const TRANSITIONS = {
     const person = personMergeReasons(job, text);
     if (person.length) job.person_merge = person;
     else delete job.person_merge;
+    labelJobPrs(c, job);
     return merge(c, job);
   },
   'needs-human>intake'(c, job) { resume(c, job, 'intake'); },
@@ -3521,7 +3554,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3529,6 +3562,42 @@ function selfcheck(c, id) {
   const { problems, warnings } = selfcheckFindings(c.root, job, c.config);
   const lines = [...warnings.map((w) => `selfcheck: warning: ${w}`), ...(problems.length ? problems.map((p) => `selfcheck: ${p}`) : ['selfcheck: ok'])];
   return { out: lines.join('\n'), code: problems.length ? 1 : 0 };
+}
+
+/** The most PRs `job label-prs` reads. A list this long may leave older PRs unseen, and the command says so. */
+const LABEL_PRS_LIMIT = 1000;
+
+/**
+ * `job label-prs`: puts `factory:pr` on the PRs of this repository whose branch is `factory/<job id>` (open, closed and merged) that
+ * lack it. Forks and other branches are skipped. Writes no job.json. Exit 1 when the list fails or any PR fails (the rest are labeled).
+ */
+function labelExistingPrs(c) {
+  let list;
+  try {
+    list = JSON.parse(gh(c, ['pr', 'list', '--state', 'all', '--json', 'number,headRefName,isCrossRepository,headRepositoryOwner,labels', '--limit', String(LABEL_PRS_LIMIT)]));
+  } catch (err) {
+    process.stderr.write(`error: could not list the pull requests (${cleanText(err.message)}); nothing was labeled\n`);
+    return { out: `labeled 0 pull requests with ${PR_LABEL}`, code: 1 };
+  }
+  if (!Array.isArray(list)) {
+    process.stderr.write('error: gh did not return a list of pull requests; nothing was labeled\n');
+    return { out: `labeled 0 pull requests with ${PR_LABEL}`, code: 1 };
+  }
+  if (list.length >= LABEL_PRS_LIMIT) process.stderr.write(`warning: read ${LABEL_PRS_LIMIT} pull requests, the limit; older ones may be left unchecked\n`);
+  let done = 0;
+  let failed = 0;
+  let created = false;
+  for (const p of prsToLabel(list, repoOwner(c))) {
+    const result = addPrLabel((args) => gh(c, args), p.number);
+    if (result.created && !created) {
+      created = true;
+      process.stderr.write(`warning: the label ${PR_LABEL} did not exist in this repository: created\n`);
+    }
+    if (result.ok) { done += 1; continue; }
+    failed += 1;
+    process.stderr.write(`warning: could not label PR #${p.number} with ${PR_LABEL}: ${cleanText(result.error)}\n`);
+  }
+  return { out: `labeled ${done} pull request${done === 1 ? '' : 's'} with ${PR_LABEL}`, code: failed ? 1 : 0 };
 }
 
 /** `job metrics delivery ...`: the module is loaded by the entry point (see below), never imported statically. */
@@ -3556,6 +3625,8 @@ function main(args) {
     out = JSON.stringify(buildGraph(), null, 2);
   } else if (first === 'summary' && (args.length === 1 || (args.length === 2 && second === '--orchestrator'))) {
     out = summary(context(), args.length === 2);
+  } else if (first === 'label-prs' && args.length === 1) {
+    ({ out, code } = labelExistingPrs(context()));
   } else if (first === 'metrics' && second === 'delivery') {
     if (!delivery) throw new Error('the delivery metrics module is not loaded');
     try {

@@ -212,6 +212,6 @@ test('a single-repository job opens nothing and keeps Closes', () => {
   assert.equal(t.json().repos, undefined);
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   ok(t.job(ID, 'to', 'gate'));
-  assert.equal(t.fake.calls().filter((c) => c.args[0] === 'pr' && ['create', 'edit'].includes(c.args[1])).length, 0);
+  assert.equal(t.fake.calls().filter((c) => c.args[0] === 'pr' && (c.args[1] === 'create' || (c.args[1] === 'edit' && !c.args.includes('--add-label')))).length, 0);
   assert.equal(t.fake.state().repos[MAIN_SLUG].prs[0].body, 'Closes #312');
 });
