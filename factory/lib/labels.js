@@ -1,6 +1,8 @@
 // The ONE list of GitHub labels this repository uses: the factory's and Ask Eminzo's.
 // `factory/bin/setup` creates every one of them (`gh label create --force`, so it also updates); the desktop's Install
 // runs that same script. To add or change a label, edit this list and nothing else.
+// ENGINE_LABELS (below) are the labels the engine creates itself where it uses them (`factory:pr` on every PR of a job); `setup`
+// without arguments does not create them, `factory/bin/setup factory:pr` does.
 // GitHub answers HTTP 422 for a description over 100 characters; test/labels.test.js enforces the limit.
 import { fileURLToPath } from 'node:url';
 
@@ -21,11 +23,20 @@ export const LABELS = [
   { name: DELIVERABLE_LABEL, color: '0e8a16', description: 'Deliverable of an approved Eminzo brief. Enters the factory when the tech lead adds factory.' },
 ];
 
+/** Put by the engine on every PR a job registers or opens, so the organization can count them from GitHub. Same name in every repository. */
+export const PR_LABEL = 'factory:pr';
+
+/** @type {ReadonlyArray<{ name: string, color: string, description: string }>} */
+export const ENGINE_LABELS = [
+  { name: PR_LABEL, color: '1d76db', description: 'Pull request of a factory job: lets you count the factory\'s PRs and merges on GitHub' },
+];
+
 // CLI for factory/bin/setup (POSIX sh): `node labels.js [name...]` prints one `name<TAB>color<TAB>description` line per
-// label (all of them, or only the names given), in list order. An unknown name is an error.
+// label (all of LABELS, or only the names given, searched in LABELS and ENGINE_LABELS), in list order. An unknown name is an error.
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const wanted = process.argv.slice(2);
-  const unknown = wanted.filter((n) => !LABELS.some((l) => l.name === n));
+  const known = wanted.length ? [...LABELS, ...ENGINE_LABELS] : LABELS;
+  const unknown = wanted.filter((n) => !known.some((l) => l.name === n));
   if (unknown.length) { process.stderr.write(`unknown label: ${unknown.join(', ')}\n`); process.exit(2); }
-  for (const l of LABELS) if (!wanted.length || wanted.includes(l.name)) process.stdout.write(`${l.name}\t${l.color}\t${l.description}\n`);
+  for (const l of known) if (!wanted.length || wanted.includes(l.name)) process.stdout.write(`${l.name}\t${l.color}\t${l.description}\n`);
 }

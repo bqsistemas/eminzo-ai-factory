@@ -4,7 +4,7 @@
 //
 //   state = { viewer, main, tokens: { <account>: <token> }, tokenViewers: { <token>: <login> },
 //             repos: { '<owner/name>': { labels: ['factory'], issues: [issue], prs: [pr] } },
-//             unreachable: false | true, hang: false, fail: { '<args prefix>': 'message' } }
+//             unreachable: false | true, hang: false, fail: { '<args prefix>': 'message' }, failLabels: 'message' (every `pr edit --add-label` and `label create` fails) }
 //   issue = { number, title, body, author: { login }, authorAssociation, state: 'OPEN'|'CLOSED', stateReason, labels: [{ name }],
 //             comments: [{ author: { login }, body, viewerDidAuthor, createdAt }], updatedAt, closedBy: [{ number }] }
 //   pr    = { number, state: 'OPEN'|'MERGED'|'CLOSED', mergedAt, updatedAt, baseRefName (default: the repository's `defaultBranch`, main),
@@ -61,6 +61,7 @@ if (a === 'auth' && b === 'token') {
   return;
 }
 for (const [prefix, msg] of Object.entries(state.fail)) if (args.join(' ').startsWith(prefix)) fail(msg);
+if (state.failLabels && ((a === 'pr' && b === 'edit' && args.includes('--add-label')) || (a === 'label' && b === 'create'))) fail(state.failLabels);
 if (state.hang && flag('--repo')) { setTimeout(() => {}, 60000); return; }
 if (state.unreachable && flag('--repo')) fail('error connecting to api.github.com');
 if (a === 'api' && b === 'user') { out(viewer() + '\\n'); return; }
@@ -131,9 +132,21 @@ if (a === 'issue' && b === 'list') {
   if (!found) fail('no pull request found');
   if (b === 'ready') found.isDraft = false;
   else if (b === 'comment') found.comments.push({ author: { login: viewer() }, authorAssociation: 'OWNER', body: entry.body, createdAt: new Date().toISOString() });
-  else if (b === 'edit') found.body = entry.body;
+  else if (b === 'edit') {
+    const add = flag('--add-label');
+    if (add) {
+      if (!(repo.labels ?? []).includes(add)) fail("'" + add + "' not found");
+      found.labels = found.labels ?? [];
+      if (!found.labels.some((l) => l.name === add)) found.labels.push({ name: add });
+    }
+    if (entry.body !== undefined) found.body = entry.body;
+  }
   else { found.state = 'MERGED'; found.mergedAt = new Date().toISOString(); }
   found.updatedAt = new Date().toISOString();
+  save();
+} else if (a === 'label' && b === 'create') {
+  repo.labels = repo.labels ?? [];
+  if (!repo.labels.includes(c)) repo.labels.push(c);
   save();
 } else if (a === 'repo' && b === 'view') {
   out({ defaultBranchRef: { name: repo.defaultBranch ?? 'main' } });
