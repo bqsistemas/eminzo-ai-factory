@@ -1,5 +1,6 @@
 // What the gate costs, kept so it can be seen: one entry per gate attempt in job.json `gate_runs` (written only by job.js, from the
 // head of the report the gate wrote) and the median of the last jobs' gates. Informational: nothing here fails a gate or changes a verdict.
+import { compareJobIds } from './lessons.js';
 import { BUSY_LOAD_PER_CORE, gateExtras } from './report.js';
 
 /** The newest gate attempts a job keeps. */
@@ -64,7 +65,7 @@ export { median };
  */
 export function gateStats(jobs) {
   const gate = medianGateSpan(jobs);
-  const withRuns = jobs.filter((j) => Array.isArray(j.gate_runs));
+  const withRuns = jobs.filter((j) => Array.isArray(j.gate_runs) && j.gate_runs.some((r) => r && typeof r === 'object'));
   const runs = withRuns.flatMap((j) => j.gate_runs.filter((r) => r && typeof r === 'object'));
   const tests = jobs.map((j) => j.tests).filter((t) => t && Number.isFinite(t.files_added) && Number.isFinite(t.lines_added));
   return {
@@ -75,42 +76,62 @@ export function gateStats(jobs) {
 }
 
 // --- trends across jobs --------------------------------------------------------------------------------------------------------------
-// A sample is what one finished job says about its gate: { id, span_ms, lines_added, flaky }. It comes from a job.json (`gateSample`) or from
-// a learning record (learnings.js), so metrics, the learnings pull request and the diagnosis compare the same numbers.
+// A sample is what one finished job says about its gate: { id, ref, finished, span_ms, lines_added, flaky, flaky_runs }. It comes from a
+// job.json (`gateSample`) or from a learning record (learnings.js), so the learnings pull request and the diagnosis compare the same numbers.
+// `ref` is how a person finds the job in text: `#<issue>` when the issue is known (GitHub links it), else the number its id starts with.
 
 /** Jobs in each window of the growth comparison: the newest ones against the ones just before them. */
 export const GROWTH_WINDOW = 8;
 /** Jobs with a normal-load gate pass each window needs. Below it a median is one slow day, not a trend. */
 export const GROWTH_MIN_JOBS = 5;
 /**
- * How much slower the recent median must be. Medians of 5 to 8 jobs move 20 to 30 percent between windows on noise alone (one busy
- * hour, one cold cache), so 1.5 times asks for a clear step; a suite that grew by half is worth a look and costs every job.
+ * How much slower the recent median must be. This value and the two above are chosen, not measured: nobody has measured how much a
+ * median of 5 to 8 gates moves by itself (a busy hour, a cold cache). They are meant to be conservative: a gate that takes half as long
+ * again, over at least 5 jobs on each side, only on runs under normal load, is a step worth a look; smaller moves stay quiet.
  */
 export const GROWTH_RATIO = 1.5;
-/** Jobs a growth suggestion names (the ones that added the most test lines). */
+/** Jobs a suggestion names before saying `and <n> more` (the jobs that added the most test lines, the jobs with a flaky gate). */
 export const GROWTH_NAMED = 3;
-/** Jobs with a flaky gate the period needs before one suggestion names them. */
+/** Jobs with a flaky gate the newest `2 * GROWTH_WINDOW` jobs need before a suggestion names them. */
 export const FLAKY_MIN_JOBS = 2;
 
-/** The sample of a job.json: the gate duration of the medians, the test lines it added and whether any of its gates was flaky. */
+const finishedMs = (s) => {
+  const ms = Date.parse(s.finished ?? '');
+  return Number.isFinite(ms) ? ms : -Infinity;
+};
+
+/** `samples` oldest first by finish time (ties, and samples with no finish time among themselves, by `compareJobIds`). A new array. */
+export const byFinish = (samples) => [...samples].sort((a, b) => {
+  const [x, y] = [finishedMs(a), finishedMs(b)];
+  return x === y ? compareJobIds(a.id, b.id) : x < y ? -1 : 1;
+});
+
+/** How a job is named in text: `#<issue>` when it has an issue number, else the number its id starts with. */
+export const jobRef = (id, issue) => (Number.isInteger(issue) && issue > 0 ? `#${issue}` : /^\d+/.exec(id ?? '')?.[0] ?? String(id ?? '').slice(0, 20));
+
+/** `refs` as text: the first GROWTH_NAMED, then `and <n> more`. */
+export const refList = (refs) => `${refs.slice(0, GROWTH_NAMED).join(', ')}${refs.length > GROWTH_NAMED ? ` and ${refs.length - GROWTH_NAMED} more` : ''}`;
+
+/** The sample of a job.json: the gate duration of the medians, the test lines it added, its flaky gate runs and when it finished. */
 export function gateSample(job) {
   const lines = job?.tests?.lines_added;
+  const flakyRuns = Array.isArray(job?.gate_runs) ? job.gate_runs.filter((r) => r?.flaky).length : 0;
   return {
-    id: job.id,
+    id: job.id, ref: jobRef(job.id, job.issue), finished: job.finished ?? null,
     span_ms: jobGateSpan(job),
     lines_added: Number.isFinite(lines) ? lines : null,
-    flaky: Array.isArray(job?.gate_runs) && job.gate_runs.some((r) => r?.flaky),
+    flaky: flakyRuns > 0, flaky_runs: flakyRuns,
   };
 }
 
 /**
- * Whether the gate got slower: the median duration of the newest GROWTH_WINDOW samples with a duration against the GROWTH_WINDOW before them
- * (`samples` oldest first). Null when either window has fewer than GROWTH_MIN_JOBS. `grew` holds at GROWTH_RATIO or more; `top` are the
- * recent jobs that added the most test lines (at most GROWTH_NAMED, ties by id), the first thing to look at.
+ * Whether the gate got slower: the median duration of the newest GROWTH_WINDOW samples with a duration (by finish time) against the
+ * GROWTH_WINDOW before them. Null when either window has fewer than GROWTH_MIN_JOBS. `grew` holds at GROWTH_RATIO or more; `top` are the
+ * refs of the recent jobs that added the most test lines (all of them, most first, ties by id; see `refList`).
  * @returns {{grew: boolean, ratio: number, recent: {jobs: number, median: number}, before: {jobs: number, median: number}, top: string[]}|null}
  */
 export function gateGrowth(samples) {
-  const timed = samples.filter((s) => Number.isFinite(s.span_ms));
+  const timed = byFinish(samples).filter((s) => Number.isFinite(s.span_ms));
   const recent = timed.slice(-GROWTH_WINDOW);
   const before = timed.slice(-2 * GROWTH_WINDOW, -GROWTH_WINDOW);
   if (recent.length < GROWTH_MIN_JOBS || before.length < GROWTH_MIN_JOBS) return null;
@@ -118,12 +139,16 @@ export function gateGrowth(samples) {
   const then = median(before.map((s) => s.span_ms));
   if (!(then > 0)) return null;
   const top = recent.filter((s) => Number.isFinite(s.lines_added) && s.lines_added > 0)
-    .sort((a, b) => b.lines_added - a.lines_added || a.id.localeCompare(b.id)).slice(0, GROWTH_NAMED).map((s) => s.id);
+    .sort((a, b) => b.lines_added - a.lines_added || compareJobIds(a.id, b.id)).map((s) => s.ref);
   return { grew: now / then >= GROWTH_RATIO, ratio: Math.round((now / then) * 10) / 10, recent: { jobs: recent.length, median: now }, before: { jobs: before.length, median: then }, top };
 }
 
-/** The ids of the samples whose gate was flaky, when there are FLAKY_MIN_JOBS of them; otherwise none. */
+/**
+ * The samples with a flaky gate among the newest `2 * GROWTH_WINDOW` (by finish time, any duration), newest first, when there are
+ * FLAKY_MIN_JOBS of them; otherwise none. Older ones are history, not a reason to suggest anything now.
+ * @returns {object[]}
+ */
 export function flakyJobs(samples) {
-  const ids = samples.filter((s) => s.flaky).map((s) => s.id);
-  return ids.length >= FLAKY_MIN_JOBS ? ids : [];
+  const flaky = byFinish(samples).slice(-2 * GROWTH_WINDOW).filter((s) => s.flaky).reverse();
+  return flaky.length >= FLAKY_MIN_JOBS ? flaky : [];
 }

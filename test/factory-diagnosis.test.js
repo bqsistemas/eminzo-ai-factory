@@ -121,29 +121,51 @@ test('gate retries: a job with gate_retries > 0 is not first pass, the gate caus
   assert.equal(periodSummary(fx.root, { from: ago(48), to: ago(1), now: NOW }).rounds.one_round_jobs, 1);
 });
 
-test('flaky gate runs are a cause of extra attempts, and the suite-growth proposal follows the gate comparison of the jobs of the period', () => {
+test('flaky gate runs are not extra rounds: the causes, shares and existing proposals are what they were, plus one flaky-gate proposal', () => {
+  const run = (extra = {}) => ({ round: 1, attempt: 1, where: 'gate', result: 'PASS', span_ms: 60_000, load: 0.5, flaky: false, timed_out: false, ...extra });
+  const withFlaky = Object.fromEntries(Object.entries(JOBS).map(([id, j]) => [id, ['202-b', '204-d', '207-g'].includes(id)
+    ? { ...j, job: { ...j.job, gate_runs: [run({ flaky: true }), run({ round: 2, flaky: true })], issue: j.job.issue } } : j]));
+  const plain = diagnosis(root, { now: NOW, config: FIXTURE_CONFIG });
+  const mixed = diagnosis(stateFixture({ now: NOW, jobs: withFlaky, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG });
+  const { proposals: mixedProposals, summary: mixedSummary, ...mixedRest } = mixed;
+  const { proposals: plainProposals, summary: plainSummary, ...plainRest } = plain;
+  assert.deepEqual(mixedRest, plainRest, 'every number, cause and share is byte for byte what it was');
+  assert.deepEqual(mixed.extra_round_causes.map((c) => [c.cause, c.rounds, c.share]), [['gate', 3, 0.429], ['pr_comments', 2, 0.286], ['review:ui', 2, 0.286]]);
+  assert.deepEqual(mixedProposals.filter((p) => p.id !== 'flaky-gate'), plainProposals);
+  const flaky = mixedProposals.find((p) => p.id === 'flaky-gate');
+  assert.deepEqual(flaky.evidence, { jobs: ['#207', '#204', '#202'], runs: 6 });
+  assert.match(flaky.text, /^The gate passed only on a second run in 3 of the recent jobs \(#207, #204, #202\)\. It is not an extra round/);
+  assert.equal(mixedSummary, plainSummary.replace('3 proposals', '4 proposals'));
+  assert.ok(!plainProposals.some((p) => p.id === 'flaky-gate'));
+});
+
+test('suite-growth follows the finish time and the same refs as the learnings suggestion; one flaky job does not fire flaky-gate; malformed runs are ignored', () => {
   const run = (span_ms, extra = {}) => ({ round: 1, attempt: 1, where: 'gate', result: 'PASS', span_ms, load: 0.5, flaky: false, timed_out: false, ...extra });
-  const timed = (issue, span, { flaky = false, lines = 0 } = {}) => {
-    const j = finished(issue, { size: 's', risk: 'low', rounds: [{ gate: 'PASS', code: 'PASS' }], cost: 1, byRole: { builder: 1 } });
+  // Job numbers run against the finish order: 501-508 finished last (slow), 401-408 first (fast).
+  const timed = (issue, span, finishedH, { lines = 0, flaky = false } = {}) => {
+    const j = finished(issue, { size: 's', risk: 'low', rounds: [{ gate: 'PASS', code: 'PASS' }], cost: 1, byRole: { builder: 1 }, finishedH });
     j.job.gate_runs = [run(span, { flaky })];
     j.job.tests = { files_added: 1, files_changed: 0, lines_added: lines };
     return [`${issue}-j`, j];
   };
-  const spans = [...Array(8).fill(60_000), ...Array(8).fill(150_000)];
-  const jobs = Object.fromEntries(spans.map((span, i) => timed(401 + i, span, { flaky: i === 2 || i === 12, lines: i === 10 ? 80 : i === 14 ? 200 : 0 })));
+  const jobs = Object.fromEntries([
+    ...Array.from({ length: 8 }, (_, i) => timed(501 + i, 60_000, 200 - i)),
+    ...Array.from({ length: 8 }, (_, i) => timed(401 + i, 150_000, 100 - i, { lines: i === 3 ? 80 : i === 6 ? 200 : 0, flaky: i === 2 })),
+  ]);
   const d = diagnosis(stateFixture({ now: NOW, jobs, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG });
-  assert.deepEqual(d.extra_round_causes.map((c) => [c.cause, c.rounds, c.share]), [['flaky', 2, 1]]);
-  assert.equal(d.extra_round_causes[0].label, causeLabel('flaky'));
-  assert.match(causeLabel('flaky'), /second run/);
   const growth = d.proposals.find((p) => p.id === 'suite-growth');
-  assert.ok(growth, 'a median 2.5 times higher fires it; the two flaky jobs have no clean pass, so they leave the windows (6 jobs before)');
-  assert.match(growth.text, /^The median gate of the last 8 jobs is 2m 30s, 2\.5 times the 1m 0s of the 6 jobs before \(normal-load passes only\)\. The jobs that added the most test lines in that window: 415-j, 411-j\./);
+  assert.ok(growth, 'by number the fast jobs are recent; by finish time they are before (the flaky job 403 has no clean pass, so one window holds 7)');
+  assert.match(growth.text, /^The median gate of the last 8 jobs is 2m 30s, 2\.5 times the 1m 0s of the 7 jobs before \(normal-load passes only\)\. Most test lines added: #407, #404\./);
   assert.equal(growth.evidence.ratio, 2.5);
-  // Jobs from before the fields, and a gate that did not slow down, produce neither.
+  assert.ok(!d.proposals.some((p) => p.id === 'flaky-gate'), 'one flaky job is not enough');
+  assert.ok(!d.extra_round_causes.some((c) => c.cause === 'flaky'));
+  // Jobs from before the fields produce nothing; so do malformed fields.
   const quiet = diagnosis(root, { now: NOW, config: FIXTURE_CONFIG });
-  assert.ok(!quiet.proposals.some((p) => p.id === 'suite-growth') && !quiet.extra_round_causes.some((c) => c.cause === 'flaky'));
-  const same = Object.fromEntries(spans.map((span, i) => timed(401 + i, 60_000 + i)));
-  assert.ok(!diagnosis(stateFixture({ now: NOW, jobs: same, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG }).proposals.some((p) => p.id === 'suite-growth'));
+  assert.ok(!quiet.proposals.some((p) => ['suite-growth', 'flaky-gate'].includes(p.id)));
+  const broken = Object.fromEntries(Object.entries(JOBS).map(([id, j]) => [id, { ...j, job: { ...j.job, gate_runs: [null, 'x', { flaky: true, span_ms: 'a' }], tests: 'none' } }]));
+  assert.ok(!diagnosis(stateFixture({ now: NOW, jobs: broken, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG }).proposals.some((p) => p.id === 'suite-growth'));
+  const flat = Object.fromEntries(Array.from({ length: 16 }, (_, i) => timed(601 + i, 60_000 + i, 100 - i)));
+  assert.ok(!diagnosis(stateFixture({ now: NOW, jobs: flat, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG }).proposals.some((p) => p.id === 'suite-growth'));
 });
 
 test('diagnosis of an empty window says there is nothing to diagnose', () => {

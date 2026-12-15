@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { LESSONS_HEADING, MAX_LESSON_LINES, applyLessons, compareJobIds, existingLessons, locateSection, normalizeLesson, rankLessons, sanitizeLesson } from './lessons.js';
-import { flakyJobs, gateGrowth } from './gate-runs.js';
+import { flakyJobs, gateGrowth, jobRef, refList } from './gate-runs.js';
 import { formatSpan } from './report.js';
 import { sectionLines } from './section.js';
 import { oneLine, writeLearning } from './learning.js';
@@ -45,6 +45,7 @@ export function parseRecord(text) {
   const tests = items('Tests');
   return {
     id: /^# Learning: (\S+)/.exec(src)?.[1] ?? null,
+    issue: /^#(\d+)$/.test(header.Issue ?? '') ? Number(header.Issue.slice(1)) : null,
     outcome: header.Outcome ?? null,
     rounds: Number.isInteger(rounds) ? rounds : null,
     finished: header.Finished ?? null,
@@ -76,14 +77,6 @@ function suggest(records) {
   for (const [step, ids] of inJobs(records, (r) => r.gate.flatMap(failedSteps))) {
     out.push(`The gate step "${step}" failed in ${ids.length} jobs (${ids.join(', ')}): should the builder run it before pushing?`);
   }
-  const samples = records.map((r) => ({ id: r.id, span_ms: r.gateMs, lines_added: r.testLines, flaky: r.flaky }));
-  const growth = gateGrowth(samples);
-  if (growth?.grew) {
-    const named = growth.top.length ? ` The jobs that added the most test lines in that window: ${growth.top.join(', ')}.` : '';
-    out.push(`The gate got slower: the median of the last ${growth.recent.jobs} jobs is ${formatSpan(growth.recent.median)}, ${growth.ratio} times the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} jobs before.${named} Is the suite growing faster than it pays back?`);
-  }
-  const flaky = flakyJobs(samples);
-  if (flaky.length) out.push(`The gate passed only on a second run in ${flaky.length} jobs (${flaky.join(', ')}): which test is flaky, and can it be fixed or quarantined?`);
   for (const [adr, ids] of inJobs(records, (r) => r.reviews.flatMap((l) => l.match(/\bADR-\d+/g) ?? []))) {
     out.push(`${adr} is named in the blockers of ${ids.length} jobs (${ids.join(', ')}): does it need a check (an "Enforced by:" line)?`);
   }
@@ -93,6 +86,16 @@ function suggest(records) {
     for (const g of old.sort()) out.push(`${g} was used before, but none of the last ${UNUSED_WINDOW} records used it: is it still needed?`);
   }
   for (const r of records) for (const s of r.impact) out.push(`Product map to update, ${r.id}: ${s}`);
+  // The gate trends come last: when the list is full they are the first to go (`job metrics` and `factory_diagnosis` show the same numbers).
+  // The two texts fit in 200 characters in the worst case (the pull request body cuts a line there), so a reader never sees half of one.
+  const samples = records.map((r) => ({ id: r.id, ref: jobRef(r.id, r.issue), finished: r.finished, span_ms: r.gateMs, lines_added: r.testLines, flaky: r.flaky }));
+  const growth = gateGrowth(samples);
+  if (growth?.grew) {
+    const named = growth.top.length ? ` Most test lines added: ${refList(growth.top)}.` : '';
+    out.push(`Gate slower: median ${formatSpan(growth.recent.median)} over the last ${growth.recent.jobs} jobs, ${growth.ratio}x the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} before.${named} Is the suite growing faster than it pays back?`);
+  }
+  const flaky = flakyJobs(samples);
+  if (flaky.length) out.push(`Gate passed only on a second run in ${flaky.length} recent jobs: ${refList(flaky.map((f) => f.ref))}. Which test is flaky?`);
   return out.slice(0, MAX_SUGGESTIONS);
 }
 
@@ -138,6 +141,9 @@ export function planLearnings({ base = {}, remote = {}, local = {}, project = ''
   };
 }
 
+/** The gate trend suggestions: built here from numbers and `#<issue>` references only, so they keep their references (GitHub links them). */
+const TREND = /^Gate (?:slower: median|passed only on a second run in) /;
+
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 /**
@@ -171,7 +177,7 @@ export function prBody(plan) {
     'Only `factory/learnings/` and the lessons section of `factory/project.md` change. A person merges this.',
     '', `## Records added (${plan.added.length})`, ...list(plan.added.map((p) => `\`${plain(p)}\``)),
     '', `## Lessons promoted to project.md (${plan.promoted.length})`, ...list(plan.promoted.map((l) => `${plain(l.text)} (${l.count} jobs)`)),
-    '', '## Suggestions', ...list(plan.suggestions.map(plain)), '',
+    '', '## Suggestions', ...list(plan.suggestions.map((t) => (TREND.test(t) ? oneLine(t, 200, { refs: true }) : plain(t)))), '',
   ].join('\n');
 }
 

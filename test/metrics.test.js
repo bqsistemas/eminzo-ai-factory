@@ -144,6 +144,7 @@ test('gate and test numbers cover finished jobs that recorded them; older and ru
     '002-a': { ...base, extra: { gate_runs: [run(60_000)], tests: tests(1, 10) } },
     '003-b': { ...base, extra: { gate_runs: [run(120_000, { flaky: true }), run(90_000, { timed_out: true })], tests: tests(3, 50) } },
     '004-c': { ...base, extra: { gate_runs: [run(180_000)], tests: tests(2, 30) } },
+    '004-empty': { ...base, extra: { gate_runs: [] } },
     '005-running': { ...base, stage: 'build', extra: { gate_runs: [run(999_000)], tests: tests(9, 900) } },
   };
   const m = computeMetrics(fixture(jobs), 20);
