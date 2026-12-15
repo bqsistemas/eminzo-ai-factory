@@ -65,7 +65,7 @@ function scrub(value, depth = 0) {
 }
 
 /** The fields of a job the dashboard, the office and Ask use; never the worktree, ports, bodies or any path. */
-function publicJob(job) {
+export function publicJob(job) {
   const out = {};
   for (const key of SCALARS) if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
   for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models', 'person_merge']) {
