@@ -110,6 +110,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
 
     const t3 = setup();
     const cfg = JSON.parse(configText);
+    cfg.base = 'origin/main'; // the fake origin only has main
     cfg.max_rounds = 1;
     writeFileSync(join(t3.root, 'factory/config.json'), JSON.stringify(cfg));
     const id3 = await xsToBuild(t3);

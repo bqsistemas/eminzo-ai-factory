@@ -31,7 +31,7 @@ export function gateFixture(checks = '#!/bin/sh\necho "checks passed"\nexit 0\n'
   mkdirSync(join(root, 'factory'), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\n');
-  writeFileSync(join(root, 'factory/config.json'), readFileSync(join(repo, 'factory/config.json'), 'utf8'));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8')), base: 'origin/main' })); // the fake origin only has main
   writeFileSync(join(root, 'factory/checks.sh'), checks);
   git(root, 'add', '.');
   git(root, 'commit', '-q', '-m', 'init');
