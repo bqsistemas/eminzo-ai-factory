@@ -18,7 +18,7 @@ const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 function jobAtSpec(specText, intakeOverrides = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-reclassify-'));
   mkdirSync(join(dir, 'factory/jobs/001-x'), { recursive: true });
-  writeFileSync(join(dir, 'factory/config.json'), configText);
+  writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   const job = {
     id: '001-x', issue: 1, title: 'x', stage: 'spec', round: 0, max_rounds: 3, provider: 'claude', lane: 'normal',
     intake: { decision: 'ACCEPT', rescoped: false, risk: 'medium', surfaces: [], ...intakeOverrides },

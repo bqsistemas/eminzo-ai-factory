@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
+import { parseBaseRef } from './base-ref.js';
 import { gitHelp, helpLocale } from './git-help.js';
 import { preflight } from './installer/preflight.js';
 import { normalizeGithubRemote } from './installer/remote.js';
@@ -47,15 +48,15 @@ export function settingsText(current) {
 }
 
 /** factory/config.json from the engine's template: `engine` first, then the template with repo and base filled. */
-export function configText(template, { repoUrl, defaultBranch, version, stack, suite }) {
-  const filled = template.split('__REPO__').join(repoUrl).split('__BASE__').join(`origin/${defaultBranch}`);
+export function configText(template, { repoUrl, defaultBranch, version, stack, suite, base }) {
+  const filled = template.split('__REPO__').join(repoUrl).split('__BASE__').join(base ?? `origin/${defaultBranch}`);
   const config = { engine: minorRange(version), ...JSON.parse(filled) };
   if (Array.isArray(suite) && suite.length && config.checks) config.checks = { ...config.checks, suite_commands: suite };
   if (stack && config.selfcheck) config.selfcheck = { ...config.selfcheck, ac_pattern: acPattern(stack) };
   return `${JSON.stringify(config, null, 2)}\n`;
 }
 
-function prBody({ version, stack, files, kept }) {
+function prBody({ version, stack, files, kept, baseBranch = null }) {
   return [
     `Enables the Eminzo software factory in this repository (eminzo ${version}). The engine is not copied:`,
     'it is the `eminzo` command (`npm i -g @eminzo/factory`, then `eminzo install`).',
@@ -63,14 +64,14 @@ function prBody({ version, stack, files, kept }) {
     '## Files',
     '',
     ...files.map((f) => `- \`${f}\``),
-    ...(kept.length ? ['', `Kept as they are on the default branch: ${kept.map((f) => `\`${f}\``).join(', ')}.`] : []),
+    ...(kept.length ? ['', `Kept as they are on ${baseBranch ? `\`${baseBranch}\`` : 'the default branch'}: ${kept.map((f) => `\`${f}\``).join(', ')}.`] : []),
     '',
     `\`factory/checks.sh\` was detected for the \`${stack}\` stack: review it, the gate runs it on every job.`,
     `\`factory/config.json\` pins the engine to \`${minorRange(version)}\`; every developer runs the factory with that engine.`,
     '',
     '## After merging',
     '',
-    '1. Pull the default branch.',
+    baseBranch ? `1. Pull \`${baseBranch}\`.` : '1. Pull the default branch.',
     '2. Run `/eminzo-factory setup` (Codex: `$eminzo-factory setup`): it creates the labels and completes `factory/project.md`.',
     '3. Label an issue `factory` and run `/eminzo-factory issue <n>`.',
     '',
@@ -78,8 +79,10 @@ function prBody({ version, stack, files, kept }) {
 }
 
 /** @returns {Promise<number>} exit status */
-export async function enable({ dist, version, env = process.env, cwd = process.cwd(), dryRun = false, json = false, out = process.stdout }) {
+export async function enable({ dist, version, env = process.env, cwd = process.cwd(), dryRun = false, json = false, base: wantedBase = null, out = process.stdout }) {
   const gh = env.FACTORY_GH || 'gh';
+  // `--base <remote>/<branch>`: checked before any git or gh call. Without it everything starts from the default branch, as always.
+  const wanted = wantedBase === null ? null : parseBaseRef(wantedBase, { code: 2, what: '--base' });
   // One JSON object for tools (eminzo enable --json), or lines for a person.
   const report = (result, lines) => {
     if (json) out.write(`${JSON.stringify(result)}\n`);
@@ -132,6 +135,7 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
     clean: git('status', '--porcelain').stdout.trim() === '',
     branch,
     defaultBranch,
+    ...(wanted ? { baseBranch: wanted.branch } : {}),
     remoteUrl: remote.code === 0 ? firstLine(remote.stdout) || null : null,
     ghAuthed: run(gh, ['auth', 'status']).code === 0,
     nodeVersion: process.versions.node,
@@ -174,17 +178,23 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
   const repoUrl = normalizeGithubRemote(facts.remoteUrl);
   const slug = repoUrl.replace('https://github.com/', '');
 
-  // Everything is computed from origin/<default>, the commit the branch starts from, never from the
-  // local checkout (which may be behind), so the pull request can only add the factory's lines.
-  must(git('fetch', '-q', 'origin', defaultBranch), `git fetch origin ${defaultBranch}`);
-  const base = `origin/${defaultBranch}`;
+  // Everything is computed from origin/<base branch> (the default one, or the one of --base), the commit the branch starts from,
+  // never from the local checkout (which may be behind), so the pull request can only add the factory's lines.
+  const baseBranch = wanted?.branch ?? defaultBranch;
+  if (wanted) {
+    const heads = git('ls-remote', '--exit-code', '--heads', 'origin', baseBranch);
+    if (heads.code === 2) throw new CliError(`the branch ${baseBranch} does not exist on origin (--base ${wanted.base}): push it, or enable from the default branch without --base`);
+    must(heads, 'git ls-remote origin');
+  }
+  must(git('fetch', '-q', 'origin', baseBranch), `git fetch origin ${baseBranch}`);
+  const base = `origin/${baseBranch}`;
   const atBase = (rel) => git('cat-file', '-e', `${base}:${rel}`).code === 0;
   const showBase = (rel) => {
     const res = git('show', `${base}:${rel}`);
     return res.code === 0 ? res.stdout : null;
   };
   if (atBase('factory/config.json')) {
-    throw new CliError(`${base} already has factory/config.json: the factory is enabled there; pull ${defaultBranch} and run /eminzo-factory setup`);
+    throw new CliError(`${base} already has factory/config.json: the factory is enabled there; pull ${baseBranch} and run /eminzo-factory setup`);
   }
   let packageJson = null;
   try { packageJson = JSON.parse(showBase('package.json') ?? 'null'); } catch { /* not JSON: no node stack */ }
@@ -195,7 +205,7 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
   });
   const engine = engineFolder(dist);
   const generatesChecks = !atBase('factory/checks.sh'); // a checks.sh already on the base is hand-written: its suite is not ours to name
-  const config = configText(readFileSync(join(engine, 'templates', 'config.json'), 'utf8'), { repoUrl, defaultBranch, version, stack: checks.stack, suite: generatesChecks ? checks.suite : [] });
+  const config = configText(readFileSync(join(engine, 'templates', 'config.json'), 'utf8'), { repoUrl, defaultBranch, version, stack: checks.stack, suite: generatesChecks ? checks.suite : [], base: wanted?.base });
   const gitignoreBefore = showBase('.gitignore');
   const settingsBefore = showBase('.claude/settings.json');
   const gitignoreAdd = gitignoreText(gitignoreBefore);
@@ -205,12 +215,12 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
     .filter((f) => !kept.includes(f))
     .concat(gitignoreAdd ? ['.gitignore'] : [], settings ? ['.claude/settings.json'] : []);
 
-  const plan = { repo: slug, base: defaultBranch, branch: ENABLE_BRANCH, engine: minorRange(version), stack: checks.stack, files, kept };
+  const plan = { repo: slug, base: baseBranch, branch: ENABLE_BRANCH, engine: minorRange(version), stack: checks.stack, files, kept };
   if (dryRun) {
     report({ ok: true, dryRun: true, ...plan }, [
       ...files.map((f) => `write ${f}`),
       ...kept.map((f) => `keep ${f} (already on ${base})`),
-      `dry run: would open a pull request from ${ENABLE_BRANCH} into ${defaultBranch} on ${slug}; nothing was written`,
+      `dry run: would open a pull request from ${ENABLE_BRANCH} into ${baseBranch} on ${slug}; nothing was written`,
     ]);
     return 0;
   }
@@ -271,16 +281,16 @@ export async function enable({ dist, version, env = process.env, cwd = process.c
       throw new CliError(`git push origin ${ENABLE_BRANCH} failed: ${firstLine(pushed.stderr) || `exit ${pushed.code}`}. `
         + `The commit is on the local branch ${ENABLE_BRANCH}: push it and open the pull request, or delete the branch and run eminzo enable again`, 1, helpFor(pushed));
     }
-    const pr = run(gh, ['pr', 'create', '--repo', slug, '--base', defaultBranch, '--head', ENABLE_BRANCH, '--title', COMMIT_MESSAGE,
-      '--body', prBody({ version, stack: checks.stack, files, kept })]);
+    const pr = run(gh, ['pr', 'create', '--repo', slug, '--base', baseBranch, '--head', ENABLE_BRANCH, '--title', COMMIT_MESSAGE,
+      '--body', prBody({ version, stack: checks.stack, files, kept, baseBranch: wanted ? baseBranch : null })]);
     if (pr.code !== 0) {
       throw new CliError(`gh pr create failed: ${firstLine(pr.stderr) || `exit ${pr.code}`}. The branch ${ENABLE_BRANCH} is pushed: `
-        + `open the pull request with: gh pr create --repo ${slug} --base ${defaultBranch} --head ${ENABLE_BRANCH} --fill`);
+        + `open the pull request with: gh pr create --repo ${slug} --base ${baseBranch} --head ${ENABLE_BRANCH} --fill`);
     }
     const url = pr.stdout.split('\n').map((l) => l.trim()).filter((l) => /^https:\/\/\S+$/.test(l)).at(-1) ?? null;
     report({ ok: true, url, ...plan }, [
       url ?? firstLine(pr.stdout),
-      `Merge it, pull ${defaultBranch}, then run /eminzo-factory setup (Codex: $eminzo-factory setup).`,
+      `Merge it, pull ${baseBranch}, then run /eminzo-factory setup (Codex: $eminzo-factory setup).`,
     ]);
     return 0;
   } finally {

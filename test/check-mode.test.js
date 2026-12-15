@@ -37,7 +37,7 @@ function setup({ checks = RECORDING, withOrigin = true } = {}) {
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\n.worktrees/\nignored.log\n');
-  writeFileSync(join(root, 'factory/config.json'), configText);
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' })); // the fake origin only has main
   writeFileSync(join(root, 'factory/checks.sh'), checks, { mode: 0o755 });
   for (const f of ['keep.txt', 'gone.txt', 'old-name.txt', 'edit.txt']) writeFileSync(join(root, f), `${f}\n`);
   git(root, 'add', '.');

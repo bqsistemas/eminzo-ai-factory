@@ -148,7 +148,7 @@ function cli({ provider = 'claude', transcripts = [] } = {}) {
   const tdir = join(dir, 'transcripts', 'session', 'subagents');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   mkdirSync(tdir, { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), readFileSync(join(repo, 'factory/config.json')));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8')), base: 'origin/main' }));
   const job = { id: ID, issue: 42, title: 'x', stage: 'build', round: 1, max_rounds: 3, provider, cost_usd: 1.5 };
   writeFileSync(join(root, 'factory/jobs', ID, 'job.json'), JSON.stringify(job));
   transcripts.forEach((t, i) => {

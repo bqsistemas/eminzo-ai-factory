@@ -131,7 +131,7 @@ describe('P0-6: the xs lane itself', { concurrency: true }, () => {
     const id = await xsToBuild(t);
     const out = ok(t, await t.job(id, 'prompt'));
     assert.match(out, /^Lane: xs$/m);
-    assert.match(out, /^Spec: factory\/jobs\/[^ ]+\/intake\.md \(## Scope\)$/m);
+    assert.match(out, /^Spec: \/[^ ]+\/factory\/jobs\/[^ ]+\/intake\.md \(## Scope\)$/m);
     await xsToGate(t, id);
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));

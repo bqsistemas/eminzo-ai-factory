@@ -36,7 +36,7 @@ function fixture() {
   const root = join(dir, 'repo');
   const engine = join(dir, 'engine');
   mkdirSync(join(root, 'factory'), { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), configText);
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\nexit 0\n');
   for (const sub of ['lib', 'bin']) mkdirSync(join(engine, sub), { recursive: true });
   writeFileSync(join(engine, 'lib/a.js'), 'export const a = 1;\n');

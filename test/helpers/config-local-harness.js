@@ -67,9 +67,10 @@ function git(cwd, ...args) {
   }).trim();
 }
 
-/** A team config like this repo's: language es, max_rounds 3, auto_merge true, providers claude and codex. */
+/** A team config like this repo's, except base (the fake origin only has main): language es, max_rounds 3, auto_merge true, providers claude and codex. */
 function teamConfig() {
   const cfg = JSON.parse(configText);
+  cfg.base = 'origin/main'; // the fake origin only has main
   cfg.language = 'es';
   cfg.max_rounds = 3;
   cfg.auto_merge = true;

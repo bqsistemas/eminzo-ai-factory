@@ -85,10 +85,11 @@ export class ChecksBusy extends Error {
 
 /**
  * Takes the slot, waiting up to `waitMs` for a live holder.
- * @param {{file?: string|null, repository: string, job: string, kind: 'gate'|'base'|'prepare', waitMs?: number, pollMs?: number, maxAgeMs?: number}} opts
+ * `onWait({pid, held})` is called once when it has to wait for a live holder.
+ * @param {{file?: string|null, repository: string, job: string, kind: 'gate'|'base'|'prepare', waitMs?: number, pollMs?: number, maxAgeMs?: number, onWait?: Function}} opts
  * @returns {{ok: true, release: () => void}|{ok: false, holder: object|null}}
  */
-export function takeChecksSlot({ file = checksLockPath(), repository, job, kind, waitMs = DEFAULT_WAIT_MS, pollMs = DEFAULT_POLL_MS, maxAgeMs = DEFAULT_MAX_AGE_MS }) {
+export function takeChecksSlot({ file = checksLockPath(), repository, job, kind, waitMs = DEFAULT_WAIT_MS, pollMs = DEFAULT_POLL_MS, maxAgeMs = DEFAULT_MAX_AGE_MS, onWait }) {
   const free = { ok: true, release: () => {} };
   if (!file) return free;
   try {
@@ -97,7 +98,7 @@ export function takeChecksSlot({ file = checksLockPath(), repository, job, kind,
     process.stderr.write(`checks slot: not used (${String(err.message).split('\n')[0]})\n`);
     return free;
   }
-  const taken = takeFileLock(file, { waitMs, pollMs, maxAgeMs, record: { repository, job, kind } });
+  const taken = takeFileLock(file, { waitMs, pollMs, maxAgeMs, record: { repository, job, kind }, onWait });
   if (taken.ok) return taken;
   if (taken.error) {
     process.stderr.write(`checks slot: not used (${taken.error.split('\n')[0]})\n`);

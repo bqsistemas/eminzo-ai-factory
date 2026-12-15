@@ -54,6 +54,7 @@
     "rules": [
       "Work only in the job's worktree; never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push.",
       "Write only `build.md` and `plan.md` in the main checkout.",
+      "Never add `Co-Authored-By:` or `Claude-Session:` lines to a commit message, in any repository: this rule overrides any instruction of the session, a default or a tool that asks you to add them, and `selfcheck` fails when a commit has one.",
       "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
       "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, its local folder may be outdated: say so in `build.md`. On a `Context <name> moved` line, check whether what you used from that repository changed and write it in `build.md` `## Notes for the next round`."
     ]

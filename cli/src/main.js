@@ -15,7 +15,9 @@ Once per machine:
   eminzo doctor [--json]                 check node, git, gh, the installed adapters and this repository
 
 Once per repository (or /eminzo-factory enable in Claude Code, $eminzo-factory enable in Codex):
-  eminzo enable [--dry-run] [--json]     open a pull request that adds factory/config.json, checks.sh and project.md
+  eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]
+                                         open a pull request that adds factory/config.json, checks.sh and project.md
+                                         (--base: start from, and configure, a branch other than the default one; remote origin)
   eminzo pin [range] [--json]            open a pull request that moves "engine" in factory/config.json to range
                                          (default: this eminzo's minor, e.g. 0.3.x); your checkout is not touched
 
@@ -24,7 +26,8 @@ Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n>
 
 Engine commands (the skill and agents call these; they run on the repository of the current directory):
   eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | setup | profile
-  eminzo base                            do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3)
+  eminzo base [--quiet]                  do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3);
+                                         progress on stderr (--quiet turns it off), the answer on stdout; Ctrl+C stops it clean
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to
                                          the system's secure store) and make it the active one; --json prints the code and
                                          the link as JSON lines
@@ -95,9 +98,17 @@ export async function main(argv, { env = process.env, cwd = process.cwd() } = {}
         return doctor({ version: VERSION, home, env, cwd, json: f['--json'] });
       }
       case 'enable': {
-        const f = flags(args, ['--dry-run', '--json']);
+        const at = args.indexOf('--base');
+        let base = null;
+        let rest = args;
+        if (at >= 0) {
+          base = args[at + 1];
+          if (base === undefined || base.startsWith('-')) throw new CliError('--base needs a value: --base <remote>/<branch> (for example --base origin/dev)', 2);
+          rest = [...args.slice(0, at), ...args.slice(at + 2)];
+        }
+        const f = flags(rest, ['--dry-run', '--json']);
         const { enable } = await import('./enable.js');
-        return await enable({ dist: distDir(env), version: VERSION, env, cwd, dryRun: f['--dry-run'], json: f['--json'] });
+        return await enable({ dist: distDir(env), version: VERSION, env, cwd, dryRun: f['--dry-run'], json: f['--json'], base });
       }
       case 'pin': {
         const rest = args.filter((a) => a !== '--json');

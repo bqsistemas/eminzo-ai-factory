@@ -98,7 +98,9 @@ In Claude Code, inside the repository:
 ```
 
 (Codex: `$eminzo-factory enable`. In a plain terminal: `eminzo enable`, and `eminzo enable --dry-run`
-lists the files first.) It checks the repository (clean tree, default branch, GitHub origin, gh signed
+lists the files first. When your base branch is not GitHub's default one, `eminzo enable --base origin/dev` starts
+from that branch, writes `"base": "origin/dev"` in `factory/config.json`, opens the pull request into `dev` and accepts
+being on another branch; only the remote `origin` is accepted, and the branch must exist on it.) It checks the repository (clean tree, default branch, GitHub origin, gh signed
 in, Node 22.13+) and opens a pull request from the branch `chore/enable-factory` with:
 
 ```
@@ -289,9 +291,9 @@ reach the builder.
 | `eminzo install [--dry-run] [--force] [--no-mcp]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds |
 | `eminzo uninstall [--dry-run]` | removes what `install` added (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer), that `node:sqlite` loads, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
-| `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
-| `eminzo pin [range] [--json]` | opens a pull request that changes `"engine"` in `factory/config.json` to `range` (default: the installed minor, e.g. `0.3.x`); refuses an invalid range, one the installed eminzo does not satisfy, the current value, a missing `factory/config.json` or gh not signed in; your checkout and branch are not touched and it never merges |
-| `eminzo base` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Runs in the reused worktree `.worktrees/.base` after the prepare step (`checks.prepare` in `config.json`, else the one the lockfile names, `""` turns it off). Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and the report path; exit 0, 1 or 3. UNKNOWN means it could not run and is never a failure. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`: `fix: #<n> created` or `fix: #<n> open`. The issue holds the sha, the failing command and its exit code, and how to reproduce it, never log lines; the public command shows only known words (check tools, verbs, a script name that package.json defines, a few binaries after exec), anything else is dropped and the full command stays in the local report |
+| `eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]` | the same as `/eminzo-factory enable`, from a terminal. `--base origin/<branch>` starts from that branch instead of the default one (only `origin`; the branch must exist there), writes it as `base` in `factory/config.json` and opens the pull request into it; a missing value, a value starting with `-`, another remote or a branch that is not safe is refused (exit 2) and a branch that does not exist on origin is refused, with nothing written |
+| `eminzo pin [range] [--json]` | opens a pull request that changes `"engine"` in `factory/config.json` to `range` (default: the installed minor, e.g. `0.3.x`) on the branch of `base` in this checkout's `factory/config.json` (the default branch of origin when the checkout has no such file; a `base` that is not `origin/<branch>` is refused); refuses an invalid range, one the installed eminzo does not satisfy, the current value, a missing `factory/config.json` or gh not signed in; your checkout and branch are not touched and it never merges |
+| `eminzo base [--quiet]` | does the repo's `factory/checks.sh` pass on the tip of the base branch? Shows its progress on stderr (a line per step, a spinner with the elapsed time on a terminal or a line every 30 s otherwise, `base: done in <time>`; `--quiet` turns it off); stdout and the exit codes are unchanged, and Ctrl+C or SIGTERM stops it clean (locks freed, nothing saved, exit 130 or 143). Runs in the reused worktree `.worktrees/.base` after the prepare step (`checks.prepare` in `config.json`, else the one the lockfile names, `""` turns it off). Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and the report path; exit 0, 1 or 3. UNKNOWN means it could not run and is never a failure. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`: `fix: #<n> created` or `fix: #<n> open`. The issue holds the sha, the failing command and its exit code, and how to reproduce it, never log lines; the public command shows only known words (check tools, verbs, a script name that package.json defines, a few binaries after exec), anything else is dropped and the full command stays in the local report |
 | `eminzo init checks` | writes `factory/checks.sh` when it is missing; in an Nx or Turborepo repo whose file checks every project, prints the affected-only script as a `suggestion:` and never overwrites; lists accepted ADRs without an `Enforced by:` check |
 | `eminzo dashboard [port]` | serves the dashboard of the current repository (default port 8000) |
 | `eminzo mcp` | the factory's state (jobs, rounds, waits, cost, queue) as read-only tools for Claude Code, Codex and the desktop's Ask Eminzo, over stdin/stdout; see [eminzo mcp](https://github.com/bqsistemas/eminzo-ai-factory/blob/main/docs/mcp.md) |
@@ -386,7 +388,7 @@ for tools such as the Eminzo desktop app. The exit status is the same as without
   else, such as a prerelease) and `suggested` (the installed `MAJOR.MINOR.x`, or `MAJOR.x`
   from major 1: what `eminzo pin` proposes).
 
-`eminzo pin --json`: `{ "ok": true, "pr_url": "https://github.com/acme/shop/pull/9", "branch": "chore/pin-engine-0.3.x",
+`eminzo pin --json` (the pull request goes to the branch of `config.base`): `{ "ok": true, "pr_url": "https://github.com/acme/shop/pull/9", "branch": "chore/pin-engine-0.3.x",
 "range": "0.3.x", "previous": "0.2.x" }`, or `{ "ok": false, "error": "..." }`.
 
 `eminzo enable --json`:
@@ -398,6 +400,7 @@ for tools such as the Eminzo desktop app. The exit status is the same as without
   "kept": [] }
 ```
 
+- `base` is the branch the pull request goes to: the default branch, or the one named by `--base`.
 - With `--dry-run`: the same fields, `"dryRun": true` and no `url`; nothing is written.
 - A failed check: `{ "ok": false, "problems": [{ "code": "dirty", "message": "..." }] }` (codes: `not-git`,
   `install-in-progress`, `bad-branch`, `dirty`, `not-default-branch`, `ignored-paths`, `no-remote`,

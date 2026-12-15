@@ -51,12 +51,13 @@ export function lockStaleness(file, maxAgeMs) {
 
 /**
  * Takes `file`, waiting up to `waitMs` for a live holder.
- * `record` is written next to `pid` and `started`.
+ * `record` is written next to `pid` and `started`. `onWait({pid, held})` is called once, the first time it has to wait for a live holder.
  * @returns {{ok: true, release: () => void}|{ok: false, error: string}|{ok: false, busy: true, pid?: number, held?: object}}
  *   `pid` and `held` are there only when the wait ran out on a holder that was read.
  */
-export function takeFileLock(file, { waitMs, pollMs, maxAgeMs, record = {} }) {
+export function takeFileLock(file, { waitMs, pollMs, maxAgeMs, record = {}, onWait }) {
   const deadline = Date.now() + waitMs;
+  let waited = false;
   for (;;) {
     try {
       writeFileSync(file, JSON.stringify({ pid: process.pid, ...record, started: new Date().toISOString() }), { flag: 'wx', mode: 0o600 });
@@ -81,6 +82,25 @@ export function takeFileLock(file, { waitMs, pollMs, maxAgeMs, record = {} }) {
       continue;
     }
     if (Date.now() >= deadline) return { ok: false, busy: true, ...(judged.pid ? { pid: judged.pid } : {}), ...(judged.held ? { held: judged.held } : {}) };
+    if (!waited && typeof onWait === 'function') {
+      waited = true;
+      try { onWait({ pid: judged.pid, held: judged.held }); } catch { /* a progress callback never stops the lock */ }
+    }
     sleep(pollMs);
+  }
+}
+
+/**
+ * Removes `file` only when it is a regular file (never a link) whose JSON holds `pid`: the lock of a run that is over.
+ * @returns {boolean} whether it removed it
+ */
+export function releaseLockOf(file, pid) {
+  try {
+    if (!file || !Number.isInteger(pid) || !lstatSync(file).isFile()) return false;
+    if (JSON.parse(readFileSync(file, 'utf8')).pid !== pid) return false;
+    unlinkSync(file);
+    return true;
+  } catch {
+    return false;
   }
 }

@@ -16,7 +16,7 @@ const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 function rootWith(team, local) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-spec-review-config-'));
   mkdirSync(join(dir, 'factory'), { recursive: true });
-  writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), ...team }, null, 2));
+  writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', ...team }, null, 2));
   if (local !== undefined) writeFileSync(join(dir, 'factory/config.local.json'), JSON.stringify(local));
   return dir;
 }

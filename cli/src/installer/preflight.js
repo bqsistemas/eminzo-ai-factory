@@ -5,6 +5,8 @@ import { MIN_NODE, nodeSupported } from '../semver.js';
 /**
  * `ignoredPaths` (optional): planned install paths that `git check-ignore` reports as ignored.
  * `installing` (optional): a previous process left the install marker behind.
+ * `baseBranch` (optional): the branch the install branch starts from when it is not the default one (`eminzo enable --base`):
+ *   being on another branch is then no problem. Without it the result is the one it always was.
  * @param {{ isGitRepo: boolean, clean: boolean, branch: string | null, defaultBranch: string | null, remoteUrl: string | null, ghAuthed: boolean, nodeVersion: string | null }} facts
  * @returns {{ code: string, message: string }[]}
  */
@@ -20,7 +22,7 @@ export function preflight(facts) {
     problems.push({ code: 'bad-branch', message: `The default branch name (${branchName}) has characters the installer will not pass to git. Rename the branch first.` });
   }
   if (!facts.clean) problems.push({ code: 'dirty', message: 'The working tree has uncommitted changes. Commit or stash them so the install PR contains only the factory.' });
-  if (facts.defaultBranch && facts.branch !== facts.defaultBranch) {
+  if (facts.defaultBranch && !facts.baseBranch && facts.branch !== facts.defaultBranch) {
     problems.push({ code: 'not-default-branch', message: `You are on "${facts.branch ?? 'a detached HEAD'}", but the install branch must start from "${facts.defaultBranch}". Check it out first.` });
   }
   if (facts.ignoredPaths?.length) {

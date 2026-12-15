@@ -1,6 +1,6 @@
 {
   "repo": "https://github.com/bqsistemas/eminzo-ai-factory",
-  "base": "origin/main",
+  "base": "origin/dev",
   "concurrency": 3,
   "max_rounds": 3,
   "checks": {

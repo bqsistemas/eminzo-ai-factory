@@ -1,5 +1,6 @@
 // Per-job cost from Claude Code subagent transcripts (JSONL). A transcript belongs
-// to a job when its first user prompt names the job folder, factory/jobs/<id>/.
+// to a job when its first user prompt names the job folder, factory/jobs/<id>/ (relative in old
+// transcripts, an absolute path of the main checkout now; only the id and the round are read).
 // The transcript format is a Claude Code internal detail; unknown lines are skipped.
 import { readdirSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
@@ -71,7 +72,7 @@ export function transcriptRole(agentType, lines) {
 
 /** Round named by a prompt: an explicit round folder, or "Round N needs changes" (-> N + 1). */
 function promptRound(text, current) {
-  const folder = /Round folder: \S*?\/round-([1-9]\d*)\//.exec(text);
+  const folder = /Round folder: (?:[^\n]*\/)?factory\/jobs\/[\w-]+\/round-([1-9]\d*)\//.exec(text);
   if (folder) return Number(folder[1]);
   const resumed = /Round ([1-9]\d*) needs changes/.exec(text);
   return resumed ? Number(resumed[1]) + 1 : current;
@@ -154,7 +155,7 @@ export function orchestratorCost(dir, prices) {
     const subagents = readTranscripts(join(dir, item.name.slice(0, -'.jsonl'.length)));
     const worked = subagents.some((text) => {
       const first = entries(text).find((e) => e?.type === 'user');
-      return /Job folder: factory\/jobs\/\d{3,}-/.test(promptText(first?.message?.content));
+      return /Job folder: (?:[^\n]*\/)?factory\/jobs\/\d{3,}-/.test(promptText(first?.message?.content));
     });
     if (!worked) continue;
     const text = readText(join(dir, item.name));
@@ -229,15 +230,15 @@ export function readAgentTranscripts(dir) {
 function workerAssignment(text) {
   const lines = text.split(/\r?\n/);
   // A contract starts the message, not a fenced/quoted example or an explanation.
-  const header = /^Job folder: factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/[ \t]*$/.exec(lines[0]);
+  const header = /^Job folder: (?:\/[^\n]*)?\/?factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/[ \t]*$/.exec(lines[0]);
   if (!header) return null;
   const id = header[1];
   let branchLine = 1, round = null;
-  if (lines[1]?.startsWith(`Round folder: factory/jobs/${id}/round-`)) {
-    const folder = /^Round folder: factory\/jobs\/[\w-]+\/round-([1-9]\d*)\/[ \t]*$/.exec(lines[1]);
-    if (folder) {
+  if (lines[1]?.startsWith('Round folder: ')) {
+    const folder = /^Round folder: (?:\/[^\n]*)?\/?factory\/jobs\/([\w-]+)\/round-([1-9]\d*)\/[ \t]*$/.exec(lines[1]);
+    if (folder && folder[1] === id) {
       branchLine = 2;
-      round = Number(folder[1]);
+      round = Number(folder[2]);
     }
   }
   // The role named in the "Read factory/project.md, <role file>" line wins; only without

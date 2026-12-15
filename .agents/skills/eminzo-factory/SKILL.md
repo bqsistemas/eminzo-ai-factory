@@ -192,7 +192,7 @@ Use the scripts for every transition. The stage contract is:
    with the prompt (it reads that file). If `to build` is refused because the gate retries are used up
    (`checks.max_gate_retries`): `job <id> to needs-human --note "gate failed <n> times"`
    (lane xs works the same way: a gate failure does not promote it). `wait:` means `<base>` fails the same checks: the job is
-   held at **gate** (`base_wait` in `job.json`, note `main is broken: waiting for #<n>`): spawn nothing, it uses
+   held at **gate** (`base_wait` in `job.json`, note `<base branch> is broken: waiting for #<n>`): spawn nothing, it uses
    no `concurrency` slot and spends no round, even in its last one. `to build` and `promote` refuse a real gate
    failure that `base` has not answered, and a held job. When `<base>` passes again `base` itself merges it into
    the job's branch (in the job's worktree), pushes the branch and runs the gate again: `resumed: GATE: PASS`
@@ -335,8 +335,8 @@ Use a prompt like this, with values read from `job.json` rather than pasted issu
 content:
 
 ```
-Job folder: factory/jobs/<id>/
-Round folder: factory/jobs/<id>/round-<round>/
+Job folder: <main checkout>/factory/jobs/<id>/
+Round folder: <main checkout>/factory/jobs/<id>/round-<round>/
 Branch: factory/<id>
 Worktree: <worktree from job.json>
 Issue: #<issue>
@@ -352,7 +352,8 @@ Never write this block by hand: `factory/bin/job <id> prompt` prints it, with `B
 by the script. Roles use them for every diff, merge and `gh pr create --base`; none of
 them names a branch. The script fails when `config.base` is missing.
 
-`Guidance: factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
+The folders are absolute paths of the main checkout (a relative one would resolve against the worktree a worker uses).
+`Guidance: <main checkout>/factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
 
 Send every field to every worker, including `eminzo-intake` and
 `eminzo-spec-writer`, with no extra lines before `Job folder:`. The cost report
@@ -361,13 +362,14 @@ prompt without the `Branch:` line leaves that job's cost unavailable.
 
 <!-- rule: output-contract -->
 **Output contract.** Never accept a worker's reply on its word. Before you accept
-it, run `head -1 <file>` on the worker's file and check the first-line token from
+it, run `head -1 <file>` on the worker's file, at its absolute path in the job folder of the main checkout (never a copy in the worktree or in `round-N/`), and check the first-line token from
 its role (`ACCEPT`/`NEEDS-INFO`/`REJECT`, `# Spec: `, `STATUS: READY`/`BLOCKED`,
 `VERDICT: PASS`/`CHANGES`, `APPROVE`/`ESCALATE`). If the file is missing or the
 line is wrong, spawn that worker once more; on a second failure, or `STATUS:
 BLOCKED`, run `job <id> to needs-human --note "<agent>: <reason>"` (in lane xs,
 `STATUS: BLOCKED` runs `job <id> promote` instead). Codex has no
-`Stop` hook, so each profile also tells the worker to run `head -1` itself.
+`Stop` hook, so each profile also tells the worker to run `head -1` itself. Where a `Stop` hook exists it may not run when the worker
+ends with `SubagentHandback` (not verified), so this check is the authority.
 
 The role file defines the exact artifact protocol. Do not ask a worker to call
 another orchestrator, edit board state, merge a PR, or use Claude-only hooks.

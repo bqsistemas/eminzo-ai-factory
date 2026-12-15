@@ -1,12 +1,14 @@
 // `eminzo pin [range]`: opens a pull request that sets "engine" in factory/config.json to `range`
 // (default: this eminzo's minor, e.g. 0.3.x). The person's checkout is never touched: the commit is
-// built with git plumbing (a temporary index) on top of origin/<default branch> and pushed by sha,
-// so no checkout, branch switch or stash is needed. It never merges.
+// built with git plumbing (a temporary index) on top of origin/<base branch> and pushed by sha,
+// so no checkout, branch switch or stash is needed. The base branch is the one of `base` in this checkout's
+// factory/config.json (the file the engine reads), else the default branch of origin. It never merges.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { parseBaseRef } from './base-ref.js';
 import { gitHelp, helpLocale } from './git-help.js';
 import { normalizeGithubRemote } from './installer/remote.js';
 import { CliError, hasCommittedEngine } from './paths.js';
@@ -52,6 +54,15 @@ function prBody({ version, previous, range }) {
   ].join('\n');
 }
 
+/** The branch of `base` in <root>/factory/config.json, or null when the checkout has no such file. Throws CliError when the file has no usable base. */
+function configuredBranch(root) {
+  const file = join(root, CONFIG);
+  if (!existsSync(file)) return null;
+  let config;
+  try { config = JSON.parse(readFileSync(file, 'utf8')); } catch (err) { throw new CliError(`${CONFIG} is not valid JSON (${err.message}); fix it before pinning`); }
+  return parseBaseRef(config?.base, { what: `"base" in ${CONFIG}` }).branch;
+}
+
 /** @returns {Promise<number>} exit status */
 export async function pin({ range, version, env = process.env, cwd = process.cwd(), json = false, out = process.stdout }) {
   const gh = env.FACTORY_GH || 'gh';
@@ -78,22 +89,26 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
   root = top.stdout.trim();
   if (run(gh, ['auth', 'status']).code !== 0) throw new CliError('the GitHub CLI is not signed in: run gh auth login, then eminzo pin again');
 
-  const symbolic = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
-  let defaultBranch = symbolic.code === 0 ? firstLine(symbolic.stdout).replace(/^origin\//, '') || null : null;
-  if (!defaultBranch) {
-    const view = run(gh, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']);
-    defaultBranch = view.code === 0 ? firstLine(view.stdout) || null : null;
+  // The branch the pull request goes to: `base` of the checkout's own factory/config.json (what the engine reads), else the default branch.
+  let baseBranch = configuredBranch(root);
+  if (!baseBranch) {
+    const symbolic = git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
+    baseBranch = symbolic.code === 0 ? firstLine(symbolic.stdout).replace(/^origin\//, '') || null : null;
   }
-  if (!defaultBranch) throw new CliError('the default branch of origin is unknown (no origin/HEAD and gh could not tell). Run "git remote set-head origin --auto" and try again.');
+  if (!baseBranch) {
+    const view = run(gh, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']);
+    baseBranch = view.code === 0 ? firstLine(view.stdout) || null : null;
+  }
+  if (!baseBranch) throw new CliError('the default branch of origin is unknown (no origin/HEAD and gh could not tell). Run "git remote set-head origin --auto" and try again.');
   const remote = git('config', '--get', 'remote.origin.url');
   const repoUrl = remote.code === 0 ? normalizeGithubRemote(firstLine(remote.stdout)) : null;
   if (!repoUrl) throw new CliError('origin is not a GitHub repository');
   const slug = repoUrl.replace('https://github.com/', '');
 
   // FETCH_HEAD is what the fetch just brought, whatever refspec the remote is configured with.
-  must(git('fetch', '-q', 'origin', defaultBranch), `git fetch origin ${defaultBranch}`);
+  must(git('fetch', '-q', 'origin', baseBranch), `git fetch origin ${baseBranch}`);
   const baseSha = firstLine(must(git('rev-parse', '--verify', 'FETCH_HEAD^{commit}'), 'git rev-parse FETCH_HEAD').stdout);
-  const base = `origin/${defaultBranch}`;
+  const base = `origin/${baseBranch}`;
   const shown = git('show', `${baseSha}:${CONFIG}`);
   if (shown.code !== 0) throw new CliError(`${base} has no ${CONFIG}: the factory is not enabled there; run eminzo enable first`);
   if (hasCommittedEngine(root)) throw new CliError('this repository commits its own factory engine, so its engine range is not used; there is nothing to pin');
@@ -130,14 +145,14 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
 
   const pushed = git('push', '-q', 'origin', `${sha}:refs/heads/${branch}`);
   if (pushed.code !== 0) throw new CliError(`git push origin ${branch} failed: ${firstLine(pushed.stderr) || `exit ${pushed.code}`}`, 1, gitHelp(pushed.stderr, helpLocale(env)));
-  const pr = run(gh, ['pr', 'create', '--repo', slug, '--base', defaultBranch, '--head', branch,
+  const pr = run(gh, ['pr', 'create', '--repo', slug, '--base', baseBranch, '--head', branch,
     '--title', `chore(factory): move the engine range to ${wanted}`, '--body', prBody({ version, previous, range: wanted })]);
   if (pr.code !== 0) {
     throw new CliError(`gh pr create failed: ${firstLine(pr.stderr) || `exit ${pr.code}`}. The branch ${branch} is pushed: `
-      + `open the pull request with: gh pr create --repo ${slug} --base ${defaultBranch} --head ${branch} --fill`);
+      + `open the pull request with: gh pr create --repo ${slug} --base ${baseBranch} --head ${branch} --fill`);
   }
   const url = pr.stdout.split('\n').map((l) => l.trim()).filter((l) => /^https:\/\/\S+$/.test(l)).at(-1) ?? null;
   if (json) out.write(`${JSON.stringify({ ok: true, pr_url: url, branch, range: wanted, previous })}\n`);
-  else out.write(`${url ?? firstLine(pr.stdout)}\nA person should review and merge it; then pull ${defaultBranch}.\n`);
+  else out.write(`${url ?? firstLine(pr.stdout)}\nA person should review and merge it; then pull ${baseBranch}.\n`);
   return 0;
 }

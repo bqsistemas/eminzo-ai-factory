@@ -76,7 +76,7 @@ Pedido (issue)
 6. APPROVER ───────── ¿se puede mergear solo? ──► NO: lo decide un humano
    │ sí
    ▼
-7. MERGE (script) ─── se integra a main
+7. MERGE (script) ─── se integra a la rama base
 ```
 
 Cada vuelta builder → gate → revisores se llama **ronda**. Un pedido puede tener
@@ -195,7 +195,7 @@ Todos los agentes comparten unas reglas:
   línea es `STATUS: READY` o, si la spec no se puede cumplir, `STATUS: BLOCKED`.
   Cuando el job pasa a una ronda nueva, el motor mueve ese `build.md` a
   `round-N/build.md`: el builder de la ronda siguiente lo lee ahí.
-- **No puede:** subir a `main`, forzar la subida, mergear, marcar el PR como
+- **No puede:** subir a la rama base, forzar la subida, mergear, marcar el PR como
   listo ni tocar los tests protegidos de la fábrica.
 
 ### 4.4 Gate: el inspector automático (no es una IA)
@@ -212,14 +212,14 @@ en la copia del builder y verifica que nadie haya tocado los tests protegidos
 - `GATE: PASS`: pueden entrar los revisores.
 - `GATE: FAIL`: vuelve al builder con el log del error, **sin gastar** en
   revisores.
-- **Si `main` ya está roto:** antes de devolver el trabajo, la fábrica pregunta
-  (`job <id> base`) si la rama base falla los mismos checks. Si falla, el
-  trabajo **espera** en el gate (`main is broken: waiting for #n`): no se llama
+- **Si la rama base ya está rota:** antes de devolver el trabajo, la fábrica pregunta
+  (`job <id> base`) si la rama base (`config.base`; `main` en estos ejemplos) falla los mismos checks. Si falla, el
+  trabajo **espera** en el gate (`<rama base> is broken: waiting for #n`): no se llama
   al builder ni se gasta una ronda, y se crea un solo issue `factory:base-fix`
-  para arreglar `main`. Si el problema no se pudo comprobar, o `main` pasa,
+  para arreglar la rama base. Si el problema no se pudo comprobar, o la base pasa,
   el fallo es del trabajo y vuelve al builder como siempre.
-- **Cuando `main` se arregla:** en cada `run` se vuelve a preguntar
-  (`job <id> base`). Si `main` ya pasa, la fábrica trae `main` a la rama del
+- **Cuando la rama base se arregla:** en cada `run` se vuelve a preguntar
+  (`job <id> base`). Si la base ya pasa, la fábrica trae la rama base a la rama del
   trabajo (solo en la copia propia del trabajo), la sube sin forzar y vuelve a
   correr el gate: si pasa sigue a revisión; si falla, ahora sí es culpa del
   trabajo. Si hay un conflicto, no se resuelve solo: pasa a `needs-human`.
@@ -258,7 +258,7 @@ Cada uno entrega `round-N/review-<lente>.md`, con hallazgos marcados como
   1. Todos los revisores de la última ronda dijeron PASS.
   2. El gate pasó y cada criterio tiene un test que pasa.
   3. El cambio no se sale de lo pedido.
-  4. Se puede integrar a `main` sin conflictos.
+  4. Se puede integrar a la rama base sin conflictos.
   5. No toca nada que requiera criterio humano: permisos, pagos, borrado o
      migración de datos, secretos, dependencias nuevas, cambios que rompen
      compatibilidad o licencias.
@@ -310,7 +310,7 @@ otro agente.
 
 | Estado final | Qué significa | Qué tenés que hacer |
 |---|---|---|
-| `merged` | Integrado en `main` | Nada |
+| `merged` | Integrado en la rama base (`config.base`) | Nada |
 | `awaiting-merge` | Aprobado, pero el auto-merge está apagado | Mergear el PR en GitHub |
 | `needs-human` | El approver escaló, o algo falló | Revisar el PR: mergearlo si te sirve, o pedir cambios y correr `/eminzo-factory rework <n>` |
 | `needs-info` | Intake no entendió el pedido | Responder las preguntas en la issue |
@@ -345,7 +345,7 @@ Las mejoras para emparejar estas diferencias están en
 |---|---|
 | **Issue** | Un pedido o tarea en GitHub |
 | **PR (Pull Request)** | Una propuesta de cambio que se puede revisar antes de integrarla |
-| **Merge** | Integrar el cambio al código principal (`main`) |
+| **Merge** | Integrar el cambio al código principal (la rama base, `config.base`) |
 | **Rama** | Una línea de trabajo separada del código principal |
 | **Worktree** | Una copia del proyecto en otra carpeta, para trabajar sin molestar a los demás |
 | **Ronda** | Una vuelta completa de builder → gate → revisores |

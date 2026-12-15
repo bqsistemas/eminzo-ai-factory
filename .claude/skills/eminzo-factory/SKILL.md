@@ -286,8 +286,8 @@ the next `/eminzo-factory run` moves the job to `merged`.
 <!-- rule: paths-only-prompts -->
 - The prompt carries paths only, never the issue text or this conversation:
   ```
-  Job folder: factory/jobs/<id>/
-  Round folder: factory/jobs/<id>/round-<round>/
+  Job folder: <main checkout>/factory/jobs/<id>/
+  Round folder: <main checkout>/factory/jobs/<id>/round-<round>/
   Branch: factory/<id>
   Worktree: <worktree from job.json>
   Issue: #<issue>
@@ -300,7 +300,8 @@ the next `/eminzo-factory run` moves the job to `merged`.
   (`config.base` as is), `Base branch:` (the same value without the remote) and `Language:`
   (the effective `language`) computed by the script. Append only role lines (such as `First build.`) after it. Roles use
   them for every diff, merge and `gh pr create --base`; none of them names a branch.
-  `Guidance: factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
+  The folders are absolute paths of the main checkout (a relative one would resolve against the worktree an agent works in).
+  `Guidance: <main checkout>/factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
   The script fails when `config.base` is missing. Send every field to every agent, including `eminzo-intake` and `eminzo-spec-writer`: the cost
   report attributes a session to a job only through `Job folder:` plus `Branch:`.
 - Each agent replies with one line, the first line of its file. Never read an agent's
@@ -328,10 +329,11 @@ the next `/eminzo-factory run` moves the job to `merged`.
 
 <!-- rule: output-contract -->
 **Output contract.** Never accept an agent's reply on its word. Before you accept it,
-run `head -1 <file>` on the file in the table and check the token yourself; the reply
+run `head -1 <file>` on the file in the table, at its absolute path in the job folder of the
+main checkout (never a copy in the worktree or in `round-N/`), and check the token yourself; the reply
 is only a hint. Every agent also has a `Stop` hook (`factory/bin/ensure-output`) that
-keeps it working until its file exists with a valid first line, but the check here is
-the authority. If the file is missing or malformed, spawn that agent once more. On a
+keeps it working until its file exists with a valid first line, but that hook may not run when the agent
+ends with `SubagentHandback` (not verified), so the check here is the authority. If the file is missing or malformed, spawn that agent once more. On a
 second failure, or `STATUS: BLOCKED`, run `job <id> to needs-human --note "<agent>: <reason>"`
 (in lane xs, `STATUS: BLOCKED` runs `job <id> promote` instead).
 
@@ -505,7 +507,7 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
     refused because the gate retries are used up (`checks.max_gate_retries`):
     `job <id> to needs-human --note "gate failed <n> times"`. In lane xs the same applies: it
     retries the gate in its own round (`promote` only for the other triggers, see **xs-promotion**). `wait:` means `<base>` fails the same checks: the job is held at
-    **gate** (`base_wait` in `job.json`, note `main is broken: waiting for #<n>`): spawn nothing, it
+    **gate** (`base_wait` in `job.json`, note `<base branch> is broken: waiting for #<n>`): spawn nothing, it
     uses no `concurrency` slot and spends no round, even in its last one. `to build` and `promote`
     refuse a real gate failure that `base` has not answered, and a held job. When `<base>` passes
     again `base` itself merges it into the job's branch (in the job's worktree), pushes the branch and
