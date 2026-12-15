@@ -38,6 +38,13 @@ export const MIN_MEDIAN_JOBS = 3;
 /** `runs` plus `run`, the newest GATE_RUNS_KEPT only. */
 export const keepGateRuns = (runs, run) => [...(runs ?? []), run].slice(-GATE_RUNS_KEPT);
 
+/** The duration of a job's gate for the medians: its newest gate that passed under normal load and was not flaky; null when it has none. */
+export function jobGateSpan(job) {
+  if (!Array.isArray(job?.gate_runs)) return null;
+  const pass = job.gate_runs.filter((r) => r?.where === 'gate' && r.result === 'PASS' && !r.flaky && Number.isFinite(r.span_ms) && !(r.load > BUSY_LOAD_PER_CORE));
+  return pass.length ? pass.at(-1).span_ms : null;
+}
+
 /**
  * The median duration of the gate over `jobs` (job.json objects): each job counts once, by its newest gate that passed under normal load
  * (load below BUSY_LOAD_PER_CORE or unknown); a flaky pass is left out (its span covers only the second run). `exclude` is a job id left
@@ -45,11 +52,24 @@ export const keepGateRuns = (runs, run) => [...(runs ?? []), run].slice(-GATE_RU
  * @returns {{median: number|null, jobs: number}}
  */
 export function medianGateSpan(jobs, { exclude = null } = {}) {
-  const spans = [];
-  for (const job of jobs) {
-    if (job.id === exclude || !Array.isArray(job.gate_runs)) continue;
-    const pass = job.gate_runs.filter((r) => r?.where === 'gate' && r.result === 'PASS' && !r.flaky && Number.isFinite(r.span_ms) && !(r.load > BUSY_LOAD_PER_CORE));
-    if (pass.length) spans.push(pass.at(-1).span_ms);
-  }
+  const spans = jobs.filter((job) => job.id !== exclude).map(jobGateSpan).filter((span) => span !== null);
   return { median: spans.length >= MIN_MEDIAN_JOBS ? median(spans) : null, jobs: spans.length };
+}
+
+export { median };
+
+/**
+ * What `eminzo job metrics` says about the gate and the tests over `jobs` (the finished jobs' job.json). A job from before a field existed
+ * is skipped, never counted as zero; every number says how many jobs it covers.
+ */
+export function gateStats(jobs) {
+  const gate = medianGateSpan(jobs);
+  const withRuns = jobs.filter((j) => Array.isArray(j.gate_runs));
+  const runs = withRuns.flatMap((j) => j.gate_runs.filter((r) => r && typeof r === 'object'));
+  const tests = jobs.map((j) => j.tests).filter((t) => t && Number.isFinite(t.files_added) && Number.isFinite(t.lines_added));
+  return {
+    gate_duration: { median_ms: gate.median, jobs: gate.jobs },
+    gate_runs: { jobs: withRuns.length, runs: runs.length, flaky: runs.filter((r) => r.flaky).length, timed_out: runs.filter((r) => r.timed_out).length },
+    tests_added: { files_median: median(tests.map((t) => t.files_added)), lines_median: median(tests.map((t) => t.lines_added)), jobs: tests.length },
+  };
 }

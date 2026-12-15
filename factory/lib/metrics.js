@@ -3,6 +3,9 @@
 //     both over jobs in a terminal stage (merged, rejected) only
 //   - the share of reviews that said `VERDICT: CHANGES`, per lens
 //   - minutes per kind of work, summed from job.json `time_by_kind` (jobs without it count for the rest)
+//   - what the gate and the tests cost, over finished jobs that recorded them (job.json `gate_runs` and `tests`): the median gate duration
+//     on normal load, flaky and timed-out gate runs, and the median test files and lines a job added. A job from before those fields
+//     existed is skipped, not counted as zero, and each number says how many jobs it covers. Local jobs only: records do not carry them.
 //   - lessons repeated in two or more decision.md files (see lessons.js)
 // With `records` (the learning records committed in the repo) the team's jobs count too, deduplicated by job id with the
 // local ones: the round-1 gate, rounds per job and lessons come from the record; per-lens rates and minutes stay local,
@@ -11,7 +14,9 @@
 import { closeSync, existsSync, openSync, readSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { MIN_MEDIAN_JOBS, gateStats, median } from './gate-runs.js';
 import { DEFAULT_LAST, collectLessons, compareJobIds } from './lessons.js';
+import { formatSpan } from './report.js';
 import { JOB_ID, readText } from './util.js';
 
 const TERMINAL = new Set(['merged', 'rejected']);
@@ -36,12 +41,7 @@ export const METRICS_SCHEMA_VERSION = 1;
 const rate = (n, total) => (total ? Math.round((n / total) * 1000) / 1000 : null);
 const round1 = (n) => Math.round(n * 10) / 10;
 
-export function median(values) {
-  if (!values.length) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
+export { median };
 
 /** The local job ids, oldest first. */
 function localNames(root) {
@@ -80,10 +80,12 @@ export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {})
   const rounds = [];
   const lenses = {};
   const minutes = {};
+  const finished = [];
   for (const job of jobs) {
     const folder = join(root, 'factory/jobs', job.id);
     // Round counts and the round-1 gate are only final for a finished job; a running one would skew both.
     if (TERMINAL.has(job.stage)) {
+      finished.push(job);
       // A gate that failed and was retried inside round 1 left round-1/gate-fail-1.md: the first gate did not pass.
       const gate = existsSync(join(folder, 'round-1/gate-fail-1.md')) ? 'FAIL' : headLine(join(folder, 'round-1/checks.md'))?.match(/^GATE: (PASS|FAIL)\b/)?.[1];
       if (gate) { gated += 1; if (gate === 'PASS') passed += 1; }
@@ -120,6 +122,7 @@ export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {})
     jobs: jobs.length + theirs.length,
     gate_pass_round1: { passed, total: gated, rate: rate(passed, gated) },
     rounds_per_job: { median: median(rounds), jobs: rounds.length },
+    ...gateStats(finished),
     changes_by_lens: Object.fromEntries(Object.entries(lenses).sort(([a], [b]) => a.localeCompare(b))
       .map(([lens, { changes, total }]) => [lens, { changes, total, rate: rate(changes, total) }])),
     minutes_by_kind: Object.fromEntries(Object.entries(minutes).sort(([a], [b]) => a.localeCompare(b))
@@ -129,6 +132,7 @@ export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {})
   };
 }
 
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const pct = (r) => (r === null ? 'n/a' : `${Math.round(r * 1000) / 10}%`);
 
 /** The text form of `computeMetrics`. */
@@ -137,6 +141,10 @@ export function metricsText(m) {
   lines.push(`GATE: PASS in round 1: ${m.gate_pass_round1.passed}/${m.gate_pass_round1.total} (${pct(m.gate_pass_round1.rate)})`);
   lines.push(`rounds per job (median): ${m.rounds_per_job.median ?? 'n/a'}`);
   const lenses = Object.entries(m.changes_by_lens);
+  const { gate_duration: gd, gate_runs: gr, tests_added: ta } = m;
+  lines.push(`gate duration on normal load (median): ${gd.median_ms === null ? `n/a (${plural(gd.jobs, 'finished job')} with a clean pass, ${MIN_MEDIAN_JOBS} needed)` : `${formatSpan(gd.median_ms)} (${plural(gd.jobs, 'finished job')})`}`);
+  lines.push(`gate runs flaky / timed out: ${gr.jobs ? `${gr.flaky} / ${gr.timed_out} in ${plural(gr.runs, 'run')} (${plural(gr.jobs, 'finished job')})` : 'n/a (no finished job has gate_runs)'}`);
+  lines.push(`tests added per job (median): ${ta.jobs ? `${ta.files_median} files, ${ta.lines_median} lines (${plural(ta.jobs, 'finished job')})` : 'n/a (no finished job has tests)'}`);
   lines.push(`CHANGES rate per lens: ${lenses.length ? lenses.map(([l, v]) => `${l} ${v.changes}/${v.total} (${pct(v.rate)})`).join(', ') : 'n/a'}`);
   const kinds = Object.entries(m.minutes_by_kind);
   lines.push(`minutes per kind: ${kinds.length ? kinds.map(([k, v]) => `${k} ${v.total} (${v.jobs} job${v.jobs === 1 ? '' : 's'})`).join(', ') : 'n/a (no job has time_by_kind)'}`);

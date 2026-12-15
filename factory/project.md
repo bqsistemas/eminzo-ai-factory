@@ -80,8 +80,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   second run) in their head (`report.js` `durationLine`, `gateExtras`); `job.json` `gate_runs` (last 30, written by
   `job.js` `recordGateExit` on every way out of the gate stage, `recordGateRun` for the merge gate; entry shape in `gate-runs.js` `gateRunFrom`) and `tests` (`selfcheck.js` `jobTestCounts`, once per round at `build>gate`)
   stay local (not in `job-snapshot.js`); `round-context.js` `testsAndGateSection` shows them and the median gate
-  of the last jobs (`gate-runs.js` `medianGateSpan`); `learning.md` has a `## Tests` section. Informational only.
-  Tests: `gate-load.test.js`, `gate-confirm.test.js`, `round-context.test.js`, `learning.test.js`, `selfcheck.test.js`.
+  of the last jobs (`gate-runs.js` `medianGateSpan`); `learning.md` has a `## Tests` section; `job metrics` prints the median gate, the flaky and timed-out runs and the median tests added over finished local jobs (`gate-runs.js` `gateStats`, jobs without the fields skipped). Informational only.
+  Tests: `gate-load.test.js`, `metrics.test.js`, `gate-confirm.test.js`, `round-context.test.js`, `learning.test.js`, `selfcheck.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test

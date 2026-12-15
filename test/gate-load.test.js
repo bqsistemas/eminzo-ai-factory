@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { gate } from '../factory/lib/gate.js';
 import { BUSY_LOAD_PER_CORE, busySentence, durationLine, firstDurationLine, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
-import { GATE_RUNS_KEPT, gateRunFrom, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
+import { GATE_RUNS_KEPT, gateRunFrom, gateStats, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 
 test('loadPerCore: the 1-minute average over the cores, null where the platform has none', () => {
@@ -93,6 +93,26 @@ test('keepGateRuns keeps the last entries; medianGateSpan takes each job\'s last
   assert.deepEqual(medianGateSpan(jobs, { exclude: '007-self' }), { median: 700, jobs: 3 }, 'a busy, a failed and a flaky run are left out');
   assert.deepEqual(medianGateSpan(jobs.slice(0, 3), {}), { median: null, jobs: 2 }, 'below 3 jobs there is no median, only the count');
   assert.deepEqual(medianGateSpan([], {}), { median: null, jobs: 0 });
+});
+
+test('gateStats skips jobs without gate_runs or tests (never zero), counts flaky and timed-out runs, and says how many jobs each number covers', () => {
+  const r = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
+  const old = { id: '001-old' };
+  const jobs = [
+    old,
+    { id: '002-a', gate_runs: [r(100)], tests: { files_added: 1, files_changed: 0, lines_added: 10 } },
+    { id: '003-b', gate_runs: [r(900, { load: 3 }), r(30, { flaky: true }), r(40, { timed_out: true })], tests: { files_added: 3, files_changed: 1, lines_added: 50 } },
+    { id: '004-c', gate_runs: [r(300)], tests: { files_added: 0, files_changed: 2, lines_added: 0 } },
+    { id: '005-d', gate_runs: [r(500)] },
+  ];
+  assert.deepEqual(gateStats(jobs), {
+    gate_duration: { median_ms: 200, jobs: 4 }, // 100, 40 (the busy and the flaky run of 003 are out), 300, 500
+    gate_runs: { jobs: 4, runs: 6, flaky: 1, timed_out: 1 },
+    tests_added: { files_median: 1, lines_median: 10, jobs: 3 },
+  });
+  assert.deepEqual(gateStats([old]), {
+    gate_duration: { median_ms: null, jobs: 0 }, gate_runs: { jobs: 0, runs: 0, flaky: 0, timed_out: 0 }, tests_added: { files_median: null, lines_median: null, jobs: 0 },
+  });
 });
 
 test('a malformed job.json in the history changes no verdict: the block falls back to its no-history line', () => {
