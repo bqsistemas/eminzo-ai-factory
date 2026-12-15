@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { LESSONS_HEADING, MAX_LESSON_LINES, applyLessons, compareJobIds, existingLessons, locateSection, normalizeLesson, rankLessons, sanitizeLesson } from './lessons.js';
+import { flakyJobs, gateGrowth, jobRef, refList } from './gate-runs.js';
+import { formatSpan } from './report.js';
 import { sectionLines } from './section.js';
 import { oneLine, writeLearning } from './learning.js';
 import { JOB_ID, Refused, Usage, baseRef, jobDir, learningsShare, mustRun, readText, run, writeAtomic } from './util.js';
@@ -27,6 +29,12 @@ export function recordPath(id, finished) {
   return `${LEARNINGS_DIR}/${/^\d{4}-\d{2}-\d{2}$/.test(finished ?? '') ? finished : 'undated'}-${id}.md`;
 }
 
+/** The first number any of `lines` captures with `pattern`, or null. */
+function numberIn(lines, pattern) {
+  const found = lines.map((l) => pattern.exec(l)?.[1]).find((n) => n !== undefined);
+  return found === undefined ? null : Number(found);
+}
+
 /** The record text as plain data; every field is empty when the text is not a record. */
 export function parseRecord(text) {
   const src = String(text ?? '').replace(/\r/g, '');
@@ -34,13 +42,19 @@ export function parseRecord(text) {
   const items = (title) => (sectionLines(src, title, { exact: true }) ?? [])
     .map((l) => l.text.trim().replace(/^[-*]\s+/, '')).filter((t) => t && !NONE.test(t));
   const rounds = Number(header.Rounds);
+  const tests = items('Tests');
   return {
     id: /^# Learning: (\S+)/.exec(src)?.[1] ?? null,
+    issue: /^#(\d+)$/.test(header.Issue ?? '') ? Number(header.Issue.slice(1)) : null,
     outcome: header.Outcome ?? null,
     rounds: Number.isInteger(rounds) ? rounds : null,
     finished: header.Finished ?? null,
     gate: items('Gate'), reviews: items('Reviews'), lessons: items('Lessons'),
     used: items('Guidance used'), impact: items('Product map impact'),
+    // The gate trends read the `## Tests` lines (see `testsItems` in learning.js): null when the record has no such line.
+    gateMs: numberIn(tests, /^Gate on normal load: .*\((\d+) ms\)$/),
+    testLines: numberIn(tests, /test lines added: (\d+)/),
+    flaky: tests.some((t) => t.startsWith('Gate flaky:')),
   };
 }
 
@@ -72,6 +86,16 @@ function suggest(records) {
     for (const g of old.sort()) out.push(`${g} was used before, but none of the last ${UNUSED_WINDOW} records used it: is it still needed?`);
   }
   for (const r of records) for (const s of r.impact) out.push(`Product map to update, ${r.id}: ${s}`);
+  // The gate trends come last: when the list is full they are the first to go (`job metrics` and `factory_diagnosis` show the same numbers).
+  // The two texts fit in 200 characters in the worst case (the pull request body cuts a line there) and hold only text `oneLine` leaves alone (no `#<n>`), so the body shows them whole.
+  const samples = records.map((r) => ({ id: r.id, ref: jobRef(r.id, r.issue), finished: r.finished, span_ms: r.gateMs, lines_added: r.testLines, flaky: r.flaky }));
+  const growth = gateGrowth(samples);
+  if (growth?.grew) {
+    const named = growth.top.length ? ` Most test lines added: issues ${refList(growth.top)}.` : '';
+    out.push(`Gate slower: median ${formatSpan(growth.recent.median)} over the last ${growth.recent.jobs} jobs, ${growth.ratio}x the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} before.${named} Is the suite growing faster than it pays back?`);
+  }
+  const flaky = flakyJobs(samples);
+  if (flaky.length) out.push(`Gate passed only on a second run in ${flaky.length} recent jobs: issues ${refList(flaky.map((f) => f.ref))}. Which test is flaky?`);
   return out.slice(0, MAX_SUGGESTIONS);
 }
 

@@ -5,6 +5,7 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { jobGateSpan } from './gate-runs.js';
 import { lessonsOf } from './lessons.js';
 import { formatSpan } from './report.js';
 import { BLOCKER_LINE } from './round-context.js';
@@ -100,7 +101,7 @@ function reviewItems(files, rounds) {
   return out;
 }
 
-/** The `## Tests` lines: the test files and lines the job added, the gate durations by round, and the rounds whose gate was flaky or timed out. Empty for a job that measured nothing. */
+/** The `## Tests` lines: the test files and lines the job added, the gate durations by round, the gate time the trends compare (`Gate on normal load`), and the rounds whose gate was flaky or timed out. Empty for a job that measured nothing. */
 function testsItems(job) {
   const runs = Array.isArray(job.gate_runs) ? job.gate_runs.filter((r) => Number.isFinite(r?.round) && Number.isFinite(r.span_ms)) : [];
   const t = job.tests;
@@ -112,6 +113,8 @@ function testsItems(job) {
   return [
     ...(t && Number.isFinite(t.files_added) ? [`Test files: ${t.files_added} added, ${t.files_changed} changed; test lines added: ${t.lines_added}`] : []),
     ...(byRound.length ? [`Gate durations: ${byRound.join('; ')}`] : []),
+    // The one number the gate trends of the shared records compare (see `jobGateSpan`); `(<n> ms)` is what `parseRecord` reads back.
+    ...(jobGateSpan(job) !== null ? [`Gate on normal load: ${formatSpan(jobGateSpan(job))} (${Math.round(jobGateSpan(job))} ms)`] : []),
     ...(flaky.length || hung.length ? [[flaky.length ? `Gate flaky: round ${flaky.join(', ')}` : '', hung.length ? `gate timed out: round ${hung.join(', ')}` : ''].filter(Boolean).join('; ')] : []),
   ].map((text) => oneLine(text, ITEM_MAX));
 }
