@@ -26,13 +26,20 @@ export function gitignoreText(current) {
 }
 
 /**
- * @param {{ existing: string[], gitignore: string | null, repoUrl: string, defaultBranch: string, checksScript: string, configTemplate: string }} facts
+ * @param {{ existing: string[], gitignore: string | null, repoUrl: string, defaultBranch: string, checksScript: string, configTemplate: string, base?: string }} facts
+ *   `base` (optional, `<remote>/<branch>`): what config.json gets as `base`; without it, `origin/<defaultBranch>`.
  *   `existing`: which of the kit and generated paths already exist in the target (relative, forward slashes).
  * @param {{ kitVersion: string, files: { path: string, sha256: string }[] }} kit
  */
 export function planInstall(facts, kit) {
   if (!REPO_URL.test(facts.repoUrl ?? '')) throw new Error(`planInstall: the repo URL must be https://github.com/<owner>/<name>, got ${JSON.stringify(facts.repoUrl)}`);
   if (!BRANCH.test(facts.defaultBranch ?? '')) throw new Error(`planInstall: invalid default branch ${JSON.stringify(facts.defaultBranch)}`);
+  let base = `origin/${facts.defaultBranch}`;
+  if (facts.base !== undefined) {
+    const parts = /^([^/]+)\/(.+)$/.exec(String(facts.base));
+    if (!parts || !BRANCH.test(parts[1]) || !BRANCH.test(parts[2])) throw new Error(`planInstall: invalid base ${JSON.stringify(facts.base)}`);
+    base = facts.base;
+  }
   const existing = new Set(facts.existing);
   const plan = [];
   const copied = [];
@@ -49,7 +56,7 @@ export function planInstall(facts, kit) {
     if (copiedNow) copied.push(file);
   }
 
-  const config = facts.configTemplate.split('__REPO__').join(facts.repoUrl).split('__BASE__').join(`origin/${facts.defaultBranch}`);
+  const config = facts.configTemplate.split('__REPO__').join(facts.repoUrl).split('__BASE__').join(base);
   place('factory/config.json', () => ({ op: 'write', path: 'factory/config.json', content: config }));
   place('factory/checks.sh', () => ({ op: 'write', path: 'factory/checks.sh', content: facts.checksScript, mode: EXECUTABLE }));
 
