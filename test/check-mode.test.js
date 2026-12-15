@@ -160,7 +160,7 @@ test('the changed-files folder is gone after the run, a stale one left by a kill
   const bad = setup();
   writeFileSync(join(bad.worktree, 'n.txt'), 'n\n');
   assert.equal(bad.call('nudge', [ID], { TMPDIR: join(tmp, 'missing') }).status, 0);
-  assert.deepEqual(bad.modes(), ['full'], 'mkdtemp failed: run everything');
+  assert.deepEqual(bad.modes(), ['full'], 'creating the temp folder failed: run everything');
 });
 
 test('AC-2: a changed path that is not valid UTF-8 falls back to full', (ctx) => {

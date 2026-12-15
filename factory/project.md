@@ -117,7 +117,7 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 ## Commands
 
 - Tests: `npm test` → `node --test test/*.test.js`; `sh factory/checks.sh` enforces that exact
-  script, then runs it. No build, lint or typecheck step for the engine.
+  script, then runs it. No build, lint or typecheck step for the engine. Tests make their temp folders with `tempDir(prefix)` from `test/helpers/tmp.js` (removed when the test file exits); `test/temp-dir-guard.test.js` fails on a direct `mkdtempSync`.
 - CLI: `node cli/build.mjs` builds `cli/dist/`; `cd cli && npm pack` makes the package;
   `node cli/bin/eminzo.js help` lists the commands (`install`, `uninstall`, `doctor`, `enable`,
   engine commands, `mcp`, `show`).
