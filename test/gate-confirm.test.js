@@ -123,7 +123,8 @@ test('to review records a flaky gate in job.gate_flaky', async () => {
   assert.deepEqual({ round: entry.round, first_exit: entry.first_exit, where: entry.where }, { round: 1, first_exit: 3, where: 'gate' });
   const [attempt, ...more] = t.json(id).gate_runs;
   assert.equal(more.length, 0);
-  assert.deepEqual({ round: attempt.round, k: attempt.k, where: attempt.where, result: attempt.result, flaky: attempt.flaky, timed_out: attempt.timed_out }, { round: 1, k: 0, where: 'gate', result: 'PASS', flaky: true, timed_out: false });
-  assert.ok(attempt.span_ms >= 0 && typeof attempt.at === 'string');
+  assert.deepEqual({ round: attempt.round, where: attempt.where, result: attempt.result, flaky: attempt.flaky, timed_out: attempt.timed_out }, { round: 1, where: 'gate', result: 'PASS', flaky: true, timed_out: false });
+  assert.equal(attempt.span_ms, Number(t.read(id, 'round-1/checks.md').match(/^Checks duration: (\d+) ms$/m)[1]), 'the duration line of the report');
+  assert.equal(attempt.attempt, 1);
   assert.deepEqual(t.json(id).tests, { files_added: 0, files_changed: 0, lines_added: 0 }, 'job.tests is written at the gate');
 });

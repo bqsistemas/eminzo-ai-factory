@@ -78,7 +78,7 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   sentence (`report.js` `loadPerCore`, `busySentence`); never part of the verdict. Test: `gate-load.test.js`.
 - **Gate measurement:** reports carry `Checks duration: <ms> ms` (and `Checks first run duration: <ms> ms` after a
   second run) in their head (`report.js` `durationLine`, `gateExtras`); `job.json` `gate_runs` (last 30, written by
-  `job.js` `recordGateRun`; entry shape in `gate-runs.js` `gateRunFrom`) and `tests` (`selfcheck.js` `jobTestCounts`)
+  `job.js` `recordGateExit` on every way out of the gate stage, `recordGateRun` for the merge gate; entry shape in `gate-runs.js` `gateRunFrom`) and `tests` (`selfcheck.js` `jobTestCounts`, once per round at `build>gate`)
   stay local (not in `job-snapshot.js`); `round-context.js` `testsAndGateSection` shows them and the median gate
   of the last jobs (`gate-runs.js` `medianGateSpan`); `learning.md` has a `## Tests` section. Informational only.
   Tests: `gate-load.test.js`, `gate-confirm.test.js`, `round-context.test.js`, `learning.test.js`, `selfcheck.test.js`.

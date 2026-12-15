@@ -105,7 +105,8 @@ function testsItems(job) {
   const runs = Array.isArray(job.gate_runs) ? job.gate_runs.filter((r) => Number.isFinite(r?.round) && Number.isFinite(r.span_ms)) : [];
   const t = job.tests;
   const rounds = (pick) => [...new Set(runs.filter(pick).map((r) => r.round))];
-  const byRound = [...new Set(runs.map((r) => r.round))].map((n) => `round ${n}: ${runs.filter((r) => r.round === n).map((r) => `${r.where === 'merge' ? 'merge ' : ''}${formatSpan(r.span_ms)}`).join(', ')}`);
+  // Newest first: the 160-character cut drops the oldest rounds, never the newest one or its merge entry.
+  const byRound = [...new Set(runs.map((r) => r.round))].sort((a, b) => b - a).map((n) => `round ${n}: ${runs.filter((r) => r.round === n).reverse().map((r) => `${r.where === 'merge' ? 'merge ' : ''}${formatSpan(r.span_ms)}`).join(', ')}`);
   const flaky = rounds((r) => r.flaky);
   const hung = rounds((r) => r.timed_out);
   return [

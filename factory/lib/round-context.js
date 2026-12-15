@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
+import { MIN_MEDIAN_JOBS } from './gate-runs.js';
 import { formatSpan } from './report.js';
 import { repoBase } from './repos.js';
 import { sectionLines } from './section.js';
@@ -133,7 +134,7 @@ export function testsAndGateSection(measure) {
     'Informational: nothing here blocks the gate.', '',
     ...(tests ? [`- Tests this job adds: ${testsPhrase(tests)}.`, ...repos] : []),
     spanMs > 0 ? `- This gate: ${formatSpan(spanMs)}${load === null || load === undefined ? '' : `, machine load ${load.toFixed(1)} per core`}.` : '- This gate: no checks ran.',
-    history?.median != null ? `- Median gate of the last ${countWord(history.jobs, 'job')} that passed under normal load: ${formatSpan(history.median)}.` : '- No earlier job to compare the gate with.',
+    history?.median != null ? `- Median gate of the last ${countWord(history.jobs, 'job')} that passed under normal load: ${formatSpan(history.median)}.` : `- Not enough earlier jobs to compare the gate with (${history?.jobs ?? 0} of ${MIN_MEDIAN_JOBS}).`,
     '',
   ];
 }

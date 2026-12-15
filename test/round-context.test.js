@@ -132,8 +132,9 @@ test('tests and gate: an informational block with the tests, this gate and the m
   assert.match(text, /- Median gate of the last 12 jobs that passed under normal load: 9m 2s\./);
   const bare = testsAndGateSection({ tests: null, spanMs: null, load: null, history: { median: null, jobs: 0 } }).join('\n');
   assert.match(bare, /- This gate: no checks ran\./);
-  assert.match(bare, /- No earlier job to compare the gate with\./);
+  assert.match(bare, /- Not enough earlier jobs to compare the gate with \(0 of 3\)\./);
   assert.doesNotMatch(bare, /Tests this job adds/);
+  assert.match(testsAndGateSection({ tests: null, spanMs: 1000, load: null, history: { median: null, jobs: 1 } }).join('\n'), /\(1 of 3\)/);
   assert.deepEqual(testsAndGateSection(null), []);
   const multi = testsAndGateSection({ tests: { files_added: 3, files_changed: 0, lines_added: 15, repos: { api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 0, lines_added: 5 } } }, spanMs: 1000, load: null, history: { median: null, jobs: 0 } }).join('\n');
   assert.match(multi, /- Tests this job adds: 3 files added, 0 changed, 15 lines added\.\n  - api: 1 file added, 0 changed, 10 lines added\./);

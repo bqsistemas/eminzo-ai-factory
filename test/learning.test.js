@@ -199,7 +199,7 @@ test('a job that measured its tests and gates gets a short Tests section, inside
     { round: 2, k: 0, where: 'merge', result: 'FAIL', span_ms: 1800000, load: null, flaky: false, timed_out: true },
   ];
   const out = buildLearning({ job: job({ tests: { files_added: 2, files_changed: 1, lines_added: 120 }, gate_runs: runs }), files: files() });
-  assert.match(out, /\n## Tests\n- Test files: 2 added, 1 changed; test lines added: 120\n- Gate durations: round 1: 14m 17s, 9m 2s; round 2: 1m 1s, merge 30m 0s\n- Gate flaky: round 1; gate timed out: round 2\n/);
+  assert.match(out, /\n## Tests\n- Test files: 2 added, 1 changed; test lines added: 120\n- Gate durations: round 2: merge 30m 0s, 1m 1s; round 1: 9m 2s, 14m 17s\n- Gate flaky: round 1; gate timed out: round 2\n/);
   assert.ok(out.split('\n').length <= MAX_RECORD_LINES + 1);
   for (const line of out.trimEnd().split('\n')) assert.ok(line.length <= 160, line);
   assert.ok(!buildLearning({ job: job(), files: files() }).includes('## Tests'));

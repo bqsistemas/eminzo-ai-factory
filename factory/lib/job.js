@@ -870,16 +870,34 @@ const roundReports = (c, job) => (isMultiRepo(job)
   : [readText(file(c, job, `round-${job.round}/checks.md`))]);
 
 /**
- * One gate attempt into `job.gate_runs` (the last GATE_RUNS_KEPT): how long the checks took and under what load, read from the head of the
- * reports. `k` is the retry index of the attempt. Nothing is added when no report says the checks ran (documentation only, a reused gate).
- * Informational: it never changes a verdict. Only this script writes the field.
+ * One gate run into `job.gate_runs` (the last GATE_RUNS_KEPT): how long the checks took and under what load, read from the head of the
+ * reports. `report` is the file whose write time says when the gate ran (`ran_at`): a run already recorded for this round and `where`
+ * is not recorded twice, so every transition out of the gate may call this. `attempt` counts the round's recorded runs of that `where`
+ * from 1 (not the number of a `gate-fail-<k>` archive: a run held on a red base is recorded and never archived). Nothing is added when no report says the
+ * checks ran (documentation only, a reused gate). Informational: it never changes a verdict. Only this script writes the field.
  */
-function recordGateRun(c, job, where, result, reports) {
-  const run = gateRunFrom(reports, { round: job.round, k: job.gate_retries ?? 0, where, result, at: now() });
+function recordGateRun(c, job, where, result, reports, report) {
+  let ranAt;
+  try { ranAt = statSync(report).mtime.toISOString(); } catch { return; }
+  const mine = (job.gate_runs ?? []).filter((r) => r.round === job.round && r.where === where);
+  if (mine.some((r) => r.ran_at === ranAt)) return;
+  const run = gateRunFrom(reports, { round: job.round, attempt: mine.length + 1, where, result, ranAt });
   if (run) job.gate_runs = keepGateRuns(job.gate_runs, run);
 }
 
-/** `job.tests`: the test files and lines the whole branch adds against its base, refreshed at each gate. Informational; left as it was when git cannot say. */
+/**
+ * Leaving the gate stage records its last report (by any transition, `promote` and a hold on a red base): the verdict is the report's
+ * own first line, so a gate that timed out, ran out of retries or was left by `needs-human` is kept too. A gate run again by hand with
+ * no transition in between replaces the earlier report, so only the last one is recorded.
+ */
+function recordGateExit(c, job) {
+  if (job.stage !== 'gate' || !(job.round >= 1)) return;
+  const report = file(c, job, `round-${job.round}/checks.md`);
+  const result = gateOf(report);
+  if (result) recordGateRun(c, job, 'gate', result, roundReports(c, job), report);
+}
+
+/** `job.tests`: the test files and lines the whole branch adds against its base, computed once per round at build>gate (the gate only reads it). Informational; left as it was when git cannot say. */
 function recordTests(c, job) {
   const tests = jobTestCounts(c.config, job);
   if (tests) job.tests = tests;
@@ -896,7 +914,6 @@ function retryGate(c, job) {
     throw new Refused(`the gate already failed ${used + 1} times and checks.max_gate_retries (${limit}) is used up; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate failed ${used + 1} times"`);
   }
   const k = used + 1;
-  recordGateRun(c, job, 'gate', 'FAIL', roundReports(c, job)); // before the reports are archived
   const folder = file(c, job, `round-${job.round}`);
   archive(folder, 'checks.md', `gate-fail-${k}.md`);
   archive(folder, 'checks.log', `gate-fail-${k}.log`);
@@ -1283,7 +1300,7 @@ function mergeHoldingSlot(c, job, slot) {
   const synced = run('git', ['rev-parse', 'HEAD'], wt);
   if (synced.status !== 0) return stop('git rev-parse HEAD', why(synced));
   const passed = reuseRoundGate(c, job, synced.stdout.trim(), base) || runGate(c.root, job, file(c, job, 'merge-checks.md'), { slot });
-  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', [readText(file(c, job, 'merge-checks.md'))]);
+  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', [readText(file(c, job, 'merge-checks.md'))], file(c, job, 'merge-checks.md'));
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) return stop('post-sync checks', postSyncDetail(c, job));
   noteMergeFlaky(c, job);
@@ -1544,7 +1561,7 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
   let flakyAdded = false;
   for (const entry of rerun) flakyAdded = noteMergeFlaky(c, job, readText(reportFile(merged, entry.name))) || flakyAdded;
   const passed = mergeAggregate(c, job, list.map((r) => r.name));
-  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', rerun.map((entry) => readText(reportFile(merged, entry.name))));
+  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', rerun.map((entry) => readText(reportFile(merged, entry.name))), merged);
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) {
     const failed = list.filter((r) => !/^GATE: PASS/.test(readText(reportFile(merged, r.name)) ?? '')).map((r) => r.name);
@@ -2530,7 +2547,7 @@ function promote(c, id) {
     throw new Refused(`no round left to promote into (max_rounds ${job.max_rounds}); run: ${engineCommand('job')} ${id} to needs-human --note <reason>`);
   }
   refreshFromFiles(c, job);
-  if (job.stage === 'gate') assertBaseAnswered(c, job);
+  if (job.stage === 'gate') { recordGateExit(c, job); assertBaseAnswered(c, job); }
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   job.agents = route(c.config, job.intake, provider, 'normal');
   job.models = { ...stageModels(c.config, provider, job.intake.risk), ...job.agents };
@@ -2653,6 +2670,7 @@ function baseCommand(c, id, fresh = false) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
   const facts = failedGate(c, job);
+  recordGateExit(c, job); // the FAIL that causes a hold is kept; saved with the hold
   const { base, remote, branch } = baseRef(c.config);
   const held = job.base_wait ?? null;
   const record = (verdict, reason = null) => {
@@ -3029,8 +3047,6 @@ export const TRANSITIONS = {
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
     recordGateFlaky(c, job, readText(file(c, job, `round-${job.round}/checks.md`)), 'gate');
-    recordGateRun(c, job, 'gate', 'PASS', roundReports(c, job));
-    recordTests(c, job);
     postProcessWarnings(c, job);
     labelJobPrs(c, job);
   },
@@ -3388,6 +3404,7 @@ function transition(c, id, to, note) {
   assertNotLegacy(job);
   if (!STAGES.includes(to)) throw new Refused(`unknown stage ${JSON.stringify(to)}; stages: ${STAGES.join(', ')}`);
   const from = job.stage;
+  recordGateExit(c, job); // before the handler archives the report; a refusal never saves
   if (to === 'needs-human') {
     toNeedsHuman(c, job, note);
   } else {
