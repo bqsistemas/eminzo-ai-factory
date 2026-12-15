@@ -84,7 +84,7 @@ function setup({ viewer = 'factory-owner' } = {}) {
   mkdirSync(join(root, 'factory'), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\n');
-  writeFileSync(join(root, 'factory/config.json'), configText);
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' })); // the fake origin only has main
   writeFileSync(join(root, 'factory/checks.sh'), CHECKS);
   writeFileSync(join(root, 'app.txt'), 'v1\n');
   git(root, 'add', '.');
