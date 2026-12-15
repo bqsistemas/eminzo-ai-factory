@@ -87,7 +87,7 @@ import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
-import { relatedRepos, remoteFor } from './related.js';
+import { engineGitTimeout, relatedRepos as relatedReposWith, remoteFor } from './related.js';
 import { contextWorktree, ensureContextWorktree, fetchBase, removeContextWorktree, sweepContextWorktrees } from './context.js';
 import { branchOnRemote, createRepoWorktree, defaultBranch, dropLocalBranch, generatedChecks, hasLocalBranch, removeRepoWorktree, nameSlug, repoBase, repoBranch, repoWorktree, reportFile } from './repos.js';
 import { checkBase, ensureFixIssue, markConfirmed, prepareWorktree, resolveTip, setFixIssue, short } from './base.js';
@@ -109,6 +109,9 @@ import {
   JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, learningsShare, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
 } from './util.js';
+
+// The engine waits for a slow git (see engineGitTimeout); the desktop views keep the short bound.
+const relatedRepos = (config) => relatedReposWith(config, { timeoutMs: engineGitTimeout() });
 
 export { parseIntake, sectionLines };
 
@@ -1949,9 +1952,15 @@ function pinContext(c, job) {
   }
 }
 
-/** The remote and the base branch of a related repository for its context: its factory's base, else the default branch of its remote; the entry's own ref when neither answers. */
-function contextBase(found, entry) {
-  const remote = remoteFor(found.path, found.repo) ?? String(entry.ref).split('/')[0];
+/** The remote and the base branch of a related repository for its context: its factory's base, else the default branch of its remote; the entry's own ref when neither answers (git included). */
+export function contextBase(found, entry) {
+  let remote = null;
+  try {
+    remote = remoteFor(found.path, found.repo, { timeoutMs: engineGitTimeout() });
+  } catch (err) {
+    if (!(err instanceof Refused)) throw err; // git did not answer: the entry's own ref names the remote, as when there is none
+  }
+  remote ??= String(entry.ref).split('/')[0];
   let branch = null;
   if (found.factory === 'installed') {
     try { branch = baseRef(loadConfig(found.path)).branch; } catch { /* the factory has no usable base: the default branch */ }

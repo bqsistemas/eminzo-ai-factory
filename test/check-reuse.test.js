@@ -5,10 +5,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, CHECKS, setup, ok, building } from './helpers/check-reuse-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
 test('Claude and Codex builders read a role that runs only targeted tests, never the checks or the nudge', () => {
   const role = readFileSync(join(repo, 'factory/roles/builder.md'), 'utf8');
@@ -33,7 +33,7 @@ test('the Codex builder profile reads that role and never says to background any
 test('checks inputs depend on the main checkout, never on which copy of the engine computes them', async () => {
   // Any copy of the engine (a job worktree's, the packaged one) must compute the same inputs as the
   // main checkout's, or a gate pass recorded by one is never reused by the other.
-  const copy = mkdtempSync(join(tmpdir(), 'factory-engine-copy-'));
+  const copy = tempDir('factory-engine-copy-');
   mkdirSync(join(copy, 'factory'), { recursive: true });
   execFileSync('cp', ['-R', join(repo, 'factory/lib'), join(copy, 'factory/lib')]);
   writeFileSync(join(copy, 'package.json'), '{"type":"module"}\n');
@@ -41,7 +41,7 @@ test('checks inputs depend on the main checkout, never on which copy of the engi
   const copied = await import(join(copy, 'factory/lib/check-stamp.js'));
   assert.equal(copied.checksInputs(repo), original.checksInputs(repo));
 
-  const root = mkdtempSync(join(tmpdir(), 'factory-inputs-'));
+  const root = tempDir('factory-inputs-');
   mkdirSync(join(root, 'factory/lib'), { recursive: true });
   writeFileSync(join(root, 'factory/checks.sh'), CHECKS);
   writeFileSync(join(root, 'factory/lib/gate.js'), 'v1\n');

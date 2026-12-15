@@ -1,8 +1,8 @@
 // A repository with a factory and a known set of local jobs, for the read-only state queries and `eminzo mcp`.
 // Every timestamp is relative to `now`, so the same jobs answer the same questions whenever the tests run.
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempDir } from './tmp.js';
 
 const HOUR = 3_600_000;
 
@@ -119,7 +119,7 @@ export const FIXTURE_CONFIG = {
  * and a fake gh that lists QUEUE_ISSUES. Returns `{ root, gh }`.
  */
 export function stateFixture({ now = Date.now(), jobs = fixtureJobs(now), config = FIXTURE_CONFIG } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-state-'));
+  const root = tempDir('factory-state-');
   mkdirSync(join(root, 'factory/jobs'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config, null, 2));
   for (const [id, { job, files }] of Object.entries(jobs)) {

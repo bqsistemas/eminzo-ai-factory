@@ -1,8 +1,8 @@
 // Job folders with fixed times, for the delivery metrics tests. Times are written in UTC; the tests run in
 // America/Costa_Rica (UTC-6, no daylight saving time), so local midnight of a date is 06:00 UTC.
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempDir } from './tmp.js';
 
 export const TZ = 'America/Costa_Rica';
 export const REPO = 'https://github.com/acme/widgets';
@@ -11,7 +11,7 @@ export const NOW = Date.parse('2026-10-02T12:00:00Z');
 
 /** An empty repository root with a factory/config.json (no `repo` when `repo` is null). */
 export function emptyRoot({ repo = REPO } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-delivery-'));
+  const root = tempDir('factory-delivery-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(repo === null ? { base: 'origin/main' } : { repo, base: 'origin/main' }));
   return root;

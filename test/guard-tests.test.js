@@ -3,10 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const hook = join(repo, 'factory/bin/guard-tests');
@@ -26,7 +26,7 @@ npm test
 const LIST = ['node --test test/*.test.js', 'node --test', 'npm test', 'go test ./...', 'mvn -B -q test', './gradlew test', 'pytest -q', 7, null];
 
 function setup({ checks = CHECKS, config = { base: 'origin/main', checks: { suite_commands: LIST } } } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-guard-')));
+  const dir = realpathSync(tempDir('factory-guard-'));
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory'), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
@@ -159,7 +159,7 @@ test('AC-6: it fails open with a note when it cannot decide', () => {
   assert.match(r.stderr, /guard-tests: not enforced: .*config/);
   assert.equal(badConfig.call('factory/checks.sh').status, 2);
 
-  const outside = mkdtempSync(join(tmpdir(), 'factory-guard-out-'));
+  const outside = tempDir('factory-guard-out-');
   const away = t.call('npm test', { cwd: outside });
   assert.equal(away.status, 0);
   assert.match(away.stderr, /guard-tests: not enforced/);

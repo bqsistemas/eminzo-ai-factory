@@ -3,13 +3,13 @@
 // The engine runs for real (`factory/bin/job`); gh is a stub that answers nothing the build entry needs.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { fakeGhRepos } from './fake-gh-repos.js';
 import { GIT_ENV, git, relatedCheckout } from './related-checkout.js';
+import { tempDir } from './tmp.js';
 
 export { git };
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
@@ -38,7 +38,7 @@ export const SPEC = [
  *   (main: acme/tienda-web), and `fake` is returned for its calls and state; without it gh is the small stub below.
  */
 export function setup({ related = [{ name: 'api', options: { factory: true } }, { name: 'docs' }], spec = SPEC, stage = 'spec-review', approved = true, localOverride, ghState } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-multi-'));
+  const dir = tempDir('factory-multi-');
   const shared = join(dir, 'related');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');

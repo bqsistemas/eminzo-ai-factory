@@ -2,18 +2,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { indexJob, requireSqlite, stageLogOf } from '../factory/lib/index-db.js';
 import { blockersOf, buildSnapshot, eventId, validateSnapshot } from '../factory/lib/job-snapshot.js';
 import { readSnapshots } from '../factory/lib/sync.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const fixtures = join(repoRoot, 'test/fixtures/job-snapshot');
-const tmp = (name) => mkdtempSync(join(tmpdir(), `job-snapshot-${name}-`));
+const tmp = (name) => tempDir(`job-snapshot-${name}-`);
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 /** An index at `path` holding `job` of the repository `slug`, whose folder is `root/factory/jobs/<id>` (copied from `source` when given). */

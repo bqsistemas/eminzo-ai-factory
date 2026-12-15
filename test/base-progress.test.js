@@ -2,17 +2,17 @@
 // stdout and the exit codes 0/1/3 are the ones they always were. Real git and real processes, no GitHub.
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { baseFixture, GIT_ENV, GREEN } from './helpers/base-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
 Object.assign(process.env, GIT_ENV);
 const { progressReporter } = await import('../factory/lib/progress.js');
 const { checkBase } = await import('../factory/lib/base.js');
 
-const slotFile = () => join(mkdtempSync(join(tmpdir(), 'base-progress-')), 'checks.lock');
+const slotFile = () => join(tempDir('base-progress-'), 'checks.lock');
 const slotEnv = (file, wait = '300') => ({ EMINZO_CHECKS_LOCK: file, EMINZO_CHECKS_WAIT_MS: wait, EMINZO_CHECKS_POLL_MS: '30' });
 const busy = (job = '042-x') => JSON.stringify({ pid: process.pid, repository: 'other/repo', job, kind: 'gate', started: new Date().toISOString() });
 const waitFor = async (fn, ms = 10_000) => {

@@ -2,8 +2,7 @@
 // and never changes anything else in their configs; uninstall removes only the entries install added.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,15 +10,16 @@ import { build } from '../cli/build.mjs';
 import { install, installHeader, uninstall } from '../cli/src/install.js';
 import { claudeEntry, codexEntry, findOnPath, planMcp, shown } from '../cli/src/mcp-register.js';
 import { fakeAgentClis } from './helpers/fake-agent-clis.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const version = JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8')).version;
-const dist = join(mkdtempSync(join(tmpdir(), 'eminzo-mcp-dist-')), 'dist');
+const dist = join(tempDir('eminzo-mcp-dist-'), 'dist');
 build({ out: dist });
 
 /** A temp HOME with the person's own Claude and Codex configs, and PATH with the fake CLIs only. */
 function machine({ claude = true, codex = true, claudeJson, codexToml } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-mcp-'));
+  const dir = tempDir('eminzo-mcp-');
   const home = join(dir, 'home');
   mkdirSync(join(home, '.codex'), { recursive: true });
   const userClaude = claudeJson ?? { numStartups: 42, theme: 'dark', mcpServers: { github: { type: 'stdio', command: 'gh-mcp', args: [] } }, projects: { '/repo': { mcpServers: { local: { command: 'x' } } } } };

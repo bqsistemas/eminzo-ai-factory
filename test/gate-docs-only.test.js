@@ -4,16 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { gateFixture } from './helpers/gate-fixture.js';
 import { ID, MAIN, git, ok, repo, setup } from './helpers/repos-job.js';
 import { gateFacts, ownChecksPassed } from '../factory/lib/red-base.js';
 import { checksInputs, testedBy } from '../factory/lib/check-stamp.js';
+import { tempDir } from './helpers/tmp.js';
 
-const marks = () => mkdtempSync(join(tmpdir(), 'docs-only-'));
+const marks = () => tempDir('docs-only-');
 const checks = (dir) => `#!/bin/sh\ntouch "${dir}/ran"\nexit 0\n`;
 const SKIPPED = /^Checks skipped: only documentation changed \((\d+) files?\)$/m;
 

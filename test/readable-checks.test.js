@@ -3,14 +3,14 @@
 // are pinned in artifact-contract.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { desktopHeader, gateFixture } from './helpers/gate-fixture.js';
 import { engineVersion } from '../factory/lib/util.js';
 import { formatSpan } from '../factory/lib/report.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const pkgVersion = JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8')).version;
@@ -19,7 +19,7 @@ const FAILING = '#!/bin/sh\ni=1\nwhile [ $i -le 300 ]; do echo "line $i"; i=$((i
 test('engineVersion: EMINZO_VERSION wins, then the package beside the engine, then cli/package.json', () => {
   assert.equal(engineVersion({ EMINZO_VERSION: '9.8.7' }), '9.8.7');
   assert.equal(engineVersion({}), pkgVersion);
-  const dir = mkdtempSync(join(tmpdir(), 'engine-version-'));
+  const dir = tempDir('engine-version-');
   mkdirSync(join(dir, 'factory'));
   writeFileSync(join(dir, 'build.json'), JSON.stringify({ version: '4.5.6' }));
   assert.equal(engineVersion({ EMINZO_ENGINE: join(dir, 'factory') }), '4.5.6');
@@ -97,7 +97,7 @@ test('capLog keeps the last lines and the last bytes', async () => {
 });
 
 test('engineVersion ignores a cli/package.json that is not the engine package', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'engine-pkg-'));
+  const dir = tempDir('engine-pkg-');
   mkdirSync(join(dir, 'factory/lib'), { recursive: true });
   mkdirSync(join(dir, 'cli'));
   writeFileSync(join(dir, 'cli/package.json'), JSON.stringify({ name: 'my-own-cli', version: '3.3.3' }));

@@ -3,20 +3,20 @@
 // `eminzo <command>` with each role embedded. The source files are never changed.
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { listKitFiles } from '../cli/src/installer/kit.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const version = JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8')).version;
 let out;
 
 before(() => {
-  out = join(mkdtempSync(join(tmpdir(), 'eminzo-build-')), 'dist');
+  out = join(tempDir('eminzo-build-'), 'dist');
   build({ out });
 });
 

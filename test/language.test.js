@@ -2,11 +2,11 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -78,7 +78,7 @@ function git(cwd, ...args) {
 }
 
 function setup({ viewer = 'factory-owner', language } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-job-'));
+  const dir = tempDir('factory-job-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

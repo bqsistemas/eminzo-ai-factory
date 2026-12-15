@@ -6,12 +6,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { codexJobCost, jobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts } from '../factory/lib/cost.js';
+import { tempDir } from './helpers/tmp.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} != ${b}`);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -95,7 +96,7 @@ test('jobCost still returns the plain total (string transcripts keep working)', 
 });
 
 test('readAgentTranscripts pairs each subagent transcript with its agentType', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cost-agents-'));
+  const dir = tempDir('cost-agents-');
   const sub = join(dir, 'session-1/subagents');
   mkdirSync(sub, { recursive: true });
   writeFileSync(join(sub, 'agent-a1.jsonl'), BUILDER.text);
@@ -160,7 +161,7 @@ test('an unavailable Codex cost carries no breakdown', () => {
 
 // ---- job sync -----------------------------------------------------------------------
 function syncFixture(job, config) {
-  const base = mkdtempSync(join(tmpdir(), 'cost-sync-'));
+  const base = tempDir('cost-sync-');
   const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
   const jobFile = join(base, 'factory/jobs', job.id, 'job.json');
   put(jobFile, JSON.stringify({ stage: 'build', round: 1, reviews: {}, ...job, worktree: join(base, '.worktrees', job.id) }));
@@ -214,7 +215,7 @@ test('job sync persists cost_by_agent for a Codex job and drops it when the cost
 // own, never attributed to one job: one session drives many jobs and anything else the
 // person did there.
 function orchestratorFixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'cost-orch-'));
+  const dir = tempDir('cost-orch-');
   const put = (file, text) => { mkdirSync(dirname(join(dir, file)), { recursive: true }); writeFileSync(join(dir, file), text); };
   // orchestrator: 300_000 out * 15 = 4.5, the message repeats once per content block
   put('orch.jsonl', jsonl(user('/eminzo-factory run'), say('x1', 'claude-sonnet-4-5', 300_000), say('x1', 'claude-sonnet-4-5', 300_000)));

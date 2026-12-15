@@ -2,8 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -18,6 +17,7 @@ import { jobFacts } from '../factory/lib/record-facts.js';
 import { localRecords } from '../factory/lib/state/history.js';
 import { setup } from './helpers/job-harness.js';
 import { addJob, emptyRoot } from './helpers/delivery-fixture.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const PRICES = { opus: { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 } };
@@ -34,7 +34,7 @@ const OTHER_JOB = jsonl(user('Job folder: factory/jobs/005-other/\n'), assistant
 const NO_PRICE = jsonl(user(`Job folder: factory/jobs/${ID}/\n`), assistant('m3', 'claude-mystery-9', [1000, 2000]));
 
 function syncRoot(transcriptFiles, jobFields) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-pending-'));
+  const dir = tempDir('factory-pending-');
   const root = join(dir, 'root');
   const transcripts = join(dir, 'transcripts');
   const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
@@ -118,7 +118,7 @@ test('AC-3: sync with no priced usage leaves the job pending, never $0.00; an av
 });
 
 test('AC-4: provider claude resets the cost to pending; provider codex stays unavailable', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-pending-switch-'));
+  const dir = tempDir('factory-pending-switch-');
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8')), base: 'origin/main' }));

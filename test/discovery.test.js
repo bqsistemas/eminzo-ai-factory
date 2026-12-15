@@ -2,15 +2,15 @@
 // config.local.json, and whether Elephant-Goldfish (egm@egm) is installed for Claude Code or Codex, read only.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { EGM_INSTALL, discoveryMethod, discoveryMethods, egmInClaude, egmInCodex } from '../factory/lib/discovery.js';
 import { DISCOVERY_METHODS, OVERRIDABLE, Refused, validateLocal } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 function setup({ team = {}, local, claudePlugins, claudeSettings, codexToml } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-discovery-'));
+  const dir = tempDir('factory-discovery-');
   const root = join(dir, 'repo');
   const home = join(dir, 'home');
   mkdirSync(join(root, 'factory'), { recursive: true });

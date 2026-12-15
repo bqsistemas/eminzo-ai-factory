@@ -3,14 +3,14 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { preflight } from '../cli/src/installer/preflight.js';
 import { planInstall } from '../cli/src/installer/plan.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
@@ -20,7 +20,7 @@ const URL_ = 'https://github.com/acme/shop';
 let dist;
 
 before(() => {
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-enable-dist-')), 'dist');
+  dist = join(tempDir('eminzo-enable-dist-'), 'dist');
   build({ out: dist });
 });
 
@@ -30,7 +30,7 @@ const GIT_ENV = {
 };
 
 function setup({ files = { 'package.json': '{"scripts":{"test":"node --test"}}\n', 'README.md': '# shop\n' } } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-enable-'));
+  const dir = tempDir('eminzo-enable-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'shop');
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist };

@@ -2,12 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { jobCost } from '../factory/lib/cost.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -68,7 +68,7 @@ test('AC-6: jobCost sums only the job transcripts, dedupes message ids, and pric
 });
 
 function setupRoot() {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-cost-'));
+  const dir = tempDir('factory-cost-');
   const root = join(dir, 'root');
   const transcripts = join(dir, 'transcripts');
   const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };

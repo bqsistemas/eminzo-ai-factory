@@ -2,14 +2,14 @@
 // stamped, with each tool's command form, and installed and removed like the factory skill.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { ENGINE_PATH, productSkill } from '../cli/src/adapters.js';
 import { install, uninstall } from '../cli/src/install.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const source = readFileSync(join(repo, '.claude/skills/eminzo-product/SKILL.md'), 'utf8');
@@ -107,11 +107,11 @@ test('the skill builds the client report with `initiative_report` as a draft the
 });
 
 test('build ships both forms and install writes them; uninstall removes them', () => {
-  const dist = join(mkdtempSync(join(tmpdir(), 'eminzo-product-dist-')), 'dist');
+  const dist = join(tempDir('eminzo-product-dist-'), 'dist');
   const { adapters } = build({ out: dist });
   assert.ok(adapters.includes('claude/skills/eminzo-product/SKILL.md'));
   assert.ok(adapters.includes('agents/skills/eminzo-product/SKILL.md'));
-  const home = join(mkdtempSync(join(tmpdir(), 'eminzo-product-home-')), 'home');
+  const home = join(tempDir('eminzo-product-home-'), 'home');
   mkdirSync(home, { recursive: true });
   const out = { text: '', write(s) { this.text += s; } };
   assert.equal(install({ dist, version, home, mcp: false, env: { HOME: home, PATH: '' }, out }), 0);

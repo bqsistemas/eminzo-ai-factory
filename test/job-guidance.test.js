@@ -2,12 +2,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pinJob } from '../factory/lib/guidance.js';
 import { git, setup, ok, INTAKE } from './helpers/job-harness.js';
 import * as lane from './helpers/lane-xs-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
 const put = (root, rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
 const SPEC = '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n';
@@ -145,7 +145,7 @@ describe('pinJob', () => {
   }
 
   test('several repositories get one section each, a missing checkout is listed as missing', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pinjob-'));
+    const dir = tempDir('pinjob-');
     const web = repoWith(dir, 'tienda-web', { 'CLAUDE.md': '# web\n' });
     const api = repoWith(dir, 'pagos-api', { 'AGENTS.md': '# api\n' });
     const jobDir = join(dir, 'job');
@@ -169,7 +169,7 @@ describe('pinJob', () => {
   });
 
   test('a skipped guide stays listed when the map is rendered again for a repository added later', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pinjob-'));
+    const dir = tempDir('pinjob-');
     const web = repoWith(dir, 'tienda-web', { 'CLAUDE.md': '# web\n' });
     symlinkSync('../../outside.md', join(web, 'AGENTS.md'));
     g(web, 'add', '.');
@@ -187,7 +187,7 @@ describe('pinJob', () => {
   });
 
   test('a main repository that cannot be pinned throws and leaves no copies', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'pinjob-'));
+    const dir = tempDir('pinjob-');
     const web = repoWith(dir, 'tienda-web', { 'CLAUDE.md': '# web\n' });
     g(web, 'remote', 'set-url', 'origin', join(dir, 'gone.git'));
     g(web, 'update-ref', '-d', 'refs/remotes/origin/main');

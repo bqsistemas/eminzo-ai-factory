@@ -6,8 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +14,7 @@ import { checksInputs } from '../factory/lib/check-stamp.js';
 import { createDashboardServer } from '../factory/lib/dashboard.js';
 import { runVisualCheck } from '../factory/lib/gate.js';
 import { engineCommand, engineDir, installedEngine } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -32,7 +32,7 @@ async function withEngine(dir, fn) {
 
 /** A repo root with factory/config.json and checks.sh, and an engine folder outside it. */
 function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-engine-location-'));
+  const dir = tempDir('factory-engine-location-');
   const root = join(dir, 'repo');
   const engine = join(dir, 'engine');
   mkdirSync(join(root, 'factory'), { recursive: true });

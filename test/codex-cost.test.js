@@ -2,8 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as costs from '../factory/lib/cost.js';
@@ -11,6 +10,7 @@ import { costTimeHtml } from '../factory/activity.js';
 import { stageDetails } from '../factory/job-files.js';
 import { formatCost, headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const root = '/repo';
@@ -34,7 +34,7 @@ const calculate = (files, p = prices) => costs.codexJobCost(files, job, p, root)
 const expected = (500 * 10 + 400 * 2 + 100 * 5 + 200 * 20) / 1e6;
 
 function fixture(t) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-codex-cost-'));
+  const dir = tempDir('factory-codex-cost-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const base = join(dir, 'root'), sessions = join(dir, 'sessions'), transcripts = join(dir, 'transcripts');
   const write = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value); };

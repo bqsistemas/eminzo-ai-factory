@@ -1,16 +1,16 @@
 // gh calls aimed at another repository: made as the configured account, bounded in time, argv-only, and the token never shows.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 
 import { accountFor, crossGh, crossGhWithBody, ghTimeoutMs, repoArgs } from '../factory/lib/cross-gh.js';
 import { applySection, refsForClosing } from '../factory/lib/job.js';
 import { fakeGhRepos, pr } from './helpers/fake-gh-repos.js';
+import { tempDir } from './helpers/tmp.js';
 
 function fixture(state = {}) {
-  const fake = fakeGhRepos(mkdtempSync(join(tmpdir(), 'cross-gh-')), { tokens: { bob: 'secret-token-bob' }, repos: { 'acme/api': { prs: [pr(1)] } }, ...state });
+  const fake = fakeGhRepos(tempDir('cross-gh-'), { tokens: { bob: 'secret-token-bob' }, repos: { 'acme/api': { prs: [pr(1)] } }, ...state });
   const config = { related_checkouts: { 'Acme/API': { path: '/x', account: 'bob' } } };
   return { fake, ctx: { gh: fake.gh, config, root: tmpdir() } };
 }

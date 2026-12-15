@@ -4,9 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,6 +13,7 @@ import { wrapperLineCap } from './helpers/wrapper-lines.js';
 
 import { addedOrMovedPaths, uncoveredPaths } from '../factory/lib/project-map.js';
 import { baseRef } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -34,7 +34,7 @@ test('a bare file name token covers only a top-level file or the exact path; a p
 });
 
 test('non-ASCII paths are read verbatim from git', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-utf8-'));
+  const dir = tempDir('factory-utf8-');
   git(dir, 'init', '-q', '-b', 'main');
   writeFileSync(join(dir, 'a.js'), '//\n');
   git(dir, 'add', '.');
@@ -97,7 +97,7 @@ test('baseRef derives remote and branch and refuses a missing or malformed base'
 });
 
 test('hardcoded-base guard scans nested connector files without skipping violations', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-base-guard-'));
+  const root = tempDir('factory-base-guard-');
   mkdirSync(join(root, 'connectors/nested'), { recursive: true });
   writeFileSync(join(root, 'entry.js'), '// safe');
   writeFileSync(join(root, 'connectors/nested/discord.js'), '// safe');
@@ -129,7 +129,7 @@ test('no fallback to a hardcoded base, remote or --base in factory/lib and facto
 });
 
 function sandbox(config) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-base-'));
+  const root = tempDir('factory-base-');
   const id = '007-thing';
   mkdirSync(join(root, 'factory/jobs', id), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
@@ -195,7 +195,7 @@ async function serve(root) {
 }
 
 test('dashboard: HEAD, symlink escape, dotfile segments and Host validation', async () => {
-  const outer = mkdtempSync(join(tmpdir(), 'factory-dash-'));
+  const outer = tempDir('factory-dash-');
   const root = join(outer, 'site');
   mkdirSync(join(root, 'sub'), { recursive: true });
   mkdirSync(join(root, '.hidden'));
@@ -234,7 +234,7 @@ test('dashboard CLI rejects ports that are not integers in range', () => {
 
 // 6: nudge exit codes
 test('nudge uses exit 64 for usage and unknown jobs, and 2 only for failed checks', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-nudge64-'));
+  const root = tempDir('factory-nudge64-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\nexit 1\n');
   const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });

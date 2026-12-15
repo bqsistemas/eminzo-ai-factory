@@ -2,8 +2,7 @@
 // Every test uses a temp EMINZO_INDEX_PATH (or an explicit path): none touches the home folder.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
@@ -12,9 +11,10 @@ import {
   probeSqlite, rebuildJobs, repositorySlug, roundChecks,
 } from '../factory/lib/index-db.js';
 import { gateToApprove, INTAKE, ok, setup, toGate } from './helpers/job-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-const temp = () => mkdtempSync(join(tmpdir(), 'eminzo-index-'));
+const temp = () => tempDir('eminzo-index-');
 const ctx = { root: '/work/web', config: { repo: 'https://github.com/Acme/Web' } };
 const slugId = 'acme/web';
 

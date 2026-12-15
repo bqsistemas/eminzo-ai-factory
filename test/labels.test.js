@@ -1,11 +1,11 @@
 // One list of GitHub labels (factory/lib/labels.js) and the setup script that creates every one of them.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = join(dirname(fileURLToPath(import.meta.url)), '..');
 const { LABELS, ENGINE_LABELS, PR_LABEL, BRIEF_ISSUE_LABEL, DELIVERABLE_LABEL } = await import('../factory/lib/labels.js');
@@ -33,7 +33,7 @@ test('the list holds the factory labels and both Ask Eminzo labels, and handoff.
 
 /** A fake gh on PATH (the engine's script tests use one): logs each call as one JSON line; fails for the names in FAIL. */
 function fakeGh(failing = []) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-labels-'));
+  const dir = tempDir('factory-labels-');
   const log = join(dir, 'log');
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!/bin/sh

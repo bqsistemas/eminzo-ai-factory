@@ -1,15 +1,15 @@
 // GET /product.json of the dashboard server: the product view of the repository, computed per request.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { createDashboardServer } from '../factory/lib/dashboard.js';
 import { indexJob } from '../factory/lib/index-db.js';
+import { tempDir } from './helpers/tmp.js';
 
-const temp = () => mkdtempSync(join(tmpdir(), 'dash-product-'));
+const temp = () => tempDir('dash-product-');
 
 function repoFixture() {
   const root = temp();

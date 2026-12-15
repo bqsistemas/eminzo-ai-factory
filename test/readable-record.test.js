@@ -3,8 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -73,7 +72,7 @@ function git(cwd, ...args) {
 }
 
 function setup() {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-reuse-'));
+  const dir = tempDir('factory-reuse-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
@@ -156,6 +155,7 @@ const INTAKE = `ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Scope\nThe
 import { applyRecord, commentKinds, githubBody } from '../factory/lib/job.js';
 import { engineVersion } from '../factory/lib/util.js';
 import { parseFacts } from '../factory/lib/record-facts.js';
+import { tempDir } from './helpers/tmp.js';
 
 const SPEC = '# Spec: toggle\n\n## Acceptance criteria\n- AC-1: it toggles\n- AC-2: it persists\n';
 

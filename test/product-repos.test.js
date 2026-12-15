@@ -1,8 +1,7 @@
 // WU6: what a multi-repository job shows on the product view and the MCP tools. No path ever leaves the machine.
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { DatabaseSync } from 'node:sqlite';
@@ -10,8 +9,9 @@ import { indexJob } from '../factory/lib/index-db.js';
 import { clearProductCache, productJobs, slotState } from '../factory/lib/product-view.js';
 import { factoryTools } from '../factory/lib/mcp/tools.js';
 import { publicRepos } from '../factory/job-repos.js';
+import { tempDir } from './helpers/tmp.js';
 
-const temp = (name) => mkdtempSync(join(tmpdir(), `product-repos-${name}-`));
+const temp = (name) => tempDir(`product-repos-${name}-`);
 const web = { root: '/w/web', config: { repo: 'https://github.com/Acme/Web' } };
 const api = { root: '/w/api', config: { repo: 'https://github.com/Acme/Api' } };
 beforeEach(() => clearProductCache());

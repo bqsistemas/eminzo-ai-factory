@@ -1,11 +1,11 @@
 // Job 066: the coverage line of setup (`eminzo:setup-related`) and the setup status, pure and through the MCP tool.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SETUP_COMPLETE_MARKER, parseSetupRelated, setupStatus } from '../factory/lib/setup-status.js';
 import { factoryTools } from '../factory/lib/mcp/tools.js';
+import { tempDir } from './helpers/tmp.js';
 
 const entry = (repo) => ({ repo, description: 'A related service.' });
 const team = { repo: 'acme/main', related_repos: [entry('acme/payments-api'), entry('acme/platform-infra'), entry('acme/design-tokens')] };
@@ -49,7 +49,7 @@ describe('setupStatus', () => {
 });
 
 function repoWith(project) {
-  const root = mkdtempSync(join(tmpdir(), 'setup-status-'));
+  const root = tempDir('setup-status-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(team));
   if (project !== undefined) writeFileSync(join(root, 'factory/project.md'), project);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createNotifier, lifecycleEvent, SUPPORTED_EVENTS } from '../factory/lib/notifications.js';
+import { tempDir } from './helpers/tmp.js';
 const webhook = 'https://discord.com/api/webhooks/123456/token_abc';
 const config = { notifications: { enabled: true, events: [...SUPPORTED_EVENTS] }, repo: 'https://github.com/acme/repo' };
 const job = { id: '106-test', issue: 106, title: 'Private title', stage: 'build', round: 1, updated: '2026-11-05T12:00:00Z' };
@@ -107,12 +108,11 @@ test('AC-7: documented defaults remain opt-in and every event is documented', as
 });
 
 test('AC-1 AC-2 AC-5 AC-6: CLI emits only after persistence, preserves results on failure, skips sync and duplicate creation', async (t) => {
-  const { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { mkdirSync, writeFileSync, readFileSync, rmSync, chmodSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { fileURLToPath } = await import('node:url');
   const { execFileSync, spawnSync } = await import('node:child_process');
-  const root = mkdtempSync(join(tmpdir(), 'factory-discord-'));
+  const root = tempDir('factory-discord-');
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'factory'), { recursive: true });
   // job new checks the remote of config.base for factory/<id>: a local bare origin, no network.

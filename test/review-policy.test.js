@@ -2,8 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,6 +10,7 @@ import { initReview } from '../factory/lib/init.js';
 import { createDashboardServer } from '../factory/lib/dashboard.js';
 import { DEFAULT_DENY, isDenied } from '../factory/lib/diff.js';
 import { ENGINE_EXCLUDE, build } from '../cli/build.mjs';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -40,7 +40,7 @@ test('P3: a branch that edits factory/review.md is denied like checks.sh and con
 test('P3: the build keeps the repo review.md out of the engine and ships the template', () => {
   assert.ok(ENGINE_EXCLUDE.has('review.md'));
   assert.ok(existsSync(join(repo, 'factory/templates/review.md')));
-  const out = mkdtempSync(join(tmpdir(), 'factory-review-build-'));
+  const out = tempDir('factory-review-build-');
   build({ out });
   assert.equal(existsSync(join(out, 'factory/review.md')), false, 'dist/factory/review.md is absent');
   assert.equal(existsSync(join(out, 'factory/templates/review.md')), true, 'dist/factory/templates/review.md is present');
@@ -50,7 +50,7 @@ test('P3 AC-2: the template exists and init copies it only when review.md is abs
   const template = read('factory/templates/review.md');
   assert.match(template, /<!--/);
   assert.match(template, /Minor cap/i);
-  const root = mkdtempSync(join(tmpdir(), 'factory-review-'));
+  const root = tempDir('factory-review-');
   const first = initReview(root);
   assert.equal(first.created, true);
   assert.equal(readFileSync(join(root, 'factory/review.md'), 'utf8'), template);
@@ -61,7 +61,7 @@ test('P3 AC-2: the template exists and init copies it only when review.md is abs
 });
 
 function sandbox(withReview, { round = 1, reviewers = { code: 'sonnet' } } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-review-prompt-'));
+  const root = tempDir('factory-review-prompt-');
   const id = '007-thing';
   mkdirSync(join(root, 'factory/jobs', id), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
@@ -100,7 +100,7 @@ test('P3: the prompt points at the main checkout, not the job worktree', () => {
 });
 
 test('P3 AC-4: the dashboard serves factory/review.md, from the repo folder when the page comes from the engine', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-review-dash-'));
+  const dir = tempDir('factory-review-dash-');
   const engine = join(dir, 'engine');
   const data = join(dir, 'data');
   mkdirSync(engine);
@@ -121,7 +121,7 @@ test('P3 AC-4: the dashboard serves factory/review.md, from the repo folder when
 });
 
 test('P3 AC-2: `init review` writes only review.md, and plain `init` never does', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-review-cli-'));
+  const root = tempDir('factory-review-cli-');
   const run = (...args) => spawnSync(join(repo, 'factory/bin/init'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
   assert.equal(run().status, 0);
   assert.throws(() => readFileSync(join(root, 'factory/review.md')));

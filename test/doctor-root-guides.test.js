@@ -1,18 +1,18 @@
 // PR 1.3: `eminzo doctor` warns (never fails) about a root CLAUDE.md or AGENTS.md of more than 100 lines.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { checks } from '../cli/src/doctor.js';
+import { tempDir } from './helpers/tmp.js';
 
 function repoWith(files) {
-  const root = mkdtempSync(join(tmpdir(), 'short-map-'));
+  const root = tempDir('short-map-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.3.x' }));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
-  const home = mkdtempSync(join(tmpdir(), 'short-map-home-'));
+  const home = tempDir('short-map-home-');
   return checks({ version: '0.3.1', home, env: { ...process.env, FACTORY_ROOT: root }, cwd: root }).results.filter((r) => r.id === 'root_guides');
 }
 const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n') + '\n';

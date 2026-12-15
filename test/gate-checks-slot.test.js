@@ -2,20 +2,20 @@
 // leaves the job where it is and exits with a status the orchestrator recognizes, so the next run pass tries again.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { gateFixture } from './helpers/gate-fixture.js';
+import { tempDir } from './helpers/tmp.js';
 
-const lockFile = () => join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'checks.lock');
+const lockFile = () => join(tempDir('gate-slot-'), 'checks.lock');
 const withSlot = (t, file, extra = {}) => { Object.assign(t.env, { EMINZO_CHECKS_LOCK: file, EMINZO_CHECKS_WAIT_MS: '300', EMINZO_CHECKS_POLL_MS: '30', ...extra }); return t; };
 const STARTED = new Date(Date.now() - 60_000).toISOString();
 const busyRecord = () => JSON.stringify({ pid: process.pid, repository: 'other/repo', job: '007-other', kind: 'gate', started: STARTED });
 
 test('a busy slot: no checks, no report, the job stays at gate, exit 4 and the waiting line', () => {
   const file = lockFile();
-  const marker = join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'ran');
+  const marker = join(tempDir('gate-slot-'), 'ran');
   const t = withSlot(gateFixture(`#!/bin/sh\necho ran >> "${marker}"\nexit 0\n`), file);
   writeFileSync(file, busyRecord());
   const before = readFileSync(join(t.jobDir, 'job.json'), 'utf8');
@@ -30,7 +30,7 @@ test('a busy slot: no checks, no report, the job stays at gate, exit 4 and the w
 
 test('a free slot: the checks run holding it, and it is released after a pass', () => {
   const file = lockFile();
-  const seen = join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'seen');
+  const seen = join(tempDir('gate-slot-'), 'seen');
   const t = withSlot(gateFixture(`#!/bin/sh\ncat "${file}" > "${seen}"\necho >> "${seen}"\necho "$EMINZO_CHECKS_LOCK" >> "${seen}"\nexit 0\n`), file);
   const res = t.gate();
   assert.equal(res.status, 0, res.stderr);

@@ -2,10 +2,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { describeGuides, parseAdr, parseRulePaths, parseSkill, pinRepo, renderGuidance, selectGuides } from '../factory/lib/guidance.js';
+import { tempDir } from './helpers/tmp.js';
 
 const ENV = {
   ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
@@ -17,7 +17,7 @@ const NOW = '2026-12-06T10:00:00Z';
 
 /** A bare remote plus one clone holding `files`, pushed to main. */
 function repoWith(files, name = 'tienda-web') {
-  const dir = mkdtempSync(join(tmpdir(), 'guidance-'));
+  const dir = tempDir('guidance-');
   const origin = join(dir, `${name}.git`);
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
   const clone = join(dir, 'clone');

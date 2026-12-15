@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { computeMetrics, median } from '../factory/lib/metrics.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { hasMetrics, metricsRows, renderMetricsTable } from '../factory/metrics-table.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -23,7 +23,7 @@ const JOBS = {
 };
 
 function fixture(jobs = JOBS) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-metrics-'));
+  const root = tempDir('factory-metrics-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
   for (const [id, j] of Object.entries(jobs)) {

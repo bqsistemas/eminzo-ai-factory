@@ -2,10 +2,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '001-dark-mode';
@@ -22,7 +22,7 @@ const MAP = '# Project\n\n## Module map\n- `src/`: the app\n\n## Conventions\nno
 
 /** A main checkout with a bare origin, protected test, a project.md and a job worktree on its own branch. */
 function setup({ config = {}, lane, spec = SPEC, intake = INTAKE, map = MAP, plan = PLAN } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-selfcheck-'));
+  const dir = tempDir('factory-selfcheck-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
