@@ -2,7 +2,7 @@
 // The packaged engine runs with EMINZO_ENGINE set (it then finds its own files there and names
 // commands `eminzo <name>`); the repo's data still comes from the repo. A repository that commits
 // its own engine keeps running that one, exactly as `factory/bin/<command>` would. `eminzo sync`
-// also runs outside an enabled repository: its state lives in ~/.eminzo.
+// also runs outside an enabled repository: its state lives in ~/.eminzo. So does `eminzo status`, which reads that state.
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { constants } from 'node:os';
@@ -12,7 +12,7 @@ import { CliError, PARTIAL, engineFolder, hasCommittedEngine, homeDir, readInsta
 import { parseRange, parseVersion, rangeDirection, satisfies, suggestedRange } from './semver.js';
 
 /** Engine commands run by node from lib/<name>.js. */
-const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'read-only-bash', 'dashboard', 'init', 'mcp', 'base', 'related', 'sync'];
+const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'read-only-bash', 'dashboard', 'init', 'mcp', 'base', 'related', 'sync', 'status'];
 /** Engine commands that are shell scripts in bin/. */
 const SHELL_COMMANDS = ['setup'];
 /** Commands that are a `job` subcommand: `eminzo selfcheck <id>` runs `eminzo job <id> selfcheck`, `eminzo profile <id>` runs `eminzo job <id> profile`. */
@@ -85,6 +85,17 @@ export async function runEngine(command, args, { dist, version, env = process.en
   // `eminzo sync` belongs to the computer (~/.eminzo), not to a repository: outside an enabled repo (Eminzo desktop runs it
   // from the home folder) it runs the packaged engine with no repository checks. Inside one it follows the rules below.
   if (command === 'sync' && !(configFile && existsSync(configFile))) return runPackaged(command, args, { dist, version, env, cwd });
+  // `eminzo status` is a command of the machine (it reads the local index, nothing of the repository): no repository checks.
+  // Inside a repository that commits an engine with bin/status, that one runs; anywhere else the packaged engine does.
+  if (command === 'status') {
+    const own = root ? join(root, 'factory', 'bin', 'status') : null;
+    if (own && hasCommittedEngine(root) && existsSync(own)) {
+      const childEnv = { ...env };
+      delete childEnv.EMINZO_ENGINE;
+      return runChild('sh', [own, ...args], { cwd, env: childEnv });
+    }
+    return runPackaged(command, args, { dist, version, env, cwd });
+  }
   if (!root) throw new CliError('not inside a git repository');
   if (!existsSync(configFile)) throw new CliError('no factory in this repo; run /eminzo-factory enable (Codex: $eminzo-factory enable)');
 
