@@ -55,7 +55,7 @@ function setup({ team = {}, local, risk = 'low', stage = 'spec', spec = SPEC + P
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), related_repos: RELATED, ...team }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', related_repos: RELATED, ...team }, null, 2));
   const localConfig = { ...(local ?? {}), ...(localRelated ? { related_checkouts: localRelated } : {}) };
   if (Object.keys(localConfig).length) writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify(localConfig));
   const worktree = join(dir, 'worktree');

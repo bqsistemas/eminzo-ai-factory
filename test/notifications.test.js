@@ -120,7 +120,7 @@ test('AC-1 AC-2 AC-5 AC-6: CLI emits only after persistence, preserves results o
   execFileSync('git', ['init', '-q', root]);
   execFileSync('git', ['-C', root, 'remote', 'add', 'origin', join(root, '.origin.git')]);
   const original = JSON.parse(readFileSync(new URL('../factory/config.json', import.meta.url), 'utf8'));
-  const configure = (enabled) => writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...original, notifications: { enabled, events: [...SUPPORTED_EVENTS] } }));
+  const configure = (enabled) => writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...original, base: 'origin/main', notifications: { enabled, events: [...SUPPORTED_EVENTS] } }));
   configure(true);
   const gh = join(root, 'gh');
   writeFileSync(gh, `#!${process.execPath}\nif(process.argv[2]==='issue' && process.argv[3]==='view') console.log(JSON.stringify({number:106,title:'Test',body:'PRIVATE',state:'OPEN',labels:[{name:'factory'}]}));\n`);

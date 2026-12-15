@@ -16,7 +16,7 @@ const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 function root() {
   const dir = mkdtempSync(join(tmpdir(), 'factory-overlap-'));
   mkdirSync(join(dir, 'factory/jobs'), { recursive: true });
-  writeFileSync(join(dir, 'factory/config.json'), configText);
+  writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   return dir;
 }
 

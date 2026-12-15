@@ -144,8 +144,8 @@ test('job <id> prompt prints the whole worker contract with Base, Base branch an
   const res = s.run('job', s.id, 'prompt');
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout, [
-    `Job folder: factory/jobs/${s.id}/`,
-    `Round folder: factory/jobs/${s.id}/round-2/`,
+    `Job folder: ${join(s.root, 'factory/jobs', s.id)}/`,
+    `Round folder: ${join(s.root, 'factory/jobs', s.id)}/round-2/`,
     `Branch: factory/${s.id}`,
     `Worktree: ${s.worktree}`,
     'Issue: #12',

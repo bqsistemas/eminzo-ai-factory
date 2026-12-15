@@ -36,7 +36,7 @@ test('Codex routing resolves provider-specific models without changing Claude de
 test('job new persists the selected provider for Codex before intake routing', () => {
   const root = mkdtempSync(join(tmpdir(), 'factory-codex-provider-'));
   mkdirSync(join(root, 'factory/jobs'), { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...config, base: 'origin/main' }));
   // job new checks the remote of config.base for factory/<id>: a local bare origin, no network.
   execFileSync('git', ['init', '-q', '--bare', join(root, '.origin.git')]);
   execFileSync('git', ['init', '-q', root]);

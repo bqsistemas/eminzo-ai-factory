@@ -32,7 +32,7 @@ function setup({ spec, team = {} }) {
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), spec_review: false, ...team }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', spec_review: false, ...team }, null, 2));
   const worktree = join(dir, 'worktree');
   mkdirSync(worktree);
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({

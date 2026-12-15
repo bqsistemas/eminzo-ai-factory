@@ -37,7 +37,7 @@ Releases follow [docs/releasing.md](docs/releasing.md). The one rule to remember
 | `factory/project.md` | Language, test command, and conventions. Every agent reads it. |
 | `factory/board.json` | Every `job.json`; the dashboard polls it. |
 | `factory/jobs/<id>/` | `job.json`, `issue.md`, `intake.md`, `spec.md`, `build.md` (the engine moves it to `round-N/build.md` when the next round starts), `round-N/checks.md`, `round-N/review-*.md`, `decision.md`, `merge-checks.md`. |
-| `.worktrees/<id>/` | The job's git worktree on branch `factory/<id>`, from `origin/main`. Job IDs use the GitHub issue number; ports are allocated locally from the next available job sequence. |
+| `.worktrees/<id>/` | The job's git worktree on branch `factory/<id>`, from the base branch (`config.base`, `origin/main` here). Job IDs use the GitHub issue number; ports are allocated locally from the next available job sequence. |
 
 `board.json`, `jobs/`, and `.worktrees/` are local runtime state and are gitignored.
 `round-N/checks.log` and `merge-checks.log` hold the full output of the checks (the last 5000 lines or 5 MB). They stay in the job folder, are gitignored, are never served by the dashboard and are never attached to a PR.
@@ -53,6 +53,6 @@ Releases follow [docs/releasing.md](docs/releasing.md). The one rule to remember
   file exists (WAIT FOR ALL). The same named builder (`builder-<id>`) is resumed for
   each round, up to `max_rounds` review rounds (a failed gate goes back to build inside the same round, up to `checks.max_gate_retries`).
 - Push only `factory/*` branches, merge only with `gh pr merge` after syncing with
-  `origin/main` and gating again, never deploy. One PR per issue.
+  the base branch (`config.base`) and gating again, never deploy. One PR per issue.
 - The approver escalates anything that needs human judgment: auth, payments, data
   migrations, secrets, new dependencies, or breaking changes.

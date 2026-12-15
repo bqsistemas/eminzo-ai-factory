@@ -17,7 +17,7 @@ function setup(extra) {
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), configText);
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   const worktree = join(dir, 'worktree');
   mkdirSync(worktree);
   const job = {

@@ -121,7 +121,7 @@ test('AC-4: provider claude resets the cost to pending; provider codex stays una
   const dir = mkdtempSync(join(tmpdir(), 'factory-pending-switch-'));
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), readFileSync(join(repo, 'factory/config.json')));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8')), base: 'origin/main' }));
   const jobFile = join(root, 'factory/jobs', ID, 'job.json');
   writeFileSync(jobFile, JSON.stringify({
     id: ID, issue: 42, title: 'Switch', pr: 7, stage: 'build', round: 1, max_rounds: 3, provider: 'codex', lane: 'normal',
