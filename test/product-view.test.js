@@ -2,15 +2,15 @@
 // the agents running on this machine. Every test uses a temp index and a temp checks lock, never the home folder.
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { indexJob } from '../factory/lib/index-db.js';
 import { clearProductCache, machineActivity, productJobs, productOf } from '../factory/lib/product-view.js';
+import { tempDir } from './helpers/tmp.js';
 
-const temp = (name) => mkdtempSync(join(tmpdir(), `product-view-${name}-`));
+const temp = (name) => tempDir(`product-view-${name}-`);
 const sh = (cwd, ...args) => assert.equal(spawnSync('git', args, { cwd, encoding: 'utf8' }).status, 0);
 const checkout = (origin, { factory } = {}) => {
   const dir = temp('co');

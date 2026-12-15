@@ -3,12 +3,13 @@
 // Children inherit it, so checks.sh and the tools it starts need no change. Windows has no `nice`: it runs as before.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { DEFAULT_NICE, checksCommand, checksNice, runChecks } from '../factory/lib/gate.js';
+import { tempDir } from './helpers/tmp.js';
 
 const hasNice = process.platform !== 'win32' && spawnSync('nice', ['-n', '0', 'true']).status === 0;
 
@@ -45,7 +46,7 @@ test('checksCommand on win32 or without a nice binary runs sh exactly as before'
 });
 
 function checkout(config) {
-  const root = mkdtempSync(join(tmpdir(), 'checks-nice-'));
+  const root = tempDir('checks-nice-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   if (config) writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\nps -o ni= -p "$$"\n');

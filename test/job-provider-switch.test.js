@@ -1,13 +1,13 @@
 // `job <id> provider <name>`: rebind a job to another provider at a stage boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { route, stageModels } from '../factory/lib/route.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -28,7 +28,7 @@ function codexJob(overrides = {}) {
 }
 
 function setup(job) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-provider-switch-'));
+  const root = tempDir('factory-provider-switch-');
   mkdirSync(join(root, 'factory/jobs', job.id), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...config, base: 'origin/main' }));
   writeFileSync(join(root, 'factory/jobs', job.id, 'job.json'), JSON.stringify(job));

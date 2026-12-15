@@ -1,17 +1,17 @@
 // PR 3.1: `eminzo doctor` says how many accepted decisions have no check; info only, never a warning or a failure.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import { checks } from '../cli/src/doctor.js';
+import { tempDir } from './helpers/tmp.js';
 
 const adr = (n, status, extra = '') => `# ADR-00${n} Decision ${n}\n\n## Status\n\n${status}\n\n${extra}\n`;
 
 function adrCheck(files) {
-  const root = mkdtempSync(join(tmpdir(), 'doctor-adr-'));
+  const root = tempDir('doctor-adr-');
   spawnSync('git', ['init', '-q'], { cwd: root });
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.3.x' }));
@@ -20,7 +20,7 @@ function adrCheck(files) {
     writeFileSync(join(root, name), text);
   }
   spawnSync('git', ['add', '-A'], { cwd: root });
-  const home = mkdtempSync(join(tmpdir(), 'doctor-adr-home-'));
+  const home = tempDir('doctor-adr-home-');
   return checks({ version: '0.3.1', home, env: { ...process.env, FACTORY_ROOT: root }, cwd: root }).results.filter((r) => r.id === 'adr_checks');
 }
 

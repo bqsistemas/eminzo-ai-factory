@@ -5,12 +5,12 @@
 // them itself. The worker prompt says the outcome in one `Dependencies` line. Real git and real `factory/bin/job`, fake gh.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { setup, ok, git, INTAKE } from './helpers/job-harness.js';
 import { ID as REPOS_ID, setup as reposSetup, ok as reposOk } from './helpers/repos-job.js';
+import { tempDir } from './helpers/tmp.js';
 
 const { worktreePrepare } = await import('../factory/lib/base.js');
 
@@ -133,7 +133,7 @@ describe('the prepare step when a job moves to build', { concurrency: 2 }, () =>
   });
 
   test('the install holds the checks slot as `prepare` and releases it', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'prepare-slot-'));
+    const dir = tempDir('prepare-slot-');
     const lock = join(dir, 'checks.lock');
     const seen = join(dir, 'seen');
     const t = rootWith(`cat '${lock}' > '${seen}'`);
@@ -148,7 +148,7 @@ describe('the prepare step when a job moves to build', { concurrency: 2 }, () =>
   });
 
   test('a busy slot past the wait records machine busy, installs nothing and leaves the holder alone', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'prepare-slot-'));
+    const dir = tempDir('prepare-slot-');
     const lock = join(dir, 'checks.lock');
     const holder = JSON.stringify({ pid: process.pid, repository: 'other/repo', job: '007-other', kind: 'gate', started: new Date().toISOString() });
     writeFileSync(lock, holder);

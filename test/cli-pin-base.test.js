@@ -3,10 +3,10 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
@@ -22,13 +22,13 @@ let dist;
 
 before(async () => {
   const { build } = await import('../cli/build.mjs');
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-pin-base-dist-')), 'dist');
+  dist = join(tempDir('eminzo-pin-base-dist-'), 'dist');
   build({ out: dist });
 });
 
 /** origin: main (engine 0.0.1) and dev (engine 0.0.2); the checkout is on main with `local` as its factory/config.json (null: none). */
 function setup({ local }) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-pin-base-'));
+  const dir = tempDir('eminzo-pin-base-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'shop');
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist };

@@ -5,12 +5,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { wrapperLineCap } from './helpers/wrapper-lines.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -156,7 +156,7 @@ test('dashboard server: serves files, refuses traversal and non-GET, binds loopb
 });
 
 test('nudge <job-id> runs the checks by hand: exit 0 on pass, 2 with the log on failure, an error without a job', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-nudge-'));
+  const root = tempDir('factory-nudge-');
   const id = '001-manual';
   const worktree = join(root, 'wt');
   mkdirSync(worktree);

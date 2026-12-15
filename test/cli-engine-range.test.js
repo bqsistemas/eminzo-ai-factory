@@ -4,14 +4,14 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { checkEngineRange, engineRangeInfo } from '../cli/src/engine.js';
 import { rangeDirection, suggestedRange } from '../cli/src/semver.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
@@ -21,7 +21,7 @@ const URL_ = 'https://github.com/acme/shop';
 let dist;
 
 before(() => {
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-range-dist-')), 'dist');
+  dist = join(tempDir('eminzo-range-dist-'), 'dist');
   build({ out: dist });
 });
 
@@ -77,7 +77,7 @@ const CONFIG = (engine) => `{\n    "engine": ${JSON.stringify(engine)},\n    "re
 
 /** A local repo whose origin has factory/config.json pinned to `engine`; a fake gh that logs its calls. */
 function setup({ engine = '0.0.1', config = true, ghAuthed = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-pin-'));
+  const dir = tempDir('eminzo-pin-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'shop');
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist };

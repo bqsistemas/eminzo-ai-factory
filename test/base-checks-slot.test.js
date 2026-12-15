@@ -1,20 +1,20 @@
 // The base check takes the machine-wide checks slot around its checks run, after its own per-repository lock.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { baseFixture } from './helpers/base-harness.js';
 import { gateFixture } from './helpers/gate-fixture.js';
+import { tempDir } from './helpers/tmp.js';
 
-const lockFile = () => join(mkdtempSync(join(tmpdir(), 'base-slot-')), 'checks.lock');
+const lockFile = () => join(tempDir('base-slot-'), 'checks.lock');
 const slotEnv = (file) => ({ EMINZO_CHECKS_LOCK: file, EMINZO_CHECKS_WAIT_MS: '300', EMINZO_CHECKS_POLL_MS: '30' });
 const busyRecord = () => JSON.stringify({ pid: process.pid, repository: 'other/repo', job: '007-other', kind: 'gate', started: new Date().toISOString() });
 
 test('a free slot: the checks run holding it as the base, and it is released after', () => {
   const file = lockFile();
-  const seen = join(mkdtempSync(join(tmpdir(), 'base-slot-')), 'seen');
+  const seen = join(tempDir('base-slot-'), 'seen');
   const t = baseFixture({ checks: `#!/bin/sh\ncat "${file}" > "${seen}"\nexit 0\n`, config: { checks: { prepare: '' } } });
   const res = t.base([], slotEnv(file));
   assert.equal(res.status, 0, res.stdout + res.stderr);

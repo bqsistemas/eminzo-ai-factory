@@ -1,22 +1,22 @@
 // `eminzo sync --dry-run`: the snapshots the engine would send, read from the index, validated, nothing sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ENGINE_COMMANDS } from '../cli/src/engine.js';
 import { listKitFiles } from '../cli/src/installer/kit.js';
 import { indexJob, requireSqlite } from '../factory/lib/index-db.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repoRoot, 'factory/bin/sync');
 const cli = join(repoRoot, 'cli/bin/eminzo.js');
 const fixtures = join(repoRoot, 'test/fixtures/job-snapshot');
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const tmp = (name) => mkdtempSync(join(tmpdir(), `sync-${name}-`));
+const tmp = (name) => tempDir(`sync-${name}-`);
 
 const BASE = {
   pr: null, stage: 'build', started: '2026-12-08T21:00:00.000Z', round: 1, max_rounds: 3, history: [], reviews: {}, decision: null,

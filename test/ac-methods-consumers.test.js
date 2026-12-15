@@ -1,12 +1,12 @@
 // The other readers of AC lines keep working when a criterion carries a `[method]` tag, and show it where they list criteria.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { parsePlan } from '../factory/lib/plan.js';
 import { roundContext } from '../factory/lib/round-context.js';
+import { tempDir } from './helpers/tmp.js';
 
 test('plan.js groups tagged criteria under their repository like untagged ones', () => {
   const spec = [
@@ -19,7 +19,7 @@ test('plan.js groups tagged criteria under their repository like untagged ones',
 });
 
 test('context.md lists the criteria with their method, for the reviewers', () => {
-  const root = mkdtempSync(join(tmpdir(), 'ctx-methods-'));
+  const root = tempDir('ctx-methods-');
   const dir = join(root, 'factory/jobs/001-x');
   mkdirSync(dir, { recursive: true });
   mkdirSync(join(root, 'factory'), { recursive: true });

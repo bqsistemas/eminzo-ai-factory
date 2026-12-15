@@ -2,18 +2,18 @@
 // several: the factory (default) or a person (`auto_merge: false`).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
 const ID = '042-board-flag';
 
 function boardWith(configChange) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-board-flag-'));
+  const root = tempDir('factory-board-flag-');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   const next = { ...config, base: 'origin/main', ...configChange }; // the fake origin only has main
   for (const key of Object.keys(configChange)) if (configChange[key] === undefined) delete next[key];

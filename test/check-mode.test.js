@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -28,7 +28,7 @@ const IGNORING = '#!/bin/sh\necho "plain checks"\nexit 0\n';
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
 function setup({ checks = RECORDING, withOrigin = true } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-mode-'));
+  const dir = tempDir('factory-mode-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   const out = join(dir, 'out');
@@ -144,7 +144,7 @@ test('AC-2: a changed path with a newline falls back to full and says so; nothin
 
 test('the changed-files folder is gone after the run, a stale one left by a killed nudge is swept, and a temp dir that cannot be made means full', () => {
   const t = setup({ checks: '#!/bin/sh\necho "$FACTORY_CHANGED_FILES" > "$OUT/path"\nexit 0\n' });
-  const tmp = mkdtempSync(join(tmpdir(), 'factory-mode-tmp-'));
+  const tmp = tempDir('factory-mode-tmp-');
   const stale = join(tmp, 'factory-changed-old');
   const fresh = join(tmp, 'factory-changed-new');
   mkdirSync(stale);
@@ -228,7 +228,7 @@ test('AC-4: the checks.sh template passes sh -n, documents both variables, shows
 // Runs the template with a fake test command: its "TODO" line is the part a repo replaces, so the
 // run reaches it exactly when the tests would have run.
 function template(mode, listContent, { asDir = false } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-template-'));
+  const dir = tempDir('factory-template-');
   const list = join(dir, 'files');
   if (asDir) mkdirSync(list);
   else writeFileSync(list, listContent);

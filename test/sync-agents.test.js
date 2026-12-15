@@ -2,8 +2,7 @@
 // provider and factory/templates/agents.json by cli/src/adapters.js, the generator `eminzo install` also uses.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,6 +11,7 @@ import { build } from '../cli/build.mjs';
 import { repoAgents, sharedFragments } from '../cli/src/adapters.js';
 import { listBundleFiles, listKitFiles } from '../cli/src/installer/kit.js';
 import { generate } from '../cli/scripts/sync-agents.mjs';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -29,14 +29,14 @@ const source = () => ({
 
 /** A copy of what the generator reads and writes, to tamper with. */
 function copy() {
-  const root = mkdtempSync(join(tmpdir(), 'sync-agents-'));
+  const root = tempDir('sync-agents-');
   for (const rel of ['factory/templates', 'factory/roles', '.claude/agents', '.codex/agents']) cpSync(join(repo, rel), join(root, rel), { recursive: true });
   return root;
 }
 const check = (root) => spawnSync(process.execPath, [script, '--check', '--root', root], { encoding: 'utf8' });
 
 let installed;
-const built = () => installed ??= build({ repoRoot: repo, out: mkdtempSync(join(tmpdir(), 'sync-agents-dist-')), version: '9.9.9' }).out;
+const built = () => installed ??= build({ repoRoot: repo, out: tempDir('sync-agents-dist-'), version: '9.9.9' }).out;
 
 test('AC-1: the committed repository adapters are exactly what the generator produces', () => {
   assert.deepEqual(generate(repo).drifted, []);

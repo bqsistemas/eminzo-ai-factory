@@ -3,15 +3,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
 function prompt(job, config = { base: 'origin/main' }) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-budget-'));
+  const root = tempDir('factory-budget-');
   const id = '007-thing';
   mkdirSync(join(root, 'factory/jobs', id), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));

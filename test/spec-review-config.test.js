@@ -3,18 +3,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { OVERRIDABLE, Refused, SPEC_REVIEW_RISKS, specReviewFor, validateLocal } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 
 function rootWith(team, local) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-spec-review-config-'));
+  const dir = tempDir('factory-spec-review-config-');
   mkdirSync(join(dir, 'factory'), { recursive: true });
   writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', ...team }, null, 2));
   if (local !== undefined) writeFileSync(join(dir, 'factory/config.local.json'), JSON.stringify(local));

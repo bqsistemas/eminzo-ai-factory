@@ -2,12 +2,12 @@
 // (no git change, no stage change, no stage_log entry), so the same approval still holds on the next pass.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, setup, ok, INTAKE, toGate, gateToApprove } from './helpers/job-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
-const lockFile = () => join(mkdtempSync(join(tmpdir(), 'merge-slot-')), 'checks.lock');
+const lockFile = () => join(tempDir('merge-slot-'), 'checks.lock');
 
 test('a busy slot refuses the merge before any git change; a free slot then merges', async () => {
   const t = setup();

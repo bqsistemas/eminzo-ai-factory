@@ -1,13 +1,13 @@
 // Provider routing contract: Claude remains the default and Codex receives real model IDs.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { providerConfig, route, stageModels } from '../factory/lib/route.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -34,7 +34,7 @@ test('Codex routing resolves provider-specific models without changing Claude de
 });
 
 test('job new persists the selected provider for Codex before intake routing', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-codex-provider-'));
+  const root = tempDir('factory-codex-provider-');
   mkdirSync(join(root, 'factory/jobs'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...config, base: 'origin/main' }));
   // job new checks the remote of config.base for factory/<id>: a local bare origin, no network.

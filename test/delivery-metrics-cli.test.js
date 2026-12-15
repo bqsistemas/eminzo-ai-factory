@@ -2,12 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { TZ, septemberRoot } from './helpers/delivery-fixture.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => readFileSync(join(repo, file), 'utf8');
@@ -78,7 +78,7 @@ test('AC-5: invalid periods and flags exit 2 with the usage line and an empty st
 
 test('AC-7: the command never calls gh and reads only factory/jobs and factory/config.json of the repository', () => {
   const root = septemberRoot();
-  const work = mkdtempSync(join(tmpdir(), 'delivery-readonly-'));
+  const work = tempDir('delivery-readonly-');
   const marker = join(work, 'gh-called');
   const log = join(work, 'reads.log');
   mkdirSync(join(work, 'bin'));

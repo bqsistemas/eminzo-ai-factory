@@ -4,8 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -143,7 +142,7 @@ test('only the builder of this job counts; a command with no result is not timed
 
 // The command: `job <id> profile` stores the result in job.json (job stays the only writer).
 function cli({ provider = 'claude', transcripts = [] } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-profile-'));
+  const dir = tempDir('factory-profile-');
   const root = join(dir, 'root');
   const tdir = join(dir, 'transcripts', 'session', 'subagents');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
@@ -200,6 +199,7 @@ test('a Codex job says profile is not supported and writes nothing', () => {
 });
 
 import { builderTime, stageDetails } from '../factory/job-files.js';
+import { tempDir } from './helpers/tmp.js';
 
 test('AC-4: the dashboard shows the builder time on the build stage, localized', () => {
   const job = { id: ID, stage: 'build', time_by_kind: { wait: 2, check: 3, git: 0.5, other: 0.2 } };

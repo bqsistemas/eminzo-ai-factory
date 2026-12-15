@@ -2,9 +2,9 @@
 // repository in a temp folder. The remote URL looks like GitHub (`git@github.com:acme/<name>.git`, which is how `related` identifies
 // a checkout); a fake ssh command serves that URL from the bare repository, so `git fetch` is real and nothing touches the network.
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { tempDir } from './tmp.js';
 
 export const GIT_ENV = {
   GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
@@ -27,7 +27,7 @@ export function git(cwd, ...args) {
  * @returns {{ base: string, path: string, slug: string, bare: string, env: Record<string, string>, local: object }}
  *   `env` goes to the engine process (the fake ssh); `local` is the `related_checkouts` entry for config.local.json.
  */
-export function relatedCheckout({ name = 'docs', owner = 'acme', files = { 'README.md': '# docs\n' }, factory = false, base = 'main', remote = 'origin', setHead = true, extraBranches = [], dir = mkdtempSync(join(tmpdir(), 'factory-related-')) } = {}) {
+export function relatedCheckout({ name = 'docs', owner = 'acme', files = { 'README.md': '# docs\n' }, factory = false, base = 'main', remote = 'origin', setHead = true, extraBranches = [], dir = tempDir('factory-related-') } = {}) {
   const slug = `${owner}/${name}`;
   const origins = join(dir, 'origins');
   const bare = join(origins, `${slug}.git`);

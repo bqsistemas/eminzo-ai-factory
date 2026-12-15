@@ -6,12 +6,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { STAGES, TRANSITIONS, buildGraph, githubBody } from '../factory/lib/job.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -46,7 +46,7 @@ if (a === 'api' && b === 'user') {
 `;
 
 function setup({ team = {}, local, risk = 'high', stage = 'spec', lane = 'normal', spec = SPEC, intake, viewer = 'alice', known } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-spec-review-'));
+  const dir = tempDir('factory-spec-review-');
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
@@ -310,7 +310,7 @@ test('AC-6: spec-review follows spec in STAGES, with its three transitions and g
 });
 
 test('AC-6: setup factory:spec-review creates the label with --force, --color and --description; setup creates it too', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-setup-spec-review-'));
+  const dir = tempDir('factory-setup-spec-review-');
   const log = join(dir, 'log');
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!/bin/sh\nprintf '%s\\n' "$*" >> "${log}"\n`);

@@ -1,11 +1,11 @@
 // Job 064: related_repos in factory/config.json (team), its pure validation and the doctor check.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { RELATED_REPOS_MAX, isRepoSlug, knownRepoNames, mainRepoSlug, relatedNames, relatedReposProblems, remoteSlug, validRelatedRepos } from '../factory/lib/related-repos.js';
 import { checks, doctor } from '../cli/src/doctor.js';
+import { tempDir } from './helpers/tmp.js';
 
 const entry = (repo, description = 'A related service.') => ({ repo, description });
 const base = (list) => ({ repo: 'https://github.com/Acme/Main.git', related_repos: list });
@@ -71,10 +71,10 @@ describe('related_repos validation', () => {
 });
 
 function repoWith(config) {
-  const root = mkdtempSync(join(tmpdir(), 'related-doctor-'));
+  const root = tempDir('related-doctor-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), typeof config === 'string' ? config : JSON.stringify(config));
-  const home = mkdtempSync(join(tmpdir(), 'related-home-'));
+  const home = tempDir('related-home-');
   const env = { ...process.env, FACTORY_ROOT: root };
   return () => checks({ version: '0.2.9', home, env, cwd: root });
 }
@@ -137,11 +137,11 @@ describe('remoteSlug and the valid entries', () => {
 describe('doctor related_setup check', () => {
   const MARK = '<!-- eminzo:setup-complete -->';
   function repoSetup(config, project) {
-    const root = mkdtempSync(join(tmpdir(), 'related-setup-'));
+    const root = tempDir('related-setup-');
     mkdirSync(join(root, 'factory'), { recursive: true });
     writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
     if (project !== undefined) writeFileSync(join(root, 'factory/project.md'), project);
-    const home = mkdtempSync(join(tmpdir(), 'related-home-'));
+    const home = tempDir('related-home-');
     const env = { ...process.env, FACTORY_ROOT: root };
     return { root, home, env, run: () => checks({ version: '0.2.9', home, env, cwd: root }) };
   }

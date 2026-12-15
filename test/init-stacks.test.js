@@ -3,8 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,11 +11,12 @@ import { sectionText } from '../factory/lib/project-map.js';
 import { acPattern, checksFor, prepareCommand } from '../factory/lib/stacks.js';
 import { configText } from '../cli/src/enable.js';
 import { detectChecks } from '../cli/src/installer/checks.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const CONFIG = '{\n  "selfcheck": { "ac_pattern": "AC-\\\\d+" }\n}\n';
 function sandbox(files, { config = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-stacks-'));
+  const root = tempDir('factory-stacks-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   for (const [name, text] of Object.entries(files)) {
     if (name.endsWith('/')) mkdirSync(join(root, name), { recursive: true });
@@ -304,7 +304,7 @@ test('E2: Nx wins over Turborepo; a missing lint script leaves only test; no tes
 });
 
 test('E2: the generated script runs the tool for each environment', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-affected-'));
+  const dir = tempDir('factory-affected-');
   const bin = join(dir, 'bin');
   mkdirSync(bin);
   writeFileSync(join(bin, 'pnpm'), '#!/bin/sh\necho "pnpm $*" >> "$OUT"\n', { mode: 0o755 });

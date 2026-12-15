@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MAX_LINE, STALE_AFTER_DAYS, mapStatus, parseProductMap, productMapTemplate } from '../factory/lib/product-map.js';
+import { tempDir } from './helpers/tmp.js';
 
 const MAP = [
   '# Product map: Acme Shop',
@@ -130,11 +131,10 @@ test('a Reviewed date in the future makes the map a draft', () => {
 });
 
 test('product_map reports an unreadable file instead of crashing', { skip: process.getuid?.() === 0 }, async () => {
-  const { chmodSync, mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { chmodSync, mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { factoryTools } = await import('../factory/lib/mcp/tools.js');
-  const root = mkdtempSync(join(tmpdir(), 'eminzo-map-'));
+  const root = tempDir('eminzo-map-');
   mkdirSync(join(root, 'factory'));
   const file = join(root, 'factory/product-map.md');
   writeFileSync(file, MAP);
@@ -232,14 +232,13 @@ test('AC-5: mapStatus reports which related repositories the map covers without 
 });
 
 test('AC-6: product_map names the repository of each source and the related repositories it covers', async () => {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
+  const { mkdirSync, writeFileSync } = await import('node:fs');
   const { join } = await import('node:path');
   const { factoryTools } = await import('../factory/lib/mcp/tools.js');
   const day = new Date().toISOString().slice(0, 10);
   const map = `# Product map: Shop\nReviewed: ${day} by ana\nRepositories: storefront-web, payments-api, ghost\n\n## Pay\n- Retries a payment. [assumed] (source: payments-api:src/config/retry.ts)\n- Shows the cart. [confirmed]\n`;
   const run = (config, withMap = true) => {
-    const root = mkdtempSync(join(tmpdir(), 'eminzo-map-repos-'));
+    const root = tempDir('eminzo-map-repos-');
     mkdirSync(join(root, 'factory'));
     if (withMap) writeFileSync(join(root, 'factory/product-map.md'), map);
     if (config !== undefined) writeFileSync(join(root, 'factory/config.json'), typeof config === 'string' ? config : JSON.stringify(config));

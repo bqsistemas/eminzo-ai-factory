@@ -2,13 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { accessSync, constants, existsSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { accessSync, constants, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { AGENTS } from '../factory/activity.js';
 import { AVATARS } from '../factory/avatars.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -87,7 +87,7 @@ test('AC-8: checks.sh and every factory/bin script are executable; checks.sh run
   assert.ok(!existsSync(join(repo, 'factory/backlog.md')), 'factory/backlog.md is gone');
 
   // A branch cannot point `npm test` away from the full suite.
-  const dir = mkdtempSync(join(tmpdir(), 'factory-checks-'));
+  const dir = tempDir('factory-checks-');
   writeFileSync(join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node --test test/route.test.js' } }));
   const res = spawnSync('sh', [join(repo, 'factory/checks.sh')], { cwd: dir, encoding: 'utf8' });
   assert.equal(res.status, 1, 'checks.sh refuses a changed scripts.test');

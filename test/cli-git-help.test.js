@@ -4,13 +4,13 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { gitHelp, helpLocale } from '../cli/src/git-help.js';
+import { tempDir } from './helpers/tmp.js';
 
 const EN = 'https://eminzo.dev/help/commit-signing/';
 const ES = 'https://eminzo.dev/es/help/commit-signing/';
@@ -91,7 +91,7 @@ const bin = join(repo, 'cli/bin/eminzo.js');
 const REMOTE = 'https://github.com/acme/shop';
 let dist;
 before(() => {
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-help-dist-')), 'dist');
+  dist = join(tempDir('eminzo-help-dist-'), 'dist');
   build({ out: dist });
 });
 
@@ -102,7 +102,7 @@ const GIT_ENV = {
 
 /** A temp repo whose origin is a local bare repo; `git` on PATH is a shim that fails `fetch` with `fetchError` when given. */
 function setup({ fetchError = null, lsRemoteError = null, extraEnv = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-help-'));
+  const dir = tempDir('eminzo-help-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'shop');
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist, LC_ALL: 'en_US.UTF-8', LC_MESSAGES: '', LANG: 'en_US.UTF-8' };
@@ -157,7 +157,7 @@ test('enable: the Spanish locale links the /es/ guide', () => {
 });
 
 test('enable: a commit that cannot be signed maps to troubleshooting and leaves the repository as it was', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-help-gpg-'));
+  const dir = tempDir('eminzo-help-gpg-');
   const gpg = join(dir, 'gpg-fail');
   writeFileSync(gpg, '#!/bin/sh\necho "gpg: signing failed: Inappropriate ioctl for device" >&2\nexit 1\n', { mode: 0o755 });
   const t = setup({ extraEnv: { GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'true', GIT_CONFIG_KEY_1: 'gpg.program', GIT_CONFIG_VALUE_1: gpg } });

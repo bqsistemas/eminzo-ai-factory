@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { applyLessons, collectLessons, compareJobIds, existingLessons, lessonsOf, normalizeLesson, rankLessons, sanitizeLesson } from '../factory/lib/lessons.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -33,7 +33,7 @@ const PROJECT = '# Project context\n\n## Stack\n\n- Node\n\n## Conventions\n\n- 
 
 /** A clone with a bare origin on main, jobs with decisions, and a fake gh. */
 function setup({ decisions = {}, project = PROJECT, config = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-lessons-'));
+  const dir = tempDir('factory-lessons-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

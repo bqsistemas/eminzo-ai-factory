@@ -2,15 +2,15 @@
 // `slot:` line, so nothing goes to the builder for it and nothing is cached.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { git, redBase, repo } from './helpers/red-base-harness.js';
+import { tempDir } from './helpers/tmp.js';
 
 const busy = (t) => {
-  const file = join(mkdtempSync(join(tmpdir(), 'job-base-slot-')), 'checks.lock');
+  const file = join(tempDir('job-base-slot-'), 'checks.lock');
   Object.assign(t.env, { EMINZO_CHECKS_LOCK: file, EMINZO_CHECKS_WAIT_MS: '0', EMINZO_CHECKS_POLL_MS: '50' });
   writeFileSync(file, JSON.stringify({ pid: process.pid, repository: 'other/repo', job: '007-other', kind: 'gate', started: new Date().toISOString() }));
   return file;

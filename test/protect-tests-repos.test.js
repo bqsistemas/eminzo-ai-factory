@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const hook = join(repo, 'factory/bin/protect-tests');
@@ -20,7 +20,7 @@ const ID = '312-payment-history';
 
 /** A main repository with its job worktree, two related checkouts (api has a factory with a protected test, docs has none) and a job. */
 function setup({ stage = 'build', repos } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-protect-repos-')));
+  const dir = realpathSync(tempDir('factory-protect-repos-'));
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');

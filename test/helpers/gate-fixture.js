@@ -1,9 +1,9 @@
 // Shared fixture for the gate-report tests: a main checkout, a bare origin and one job worktree.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './tmp.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const HEADER = /^([A-Z][A-Z-]{1,15}):[ \t]+(\S.*)$/;
@@ -25,7 +25,7 @@ const git = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', env: 
 const ID = '001-contract';
 
 export function gateFixture(checks = '#!/bin/sh\necho "checks passed"\nexit 0\n') {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-contract-'));
+  const dir = tempDir('factory-contract-');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', join(dir, 'origin.git'));
   mkdirSync(join(root, 'factory'), { recursive: true });

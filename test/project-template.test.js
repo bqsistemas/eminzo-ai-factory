@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { REQUIRED_SECTIONS, sectionText, uncoveredPaths } from '../factory/lib/project-map.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -57,7 +57,7 @@ test('uncoveredPaths: globs, basenames, folders and ignored paths', () => {
 });
 
 function initSandbox() {
-  const root = mkdtempSync(join(tmpdir(), 'factory-init-'));
+  const root = tempDir('factory-init-');
   git(root, 'init', '-q', '-b', 'main');
   mkdirSync(join(root, 'src'));
   mkdirSync(join(root, 'factory'));
@@ -93,7 +93,7 @@ test('init writes the skeleton from the repo, deterministically, and never overw
 
 // The gate writes a Project map line into checks.md; it never changes the verdict.
 function gateSandbox(projectMd) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-map-'));
+  const dir = tempDir('factory-map-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

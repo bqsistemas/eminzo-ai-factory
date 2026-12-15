@@ -4,10 +4,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'factory/bin/ensure-output');
@@ -16,12 +16,12 @@ const SPEC = '^# Spec: ';
 const BUILD = '^STATUS: (READY|BLOCKED)( |$)';
 
 function fixture(prompt) {
-  const root = mkdtempSync(join(tmpdir(), 'eo-main-'));
+  const root = tempDir('eo-main-');
   const worktree = join(root, '.worktrees', ID);
   const job = join(root, 'factory/jobs', ID);
   mkdirSync(join(job, 'round-1'), { recursive: true });
   mkdirSync(join(worktree, 'factory/jobs', ID), { recursive: true });
-  const transcript = join(mkdtempSync(join(tmpdir(), 'eo-tr-')), 'agent.jsonl');
+  const transcript = join(tempDir('eo-tr-'), 'agent.jsonl');
   const text = typeof prompt === 'function' ? prompt({ root, job }) : prompt;
   writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { role: 'user', content: text } })}\n`);
   return { root, worktree, job, transcript };
@@ -62,7 +62,7 @@ test('AC-4: the round folder resolves to the absolute round of the main checkout
 });
 
 test('AC-4: an absolute job folder outside the main checkout is ignored and never read', () => {
-  const other = mkdtempSync(join(tmpdir(), 'eo-other-'));
+  const other = tempDir('eo-other-');
   mkdirSync(join(other, 'factory/jobs', ID), { recursive: true });
   writeFileSync(join(other, 'factory/jobs', ID, 'spec.md'), 'not a spec\n');
   const fx = fixture(`Job folder: ${join(other, 'factory/jobs', ID)}/\n`);

@@ -5,18 +5,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { reclassifiedSurfaces } from '../factory/lib/job.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
 
 function jobAtSpec(specText, intakeOverrides = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-reclassify-'));
+  const dir = tempDir('factory-reclassify-');
   mkdirSync(join(dir, 'factory/jobs/001-x'), { recursive: true });
   writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   const job = {

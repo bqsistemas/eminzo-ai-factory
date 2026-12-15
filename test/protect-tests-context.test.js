@@ -3,12 +3,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { CONTEXT_REASON } from '../factory/lib/protect-tests.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const hook = join(repo, 'factory/bin/protect-tests');
@@ -20,7 +20,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 const ID = '312-payment-history';
 
 function setup() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-protect-context-')));
+  const dir = realpathSync(tempDir('factory-protect-context-'));
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');

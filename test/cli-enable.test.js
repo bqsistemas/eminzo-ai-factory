@@ -5,12 +5,12 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { cpSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
@@ -20,7 +20,7 @@ const URL_ = 'https://github.com/acme/shop';
 let dist;
 
 before(() => {
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-enable-dist-')), 'dist');
+  dist = join(tempDir('eminzo-enable-dist-'), 'dist');
   build({ out: dist });
 });
 
@@ -30,7 +30,7 @@ const GIT_ENV = {
 };
 
 function setup({ files = { 'package.json': '{"scripts":{"test":"node --test"}}\n', 'README.md': '# shop\n' } } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-enable-'));
+  const dir = tempDir('eminzo-enable-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'shop');
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist };
@@ -235,7 +235,7 @@ test('enable --dry-run --json lists the plan and writes nothing', () => {
 
 test('enable --json turns an unexpected failure into a JSON error too, never a stack trace on stdout', () => {
   const t = setup();
-  const broken = join(mkdtempSync(join(tmpdir(), 'eminzo-broken-dist-')), 'dist');
+  const broken = join(tempDir('eminzo-broken-dist-'), 'dist');
   cpSync(dist, broken, { recursive: true });
   writeFileSync(join(broken, 'factory/templates/config.json'), '{ not json');
   const res = spawnSync(process.execPath, [bin, 'enable', '--json'], {
@@ -251,7 +251,7 @@ test('enable --json turns an unexpected failure into a JSON error too, never a s
 
 // An empty GitHub repository: origin has no branches, so there is no default branch to read.
 function setupEmpty({ name = 'shop', commit = false, ghEmpty = true, branch = 'main' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-enable-empty-'));
+  const dir = tempDir('eminzo-enable-empty-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, name);
   const env = { ...process.env, ...GIT_ENV, HOME: join(dir, 'home'), EMINZO_DIST: dist };
