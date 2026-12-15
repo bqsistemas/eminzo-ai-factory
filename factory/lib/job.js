@@ -857,9 +857,10 @@ const failedRepos = (c, job) => jobRepos(job).filter((r) => !r.main && gateOf(re
  * a person looks at it. Names the command to run instead, like the other refusals.
  */
 function assertGateNotTimedOut(c, job) {
-  const minutes = gateExtras(readText(file(c, job, `round-${job.round}/checks.md`))).timedOutMinutes;
+  const { timedOutMinutes: minutes, firstExit } = gateExtras(readText(file(c, job, `round-${job.round}/checks.md`)));
   if (minutes === null) return;
-  throw new Refused(`the gate timed out after ${minutesWord(minutes)} (checks.gate_timeout_minutes); the builder cannot fix a hung suite, a person looks at it; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate timed out after ${minutesWord(minutes)}"`);
+  const first = firstExit === null ? '' : ` (its first run failed with exit ${firstExit} and the second one hung)`;
+  throw new Refused(`the gate timed out after ${minutesWord(minutes)}${first} (checks.gate_timeout_minutes); the builder cannot fix a hung suite, a person looks at it; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate timed out after ${minutesWord(minutes)}"`);
 }
 
 /**
@@ -1321,23 +1322,33 @@ const GATE_FLAKY_REASON = 'the gate passed only on a second run';
 
 /**
  * A gate that passed only on a second run (its report carries the `Flaky:` line) leaves the merge to a person: `job.gate_flaky` lists
- * `{round, at, first_exit, where}` ('gate' at gate>review, 'merge' for the gate the merge ran) and `personMergeReasons` reads it. A
- * clean report for the same round and place drops its entry (the gate ran again). Only this script writes the field.
+ * `{round, at, first_exit, where}` ('gate' at gate>review, 'merge' for the gate the merge ran) and `personMergeReasons` reads it, for the
+ * current round only. A gate that ran clean again replaces the round's entry; a merge-time entry is never dropped. Only this script writes the field.
  * @returns {boolean} true when this report was flaky
  */
 function recordGateFlaky(c, job, report, where) {
   const { flakyExit } = gateExtras(report);
-  const rest = (job.gate_flaky ?? []).filter((f) => !(f.round === job.round && f.where === where));
-  if (flakyExit !== null) rest.push({ round: job.round, at: now(), first_exit: flakyExit, where });
+  const kept = (job.gate_flaky ?? []).filter((f) => f.round === job.round); // an earlier round's gate says nothing about this code
+  // The round's own gate is replaced by the report just read (it really ran). A merge-time entry is only ever added: a reused report has no
+  // `Flaky:` line (nothing ran), and forgetting the entry would let the factory merge a head whose only merge-time gate was flaky.
+  const rest = where === 'gate' ? kept.filter((f) => f.where !== 'gate') : kept;
+  if (flakyExit !== null && !(where === 'merge' && rest.some((f) => f.where === 'merge'))) rest.push({ round: job.round, at: now(), first_exit: flakyExit, where });
   if (rest.length) job.gate_flaky = rest; else delete job.gate_flaky;
   return flakyExit !== null;
 }
 
-/** After the gate the merge ran: a pass that needed a second run adds its reason to the person's merge (before the factory decides who merges). */
+/**
+ * After the gate the merge ran: a pass that needed a second run (now, or on an earlier attempt of this round whose report a reuse has
+ * since replaced) adds its reason to the person's merge, before the factory decides who merges.
+ * @returns {boolean} true when the reason was added just now (the person has not been told yet)
+ */
 function noteMergeFlaky(c, job) {
-  if (!recordGateFlaky(c, job, readText(file(c, job, 'merge-checks.md')), 'merge')) return;
+  recordGateFlaky(c, job, readText(file(c, job, 'merge-checks.md')), 'merge');
+  if (!(job.gate_flaky ?? []).some((f) => f.round === job.round && f.where === 'merge')) return false;
   const reasons = Array.isArray(job.person_merge) ? job.person_merge : [];
-  if (!reasons.includes(GATE_FLAKY_REASON)) job.person_merge = [...reasons, GATE_FLAKY_REASON];
+  if (reasons.includes(GATE_FLAKY_REASON)) return false;
+  job.person_merge = [...reasons, GATE_FLAKY_REASON];
+  return true;
 }
 
 /** The comment on the main PR of a job a person merges: the reasons and the approver's `## For the human`. */
@@ -1507,10 +1518,14 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
   if (!passed) {
     const failed = list.filter((r) => !/^GATE: PASS/.test(readText(reportFile(merged, r.name)) ?? '')).map((r) => r.name);
     const main = list.find((r) => r.main);
-    const detail = main && failed.includes(main.name) ? postSyncDetail(c, job, `merge-checks-${nameSlug(main.name)}.md`) : 'see merge-checks.md';
+    const hung = failed.map((n) => ({ n, minutes: gateExtras(readText(reportFile(merged, n))).timedOutMinutes })).filter((h) => h.minutes !== null);
+    // A hung suite says nothing about the base: name every repository whose gate timed out; the base check is only for the main one's real failure.
+    const detail = hung.length
+      ? `${hung.map((h) => `${h.n} timed out after ${minutesWord(h.minutes)}`).join(', ')}; see merge-checks.md`
+      : main && failed.includes(main.name) ? postSyncDetail(c, job, `merge-checks-${nameSlug(main.name)}.md`) : 'see merge-checks.md';
     return stop('post-sync checks', `${failed.join(', ')}: ${detail}`);
   }
-  noteMergeFlaky(c, job);
+  const flakyAdded = noteMergeFlaky(c, job);
   job.merge_heads = { ...job.merge_heads, ...heads };
   updatePrRecord(c, job);
   for (const entry of list) {
@@ -1541,6 +1556,13 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
       } catch (err) {
         return stop('gh pr comment', cleanText(err.message));
       }
+    }
+  } else if (flakyAdded) {
+    // The main repository's own turn: nothing above tells the person why the factory stops at awaiting-merge, so say it here.
+    try {
+      ghWithBody(c, ['pr', 'comment', String(job.pr)], personMergeBody(c, job));
+    } catch (err) {
+      return stop('gh pr comment', cleanText(err.message));
     }
   }
   return advanceMerges(c, job);

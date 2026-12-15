@@ -37,9 +37,11 @@ test('the folder is removed when the checks fail and when they time out', () => 
   const failing = runChecks(checkout('#!/bin/sh\necho "$TMPDIR"\nexit 3\n', { own_tmpdir: true }), tmpdir());
   assert.equal(failing.code, 3);
   assert.ok(!existsSync(failing.output.trim()));
-  const hung = runChecks(checkout('#!/bin/sh\necho "$TMPDIR"\nexec sleep 30\n', { own_tmpdir: true }), tmpdir(), { timeoutMs: 400 });
+  const hung = runChecks(checkout('#!/bin/sh\necho "$TMPDIR"\ntouch "$TMPDIR/leaked"\nexec sleep 30\n', { own_tmpdir: true }), tmpdir(), { timeoutMs: 2000 });
   assert.equal(hung.timedOut, true);
-  assert.ok(!existsSync(hung.output.trim().split('\n')[0]));
+  const path = hung.output.trim().split('\n')[0];
+  assert.ok(path.startsWith(realpathSync(tmpdir())) || path.startsWith(tmpdir()), `the shell printed its TMPDIR before the stop: "${path}"`); // an empty output would prove nothing
+  assert.ok(!existsSync(path));
 });
 
 test('by default the checks keep the machine temp folder', () => {

@@ -18,7 +18,7 @@ import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, minutesWord, summarySentence, table, timedOutLine } from './report.js';
+import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -303,10 +303,11 @@ function reportTarget(root, config, job, t, p, r, outFile) {
   const { checks, spanMs, skipped = false, confirm = null, limit = null, load = null } = r;
   const busy = busySentence(load);
   const timedOutMinutes = checks.timedOut ? limit : null;
+  const firstExit = timedOutMinutes && confirm ? confirm.first.code : null; // a real failure, then a hang on the second run
   const { dirty, head, inputs, checksBase } = p;
   const guard = r.guard ?? guardOf(t);
   const flakyExit = confirm && checks.code === 0 ? confirm.first.code : null; // passed only on the second run
-  const confirmed = Boolean(confirm) && checks.code !== 0;
+  const confirmed = Boolean(confirm) && checks.code !== 0 && !checks.timedOut; // a second run that hung confirms nothing
   const visual = t.main && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
   const visualSkippedForChecks = t.main && checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
   const unverified = t.kind === 'none';
@@ -326,7 +327,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     ...engineLines(engineVersion()),
     '',
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
-    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL', flakyExit, confirmed, timedOutMinutes }),
+    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL', flakyExit, confirmed, timedOutMinutes, firstExit }),
     ...(busy ? ['', busy] : []),
     '',
     // `Checks exit code: 0` stays on a skip: red-base.js reads it to tell "the checks failed" from "something else failed", and a skipped
@@ -334,6 +335,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     `Checks exit code: ${checks.code}`,
     ...(load !== null ? [loadLine(load)] : []),
     ...(timedOutMinutes ? [timedOutLine(timedOutMinutes)] : []),
+    ...(firstExit !== null ? [firstRunLine(firstExit)] : []),
     ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
     ...(confirmed ? [`Failure confirmed: the second run failed too (first run exit ${confirm.first.code}, second run exit ${checks.code})`] : []),
     ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : []),

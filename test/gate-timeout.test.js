@@ -8,9 +8,12 @@ import { join } from 'node:path';
 import { gateTimeoutMinutes } from '../factory/lib/gate.js';
 import { gateExtras, summarySentence } from '../factory/lib/report.js';
 import { building, ok, setup } from './helpers/check-reuse-harness.js';
+import { gateFixture } from './helpers/gate-fixture.js';
 
 // `exec` so the kill reaches the sleep itself: a grandchild would keep the output pipe open.
-const HANGS = '#!/bin/sh\necho run >> "$CHECKS_COUNT"\nexec sleep 30\n';
+const HANGS = '#!/bin/sh\necho run >> "$FACTORY_ROOT/../count"\nexec sleep 30\n';
+// A real failure on the first run (exit 3), then a hang: the second run is the one that times out.
+const FAILS_THEN_HANGS = '#!/bin/sh\necho run >> "$CHECKS_COUNT"\nif [ -f "$CHECKS_COUNT.seen" ]; then exec sleep 30; fi\ntouch "$CHECKS_COUNT.seen"\nexit 3\n';
 
 test('gateTimeoutMinutes: a positive number, else no limit', () => {
   assert.equal(gateTimeoutMinutes({}), null);
@@ -28,9 +31,22 @@ test('gateExtras reads the timeout line and summarySentence says it in words', (
   assert.match(summarySentence(f), /did not finish in 30 minutes .* a person looks at it/);
 });
 
-test('a gate past the limit fails once with Checks timed out, and to build is refused with the command to run instead', async () => {
+test('a hung first run is stopped and not run again: one run, Checks timed out, no first-run line', () => {
+  const t = gateFixture(HANGS);
+  const file = join(t.root, 'factory/config.json');
+  const cfg = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...cfg, checks: { ...cfg.checks, gate_timeout_minutes: 0.02 } }));
+  const res = t.gate();
+  assert.equal(res.status, 1);
+  const report = t.report();
+  assert.match(report, /^Checks timed out: yes \(0\.02 minutes\)$/m);
+  assert.doesNotMatch(report, /Checks first run exit code|Failure confirmed/);
+  assert.equal(readFileSync(join(t.root, '../count'), 'utf8').split('\n').filter(Boolean).length, 1, 'a timeout is not run again');
+});
+
+test('a real failure followed by a hang: both facts are in the report, to build is refused naming the first exit and the command to run instead', async () => {
   const t = setup();
-  writeFileSync(join(t.root, 'factory/checks.sh'), HANGS);
+  writeFileSync(join(t.root, 'factory/checks.sh'), FAILS_THEN_HANGS);
   const file = join(t.root, 'factory/config.json');
   const cfg = JSON.parse(readFileSync(file, 'utf8'));
   writeFileSync(file, JSON.stringify({ ...cfg, checks: { ...cfg.checks, gate_timeout_minutes: 0.02 } }));
@@ -43,16 +59,17 @@ test('a gate past the limit fails once with Checks timed out, and to build is re
   assert.equal(res.status, 1);
   assert.equal(res.stdout.trim(), `${id} GATE: FAIL`);
   assert.match(res.stderr, /did not finish in 0\.02 minutes .* needs a person/);
+  assert.match(t.read(id, 'round-1/checks.md'), /^Checks first run exit code: 3$/m);
   const report = t.read(id, 'round-1/checks.md');
   assert.equal(report.split('\n')[0], 'GATE: FAIL');
   assert.match(report, /^Checks timed out: yes \(0\.02 minutes\)$/m);
   assert.match(report, /did not finish in 0\.02 minutes/);
   assert.doesNotMatch(report, /Failure confirmed|Flaky/);
-  assert.equal(t.runs(), 1, 'a timeout is not run again');
+  assert.equal(t.runs(), 2, 'the failed first run was confirmed; the hang itself is not run again');
 
   const back = await t.job(id, 'to', 'build');
   assert.notEqual(back.status, 0);
-  assert.match(back.stderr, /gate timed out after 0\.02 minutes/);
+  assert.match(back.stderr, /gate timed out after 0\.02 minutes \(its first run failed with exit 3 and the second one hung\)/);
   assert.match(back.stderr, /to needs-human --note "gate timed out after 0\.02 minutes"/);
   assert.equal(t.json(id).stage, 'gate', 'nothing moved');
   assert.ok(!('gate_retries' in t.json(id)) || t.json(id).gate_retries === 0, 'no retry was used');
