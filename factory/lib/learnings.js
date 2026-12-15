@@ -87,15 +87,15 @@ function suggest(records) {
   }
   for (const r of records) for (const s of r.impact) out.push(`Product map to update, ${r.id}: ${s}`);
   // The gate trends come last: when the list is full they are the first to go (`job metrics` and `factory_diagnosis` show the same numbers).
-  // The two texts fit in 200 characters in the worst case (the pull request body cuts a line there), so a reader never sees half of one.
+  // The two texts fit in 200 characters in the worst case (the pull request body cuts a line there) and hold only text `oneLine` leaves alone (no `#<n>`), so the body shows them whole.
   const samples = records.map((r) => ({ id: r.id, ref: jobRef(r.id, r.issue), finished: r.finished, span_ms: r.gateMs, lines_added: r.testLines, flaky: r.flaky }));
   const growth = gateGrowth(samples);
   if (growth?.grew) {
-    const named = growth.top.length ? ` Most test lines added: ${refList(growth.top)}.` : '';
+    const named = growth.top.length ? ` Most test lines added: issues ${refList(growth.top)}.` : '';
     out.push(`Gate slower: median ${formatSpan(growth.recent.median)} over the last ${growth.recent.jobs} jobs, ${growth.ratio}x the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} before.${named} Is the suite growing faster than it pays back?`);
   }
   const flaky = flakyJobs(samples);
-  if (flaky.length) out.push(`Gate passed only on a second run in ${flaky.length} recent jobs: ${refList(flaky.map((f) => f.ref))}. Which test is flaky?`);
+  if (flaky.length) out.push(`Gate passed only on a second run in ${flaky.length} recent jobs: issues ${refList(flaky.map((f) => f.ref))}. Which test is flaky?`);
   return out.slice(0, MAX_SUGGESTIONS);
 }
 
@@ -141,9 +141,6 @@ export function planLearnings({ base = {}, remote = {}, local = {}, project = ''
   };
 }
 
-/** The gate trend suggestions: built here from numbers and `#<issue>` references only, so they keep their references (GitHub links them). */
-const TREND = /^Gate (?:slower: median|passed only on a second run in) /;
-
 const BULLET = /^\s*(?:[-*+]|\d+[.)])\s+/;
 
 /**
@@ -177,7 +174,7 @@ export function prBody(plan) {
     'Only `factory/learnings/` and the lessons section of `factory/project.md` change. A person merges this.',
     '', `## Records added (${plan.added.length})`, ...list(plan.added.map((p) => `\`${plain(p)}\``)),
     '', `## Lessons promoted to project.md (${plan.promoted.length})`, ...list(plan.promoted.map((l) => `${plain(l.text)} (${l.count} jobs)`)),
-    '', '## Suggestions', ...list(plan.suggestions.map((t) => (TREND.test(t) ? oneLine(t, 200, { refs: true }) : plain(t)))), '',
+    '', '## Suggestions', ...list(plan.suggestions.map(plain)), '',
   ].join('\n');
 }
 

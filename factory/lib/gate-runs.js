@@ -78,7 +78,7 @@ export function gateStats(jobs) {
 // --- trends across jobs --------------------------------------------------------------------------------------------------------------
 // A sample is what one finished job says about its gate: { id, ref, finished, span_ms, lines_added, flaky, flaky_runs }. It comes from a
 // job.json (`gateSample`) or from a learning record (learnings.js), so the learnings pull request and the diagnosis compare the same numbers.
-// `ref` is how a person finds the job in text: `#<issue>` when the issue is known (GitHub links it), else the number its id starts with.
+// `ref` is how a person finds the job in text: its issue number when known, else the number its id starts with. Bare numbers, never `#<n>`: text that reaches a pull request body must not create references.
 
 /** Jobs in each window of the growth comparison: the newest ones against the ones just before them. */
 export const GROWTH_WINDOW = 8;
@@ -106,8 +106,8 @@ export const byFinish = (samples) => [...samples].sort((a, b) => {
   return x === y ? compareJobIds(a.id, b.id) : x < y ? -1 : 1;
 });
 
-/** How a job is named in text: `#<issue>` when it has an issue number, else the number its id starts with. */
-export const jobRef = (id, issue) => (Number.isInteger(issue) && issue > 0 ? `#${issue}` : /^\d+/.exec(id ?? '')?.[0] ?? String(id ?? '').slice(0, 20));
+/** How a job is named in text: its issue number, else the number its id starts with (no `#`: see above). */
+export const jobRef = (id, issue) => (Number.isInteger(issue) && issue > 0 ? String(issue) : /^\d+/.exec(id ?? '')?.[0] ?? String(id ?? '').slice(0, 20));
 
 /** `refs` as text: the first GROWTH_NAMED, then `and <n> more`. */
 export const refList = (refs) => `${refs.slice(0, GROWTH_NAMED).join(', ')}${refs.length > GROWTH_NAMED ? ` and ${refs.length - GROWTH_NAMED} more` : ''}`;

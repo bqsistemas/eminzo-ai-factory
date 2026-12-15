@@ -118,13 +118,13 @@ test('gateStats skips jobs without gate_runs or tests (never zero), counts flaky
 /** Samples with the given durations (ms), ids numbered from `from`, finished one day apart in id order. */
 const samples = (spans, from = 1, extra = () => ({})) => spans.map((span_ms, i) => {
   const id = `${String(from + i).padStart(3, '0')}-j`;
-  return { id, ref: `#${from + i}`, finished: new Date(Date.UTC(2026, 0, from + i)).toISOString(), span_ms, lines_added: null, flaky: false, flaky_runs: 0, ...extra(i) };
+  return { id, ref: `${from + i}`, finished: new Date(Date.UTC(2026, 0, from + i)).toISOString(), span_ms, lines_added: null, flaky: false, flaky_runs: 0, ...extra(i) };
 });
 
 test('gateSample takes a job\'s clean gate span, test lines, flaky runs, reference and finish time from its job.json; a job without the fields has none', () => {
   const run = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
   assert.deepEqual(gateSample({ id: '001-a', issue: 7, finished: '2026-01-02T00:00:00Z', gate_runs: [run(70), run(80, { flaky: true })], tests: { files_added: 1, files_changed: 0, lines_added: 25 } }),
-    { id: '001-a', ref: '#7', finished: '2026-01-02T00:00:00Z', span_ms: 70, lines_added: 25, flaky: true, flaky_runs: 1 });
+    { id: '001-a', ref: '7', finished: '2026-01-02T00:00:00Z', span_ms: 70, lines_added: 25, flaky: true, flaky_runs: 1 });
   assert.deepEqual(gateSample({ id: '002-old' }), { id: '002-old', ref: '002', finished: null, span_ms: null, lines_added: null, flaky: false, flaky_runs: 0 });
 });
 
@@ -180,8 +180,8 @@ test('gateGrowth names the refs of the recent jobs that added the most test line
   const lines = [5, 0, 90, 40, 90, null, 10, 70];
   const recent = samples(Array(GROWTH_WINDOW).fill(300), GROWTH_WINDOW + 1, (i) => ({ lines_added: lines[i] }));
   const g = gateGrowth([...samples(Array(GROWTH_WINDOW).fill(100), 1, () => ({ lines_added: 999 })), ...recent]);
-  assert.deepEqual(g.top, ['#11', '#13', '#16', '#12', '#15', '#9'], 'the older window is ignored');
-  assert.equal(refList(g.top), '#11, #13, #16 and 3 more');
+  assert.deepEqual(g.top, ['11', '13', '16', '12', '15', '9'], 'the older window is ignored');
+  assert.equal(refList(g.top), '11, 13, 16 and 3 more');
   assert.deepEqual(gateGrowth([...samples(Array(GROWTH_WINDOW).fill(100)), ...samples(Array(GROWTH_WINDOW).fill(300), GROWTH_WINDOW + 1)]).top, []);
 });
 
@@ -193,8 +193,8 @@ test('flakyJobs: only the newest 16 jobs count, two are needed, one is not enoug
   const old = samples(Array(2 * GROWTH_WINDOW + 2).fill(100), 1, (i) => ({ flaky: i < 2 }));
   assert.deepEqual(flakyJobs(old), [], 'two flaky jobs long ago, then sixteen clean ones: nothing');
   assert.equal(flakyJobs(samples(Array(2 * GROWTH_WINDOW).fill(100), 1, (i) => ({ flaky: i < 2 }))).length, 2, 'the same two inside the window fire');
-  assert.equal(refList(['#1', '#2', '#3']), '#1, #2, #3');
-  assert.equal(refList(['#1', '#2', '#3', '#4']), '#1, #2, #3 and 1 more');
+  assert.equal(refList(['1', '2', '3']), '1, 2, 3');
+  assert.equal(refList(['1', '2', '3', '4']), '1, 2, 3 and 1 more');
 });
 
 test('a malformed job.json in the history changes no verdict: the block falls back to its no-history line', () => {

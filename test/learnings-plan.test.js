@@ -161,7 +161,7 @@ test('suite growth: the recent jobs against the ones before name the issues that
   ];
   const lines = (i) => ({ lines: [5, 300, 20, 200, 1, 100, 50, 0][i] });
   const out = suggestionsOf(...slow(2, lines));
-  assert.deepEqual(out, ['Gate slower: median 2m 0s over the last 8 jobs, 2x the 1m 0s of the 8 before. Most test lines added: #201, #203, #205 and 4 more. Is the suite growing faster than it pays back?']);
+  assert.deepEqual(out, ['Gate slower: median 2m 0s over the last 8 jobs, 2x the 1m 0s of the 8 before. Most test lines added: issues 201, 203, 205 and 4 more. Is the suite growing faster than it pays back?']);
   assert.deepEqual(suggestionsOf(...slow(2, lines)), out, 'same records, same text');
   assert.deepEqual(suggestionsOf(...slow(1.4)), [], 'below 1.5 times it is noise');
   assert.equal(suggestionsOf(...slow(1.5)).length, 1, 'at 1.5 times it fires');
@@ -187,11 +187,11 @@ test('repeated flaky gate: two jobs inside the newest 16 name themselves, one do
   const quiet = ids(1, 4).map((id) => timed(id, 60));
   assert.deepEqual(suggestionsOf(...quiet, timed('005-j', 60, { flaky: true, issue: 55 })), []);
   const out = suggestionsOf(...quiet, timed('005-j', 60, { flaky: true, issue: 55 }), timed('006-j', 60, { flaky: true, issue: 66 }));
-  assert.deepEqual(out, ['Gate passed only on a second run in 2 recent jobs: #66, #55. Which test is flaky?']);
+  assert.deepEqual(out, ['Gate passed only on a second run in 2 recent jobs: issues 66, 55. Which test is flaky?']);
   const old = [timed('001-j', 60, { flaky: true }), timed('002-j', 60, { flaky: true }), ...ids(3, 16).map((id) => timed(id, 60))];
   assert.deepEqual(suggestionsOf(...old).filter((t) => FLAKY.test(t)), [], 'two flaky jobs a year ago and sixteen clean ones since');
   const many = ids(1, 16).map((id, i) => timed(id, 60, { flaky: i >= 8, issue: 300 + i }));
-  assert.match(suggestionsOf(...many)[0], /^Gate passed only on a second run in 8 recent jobs: #315, #314, #313 and 5 more\. /);
+  assert.match(suggestionsOf(...many)[0], /^Gate passed only on a second run in 8 recent jobs: issues 315, 314, 313 and 5 more\. /);
 });
 
 test('the gate trends come after every other suggestion, so they never push one out of the list', () => {
@@ -213,9 +213,10 @@ test('worst case: three long job references and long durations still reach the p
   const body = prBody(planLearnings({ local: tree(...older, ...recent), project: PROJECT }));
   const growth = suggestionsOf(...older, ...recent).find((t) => GROWTH.test(t));
   const flaky = suggestionsOf(...older, ...recent).find((t) => FLAKY.test(t));
-  assert.match(growth, /median 1h 23m over the last 8 jobs, 12x the 7m 0s of the 8 before\. Most test lines added: #12007, #12006, #12005 and 5 more\. Is the suite growing faster than it pays back\?$/);
+  assert.match(growth, /median 1h 23m over the last 8 jobs, 12x the 7m 0s of the 8 before\. Most test lines added: issues 12007, 12006, 12005 and 5 more\. Is the suite growing faster than it pays back\?$/);
   assert.ok(growth.length <= 200 && flaky.length <= 200, `${growth.length} and ${flaky.length} characters`);
-  assert.ok(body.includes(`- ${growth}\n`) && body.includes(`- ${flaky}\n`), 'neither text is cut or loses its references');
+  assert.ok(body.includes(`- ${growth}\n`) && body.includes(`- ${flaky}\n`), 'neither text is cut or changed by the sanitizer');
+  assert.doesNotMatch(body.slice(body.indexOf('## Suggestions')), /#\d/, 'no suggestion creates a reference');
   // No issue number: the number the id starts with, from ids as long as real ones, and the longest durations.
   const bare = [...older, ...recent].map((r) => r.replace(/^Issue: #\d+/m, 'Issue: none'));
   for (const text of suggestionsOf(...bare)) assert.ok(text.length <= 200, text);

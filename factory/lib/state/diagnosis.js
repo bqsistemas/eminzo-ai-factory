@@ -54,7 +54,7 @@ function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config
     });
   }
   if (growth?.grew) {
-    const named = growth.top.length ? ` Most test lines added: ${refList(growth.top)}.` : '';
+    const named = growth.top.length ? ` Most test lines added: issues ${refList(growth.top)}.` : '';
     out.push({
       id: 'suite-growth',
       text: `The median gate of the last ${growth.recent.jobs} jobs is ${formatSpan(growth.recent.median)}, ${growth.ratio} times the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} jobs before (normal-load passes only).${named} Check whether the suite is growing faster than it pays back: slow tests, duplicated cases, a check that could run on the changed files only.`,
@@ -65,7 +65,7 @@ function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config
     const refs = flaky.map((f) => f.ref);
     out.push({
       id: 'flaky-gate',
-      text: `The gate passed only on a second run in ${flaky.length} of the recent jobs (${refList(refs)}). It is not an extra round, but each one ran the checks twice. Find the test that fails and then passes without a change, and fix or quarantine it.`,
+      text: `The gate passed only on a second run in ${flaky.length} of the recent jobs (issues ${refList(refs)}). It is not an extra round, but each one ran the checks twice. Find the test that fails and then passes without a change, and fix or quarantine it.`,
       evidence: { jobs: refs, runs: flaky.reduce((n, f) => n + f.flaky_runs, 0) },
     });
   }

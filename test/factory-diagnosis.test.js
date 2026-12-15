@@ -133,8 +133,8 @@ test('flaky gate runs are not extra rounds: the causes, shares and existing prop
   assert.deepEqual(mixed.extra_round_causes.map((c) => [c.cause, c.rounds, c.share]), [['gate', 3, 0.429], ['pr_comments', 2, 0.286], ['review:ui', 2, 0.286]]);
   assert.deepEqual(mixedProposals.filter((p) => p.id !== 'flaky-gate'), plainProposals);
   const flaky = mixedProposals.find((p) => p.id === 'flaky-gate');
-  assert.deepEqual(flaky.evidence, { jobs: ['#207', '#204', '#202'], runs: 6 });
-  assert.match(flaky.text, /^The gate passed only on a second run in 3 of the recent jobs \(#207, #204, #202\)\. It is not an extra round/);
+  assert.deepEqual(flaky.evidence, { jobs: ['207', '204', '202'], runs: 6 });
+  assert.match(flaky.text, /^The gate passed only on a second run in 3 of the recent jobs \(issues 207, 204, 202\)\. It is not an extra round/);
   assert.equal(mixedSummary, plainSummary.replace('3 proposals', '4 proposals'));
   assert.ok(!plainProposals.some((p) => p.id === 'flaky-gate'));
 });
@@ -155,7 +155,7 @@ test('suite-growth follows the finish time and the same refs as the learnings su
   const d = diagnosis(stateFixture({ now: NOW, jobs, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG });
   const growth = d.proposals.find((p) => p.id === 'suite-growth');
   assert.ok(growth, 'by number the fast jobs are recent; by finish time they are before (the flaky job 403 has no clean pass, so one window holds 7)');
-  assert.match(growth.text, /^The median gate of the last 8 jobs is 2m 30s, 2\.5 times the 1m 0s of the 7 jobs before \(normal-load passes only\)\. Most test lines added: #407, #404\./);
+  assert.match(growth.text, /^The median gate of the last 8 jobs is 2m 30s, 2\.5 times the 1m 0s of the 7 jobs before \(normal-load passes only\)\. Most test lines added: issues 407, 404\./);
   assert.equal(growth.evidence.ratio, 2.5);
   assert.ok(!d.proposals.some((p) => p.id === 'flaky-gate'), 'one flaky job is not enough');
   assert.ok(!d.extra_round_causes.some((c) => c.cause === 'flaky'));
