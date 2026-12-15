@@ -18,7 +18,7 @@ import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, capLog, engineLines, flakyLine, formatSpan, gateExtras, minutesWord, summarySentence, table, timedOutLine } from './report.js';
+import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, minutesWord, summarySentence, table, timedOutLine } from './report.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -274,7 +274,7 @@ function guardOf(t) {
  * A first failure that could be intermittent (not a failed start, not a protected-test change, not uncommitted work) is run once more
  * while the slot is still held, like the base check does: the second run decides, and `confirm` keeps both. Costs one more run only on a failure.
  */
-function executeTarget(root, config, job, t, p) {
+function executeTarget(root, config, job, t, p, load = loadPerCore()) {
   if (p.docs) return { checks: { code: 0, output: `${[skipLine(p.docs), ...skipList(p.docs)].join('\n')}\n` }, spanMs: 0, skipped: true };
   const scope = job.base_fix && t.main ? undefined : { base: p.checksBase ?? undefined, head: p.head ?? undefined };
   const limit = gateTimeoutMinutes(config);
@@ -291,16 +291,17 @@ function executeTarget(root, config, job, t, p) {
     return { checks, spanMs: Date.now() - started };
   };
   const guard = guardOf(t);
-  const first = once();
+  const first = once(); // `load` was read when the gate started: it says how busy the machine was as the checks began
   const again = confirmFailures(config) && first.checks.code !== 0 && !first.checks.failedToStart && !first.checks.timedOut && !p.dirty.length && !guard.error && !guard.paths.length;
-  if (!again) return { ...first, guard, limit };
+  if (!again) return { ...first, guard, limit, load };
   const second = once();
-  return { ...second, guard, limit, confirm: { first: first.checks, firstSpanMs: first.spanMs } };
+  return { ...second, guard, limit, load, confirm: { first: first.checks, firstSpanMs: first.spanMs } };
 }
 
 /** Writes the report (and the log next to it) of one repository and returns whether it passed. */
 function reportTarget(root, config, job, t, p, r, outFile) {
-  const { checks, spanMs, skipped = false, confirm = null, limit = null } = r;
+  const { checks, spanMs, skipped = false, confirm = null, limit = null, load = null } = r;
+  const busy = busySentence(load);
   const timedOutMinutes = checks.timedOut ? limit : null;
   const { dirty, head, inputs, checksBase } = p;
   const guard = r.guard ?? guardOf(t);
@@ -326,10 +327,12 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     '',
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
     skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL', flakyExit, confirmed, timedOutMinutes }),
+    ...(busy ? ['', busy] : []),
     '',
     // `Checks exit code: 0` stays on a skip: red-base.js reads it to tell "the checks failed" from "something else failed", and a skipped
     // gate that fails on an uncommitted file must not be held on a red base it did not cause.
     `Checks exit code: ${checks.code}`,
+    ...(load !== null ? [loadLine(load)] : []),
     ...(timedOutMinutes ? [timedOutLine(timedOutMinutes)] : []),
     ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
     ...(confirmed ? [`Failure confirmed: the second run failed too (first run exit ${confirm.first.code}, second run exit ${checks.code})`] : []),
@@ -364,13 +367,14 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     fence,
     '',
   ].join('\n'));
-  return { pass, flakyExit, timedOutMinutes };
+  return { pass, flakyExit, timedOutMinutes, busy };
 }
 
 /**
  * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
  * `options.slot` says the caller already holds it (and releases it). `options.notes`, an array, receives the sentences a person
- * should read next to the verdict (a pass that needed a second run); the CLI prints them on stderr.
+ * should read next to the verdict (a pass that needed a second run, a timeout, a busy machine); the CLI prints them on stderr.
+ * `options.load` replaces the machine's load per core (tests).
  *
  * A job with several repositories (`isMultiRepo`) checks each one that is not merged (and, with `options.only`, is named there), in plan
  * order, taking the slot once for all of them. Every repository runs even after a failure, so one round reports every failure. Each
@@ -385,13 +389,14 @@ export function gate(root, job, outFile, options = {}) {
   const list = multi ? jobRepos(job).filter((r) => !r.merged && (!only || only.includes(r.name))) : [{ main: true }];
   const targets = list.map((entry) => targetOf(root, config, job, entry));
   const prepared = targets.map((t) => prepareTarget(root, job, t));
-  const runAll = () => targets.map((t, i) => executeTarget(root, config, job, t, prepared[i]));
+  const runAll = () => targets.map((t, i) => executeTarget(root, config, job, t, prepared[i], 'load' in options ? options.load : loadPerCore()));
   // The slot protects a heavy run: a pass in which every repository is documentation only has nothing to protect.
   const results = options.slot || prepared.every((p) => p.docs) ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
   if (!multi) {
-    const { pass, flakyExit, timedOutMinutes } = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    const { pass, flakyExit, timedOutMinutes, busy } = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
     if (flakyExit !== null) options.notes?.push(`GATE: PASS only on a second run (the first run failed with exit ${flakyExit}); a person merges this job`);
     if (timedOutMinutes) options.notes?.push(timeoutNote(timedOutMinutes));
+    if (busy) options.notes?.push(busy);
     writeRoundContext(root, config, job, outFile);
     return pass;
   }
@@ -400,6 +405,7 @@ export function gate(root, job, outFile, options = {}) {
     return { t, ...reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
   });
   const pass = rows.every((r) => r.pass);
+  for (const r of rows) if (r.busy) options.notes?.push(`${r.t.name}: ${r.busy}`);
   for (const r of rows) if (r.timedOutMinutes) options.notes?.push(`${r.t.name}: ${timeoutNote(r.timedOutMinutes)}`);
   for (const r of rows) if (r.flakyExit !== null) options.notes?.push(`${r.t.name}: GATE: PASS only on a second run (the first run failed with exit ${r.flakyExit}); a person merges this job`);
   writeAtomic(outFile, aggregateReport(rows, pass));

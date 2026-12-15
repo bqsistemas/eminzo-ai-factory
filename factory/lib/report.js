@@ -2,6 +2,8 @@
 // lines other tools parse stay exactly as they were; a plain summary sentence, a step table and a
 // bounded log tail are added around them. Written by gate.js and by job.js (a reused gate).
 
+import { cpus, loadavg } from 'node:os';
+
 export const LOG_LINES = 60;
 export const LOG_FILE_LINES = 5000;
 export const LOG_FILE_BYTES = 5 * 1024 * 1024;
@@ -54,6 +56,22 @@ export function summarySentence(f) {
 /** `Flaky: first run failed (exit 1), second run passed` (a machine line of checks.md). */
 export const flakyLine = (firstExit) => `Flaky: first run failed (exit ${firstExit}), second run passed`;
 
+/** 1-minute load average per core above which the machine counts as busy when the checks start. Informational: it never changes a verdict. */
+export const BUSY_LOAD_PER_CORE = 2;
+
+/** The 1-minute load average per core, or null where the platform has none (Windows reports 0). */
+export function loadPerCore({ load = loadavg()[0], cores = cpus().length } = {}) {
+  return Number.isFinite(load) && load > 0 && cores > 0 ? load / cores : null;
+}
+
+/** `Machine load: 3.4 per core` (a machine line of checks.md). */
+export const loadLine = (load) => `Machine load: ${load.toFixed(1)} per core`;
+
+/** The sentence a busy machine adds to the report and to the gate's output; '' when the machine was not busy (or the load is unknown). */
+export const busySentence = (load) => (load !== null && load !== undefined && load > BUSY_LOAD_PER_CORE
+  ? `The machine was busy when the checks started (load ${load.toFixed(1)} per core): results may be slow or intermittent. This never changes the verdict.`
+  : '');
+
 /** `1 minute`, `30 minutes`, `0.5 minutes`. */
 export const minutesWord = (n) => `${n} minute${Number(n) === 1 ? '' : 's'}`;
 
@@ -65,7 +83,8 @@ export function gateExtras(text) {
   const t = String(text ?? '');
   const flaky = t.match(/^Flaky: first run failed \(exit (\d+)\), second run passed$/m)?.[1];
   const timedOut = t.match(/^Checks timed out: yes \(([\d.]+) minutes?\)$/m)?.[1];
-  return { flakyExit: flaky === undefined ? null : Number(flaky), timedOutMinutes: timedOut ?? null };
+  const load = t.match(/^Machine load: ([\d.]+) per core$/m)?.[1];
+  return { flakyExit: flaky === undefined ? null : Number(flaky), timedOutMinutes: timedOut ?? null, load: load === undefined ? null : Number(load) };
 }
 
 /** A markdown table; cells are plain text. */

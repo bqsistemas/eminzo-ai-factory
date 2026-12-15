@@ -71,6 +71,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   `needs-human`). Test: `gate-timeout.test.js`.
 - **Own temp folder:** `checks.own_tmpdir` (opt-in) makes `runChecks` create a short folder as `TMPDIR`/`TMP`/`TEMP`
   and remove it after the run. Test: `checks-own-tmpdir.test.js`.
+- **Machine load line:** the gate writes `Machine load: <n> per core` and, above 2 per core, a busy-machine
+  sentence (`report.js` `loadPerCore`, `busySentence`); never part of the verdict. Test: `gate-load.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test

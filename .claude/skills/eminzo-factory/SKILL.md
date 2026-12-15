@@ -504,6 +504,8 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
   - A gate whose `checks.md` has `Checks timed out: yes (<n> minutes)` (`checks.gate_timeout_minutes`) is a
     hung or too slow suite, not something the builder fixes: do not run `base`, do not `to build`; run
     `job <id> to needs-human --note "gate timed out after <n> minutes"` and tell the person.
+  - A `Machine load:` line above 2 per core comes with a sentence saying the machine was busy when the checks
+    started: informational, mention it to the person if a gate failed or was flaky; it never changes what you do.
   <!-- rule: red-base -->
   - `GATE: FAIL`: first run `factory/bin/job <id> base` (foreground, long timeout: it may
     install dependencies and run the checks on `<base>`) and act on its first word.
