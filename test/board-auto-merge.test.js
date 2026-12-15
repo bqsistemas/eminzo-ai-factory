@@ -15,7 +15,7 @@ const ID = '042-board-flag';
 function boardWith(configChange) {
   const root = mkdtempSync(join(tmpdir(), 'factory-board-flag-'));
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
-  const next = { ...config, ...configChange };
+  const next = { ...config, base: 'origin/main', ...configChange }; // the fake origin only has main
   for (const key of Object.keys(configChange)) if (configChange[key] === undefined) delete next[key];
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(next));
   writeFileSync(join(root, 'factory/jobs', ID, 'job.json'), JSON.stringify({

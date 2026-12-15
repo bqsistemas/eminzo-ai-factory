@@ -30,7 +30,7 @@ function codexJob(overrides = {}) {
 function setup(job) {
   const root = mkdtempSync(join(tmpdir(), 'factory-provider-switch-'));
   mkdirSync(join(root, 'factory/jobs', job.id), { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...config, base: 'origin/main' }));
   writeFileSync(join(root, 'factory/jobs', job.id, 'job.json'), JSON.stringify(job));
   return root;
 }

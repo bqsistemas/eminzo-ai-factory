@@ -50,7 +50,7 @@ function setup({ team = {}, local, risk = 'high', stage = 'spec', lane = 'normal
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), ...team }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', ...team }, null, 2));
   if (local !== undefined) writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify(local));
   const worktree = join(dir, 'worktree');
   mkdirSync(worktree);
@@ -105,7 +105,7 @@ function parked(opts = {}) {
 
 test('AC-2: without spec_review a normal job goes spec → build as before, and to spec-review is refused', () => {
   for (const team of [{}, { spec_review: false }]) {
-    const config = { ...JSON.parse(configText), ...team };
+    const config = { ...JSON.parse(configText), base: 'origin/main', ...team };
     if (!('spec_review' in team)) delete config.spec_review;
     const t = setup({ team: config });
     refused(t.job(ID, 'to', 'spec-review'), /to build/);
