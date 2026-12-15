@@ -6,7 +6,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { gate } from '../factory/lib/gate.js';
-import { BUSY_LOAD_PER_CORE, busySentence, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
+import { BUSY_LOAD_PER_CORE, busySentence, durationLine, firstDurationLine, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
+import { GATE_RUNS_KEPT, gateRunFrom, keepGateRuns } from '../factory/lib/gate-runs.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 
 test('loadPerCore: the 1-minute average over the cores, null where the platform has none', () => {
@@ -46,8 +47,36 @@ test('a busy machine: the load line, the sentence and an output note, and the ga
 test('a quiet machine has the load line and no sentence; an unknown load has neither', () => {
   const quiet = run(0.4);
   assert.match(quiet.text, /^Machine load: 0\.4 per core$/m);
+  assert.match(quiet.text, /^Checks duration: \d+ ms$/m);
+  assert.doesNotMatch(quiet.text, /first run duration/);
   assert.doesNotMatch(quiet.text, /busy/);
   assert.deepEqual(quiet.notes, []);
   const unknown = run(null);
   assert.doesNotMatch(unknown.text, /Machine load|busy/);
+});
+
+test('the duration lines round-trip through gateExtras, and only from the head of the report', () => {
+  const head = `GATE: PASS\n${durationLine(857000.4)}\n${firstDurationLine(120000)}\n`;
+  assert.deepEqual([gateExtras(head).durationMs, gateExtras(head).firstDurationMs], [857000, 120000]);
+  assert.equal(gateExtras('GATE: PASS\n').durationMs, null);
+  assert.equal(gateExtras('GATE: PASS\n\n## Log\n\n```\nChecks duration: 5 ms\n```\n').durationMs, null, 'a test that prints the line forges nothing');
+});
+
+const AT = '2026-12-15T10:00:00.000Z';
+const ran = (ms, extra = '') => `GATE: PASS\nChecks exit code: 0\n${durationLine(ms)}\n${extra}`;
+
+test('gateRunFrom: one entry per attempt; nothing when nothing ran; several repositories add up', () => {
+  const entry = gateRunFrom([`${ran(5000)}${loadLine(0.8)}\n`], { round: 2, k: 1, where: 'gate', result: 'PASS', at: AT });
+  assert.deepEqual(entry, { round: 2, k: 1, where: 'gate', result: 'PASS', span_ms: 5000, load: 0.8, flaky: false, timed_out: false, at: AT });
+  assert.equal(gateRunFrom(['GATE: PASS\nChecks skipped: only documentation changed (1 file)\n'], { round: 1, k: 0, where: 'gate', result: 'PASS', at: AT }), null);
+  assert.equal(gateRunFrom([null, 'GATE: PASS\n'], { round: 1, k: 0, where: 'merge', result: 'PASS', at: AT }), null, 'a reused report has no duration');
+  const flaky = gateRunFrom([`${ran(4000, 'Flaky: first run failed (exit 1), second run passed\n')}${firstDurationLine(1000)}\n`, `${ran(6000)}Machine load: 2.5 per core\n`, 'GATE: FAIL\nChecks timed out: yes (30 minutes)\nChecks duration: 1000 ms\n'], { round: 1, k: 0, where: 'merge', result: 'FAIL', at: AT });
+  assert.deepEqual([flaky.span_ms, flaky.load, flaky.flaky, flaky.timed_out], [11000, 2.5, true, true]);
+});
+
+test('keepGateRuns keeps the last entries only', () => {
+  const runs = Array.from({ length: GATE_RUNS_KEPT + 5 }, (_, i) => ({ round: 1, k: i }));
+  const kept = keepGateRuns(runs.slice(0, -1), runs.at(-1));
+  assert.equal(kept.length, GATE_RUNS_KEPT);
+  assert.equal(kept.at(-1).k, GATE_RUNS_KEPT + 4);
 });

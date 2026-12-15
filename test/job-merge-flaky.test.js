@@ -23,6 +23,7 @@ test('single repository: a merge gate that passes only on a second run leaves th
   assert.equal(job.stage, 'awaiting-merge');
   assert.ok(job.person_merge.includes(REASON), JSON.stringify(job.person_merge));
   assert.ok(job.gate_flaky.some((f) => f.where === 'merge' && f.first_exit === 3));
+  assert.ok(job.gate_runs.some((r) => r.where === 'merge' && r.result === 'PASS' && r.flaky === true), 'the merge-time gate is recorded');
   assert.ok(noMerge(t), 'the factory never merges it');
   assert.match(t.read(id, 'merge-checks.md'), /^Flaky: first run failed \(exit 3\), second run passed$/m);
   assert.match(t.calls().filter(({ args }) => args[0] === 'pr' && args[1] === 'comment').map((c) => c.body).join('\n'), /passed only on a second run/);

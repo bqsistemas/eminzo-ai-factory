@@ -91,14 +91,25 @@ export const timedOutLine = (minutes) => `Checks timed out: yes (${minutesWord(m
 /** `Checks first run exit code: 3` (a machine line of checks.md): the first run failed for real and the second one hung. */
 export const firstRunLine = (exit) => `Checks first run exit code: ${exit}`;
 
-/** What the gate says about a failed run it ran once more and about a time limit; every field null when the report says nothing. */
+/** `Checks duration: 857000 ms` (a machine line of checks.md): how long the checks ran. After a second run it covers that run, the one that decided. */
+export const durationLine = (ms) => `Checks duration: ${Math.round(ms)} ms`;
+
+/** `Checks first run duration: 120000 ms` (a machine line of checks.md): only when the checks ran twice, the first run on its own. */
+export const firstDurationLine = (ms) => `Checks first run duration: ${Math.round(ms)} ms`;
+
+/** What the gate says about a failed run it ran once more, about a time limit and about how long the checks took; every field null when the report says nothing. */
 export function gateExtras(text) {
   const t = reportHeader(text);
   const flaky = t.match(/^Flaky: first run failed \(exit (\d+)\), second run passed$/m)?.[1];
   const timedOut = t.match(/^Checks timed out: yes \(([\d.]+) minutes?\)$/m)?.[1];
   const load = t.match(/^Machine load: ([\d.]+) per core$/m)?.[1];
   const first = t.match(/^Checks first run exit code: (\d+)$/m)?.[1];
-  return { flakyExit: flaky === undefined ? null : Number(flaky), timedOutMinutes: timedOut ?? null, firstExit: first === undefined ? null : Number(first), load: load === undefined ? null : Number(load) };
+  const span = t.match(/^Checks duration: (\d+) ms$/m)?.[1];
+  const firstSpan = t.match(/^Checks first run duration: (\d+) ms$/m)?.[1];
+  return {
+    flakyExit: flaky === undefined ? null : Number(flaky), timedOutMinutes: timedOut ?? null, firstExit: first === undefined ? null : Number(first), load: load === undefined ? null : Number(load),
+    durationMs: span === undefined ? null : Number(span), firstDurationMs: firstSpan === undefined ? null : Number(firstSpan),
+  };
 }
 
 /** A markdown table; cells are plain text. */

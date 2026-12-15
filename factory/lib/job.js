@@ -97,6 +97,7 @@ import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-b
 import { claimIssue } from './claim.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
+import { gateRunFrom, keepGateRuns } from './gate-runs.js';
 import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
@@ -863,6 +864,21 @@ function assertGateNotTimedOut(c, job) {
   throw new Refused(`the gate timed out after ${minutesWord(minutes)}${first} (checks.gate_timeout_minutes); the builder cannot fix a hung suite, a person looks at it; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate timed out after ${minutesWord(minutes)}"`);
 }
 
+/** The texts of the reports the round's gate wrote: checks.md, or one per repository the gate checked for a job with several. */
+const roundReports = (c, job) => (isMultiRepo(job)
+  ? jobRepos(job).filter((r) => !r.merged).map((r) => readText(repoReport(c, job, r)))
+  : [readText(file(c, job, `round-${job.round}/checks.md`))]);
+
+/**
+ * One gate attempt into `job.gate_runs` (the last GATE_RUNS_KEPT): how long the checks took and under what load, read from the head of the
+ * reports. `k` is the retry index of the attempt. Nothing is added when no report says the checks ran (documentation only, a reused gate).
+ * Informational: it never changes a verdict. Only this script writes the field.
+ */
+function recordGateRun(c, job, where, result, reports) {
+  const run = gateRunFrom(reports, { round: job.round, k: job.gate_retries ?? 0, where, result, at: now() });
+  if (run) job.gate_runs = keepGateRuns(job.gate_runs, run);
+}
+
 /**
  * A failed gate goes back to build inside the same round: the report and log are archived as
  * gate-fail-<k>.*, the build.md as build-gate-fail-<k>.md, and the gate is reset for the next attempt.
@@ -874,6 +890,7 @@ function retryGate(c, job) {
     throw new Refused(`the gate already failed ${used + 1} times and checks.max_gate_retries (${limit}) is used up; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate failed ${used + 1} times"`);
   }
   const k = used + 1;
+  recordGateRun(c, job, 'gate', 'FAIL', roundReports(c, job)); // before the reports are archived
   const folder = file(c, job, `round-${job.round}`);
   archive(folder, 'checks.md', `gate-fail-${k}.md`);
   archive(folder, 'checks.log', `gate-fail-${k}.log`);
@@ -1260,6 +1277,7 @@ function mergeHoldingSlot(c, job, slot) {
   const synced = run('git', ['rev-parse', 'HEAD'], wt);
   if (synced.status !== 0) return stop('git rev-parse HEAD', why(synced));
   const passed = reuseRoundGate(c, job, synced.stdout.trim(), base) || runGate(c.root, job, file(c, job, 'merge-checks.md'), { slot });
+  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', [readText(file(c, job, 'merge-checks.md'))]);
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) return stop('post-sync checks', postSyncDetail(c, job));
   noteMergeFlaky(c, job);
@@ -1520,6 +1538,7 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
   let flakyAdded = false;
   for (const entry of rerun) flakyAdded = noteMergeFlaky(c, job, readText(reportFile(merged, entry.name))) || flakyAdded;
   const passed = mergeAggregate(c, job, list.map((r) => r.name));
+  recordGateRun(c, job, 'merge', passed ? 'PASS' : 'FAIL', rerun.map((entry) => readText(reportFile(merged, entry.name))));
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) {
     const failed = list.filter((r) => !/^GATE: PASS/.test(readText(reportFile(merged, r.name)) ?? '')).map((r) => r.name);
@@ -3003,6 +3022,7 @@ export const TRANSITIONS = {
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
     recordGateFlaky(c, job, readText(file(c, job, `round-${job.round}/checks.md`)), 'gate');
+    recordGateRun(c, job, 'gate', 'PASS', roundReports(c, job));
     postProcessWarnings(c, job);
     labelJobPrs(c, job);
   },

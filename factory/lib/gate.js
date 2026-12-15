@@ -18,7 +18,7 @@ import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
+import { LOG_LINES, busySentence, capLog, durationLine, engineLines, firstDurationLine, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -337,6 +337,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     // gate that fails on an uncommitted file must not be held on a red base it did not cause.
     `Checks exit code: ${checks.code}`,
     ...(load !== null ? [loadLine(load)] : []),
+    ...(skipped ? [] : [durationLine(spanMs), ...(confirm ? [firstDurationLine(confirm.firstSpanMs)] : [])]),
     ...(timedOutMinutes ? [timedOutLine(timedOutMinutes)] : []),
     ...(firstExit !== null ? [firstRunLine(firstExit)] : []),
     ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
