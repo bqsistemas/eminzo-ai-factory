@@ -158,7 +158,7 @@ Portable factory engine:
   base, profile, mcp, related, sync, setup, init, ensure-output and dashboard; implementation lives in `factory/lib/`.
 - `factory/lib/`: `job.js` state/transitions/GitHub; `route.js`/`intake.js` classification;
   `gate.js`/`nudge.js`/`check-stamp.js` checks and fingerprinted reuse; `report.js` readable gate
-  reports; `selfcheck.js` the builder's pre-READY check; `guard-tests.js` the builder's Bash hook that refuses the full suite; `protect-tests.js` the builder's PreToolUse
+  reports; `selfcheck.js` the builder's pre-READY check (it also fails on AI attribution lines in the branch's commits, via `commit-attribution.js`: `Co-Authored-By:` and `Claude-Session:`); `guard-tests.js` the builder's Bash hook that refuses the full suite; `protect-tests.js` the builder's PreToolUse
   hook; `approve.js` deterministic approval; `diff.js` scope/XS limits; `overlap.js` shared
   file scheduling; `round-context.js` review handoffs; `cost.js` provider accounting;
   `visual*.js` browser checks; `project-map.js` context freshness; `run-mode.js`
@@ -208,7 +208,7 @@ eminzo CLI (npm package `@eminzo/factory` 0.2.3; this repo runs its own committe
 - `cli/bin/eminzo.js`, `cli/src/`: `main.js` commands; `engine.js` runs an engine script with
   `EMINZO_ENGINE` set and the repo's `engine` range enforced (a repo that commits its engine runs
   its own; `sync` also runs outside an enabled repo, with the packaged engine and no repo checks);
-  `install.js`, `doctor.js`, `enable.js` (pull request with the repo footprint),
+  `install.js`, `doctor.js`, `enable.js` (pull request with the repo footprint; `--base origin/<branch>` for a base that is not the default branch), `pin.js` (follows `base` of the checkout's config), `base-ref.js` (validates a `<remote>/<branch>` base),
   `mcp-register.js` (adds/removes only the `eminzo` MCP entry through each tool's own command),
   `semver.js`, `paths.js`.
 - `cli/scripts/`: `sync-agents.mjs` renders the committed agent adapters from the roles.

@@ -38,8 +38,8 @@ Factory no inventa tarifas para los aliases locales `gpt-6-*`.
   usar una ubicación explícita. No se siguen enlaces simbólicos encontrados.
 - Solo se acepta el worktree exacto del job (o sus subdirectorios), o una sesión
   del checkout principal con un contrato al comienzo de un mensaje de usuario:
-  `Job folder: factory/jobs/<id>/`, seguido de `Branch: factory/<id>` (con
-  `Round folder: factory/jobs/<id>/round-N/` opcional entre ambos). El contrato
+  `Job folder: <checkout principal>/factory/jobs/<id>/` (ruta absoluta; la forma relativa de los transcripts viejos también se atribuye), seguido de `Branch: factory/<id>` (con
+  `Round folder: <checkout principal>/factory/jobs/<id>/round-N/` opcional entre ambos). Solo se extraen el id y la ronda; no se lee ninguna ruta. El contrato
   debe preceder al primer uso. Los mensajes de instrucciones previos no impiden
   reconocerlo. Encabezados aislados, ejemplos explicativos, bloques cercados,
   citas, menciones casuales y salidas de herramientas no autorizan consumo.
@@ -154,7 +154,7 @@ reparte entre jobs**. Lo que sí se puede medir, sin inventar números:
 
 - **Claude**: `factory/bin/job summary --orchestrator` agrega una línea
   `orchestrator sessions: N, $X`. Cuenta las sesiones cuyo `subagents/` contiene al
-  menos un agente que trabajó en un job (`Job folder: factory/jobs/<id>/`), con el
+  menos un agente que trabajó en un job (`Job folder: <checkout principal>/factory/jobs/<id>/`), con el
   uso propio de la sesión completa. Los subagentes tienen transcript aparte, así que
   no hay doble conteo. Es una cota superior del costo de orquestar: incluye todo lo
   que se hizo en esa sesión. El resumen sin la opción no cambia.
