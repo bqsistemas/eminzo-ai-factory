@@ -104,7 +104,7 @@ test('AC-4: control characters never reach the output; NO_COLOR and 40 columns a
   assert.match(tty, /\u001b\[1m/);
   assert.doesNotMatch(renderText(v, { tty: true, color: false, columns: 120 }), /\u001b/);
   const narrow = renderText(v, { tty: true, color: false, columns: 40 });
-  for (const line of narrow.split('\n')) assert.ok(displayWidth(line) <= 40, line);
+  for (const line of narrow.split('\n')) assert.ok(line.length <= 40, line);
   assert.match(narrow, /…/);
 });
 
@@ -255,26 +255,40 @@ test('AC-8: --repo with a valid slug that is not in the index exits 1 with one l
   assert.equal(err.join('').trim(), 'status: repository acme/ghost is not in the index');
 });
 
-test('AC-4: wide characters are measured by display width; the next command and the stuck mark are never cut', () => {
-  assert.equal(displayWidth('ab'), 2);
-  assert.equal(displayWidth('🚀'), 2);
-  assert.equal(displayWidth('中文'), 4);
-  assert.equal(displayWidth('e\u0301'), 1);
+test('AC-4: display width of emoji, CJK and combining marks, against fixed expected values', () => {
+  const expected = [
+    ['ab', 2], ['⭐', 2], ['a⭐b', 4], ['⌚', 2], ['⏩', 2], ['🚀', 2], ['中文', 4], ['e\u0301', 1], ['🇨🇷', 2],
+    ['👨‍👩‍👧', 2], ['❤️', 2], ['한글', 4], ['Ａ', 2], ['⭐'.repeat(30), 60],
+  ];
+  for (const [text, width] of expected) assert.equal(displayWidth(text), width, text);
+});
+
+test('AC-4: with a terminal, lines fit, wide notes are cut at known places, and labels stay with their values', () => {
   const f = fixture();
-  f.save('shop', job('001-a', 12, 'spec-review', 5, { note: `${'🚀'.repeat(9)}${'中文'.repeat(10)}` }));
-  f.save('shop', job('002-b', 13, 'needs-human', 5, { pr: 5 }));
-  f.save('api', job('003-c', 14, 'build', 90));
+  f.save('shop', job('001-a', 12, 'spec-review', 5, { note: '⭐'.repeat(30) }));
+  f.save('shop', job('002-b', 13, 'needs-human', 5, { pr: 5, note: '⌚⏩🚀中文' }));
+  f.save('api', job('003-c', 14, 'build', 90, { updated: ago(45), stage_log: [{ stage: 'build', at: ago(50) }] }));
   writeFileSync(f.env.EMINZO_CHECKS_LOCK, JSON.stringify({ pid: process.pid, repository: 'acme/app', job: 'job-9', kind: 'gate', started: ago(10) }));
   const v = view(f);
+  const narrow = renderText(v, { tty: true, columns: 40 }).split('\n');
+  // 40 columns: "      note:" then the 30 stars (60 columns) do not fit: they continue indented by 10 and are cut at 14 stars + the mark (29 columns)
+  assert.ok(narrow.includes('      note:'), narrow.join('\n'));
+  assert.ok(narrow.includes(`          ${'⭐'.repeat(14)}…`), narrow.join('\n'));
+  assert.ok(narrow.includes('      note: ⌚⏩🚀中文'), narrow.join('\n')); // 6 + 6 + 2*3 + 4 = 22 columns: it fits whole
+  // an independent measure: every emoji and CJK character of these fixtures takes 2 columns, everything else 1
+  const measure = (line) => [...line].reduce((n, ch) => n + (/[⭐⌚⏩🚀中文]/u.test(ch) ? 2 : 1), 0);
   for (const columns of [40, 80]) {
     const text = renderText(v, { tty: true, columns });
-    for (const line of text.split('\n')) assert.ok(displayWidth(line) <= columns, `${columns}: ${line}`);
+    for (const line of text.split('\n')) assert.ok(measure(line) <= columns, `${columns}: ${line}`);
     const flat = text.replace(/\n\s+/g, ' ');
-    assert.ok(flat.includes('/eminzo-factory revise-spec 12 <notes>'), flat);
-    assert.ok(flat.includes('and /eminzo-factory rework 13'), flat);
-    assert.ok(flat.includes('!! possibly stuck'), flat);
-    assert.ok(flat.includes('busy by acme/app job-9 (gate)'), flat);
+    for (const piece of ['/eminzo-factory revise-spec 12 <notes>', 'and /eminzo-factory rework 13', '!! possibly stuck', 'busy by acme/app job-9 (gate)']) assert.ok(flat.includes(piece), `${columns}: ${piece}`);
   }
+  // a label never leaves its value at 40 columns
+  const lines = narrow.join('\n');
+  for (const pair of ['in stage 50m', 'last activity 45m ago', 'PR #5']) {
+    assert.ok(narrow.some((l) => l.includes(pair)), `${pair} stays on one row`);
+  }
+  assert.ok(!lines.includes('\u00a0'));
 });
 
 test('long texts are cut with an ellipsis, never in the middle of a character', () => {

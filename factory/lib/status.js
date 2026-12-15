@@ -48,22 +48,34 @@ export const clean = (text, max = 200) => {
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
 };
 
-const ZERO = [[0x300, 0x36f], [0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x200b, 0x200d], [0x20d0, 0x20ff], [0xfe00, 0xfe0f], [0xfe20, 0xfe2f], [0xe0100, 0xe01ef]];
-const WIDE = [[0x1100, 0x115f], [0x2600, 0x27bf], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6],
-  [0x1f000, 0x1faff], [0x20000, 0x3fffd]];
-const inRanges = (cp, ranges) => ranges.some(([lo, hi]) => cp >= lo && cp <= hi);
-/** Columns a character takes on a terminal: 0 for combining marks, 2 for emoji and full-width (CJK), else 1. */
-const charWidth = (ch) => { const cp = ch.codePointAt(0); return inRanges(cp, ZERO) ? 0 : inRanges(cp, WIDE) ? 2 : 1; };
+// Width on a terminal, by grapheme (a ZWJ sequence, a flag or a letter with its accents is one cell group).
+// East Asian Wide/Fullwidth: JavaScript has no property for it, so the blocks are listed; emoji come from Unicode properties.
+const EAST_ASIAN_WIDE = [[0x1100, 0x115f], [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xa000, 0xa4cf], [0xa960, 0xa97f],
+  [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x20000, 0x3fffd]];
+const SEGMENTER = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const ZERO_WIDTH = /^[\p{M}\p{Cf}]$/u;
+const EMOJI = /\p{Emoji_Presentation}|\p{Regional_Indicator}/u;
+const PICTOGRAPH = /\p{Extended_Pictographic}/u;
+const graphemes = (text) => [...SEGMENTER.segment(String(text))].map((part) => part.segment);
+/** Columns one grapheme takes: 0 for a lone mark, 2 for an emoji (default presentation, flag, ZWJ sequence or followed by U+FE0F) and for East Asian wide characters, else 1. */
+function graphemeWidth(g) {
+  const chars = [...g];
+  const base = chars.find((c) => !ZERO_WIDTH.test(c));
+  if (base === undefined) return 0;
+  if (EMOJI.test(g) || (PICTOGRAPH.test(g) && (g.includes('‍') || g.includes('️')))) return 2;
+  const cp = base.codePointAt(0);
+  return EAST_ASIAN_WIDE.some(([lo, hi]) => cp >= lo && cp <= hi) ? 2 : 1;
+}
 /** Columns a text takes on a terminal. */
-export const displayWidth = (text) => [...String(text)].reduce((n, ch) => n + charWidth(ch), 0);
+export const displayWidth = (text) => graphemes(text).reduce((n, g) => n + graphemeWidth(g), 0);
 /** `text` cut to at most `columns` columns, ending in `…` when something was dropped. */
 function fit(text, columns) {
   if (displayWidth(text) <= columns) return text;
   let out = ''; let used = 0;
-  for (const ch of text) {
-    const w = charWidth(ch);
+  for (const g of graphemes(text)) {
+    const w = graphemeWidth(g);
     if (used + w > columns - 1) break;
-    out += ch; used += w;
+    out += g; used += w;
   }
   return `${out}…`;
 }
@@ -275,7 +287,7 @@ const STYLES = { head: `${ESC}[1m`, mark: `${ESC}[1;33m` };
 const RESET = `${ESC}[0m`;
 
 const spanText = (ms) => (!Number.isFinite(ms) || ms < 60_000 ? '<1m' : formatDuration(ms));
-const money = (job) => (job.cost_usd === null || job.cost_usd === undefined ? 'cost n/a' : `$${job.cost_usd.toFixed(2)}`);
+const money = (job) => (job.cost_usd === null || job.cost_usd === undefined ? 'cost\u00a0n/a' : `$${job.cost_usd.toFixed(2)}`);
 const issueText = (job) => (job.issue === undefined ? '' : `#${job.issue}`);
 const words = (...parts) => parts.filter((p) => p !== '' && p !== undefined && p !== null).join('  ');
 
@@ -298,14 +310,14 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
     return finish(lines, { tty, color, columns });
   }
   const bases = new Map((view.repositories ?? []).map((r) => [r.repository, r.base_branch]));
-  const stageFor = (job) => (job.stage_since ? `in stage ${spanText(at - Date.parse(job.stage_since))}` : '');
+  const stageFor = (job) => (job.stage_since ? `in\u00a0stage\u00a0${spanText(at - Date.parse(job.stage_since))}` : '');
   const finished = view.finished ?? [];
   if (view.waiting.length + view.active.length + view.held.length + finished.length === 0) add('No jobs.');
 
   if (view.waiting.length) {
     add(`Waiting for you (${view.waiting.length})`, 'head');
     for (const j of view.waiting) {
-      add(`  ${words(clean(j.repository, 120), clean(j.id, 120), issueText(j), clean(j.stage, 40), Number.isSafeInteger(j.pr) ? `PR #${j.pr}` : '', stageFor(j))}`);
+      add(`  ${words(clean(j.repository, 120), clean(j.id, 120), issueText(j), clean(j.stage, 40), Number.isSafeInteger(j.pr) ? `PR\u00a0#${j.pr}` : '', stageFor(j))}`);
       if (j.note) add(`      note: ${clean(j.note, 300)}`);
       add(`      next: ${clean(j.next, 300)}`);
     }
@@ -319,7 +331,7 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
       for (const j of jobs) {
         const round = Number.isSafeInteger(j.round) ? `r${j.round}/${Number.isSafeInteger(j.max_rounds) ? j.max_rounds : '?'}` : '';
         const agents = (j.agents ?? []).map((a) => clean(a, 40)).join(', ');
-        const last = j.last_activity ? `last activity ${ago(j.last_activity, at)}` : '';
+        const last = j.last_activity ? `last\u00a0activity\u00a0${ago(j.last_activity, at).replace(/ /g, '\u00a0')}` : '';
         add(`    ${words(clean(j.id, 120), issueText(j), clean(j.stage, 40), round, stageFor(j), agents, last, money(j))}`);
         if (j.possibly_stuck) add(`      !! possibly stuck: no activity recorded for ${spanText(at - Date.parse(j.last_activity))}`, 'mark');
       }
@@ -330,7 +342,7 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
     for (const j of view.held) {
       const branch = bases.get(j.repository) ?? 'the base branch';
       const fix = j.held?.fix_issue ? `waiting for #${j.held.fix_issue}` : 'no fix issue yet';
-      const since = j.held?.since ? `since ${ago(j.held.since, at) || clean(j.held.since, 40)}` : '';
+      const since = j.held?.since ? `since\u00a0${(ago(j.held.since, at) || clean(j.held.since, 40)).replace(/ /g, '\u00a0')}` : '';
       add(`  ${words(clean(j.repository, 120), clean(j.id, 120), issueText(j), `${clean(branch, 100)} is broken: ${fix}`, since)}`);
     }
   }
@@ -359,7 +371,8 @@ function finish(lines, { tty, color, columns }) {
   for (const { text, style } of lines) {
     const line = text.replace(CONTROL, ' ').replace(/\s+$/, '');
     // With a terminal a long line is broken at spaces (the next command stays whole), never cut or left to wrap by itself.
-    const pieces = tty ? wrapLine(line, limit) : [line];
+    // label and value joined by a no-break space (U+00A0) stay on one row; they turn into plain spaces here
+    const pieces = (tty ? wrapLine(line, limit) : [line]).map((piece) => piece.replace(/\u00a0/g, ' '));
     pieces.forEach((piece, n) => {
       if (!color || !piece) return out.push(piece);
       if (style === 'head' && n === 0) return out.push(`${STYLES.head}${piece}${RESET}`);
