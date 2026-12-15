@@ -121,6 +121,31 @@ test('gate retries: a job with gate_retries > 0 is not first pass, the gate caus
   assert.equal(periodSummary(fx.root, { from: ago(48), to: ago(1), now: NOW }).rounds.one_round_jobs, 1);
 });
 
+test('flaky gate runs are a cause of extra attempts, and the suite-growth proposal follows the gate comparison of the jobs of the period', () => {
+  const run = (span_ms, extra = {}) => ({ round: 1, attempt: 1, where: 'gate', result: 'PASS', span_ms, load: 0.5, flaky: false, timed_out: false, ...extra });
+  const timed = (issue, span, { flaky = false, lines = 0 } = {}) => {
+    const j = finished(issue, { size: 's', risk: 'low', rounds: [{ gate: 'PASS', code: 'PASS' }], cost: 1, byRole: { builder: 1 } });
+    j.job.gate_runs = [run(span, { flaky })];
+    j.job.tests = { files_added: 1, files_changed: 0, lines_added: lines };
+    return [`${issue}-j`, j];
+  };
+  const spans = [...Array(8).fill(60_000), ...Array(8).fill(150_000)];
+  const jobs = Object.fromEntries(spans.map((span, i) => timed(401 + i, span, { flaky: i === 2 || i === 12, lines: i === 10 ? 80 : i === 14 ? 200 : 0 })));
+  const d = diagnosis(stateFixture({ now: NOW, jobs, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG });
+  assert.deepEqual(d.extra_round_causes.map((c) => [c.cause, c.rounds, c.share]), [['flaky', 2, 1]]);
+  assert.equal(d.extra_round_causes[0].label, causeLabel('flaky'));
+  assert.match(causeLabel('flaky'), /second run/);
+  const growth = d.proposals.find((p) => p.id === 'suite-growth');
+  assert.ok(growth, 'a median 2.5 times higher fires it; the two flaky jobs have no clean pass, so they leave the windows (6 jobs before)');
+  assert.match(growth.text, /^The median gate of the last 8 jobs is 2m 30s, 2\.5 times the 1m 0s of the 6 jobs before \(normal-load passes only\)\. The jobs that added the most test lines in that window: 415-j, 411-j\./);
+  assert.equal(growth.evidence.ratio, 2.5);
+  // Jobs from before the fields, and a gate that did not slow down, produce neither.
+  const quiet = diagnosis(root, { now: NOW, config: FIXTURE_CONFIG });
+  assert.ok(!quiet.proposals.some((p) => p.id === 'suite-growth') && !quiet.extra_round_causes.some((c) => c.cause === 'flaky'));
+  const same = Object.fromEntries(spans.map((span, i) => timed(401 + i, 60_000 + i)));
+  assert.ok(!diagnosis(stateFixture({ now: NOW, jobs: same, config: FIXTURE_CONFIG }).root, { now: NOW, config: FIXTURE_CONFIG }).proposals.some((p) => p.id === 'suite-growth'));
+});
+
 test('diagnosis of an empty window says there is nothing to diagnose', () => {
   const d = diagnosis(root, { from: ago(2), to: ago(1), now: NOW });
   assert.equal(d.jobs, 0);
