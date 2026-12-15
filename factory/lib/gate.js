@@ -6,7 +6,8 @@
 // A repository whose branch changes only documentation (docs-paths.js) does not run its checks: its report says
 // `Checks skipped: only documentation changed (<n> files)` and lists them, and it still passes the protected-test and
 // uncommitted-changes rules. A job that fixes the base, an empty diff and a repository with no way to run tests are never skipped.
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
@@ -17,7 +18,7 @@ import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
+import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -92,6 +93,21 @@ export function checksCommand(args, { nice = DEFAULT_NICE, platform = process.pl
   return { cmd: 'sh', args };
 }
 
+/** `checks.confirm_failures`: true unless it is exactly `false`. A failed gate is run once more before it counts; any other value is ignored. */
+export const confirmFailures = (config) => config?.checks?.confirm_failures !== false;
+
+/**
+ * `checks.gate_timeout_minutes`: how long the checks of one gate run may take before they are stopped; a positive number (fractions
+ * allowed), else null = no limit. Opt-in: a suite that is legitimately long must not start failing because of a default.
+ */
+export function gateTimeoutMinutes(config) {
+  const minutes = config?.checks?.gate_timeout_minutes;
+  return typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes : null;
+}
+
+/** `checks.own_tmpdir`: true only when it is exactly `true`. Off by default: tools such as Jest keep their cache under the temp folder, so a fresh one per run makes every gate start cold. */
+export const ownTmpdir = (config) => config?.checks?.own_tmpdir === true;
+
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
 /**
@@ -107,6 +123,8 @@ const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
  * becomes FACTORY_HEAD. Each is set only from a full-length hex sha; inherited values are always
  * dropped, and without a scope every project is checked.
  * The run is niced (`checks.nice`, default 10, 0 = off; see `checksCommand`), whoever launches it.
+ * With `checks.own_tmpdir` the checks get a short folder of their own as TMPDIR, TMP and TEMP, removed when the run ends (also when it fails or
+ * times out), so tests that leak temp files do not fill the machine's temp folder. The name stays short: unix socket paths have a length limit.
  * With `trace` the script runs under `sh -x` with the prefix `+[factory] `, so the base check can name
  * the command that failed (display text only; the trace is on stderr, merged into `output`).
  * `script` is the checks script to run instead of <root>/factory/checks.sh (the generated one of a repository that has no factory), and
@@ -137,9 +155,26 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   // Only a caller that passes a timeout gets one (the base check): the gate's own and the nudge's behavior do not change.
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs, killSignal: 'SIGKILL' } : {};
   let nice = DEFAULT_NICE;
-  try { nice = checksNice(loadConfig(root)); } catch { /* no readable config: the default */ }
+  let own = false;
+  try {
+    const config = loadConfig(root);
+    nice = checksNice(config);
+    own = ownTmpdir(config);
+  } catch { /* no readable config: the defaults */ }
+  let tmp = null;
+  if (own) {
+    try {
+      tmp = mkdtempSync(join(tmpdir(), 'eg-'));
+      env.TMPDIR = env.TMP = env.TEMP = tmp;
+    } catch { /* cannot create it: the checks keep the machine's temp folder */ }
+  }
   const { cmd, args } = checksCommand(['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { nice });
-  const res = run(cmd, args, { cwd, env, ...limit });
+  let res;
+  try {
+    res = run(cmd, args, { cwd, env, ...limit });
+  } finally {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  }
   const output = `${res.stdout ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   const timedOut = res.error?.code === 'ETIMEDOUT';
   return { code: res.status ?? 1, output, signal: res.signal ?? null, failedToStart: Boolean(res.error) && !timedOut, timedOut };
@@ -222,32 +257,60 @@ function prepareTarget(root, job, t) {
   return { dirty, head, inputs, checksBase, docs: docsOnlyChange(job, t, checksBase) };
 }
 
+/** One line: engine-written values can hold a newline (a path, a git or config error), and a continuation line must never sit unprefixed in the head of a report. */
+const oneLine = (v) => String(v).replace(/\s+/g, ' ').trim();
+
 const MAX_LISTED = 20;
 const filesWord = (n) => `${n} file${n === 1 ? '' : 's'}`;
 /** The `Checks skipped:` line of a documentation-only repository. */
 const skipLine = (paths) => `Checks skipped: only documentation changed (${filesWord(paths.length)})`;
 const skipList = (paths) => [...paths.slice(0, MAX_LISTED).map((x) => `- ${x}`), ...(paths.length > MAX_LISTED ? [`- ... and ${paths.length - MAX_LISTED} more`] : [])];
 
-/** Runs the checks of one repository. The caller holds the checks slot. */
-function executeTarget(root, job, t, p) {
+/** The protected-test rule for one repository: `{error, paths}`. A related repository without a factory of its own has none. */
+function guardOf(t) {
+  if (t.configError) return { error: t.configError, paths: [] };
+  return t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
+}
+
+/**
+ * Runs the checks of one repository. The caller holds the checks slot.
+ * A first failure that could be intermittent (not a failed start, not a protected-test change, not uncommitted work) is run once more
+ * while the slot is still held, like the base check does: the second run decides, and `confirm` keeps both. Costs one more run only on a failure.
+ */
+function executeTarget(root, config, job, t, p, load = loadPerCore()) {
   if (p.docs) return { checks: { code: 0, output: `${[skipLine(p.docs), ...skipList(p.docs)].join('\n')}\n` }, spanMs: 0, skipped: true };
-  const started = Date.now(); // the wait for the slot is not part of the run
   const scope = job.base_fix && t.main ? undefined : { base: p.checksBase ?? undefined, head: p.head ?? undefined };
-  let checks;
-  if (t.main) checks = runChecks(root, t.worktree, { scope });
-  else if (t.generated) {
-    // Another repository's code: no secrets of this machine and no factory environment in it (not even FACTORY_ROOT: it has no factory).
-    const script = writeRepoChecks(jobDir(root, job.id), t.worktree, t.name).path;
-    checks = runChecks(root, t.worktree, { script, scope, dropEnv: [...SECRET_ENV, 'FACTORY_ROOT'], dropFactoryEnv: true });
-  } else checks = runChecks(t.checksRoot, t.worktree, { root: t.checksRoot, scope, dropEnv: SECRET_ENV, dropFactoryEnv: true });
-  return { checks, spanMs: Date.now() - started };
+  const limit = gateTimeoutMinutes(config);
+  const timeoutMs = limit ? Math.round(limit * 60000) : undefined;
+  const once = () => {
+    const started = Date.now(); // the wait for the slot is not part of the run
+    let checks;
+    if (t.main) checks = runChecks(root, t.worktree, { scope, timeoutMs });
+    else if (t.generated) {
+      // Another repository's code: no secrets of this machine and no factory environment in it (not even FACTORY_ROOT: it has no factory).
+      const script = writeRepoChecks(jobDir(root, job.id), t.worktree, t.name).path;
+      checks = runChecks(root, t.worktree, { script, scope, dropEnv: [...SECRET_ENV, 'FACTORY_ROOT'], dropFactoryEnv: true, timeoutMs });
+    } else checks = runChecks(t.checksRoot, t.worktree, { root: t.checksRoot, scope, dropEnv: SECRET_ENV, dropFactoryEnv: true, timeoutMs });
+    return { checks, spanMs: Date.now() - started };
+  };
+  const guard = guardOf(t);
+  const first = once(); // `load` was read when the gate started: it says how busy the machine was as the checks began
+  const again = confirmFailures(config) && first.checks.code !== 0 && !first.checks.failedToStart && !first.checks.timedOut && !p.dirty.length && !guard.error && !guard.paths.length;
+  if (!again) return { ...first, guard, limit, load };
+  const second = once();
+  return { ...second, guard, limit, load, confirm: { first: first.checks, firstSpanMs: first.spanMs } };
 }
 
 /** Writes the report (and the log next to it) of one repository and returns whether it passed. */
 function reportTarget(root, config, job, t, p, r, outFile) {
-  const { checks, spanMs, skipped = false } = r;
+  const { checks, spanMs, skipped = false, confirm = null, limit = null, load = null } = r;
+  const busy = busySentence(load);
+  const timedOutMinutes = checks.timedOut ? limit : null;
+  const firstExit = timedOutMinutes && confirm ? confirm.first.code : null; // a real failure, then a hang on the second run
   const { dirty, head, inputs, checksBase } = p;
-  const guard = t.configError ? { error: t.configError, paths: [] } : t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
+  const guard = r.guard ?? guardOf(t);
+  const flakyExit = confirm && checks.code === 0 ? confirm.first.code : null; // passed only on the second run
+  const confirmed = Boolean(confirm) && checks.code !== 0 && !checks.timedOut; // a second run that hung confirms nothing
   const visual = t.main && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
   const visualSkippedForChecks = t.main && checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
   const unverified = t.kind === 'none';
@@ -258,33 +321,42 @@ function reportTarget(root, config, job, t, p, r, outFile) {
   const violations = guard.error ? [guard.error] : guard.paths;
   const logFile = outFile.replace(/\.md$/, '') + '.log';
   writeAtomic(logFile, capLog(checks.output)); // stays in the job folder: see capLog
+  const firstLog = logFile.replace(/\.log$/, '.first-run.log'); // the failed first run is evidence, never overwritten by the final log
+  if (confirm) writeAtomic(firstLog, capLog(confirm.first.output));
+  else rmSync(firstLog, { force: true }); // a stale one from an earlier attempt
   const visualCell = visual ? (visual.status === 'ERROR' ? 'ERROR (not blocking)' : visual.status) : null;
   writeAtomic(outFile, [
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
-    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
+    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL', flakyExit, confirmed, timedOutMinutes, firstExit }),
+    ...(busy ? ['', busy] : []),
     '',
     // `Checks exit code: 0` stays on a skip: red-base.js reads it to tell "the checks failed" from "something else failed", and a skipped
     // gate that fails on an uncommitted file must not be held on a red base it did not cause.
     `Checks exit code: ${checks.code}`,
+    ...(load !== null ? [loadLine(load)] : []),
+    ...(timedOutMinutes ? [timedOutLine(timedOutMinutes)] : []),
+    ...(firstExit !== null ? [firstRunLine(firstExit)] : []),
+    ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
+    ...(confirmed ? [`Failure confirmed: the second run failed too (first run exit ${confirm.first.code}, second run exit ${checks.code})`] : []),
     ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : []),
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
     `Checks inputs: ${inputs}`,
     ...(unverified ? ['Verification: none (no automatic verification: the files of this repository show no way to run its tests, so the gate checked nothing; the reviewers and the pull request say so)'] : []),
     `Protected test violations: ${violations.length ? '' : 'none'}`,
-    ...violations.map((v) => `- ${v}`),
+    ...violations.map((v) => `- ${oneLine(v)}`),
     `Uncommitted changes: ${dirty.length ? 'commit them; the gate tests only committed work' : 'none'}`,
-    ...dirty.slice(0, 20).map((v) => `- ${v}`),
+    ...dirty.slice(0, 20).map((v) => `- ${oneLine(v)}`),
     ...(visual ? visualLines(visual) : visualSkippedForChecks ? ['Visual check: not run (checks failed)'] : []),
-    ...(t.main ? projectMapLines(projectMapStatus(t.worktree, t.base)) : []),
+    ...(t.main ? projectMapLines(projectMapStatus(t.worktree, t.base)).map(oneLine) : []),
     '',
     '## Steps',
     '',
     ...table(['Step', 'Result'], [
-      skipped ? ['Checks', `skipped: only documentation changed (${filesWord(p.docs.length)})`] : ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
+      skipped ? ['Checks', `skipped: only documentation changed (${filesWord(p.docs.length)})`] : ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${confirm ? ` (second run; the first exited ${confirm.first.code} in ${formatSpan(confirm.firstSpanMs)}, log: ${basename(firstLog)})` : ''}${unverified ? ' (no automatic verification)' : ''}`],
       ['Protected tests', violations.length ? `${violations.length} problem${violations.length === 1 ? '' : 's'}` : 'none changed'],
       ['Working tree', dirty.length ? 'uncommitted changes' : 'clean'],
       ...(visualCell ? [['Visual check', visualCell]] : []),
@@ -293,19 +365,21 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     '',
     `## Log (last ${LOG_LINES} lines)`,
     '',
-    `Full log: \`${basename(logFile)}\``,
+    `Full log: \`${basename(logFile)}\`${confirm ? `; the first run's log: \`${basename(firstLog)}\`` : ''}`,
     '',
     fence,
     log,
     fence,
     '',
   ].join('\n'));
-  return pass;
+  return { pass, flakyExit, timedOutMinutes, firstExit, busy };
 }
 
 /**
  * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
- * `options.slot` says the caller already holds it (and releases it).
+ * `options.slot` says the caller already holds it (and releases it). `options.notes`, an array, receives the sentences a person
+ * should read next to the verdict (a pass that needed a second run, a timeout, a busy machine); the CLI prints them on stderr.
+ * `options.load` replaces the machine's load per core (tests).
  *
  * A job with several repositories (`isMultiRepo`) checks each one that is not merged (and, with `options.only`, is named there), in plan
  * order, taking the slot once for all of them. Every repository runs even after a failure, so one round reports every failure. Each
@@ -320,36 +394,49 @@ export function gate(root, job, outFile, options = {}) {
   const list = multi ? jobRepos(job).filter((r) => !r.merged && (!only || only.includes(r.name))) : [{ main: true }];
   const targets = list.map((entry) => targetOf(root, config, job, entry));
   const prepared = targets.map((t) => prepareTarget(root, job, t));
-  const runAll = () => targets.map((t, i) => executeTarget(root, job, t, prepared[i]));
+  const runAll = () => targets.map((t, i) => executeTarget(root, config, job, t, prepared[i], 'load' in options ? options.load : loadPerCore()));
   // The slot protects a heavy run: a pass in which every repository is documentation only has nothing to protect.
   const results = options.slot || prepared.every((p) => p.docs) ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
   if (!multi) {
-    const pass = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    const { pass, flakyExit, timedOutMinutes, busy } = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    if (flakyExit !== null) options.notes?.push(`GATE: PASS only on a second run (the first run failed with exit ${flakyExit}); a person merges this job`);
+    if (timedOutMinutes) options.notes?.push(timeoutNote(timedOutMinutes));
+    if (busy) options.notes?.push(busy);
     writeRoundContext(root, config, job, outFile);
     return pass;
   }
   const rows = targets.map((t, i) => {
     const file = reportFile(outFile, t.name);
-    return { t, pass: reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
+    return { t, ...reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
   });
   const pass = rows.every((r) => r.pass);
+  for (const r of rows) if (r.busy) options.notes?.push(`${r.t.name}: ${r.busy}`);
+  for (const r of rows) if (r.timedOutMinutes) options.notes?.push(`${r.t.name}: ${timeoutNote(r.timedOutMinutes)}`);
+  for (const r of rows) if (r.flakyExit !== null) options.notes?.push(`${r.t.name}: GATE: PASS only on a second run (the first run failed with exit ${r.flakyExit}); a person merges this job`);
   writeAtomic(outFile, aggregateReport(rows, pass));
   writeRoundContext(root, config, job, outFile);
   return pass;
 }
 
+/** What the gate says on its output when the checks hit the limit: the job goes to a person. */
+const timeoutNote = (minutes) => `GATE: FAIL, the checks did not finish in ${minutesWord(minutes)} and were stopped; do not send the job to the builder: it needs a person`;
+
 const KIND_WORD = { factory: 'its factory', generated: 'generated', none: 'none' };
 
 /** The aggregate report of a multi-repository gate: the verdict on the first line (gateOf reads it), a count, and a row per repository. */
-function aggregateReport(rows, pass) {
+export function aggregateReport(rows, pass) {
   const failed = rows.filter((r) => !r.pass).map((r) => r.t.name);
   const count = `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`;
   const unverified = rows.filter((r) => r.t.kind === 'none').map((r) => r.t.name);
+  const flaky = rows.filter((r) => r.flakyExit !== null);
+  const timedOut = rows.filter((r) => r.timedOutMinutes);
   return [
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
     count,
+    ...(timedOut.length ? ['', `The checks of ${timedOut.map((r) => r.t.name).join(', ')} did not finish in ${minutesWord(timedOut[0].timedOutMinutes)} and were stopped; a person looks at it, it does not go back to the builder.`, '', timedOutLine(timedOut[0].timedOutMinutes), ...(timedOut.find((r) => r.firstExit != null) ? [firstRunLine(timedOut.find((r) => r.firstExit != null).firstExit), `(the first run of ${timedOut.find((r) => r.firstExit != null).t.name} had failed for real before its second run hung.)`] : [])] : []),
+    ...(flaky.length ? ['', `The checks of ${flaky.map((r) => r.t.name).join(', ')} passed only on a second run, so a person merges this job.`, '', flakyLine(flaky[0].flakyExit)] : []),
     '',
     ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? (r.skipped ? 'pass (checks skipped: only documentation changed)' : 'pass') : 'fail', r.head ?? 'unknown', basename(r.file)])),
     ...(unverified.length ? ['', `Verification: none (${unverified.join(', ')})`] : []),
@@ -357,20 +444,30 @@ function aggregateReport(rows, pass) {
   ].join('\n');
 }
 
-/** selfcheck's warnings for the job's current head, computed read-only; [] when they cannot be computed (never fails the gate). */
-export function processWarnings(root, config, job) {
+/** What a person should know about a gate that passed only on a second run; [] for any other report. */
+export function gateWarnings(reportText) {
+  const { flakyExit } = gateExtras(reportText);
+  return flakyExit === null ? [] : [`the gate passed only on a second run (the first run failed with exit ${flakyExit}): a flaky test or a loaded machine; the factory will not merge this job, a person does`];
+}
+
+/**
+ * selfcheck's warnings for the job's current head, computed read-only (never fails the gate), plus the gate's own: a pass that needed a
+ * second run. `report` is the checks.md read for the latter, the round's by default.
+ */
+export function processWarnings(root, config, job, report = join(jobDir(root, job.id), `round-${job.round}`, 'checks.md')) {
+  let found = [];
   try {
-    return selfcheckFindings(root, job, config).warnings;
+    found = selfcheckFindings(root, job, config).warnings;
   } catch (err) {
     process.stderr.write(`gate: process warnings not computed: ${err.message}\n`);
-    return [];
   }
+  return [...found, ...gateWarnings(readText(report))];
 }
 
 /** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */
 function writeRoundContext(root, config, job, outFile) {
   try {
-    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job)));
+    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job, outFile)));
   } catch (err) {
     process.stderr.write(`gate: context.md not written: ${err.message}\n`);
   }
@@ -392,14 +489,16 @@ function main(args) {
     out = join(dir, `round-${job.round}`, 'checks.md');
   }
   let pass;
+  const notes = [];
   try {
-    pass = gate(root, job, out);
+    pass = gate(root, job, out, { notes });
   } catch (err) {
     if (!(err instanceof ChecksBusy)) throw err;
     process.stdout.write(`${id} GATE: WAITING for the checks slot held by ${holderSentence(err.holder)}; the job stays at gate, try again on the next pass\n`);
     return EXIT_WAITING;
   }
   process.stdout.write(`${id} GATE: ${pass ? 'PASS' : 'FAIL'}\n`);
+  for (const note of notes) process.stderr.write(`${id} ${note}\n`); // stdout keeps its one-line contract
   return pass ? 0 : 1;
 }
 

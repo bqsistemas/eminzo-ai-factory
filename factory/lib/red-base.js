@@ -5,12 +5,14 @@
 //   base_wait   { since, sha, key, fix_issue, command }   only while the job is held
 //   base_check  { round, head, verdict, reason, at }      the answer for one gate report: `own`, `wait` or `resumed`
 //   base_waits  [{ since, until, fix_issue }]             every wait that ended, oldest first
+import { reportHeader } from './report.js';
+
 const SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MAX_WAITS = 20;
 
 /** What a gate report (round-N/checks.md) says: the checks' exit code, the tested head and base, and what else failed. */
 export function gateFacts(text) {
-  const t = String(text ?? '');
+  const t = reportHeader(text); // never the log tail: a test can print any line there
   const exit = t.match(/^Checks exit code: (\d+)$/m)?.[1];
   const head = t.match(/^Tested head: (\S+)$/m)?.[1] ?? '';
   const base = t.match(/^Checks base: (\S+)$/m)?.[1] ?? '';

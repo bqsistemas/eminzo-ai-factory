@@ -60,6 +60,22 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)
   and a fix issue (`base fix-issue`), instead of burning rounds. Tests: `test/base-*.test.js`,
   `job-red-base.test.js`.
+- **Gate confirmation:** a failed gate runs the checks once more while it holds the slot
+  (`gate.js` `executeTarget`, `checks.confirm_failures`, default true). A pass on the second run is
+  `GATE: PASS` with a `Flaky:` line in `checks.md` (`report.js` `gateExtras`), `gate_flaky` in
+  `job.json` (written by `job.js` at gate>review and after the merge's gate) and a `person_merge`
+  reason; not run again: failed start, protected tests, uncommitted work. Test: `gate-confirm.test.js`, `job-merge-flaky.test.js`; machine lines are read from the
+  report head only (`report.js` `reportHeader`).
+- **Gate time limit:** `checks.gate_timeout_minutes` (opt-in, no default) is passed as `timeoutMs` to
+  `runChecks` by `gate.js`; a timeout is `GATE: FAIL` with `Checks timed out: yes (<n> minutes)`, never
+  confirmed, and `job.js` `assertGateNotTimedOut` makes `to build` and `base` refuse it (the job goes to
+  `needs-human`). It stops only the direct `sh` (children can outlive it and recreate files in a removed
+  `own_tmpdir`); limit x 2 runs x repositories must stay under the slot's 4 hours (`DEFAULT_MAX_AGE_MS`).
+  Test: `gate-timeout.test.js`.
+- **Own temp folder:** `checks.own_tmpdir` (opt-in) makes `runChecks` create a short folder as `TMPDIR`/`TMP`/`TEMP`
+  and remove it after the run. Test: `checks-own-tmpdir.test.js`.
+- **Machine load line:** the gate writes `Machine load: <n> per core` and, above 2 per core, a busy-machine
+  sentence (`report.js` `loadPerCore`, `busySentence`); never part of the verdict. Test: `gate-load.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test

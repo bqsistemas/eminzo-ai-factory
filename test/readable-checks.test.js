@@ -53,9 +53,9 @@ test('checks.md (FAIL): says why, bounds the log to 60 lines and points to the f
   const t = gateFixture(FAILING);
   t.gate();
   const text = t.report();
-  assert.match(text.split('\n')[3], /^The checks failed: the checks command exited with code 1\.$/);
+  assert.match(text.split('\n')[3], /^The checks failed: the checks command exited with code 1 and the failure was confirmed by a second run\.$/);
   assert.match(text, /^## Log \(last 60 lines\)$/m);
-  assert.match(text, /^Full log: `checks\.log`$/m);
+  assert.match(text, /^Full log: `checks\.log`; the first run.s log: `checks\.first-run\.log`$/m);
   assert.ok(text.includes('line 300') && text.includes('boom'));
   assert.ok(!text.includes('line 200\n'), 'older lines stay out of the report');
   const full = readFileSync(join(t.jobDir, 'round-1/checks.log'), 'utf8');
