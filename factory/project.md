@@ -130,6 +130,30 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 - Labels: `factory/bin/setup` creates every label in `factory/lib/labels.js` (`LABELS`); `factory:pr` (`ENGINE_LABELS`) is put by the engine on each PR of a job and created on first use, or by `factory/bin/setup factory:pr`. `factory/bin/job label-prs` (`eminzo job label-prs`) labels the existing `factory/<job id>` PRs of this repository once.
 - Release (human steps, see Conventions): `npm run release:cli` creates the CLI GitHub Release.
 
+## Testing
+
+`node:test` with `node:assert/strict`; no mocking library. Pick the cheapest level that proves the criterion.
+
+- **Pure level (default).** A test that imports a `factory/lib` function and calls it, or reads a file under `factory/`
+  (roles, templates, docs, skills) and asserts on its text. It touches no process, no git and no network, and runs in
+  milliseconds. Most criteria belong here: a decision, a parser, a validator, a role or template rule. When logic is
+  tangled with I/O, extract the decision into a function and test that.
+- **Harness level.** Tests that build real git repositories and run the engine (`factory/bin/job`, `gate`, ...) as a
+  subprocess, through `test/helpers/job-harness.js` (`setup()`, `toGate`, `gateToApprove`), `repos-job.js` and `repos-merge.js`
+  (several repositories, one worktree each) and the other `*-harness.js` / `*-fixture.js` helpers. Use one only when the
+  criterion is about the engine and its repositories working together (a stage transition, a merge, a worktree).
+- **Cost of the harnesses (measured).** `setup()` of `repos-job.js`: about 1.6 s and 24 git processes. One engine
+  `job <id> to build` with two related repositories: 1.5 to 2.3 s and about 35 git processes. `atApprove()` of
+  `repos-merge.js`: about 14.5 s and 156 git processes per test. Reuse one `setup()` for several assertions of the same
+  state instead of one per test, and never use a harness to check a pure decision.
+- **Fakes.** `fake-gh-*.js`, `fake-agent-clis.js` and `fake-web.js` stand in for `gh`, the agent CLIs and the web; never
+  call the real ones.
+- **One test file:** `node --test test/<file>.test.js`. Never run the whole suite while building (the gate does).
+- **Cleanup.** Make every temp folder with `tempDir(prefix)` from `test/helpers/tmp.js`: it is removed when the test file
+  exits, also after a failure. `test/temp-dir-guard.test.js` fails on a direct `mkdtempSync`. A test that starts a
+  process or opens a port stops it itself.
+- **Protected tests** (`protected_tests` in `factory/config.json`) are never edited by a job.
+
 ## Module map
 
 Repository:

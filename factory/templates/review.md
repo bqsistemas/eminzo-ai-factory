@@ -23,4 +23,6 @@ Paths and classes of findings the reviewers skip, one per line. Example:
 <!--
 Checks specific to this repo that a reviewer runs or verifies, one per line. Example:
 - Every new route has a test in `test/routes/`.
+- Raise a test finding to a blocker: report every `[minor][test]` finding about a test that leaves files, folders,
+  processes or ports behind as a `[blocker][test]` instead.
 -->

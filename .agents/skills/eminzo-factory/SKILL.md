@@ -394,7 +394,7 @@ never interpret a displayed `$0.00` as verified Codex cost.
   them with tests and documentation. Create or refresh `factory/project.md` using
   `factory/templates/project.md` as its required structure. Record this product and functional
   context in its dedicated section, distinguishing confirmed behavior from unknowns. Also document
-  purpose/architecture, verified stack and commands (run, test, build and the formatter, or that the repo has none), module map,
+  purpose/architecture, verified stack and commands (run, test, build and the formatter, or that the repo has none), a `## Testing` section (test levels and what each may touch, the helper per level, the command for one test file, expensive harnesses and when they are justified, test cleanup), module map,
   applicable UI contract and concrete development constraints. Be concise and technical, never
   guess or claim commands were run unless they were, preserve valid repo-specific guidance,
   remove stale TODOs, update the date, and add `<!-- eminzo:setup-complete -->` only after the
