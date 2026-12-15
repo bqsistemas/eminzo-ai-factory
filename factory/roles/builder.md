@@ -98,17 +98,20 @@ silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviat
    means `test`). Every `[test]` criterion must be proved by an automated test, written first: watch it fail, then
    implement until it passes. Prove the criterion; do not count tests. One test may prove several criteria (put every
    id in its name: `AC-1: ...`, or a range such as `AC-1..AC-3: ...`), and extending an existing test counts.
+   When the test name cannot hold every id or the range (a Python or Java method name, for example), name them in a docstring, a comment or a string on a line you add or change,
+   written so it matches the repository's AC pattern (`selfcheck.ac_pattern`; by default `AC-\d+`, and `(?:AC-|test_ac_)\d+` for Python: `test_ac_1_ac_2` names only AC-1).
    `selfcheck` reads only the lines your diff ADDS to test files, so when you extend an existing test, name the
    criterion in a line you add or change: the test name, or a comment next to the new assertions.
    - Reuse before adding. Before you create a test, look for the existing test that already covers the behavior
-     (search `test/` for the function, command or file, and read the Design, which names the file to extend) and extend it.
+     (search the repository's tests for the function, command or file, and read the Design, which names the file to extend) and extend it.
      Create a new test file only when no existing one fits.
-   - Lowest level that proves it. Prove each criterion at the cheapest level that demonstrates it: a pure function or
+   - Lowest level that proves it. Prove each criterion at the cheapest level that still exercises what the criterion names: a pure function or
      module test before a test that needs processes, a real filesystem tree, a database, the network or a browser; an
-     end-to-end test only when the criterion is about the pieces working together. Starting processes, repositories, databases
+     end-to-end test only when the criterion is about the pieces working together. A test that cannot fail when that behavior breaks (a mock standing in for the integration the criterion is about) proves nothing: never lower a test to avoid the integration the criterion needs. Starting processes, repositories, databases
      or the network to check a pure decision is a finding for the reviewer. When the logic is tangled with I/O and the change is
      small, extract the decision into a pure function and test that. The `## Testing` section of `factory/project.md` says what
-     the levels, helpers, fixtures and expensive harnesses are in this repository; read it before you choose.
+     the levels, helpers, fixtures and expensive harnesses are in this repository; read it before you choose. When the section is missing or only a placeholder, infer the levels, the helpers and the single-file command from the existing tests, the README and the manifest, and say so under `## Notes for the next round` in `build.md`.
+   - Risk `high`: the pressure for fewer tests does not apply. For a risk `high` task, cover the failure paths of every criterion, even when that adds tests.
    - Clean up. Every test removes what it creates (temp files and folders, processes, ports), also when it fails: use the
      cleanup helper or convention `## Testing` names, never a bare temp folder left behind.
    - Write no test for a `[demo]` criterion (a purely visual result the UI or UX reviewer looks at) or an `[inspect]` one

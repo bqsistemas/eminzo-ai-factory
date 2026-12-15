@@ -61,8 +61,11 @@ Read-only: no edits, commits or branch switches. The gate already ran the full c
   - a test that duplicates the coverage an existing test already gives: drop it or extend that test;
   - a test that leaves files, folders, processes or ports behind, also when it fails;
   - a slow test with no reason for it.
-  `## Testing` in `factory/project.md` says what the levels and expensive harnesses are here. One test that proves several
+  `## Testing` in `factory/project.md` says what the levels and expensive harnesses are here. When it is missing or only a placeholder,
+  file no level finding that you cannot ground in the repository's own tests. One test that proves several
   criteria, or an extended existing test, is correct, not a finding.
+- The other direction is a `[blocker]`: a test whose level cannot fail when the behavior the criterion names breaks (for example a mock
+  standing in for the integration the criterion is about) is no real test of that criterion.
 - Correct logic, including edge cases: empty input, boundaries, error paths, a failure halfway through
   (what stays written), concurrent calls, and volume (unbounded queries or lists, per-row work, hard limits).
 - The diff stays inside the spec's scope: no unrelated changes, no dead code.

@@ -46,23 +46,15 @@ for (const [name, tokens] of Object.entries(GOLDEN)) {
   });
 }
 
-// The roles ask for the tests a criterion needs at the cheapest level, never one test per criterion.
-test('roles prove a criterion at the lowest level, reuse and clean up, and the reviewer tags test findings', () => {
+// The roles prove a criterion, they do not count tests: the old rule must not come back, and the tokens other code and roles rely on stay.
+test('roles drop one-test-per-criterion and carry the tokens the engine, reviewers and project.md depend on', () => {
   const flat = (name) => role(name).replace(/\s+/g, ' ');
   for (const name of ['intake', 'spec-writer', 'builder']) {
-    assert.match(flat(name), /one test may prove several criteria/i, name);
     assert.doesNotMatch(flat(name), /one automated test each|Each one gets one automated test|write one test and put/, name);
   }
-  assert.match(flat('spec-writer'), /As few acceptance criteria as deliver the request, at most 8/);
-  assert.match(flat('spec-writer'), /name the existing test file the builder should extend/);
-  const builder = flat('builder');
-  assert.match(builder, /cheapest level/);
-  assert.match(builder, /`## Testing` section of `factory\/project\.md`/);
-  assert.match(builder, /extend it/);
-  assert.match(builder, /a line you add or change/);
-  assert.match(builder, /removes what it creates[^.]*also when it fails/);
-  const review = flat('review-code');
-  assert.doesNotMatch(review, /harmless/);
-  assert.match(review, /\[minor\]\[test\]/);
-  assert.match(review, /- AC-1 \[test\]: unit, `<test file>`/);
+  assert.doesNotMatch(flat('review-code'), /harmless/);
+  assert.match(flat('builder'), /`AC-1\.\.AC-3: \.\.\.`/);
+  for (const name of ['spec-writer', 'builder', 'review-code']) assert.match(flat(name), /`## Testing`/, name);
+  assert.match(flat('review-code'), /`\[minor\]\[test\]`/);
+  assert.match(flat('review-code'), /cannot fail when the behavior the criterion names breaks[^.]*no real test/);
 });

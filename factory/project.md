@@ -136,7 +136,7 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
 
 - **Pure level (default).** A test that imports a `factory/lib` function and calls it, or reads a file under `factory/`
   (roles, templates, docs, skills) and asserts on its text. It touches no process, no git and no network, and runs in
-  milliseconds. Most criteria belong here: a decision, a parser, a validator, a role or template rule. When logic is
+  milliseconds. Asserting on the text of a role, template or skill is allowed here only for a contract that the engine or the agents parse or depend on (a heading, a token, a tag), never for prose: a test of prose is a change-detector test. Most criteria belong here: a decision, a parser, a validator, a role or template rule. When logic is
   tangled with I/O, extract the decision into a function and test that.
 - **Harness level.** Tests that build real git repositories and run the engine (`factory/bin/job`, `gate`, ...) as a
   subprocess, through `test/helpers/job-harness.js` (`setup()`, `toGate`, `gateToApprove`), `repos-job.js` and `repos-merge.js`

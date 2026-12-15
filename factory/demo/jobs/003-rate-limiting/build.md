@@ -5,7 +5,7 @@ STATUS: READY
 ## Changes
 - `src/middleware/rateLimit.js`: limiter, 100 req / 60 s, JSON 429 body.
 - `src/app.js`: mount limiter on `/api`; `trust proxy` set to 1 hop.
-- `test/rateLimit.test.js`: one test per AC.
+- `test/rateLimit.test.js`: tests the ACs (one test may prove several).
 
 ## Acceptance criteria
 | AC   | Test                                         | Result |

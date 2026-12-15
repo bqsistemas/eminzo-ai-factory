@@ -134,13 +134,12 @@ and `- Why: <one sentence>`. Omit the section otherwise.
 **Rules**
 - As few acceptance criteria as deliver the request, at most 8, each `Given ..., when ..., then ...` and each tagged with HOW it is
   verified: `- AC-n [test]: ...`, `[demo]` or `[inspect]`. One behavior is one criterion: never split a behavior into
-  several criteria to look thorough, and never add one for a case the same behavior already covers. Choose the method by what the criterion protects:
+  several criteria to look thorough, and never add one for a case with the same outcome that an existing criterion already covers. A case that behaves differently (an error, a permission, a boundary, an empty input) is its own criterion. Choose the method by what the criterion protects:
   - `[test]`: behavior in code: logic, data, an API, permissions or auth, state, calculations, errors, CLI output,
     and UI behavior (clicking X does Y). An automated test, written first, proves each one; one test may prove several
-    criteria, and extending an existing test counts, so do not ask for a new test per criterion. Write each criterion so the
-    cheapest level can prove it: a pure function or module test before a test that needs processes, a real filesystem tree,
+    criteria, and extending an existing test counts, so do not ask for a new test per criterion. Pick the cheapest level that still exercises what the criterion names, and never reword a criterion to avoid an integration test it needs: a pure function or module test before a test that needs processes, a real filesystem tree,
     a database, the network or a browser, and an end-to-end test only when the criterion is about the pieces working
-    together. The `## Testing` section of `factory/project.md` says what the levels and helpers are in this repository.
+    together. The `## Testing` section of `factory/project.md` says what the levels and helpers are in this repository; when it is missing or only a placeholder, infer them from the existing tests, the README and the manifest. The pressure for fewer tests does not relax risk `high`: there, cover the failure paths of every criterion even when that adds tests.
   - `[demo]`: a purely visual result (layout, spacing, colour, visual hierarchy) that the UI or UX review lens
     looks at. It needs no test.
   - `[inspect]`: documentation, copy or text, comments, style-only changes, renames, and the values of

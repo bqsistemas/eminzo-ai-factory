@@ -165,6 +165,20 @@ test('one spec line can define several ACs (AC-1, AC-2 and AC-1..AC-3) and one t
   assert.equal(t.selfcheck().status, 0);
 });
 
+test('an existing test extended with the criterion named only in an added comment line counts as coverage', () => {
+  const t = setup({ spec: '# Spec: x\n\n## Acceptance criteria\n- AC-2: remembers the choice\n' });
+  writeFileSync(join(t.root, 'test/theme.test.js'), "test('AC-1: toggles', () => {});\n");
+  git(t.root, 'add', '.');
+  git(t.root, 'commit', '-q', '-m', 'test: existing');
+  git(t.root, 'push', '-q', 'origin', 'main');
+  git(t.root, 'fetch', '-q', 'origin');
+  git(t.worktree, 'merge', '-q', 'origin/main');
+  t.commit({ 'test/theme.test.js': "test('AC-1: toggles', () => {});\n// AC-2: the choice is remembered\nassert.ok(true);\n" });
+  const res = t.selfcheck();
+  assert.equal(res.status, 0, res.stdout);
+  assert.doesNotMatch(res.stdout, /has no test/);
+});
+
 test('an added line that looks like a diff header, and a test path with spaces, are read as content', () => {
   const t = setup();
   t.commit({ 'test/my theme.test.js': "// AC-1\n++ AC-2\n" });
