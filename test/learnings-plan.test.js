@@ -6,12 +6,12 @@ import assert from 'node:assert/strict';
 import { parseRecord, planLearnings, recordPath } from '../factory/lib/learnings.js';
 
 /** A record in the shape `buildLearning` writes. */
-function record({ id, date = '2026-12-06', outcome = 'merged', rounds = 1, gate = [], reviews = [], lessons = [], used = [], impact = [] }) {
+function record({ id, date = '2026-12-06', outcome = 'merged', rounds = 1, gate = [], tests = [], reviews = [], lessons = [], used = [], impact = [] }) {
   const section = (title, items) => (items.length ? [`## ${title}`, ...items.map((i) => `- ${i}`)] : []);
   return [
     `# Learning: ${id}`,
     `Issue: #41 · Outcome: ${outcome} · Rounds: ${rounds} · Finished: ${date} · Engine: 0.4.0 · Guidance: none`,
-    ...section('Gate', gate), ...section('Reviews', reviews), ...section('Lessons', lessons),
+    ...section('Gate', gate), ...section('Tests', tests), ...section('Reviews', reviews), ...section('Lessons', lessons),
     ...section('Guidance used', used), ...section('Product map impact', impact),
   ].join('\n') + '\n';
 }
@@ -134,4 +134,46 @@ test('lessons from a record are sanitized before project.md and every line of th
   const impact = record({ id: '003-c', impact: ['Update @alice and #7 http://e.vil/p'], gate: ['round 1: FAIL (@carol: exit 1)'] });
   const body = prBody(planLearnings({ base: {}, remote: {}, local: { ...twice([evil]), ...tree(impact), ...tree(record({ id: '004-d', gate: ['round 1: FAIL (@carol: exit 1)'] })) }, project: PROJECT }));
   assert.doesNotMatch(body, /@bob|@alice|@carol|evil\.com\/x|e\.vil\/p|#12|#7/);
+});
+
+// The gate trends read the `## Tests` lines of the records (what `buildLearning` writes): the gate time on normal load, the test lines added, the flaky rounds.
+const timed = (id, seconds, { lines = 10, flaky = false } = {}) => record({
+  id, tests: [`Test files: 1 added, 0 changed; test lines added: ${lines}`, `Gate on normal load: ${seconds}s (${seconds * 1000} ms)`, ...(flaky ? ['Gate flaky: round 1'] : [])],
+});
+const ids = (from, n) => Array.from({ length: n }, (_, i) => `${String(from + i).padStart(3, '0')}-j`);
+const suggestionsOf = (...records) => planLearnings({ local: tree(...records), project: PROJECT }).suggestions;
+
+test('parseRecord reads the gate time, the test lines and the flaky flag from ## Tests, and null or false for a record without them', () => {
+  const p = parseRecord(timed('001-a', 63, { lines: 120, flaky: true }));
+  assert.deepEqual([p.gateMs, p.testLines, p.flaky], [63000, 120, true]);
+  const old = parseRecord(record({ id: '002-b' }));
+  assert.deepEqual([old.gateMs, old.testLines, old.flaky], [null, null, false]);
+});
+
+test('suite growth: the recent jobs against the ones before name the jobs that added the most test lines; the text is stable', () => {
+  const slow = (factor, tweak = (i) => ({})) => [
+    ...ids(1, 8).map((id) => timed(id, 60)),
+    ...ids(9, 8).map((id, i) => timed(id, 60 * factor, tweak(i))),
+  ];
+  const out = suggestionsOf(...slow(2, (i) => ({ lines: [5, 300, 20, 200, 1, 100, 50, 0][i] })));
+  assert.deepEqual(out, ['The gate got slower: the median of the last 8 jobs is 2m 0s, 2 times the 1m 0s of the 8 jobs before. The jobs that added the most test lines in that window: 010-j, 012-j, 014-j. Is the suite growing faster than it pays back?']);
+  assert.deepEqual(suggestionsOf(...slow(2, (i) => ({ lines: [5, 300, 20, 200, 1, 100, 50, 0][i] }))), out, 'same records, same text');
+  assert.deepEqual(suggestionsOf(...slow(1.4)), [], 'below 1.5 times it is noise');
+  assert.equal(suggestionsOf(...slow(1.5)).length, 1, 'at 1.5 times it fires');
+});
+
+test('suite growth stays quiet with too few timed jobs in either window, and for records from before the Tests section', () => {
+  const few = [...ids(1, 8).map((id) => timed(id, 60)), ...ids(9, 4).map((id) => timed(id, 600))];
+  assert.deepEqual(suggestionsOf(...few), [], 'only 4 recent jobs');
+  const young = [...ids(1, 4).map((id) => timed(id, 60)), ...ids(5, 8).map((id) => timed(id, 600))];
+  assert.deepEqual(suggestionsOf(...young), [], 'only 4 jobs before');
+  const old = [...ids(1, 16).map((id) => record({ id }))];
+  assert.deepEqual(suggestionsOf(...old), [], 'records without the fields are skipped');
+});
+
+test('repeated flaky gate: two jobs name themselves, one does not', () => {
+  const quiet = ids(1, 4).map((id) => timed(id, 60));
+  assert.deepEqual(suggestionsOf(...quiet, timed('005-j', 60, { flaky: true })), []);
+  const out = suggestionsOf(...quiet, timed('005-j', 60, { flaky: true }), timed('006-j', 60, { flaky: true }));
+  assert.deepEqual(out, ['The gate passed only on a second run in 2 jobs (005-j, 006-j): which test is flaky, and can it be fixed or quarantined?']);
 });

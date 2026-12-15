@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { gate } from '../factory/lib/gate.js';
 import { BUSY_LOAD_PER_CORE, busySentence, durationLine, firstDurationLine, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
-import { GATE_RUNS_KEPT, gateRunFrom, gateStats, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
+import { GATE_RUNS_KEPT, GROWTH_MIN_JOBS, GROWTH_RATIO, GROWTH_WINDOW, flakyJobs, gateGrowth, gateRunFrom, gateSample, gateStats, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 
 test('loadPerCore: the 1-minute average over the cores, null where the platform has none', () => {
@@ -113,6 +113,46 @@ test('gateStats skips jobs without gate_runs or tests (never zero), counts flaky
   assert.deepEqual(gateStats([old]), {
     gate_duration: { median_ms: null, jobs: 0 }, gate_runs: { jobs: 0, runs: 0, flaky: 0, timed_out: 0 }, tests_added: { files_median: null, lines_median: null, jobs: 0 },
   });
+});
+
+/** `n` samples with the given durations (ms), ids numbered from `from`. */
+const samples = (spans, from = 1, extra = () => ({})) => spans.map((span_ms, i) => ({ id: `${String(from + i).padStart(3, '0')}-j`, span_ms, lines_added: null, flaky: false, ...extra(i) }));
+
+test('gateSample takes a job\'s clean gate span, test lines and flaky flag from its job.json; a job without the fields has none', () => {
+  const run = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
+  assert.deepEqual(gateSample({ id: '001-a', gate_runs: [run(70), run(80, { flaky: true })], tests: { files_added: 1, files_changed: 0, lines_added: 25 } }), { id: '001-a', span_ms: 70, lines_added: 25, flaky: true });
+  assert.deepEqual(gateSample({ id: '002-old' }), { id: '002-old', span_ms: null, lines_added: null, flaky: false });
+});
+
+test('gateGrowth: the newest window against the one before; it says grew at the ratio, not below, and not with too few jobs in either window', () => {
+  const before = Array(GROWTH_WINDOW).fill(100);
+  const at = (factor) => gateGrowth(samples([...before, ...Array(GROWTH_WINDOW).fill(100 * factor)]));
+  assert.equal(at(GROWTH_RATIO).grew, true, 'exactly the ratio counts');
+  assert.equal(at(GROWTH_RATIO - 0.1).grew, false, 'below the ratio does not');
+  assert.deepEqual([at(2).recent, at(2).before, at(2).ratio], [{ jobs: GROWTH_WINDOW, median: 200 }, { jobs: GROWTH_WINDOW, median: 100 }, 2]);
+  // Too few jobs in the recent window, or in the one before it: no answer at all.
+  assert.equal(gateGrowth(samples([...before, ...Array(GROWTH_MIN_JOBS - 1).fill(900)])), null);
+  assert.equal(gateGrowth(samples([...Array(GROWTH_MIN_JOBS - 1).fill(100), ...Array(GROWTH_WINDOW).fill(900)]).slice(0, GROWTH_MIN_JOBS - 1 + GROWTH_MIN_JOBS)), null, 'the window before holds fewer than the minimum');
+  assert.equal(gateGrowth(samples(Array(GROWTH_MIN_JOBS).fill(100))), null, 'one window only');
+  // Jobs without a duration (old, busy, flaky) are skipped, not counted as fast: they do not fill a window or move the medians.
+  const spaced = [...samples(before), { id: '009-gap', span_ms: null }, ...samples(Array(GROWTH_WINDOW).fill(300), 10), { id: '018-gap', span_ms: null }];
+  assert.deepEqual(gateGrowth(spaced).recent, { jobs: GROWTH_WINDOW, median: 300 });
+  assert.equal(gateGrowth(spaced).before.median, 100);
+});
+
+test('gateGrowth names at most three jobs of the recent window, the ones that added the most test lines; none for a job that added none', () => {
+  const lines = [5, 0, 90, 40, 90, null, 10, 70];
+  const recent = samples(Array(GROWTH_WINDOW).fill(300), GROWTH_WINDOW + 1, (i) => ({ lines_added: lines[i] }));
+  const g = gateGrowth([...samples(Array(GROWTH_WINDOW).fill(100), 1, () => ({ lines_added: 999 })), ...recent]);
+  assert.deepEqual(g.top, ['011-j', '013-j', '016-j'], 'ties by id, older window ignored');
+  assert.deepEqual(gateGrowth([...samples(Array(GROWTH_WINDOW).fill(100)), ...samples(Array(GROWTH_WINDOW).fill(300), GROWTH_WINDOW + 1)]).top, []);
+});
+
+test('flakyJobs names the jobs whose gate was flaky from two jobs on, and none at one', () => {
+  const flaky = (...at) => samples(Array(5).fill(100), 1, (i) => ({ flaky: at.includes(i) }));
+  assert.deepEqual(flakyJobs(flaky(1)), []);
+  assert.deepEqual(flakyJobs(flaky(1, 3)), ['002-j', '004-j']);
+  assert.deepEqual(flakyJobs(flaky()), []);
 });
 
 test('a malformed job.json in the history changes no verdict: the block falls back to its no-history line', () => {

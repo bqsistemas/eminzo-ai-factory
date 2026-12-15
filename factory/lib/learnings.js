@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { LESSONS_HEADING, MAX_LESSON_LINES, applyLessons, compareJobIds, existingLessons, locateSection, normalizeLesson, rankLessons, sanitizeLesson } from './lessons.js';
+import { flakyJobs, gateGrowth } from './gate-runs.js';
+import { formatSpan } from './report.js';
 import { sectionLines } from './section.js';
 import { oneLine, writeLearning } from './learning.js';
 import { JOB_ID, Refused, Usage, baseRef, jobDir, learningsShare, mustRun, readText, run, writeAtomic } from './util.js';
@@ -27,6 +29,12 @@ export function recordPath(id, finished) {
   return `${LEARNINGS_DIR}/${/^\d{4}-\d{2}-\d{2}$/.test(finished ?? '') ? finished : 'undated'}-${id}.md`;
 }
 
+/** The first number any of `lines` captures with `pattern`, or null. */
+function numberIn(lines, pattern) {
+  const found = lines.map((l) => pattern.exec(l)?.[1]).find((n) => n !== undefined);
+  return found === undefined ? null : Number(found);
+}
+
 /** The record text as plain data; every field is empty when the text is not a record. */
 export function parseRecord(text) {
   const src = String(text ?? '').replace(/\r/g, '');
@@ -34,6 +42,7 @@ export function parseRecord(text) {
   const items = (title) => (sectionLines(src, title, { exact: true }) ?? [])
     .map((l) => l.text.trim().replace(/^[-*]\s+/, '')).filter((t) => t && !NONE.test(t));
   const rounds = Number(header.Rounds);
+  const tests = items('Tests');
   return {
     id: /^# Learning: (\S+)/.exec(src)?.[1] ?? null,
     outcome: header.Outcome ?? null,
@@ -41,6 +50,10 @@ export function parseRecord(text) {
     finished: header.Finished ?? null,
     gate: items('Gate'), reviews: items('Reviews'), lessons: items('Lessons'),
     used: items('Guidance used'), impact: items('Product map impact'),
+    // The gate trends read the `## Tests` lines (see `testsItems` in learning.js): null when the record has no such line.
+    gateMs: numberIn(tests, /^Gate on normal load: .*\((\d+) ms\)$/),
+    testLines: numberIn(tests, /test lines added: (\d+)/),
+    flaky: tests.some((t) => t.startsWith('Gate flaky:')),
   };
 }
 
@@ -63,6 +76,14 @@ function suggest(records) {
   for (const [step, ids] of inJobs(records, (r) => r.gate.flatMap(failedSteps))) {
     out.push(`The gate step "${step}" failed in ${ids.length} jobs (${ids.join(', ')}): should the builder run it before pushing?`);
   }
+  const samples = records.map((r) => ({ id: r.id, span_ms: r.gateMs, lines_added: r.testLines, flaky: r.flaky }));
+  const growth = gateGrowth(samples);
+  if (growth?.grew) {
+    const named = growth.top.length ? ` The jobs that added the most test lines in that window: ${growth.top.join(', ')}.` : '';
+    out.push(`The gate got slower: the median of the last ${growth.recent.jobs} jobs is ${formatSpan(growth.recent.median)}, ${growth.ratio} times the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} jobs before.${named} Is the suite growing faster than it pays back?`);
+  }
+  const flaky = flakyJobs(samples);
+  if (flaky.length) out.push(`The gate passed only on a second run in ${flaky.length} jobs (${flaky.join(', ')}): which test is flaky, and can it be fixed or quarantined?`);
   for (const [adr, ids] of inJobs(records, (r) => r.reviews.flatMap((l) => l.match(/\bADR-\d+/g) ?? []))) {
     out.push(`${adr} is named in the blockers of ${ids.length} jobs (${ids.join(', ')}): does it need a check (an "Enforced by:" line)?`);
   }
