@@ -69,6 +69,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   `runChecks` by `gate.js`; a timeout is `GATE: FAIL` with `Checks timed out: yes (<n> minutes)`, never
   confirmed, and `job.js` `assertGateNotTimedOut` makes `to build` and `base` refuse it (the job goes to
   `needs-human`). Test: `gate-timeout.test.js`.
+- **Own temp folder:** `checks.own_tmpdir` (opt-in) makes `runChecks` create a short folder as `TMPDIR`/`TMP`/`TEMP`
+  and remove it after the run. Test: `checks-own-tmpdir.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test

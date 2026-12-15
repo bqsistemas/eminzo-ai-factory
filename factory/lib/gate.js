@@ -6,7 +6,8 @@
 // A repository whose branch changes only documentation (docs-paths.js) does not run its checks: its report says
 // `Checks skipped: only documentation changed (<n> files)` and lists them, and it still passes the protected-test and
 // uncommitted-changes rules. A job that fixes the base, an empty diff and a repository with no way to run tests are never skipped.
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 
 import { checksInputs, headSha, mergeBase } from './check-stamp.js';
@@ -104,6 +105,9 @@ export function gateTimeoutMinutes(config) {
   return typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? minutes : null;
 }
 
+/** `checks.own_tmpdir`: true only when it is exactly `true`. Off by default: tools such as Jest keep their cache under the temp folder, so a fresh one per run makes every gate start cold. */
+export const ownTmpdir = (config) => config?.checks?.own_tmpdir === true;
+
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
 /**
@@ -119,6 +123,8 @@ const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.
  * becomes FACTORY_HEAD. Each is set only from a full-length hex sha; inherited values are always
  * dropped, and without a scope every project is checked.
  * The run is niced (`checks.nice`, default 10, 0 = off; see `checksCommand`), whoever launches it.
+ * With `checks.own_tmpdir` the checks get a short folder of their own as TMPDIR, TMP and TEMP, removed when the run ends (also when it fails or
+ * times out), so tests that leak temp files do not fill the machine's temp folder. The name stays short: unix socket paths have a length limit.
  * With `trace` the script runs under `sh -x` with the prefix `+[factory] `, so the base check can name
  * the command that failed (display text only; the trace is on stderr, merged into `output`).
  * `script` is the checks script to run instead of <root>/factory/checks.sh (the generated one of a repository that has no factory), and
@@ -149,9 +155,26 @@ export function runChecks(root, cwd, { pidFile, mode = 'full', changedFiles, sco
   // Only a caller that passes a timeout gets one (the base check): the gate's own and the nudge's behavior do not change.
   const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? { timeout: timeoutMs, killSignal: 'SIGKILL' } : {};
   let nice = DEFAULT_NICE;
-  try { nice = checksNice(loadConfig(root)); } catch { /* no readable config: the default */ }
+  let own = false;
+  try {
+    const config = loadConfig(root);
+    nice = checksNice(config);
+    own = ownTmpdir(config);
+  } catch { /* no readable config: the defaults */ }
+  let tmp = null;
+  if (own) {
+    try {
+      tmp = mkdtempSync(join(tmpdir(), 'eg-'));
+      env.TMPDIR = env.TMP = env.TEMP = tmp;
+    } catch { /* cannot create it: the checks keep the machine's temp folder */ }
+  }
   const { cmd, args } = checksCommand(['-c', shell, checksScript ?? join(root, 'factory/checks.sh'), ...(pidFile ? [pidFile] : [])], { nice });
-  const res = run(cmd, args, { cwd, env, ...limit });
+  let res;
+  try {
+    res = run(cmd, args, { cwd, env, ...limit });
+  } finally {
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
+  }
   const output = `${res.stdout ?? ''}${res.error ? `\n${res.error.message}` : ''}`;
   const timedOut = res.error?.code === 'ETIMEDOUT';
   return { code: res.status ?? 1, output, signal: res.signal ?? null, failedToStart: Boolean(res.error) && !timedOut, timedOut };
