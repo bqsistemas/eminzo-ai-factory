@@ -22,7 +22,7 @@ import { projectMapLines, projectMapStatus } from './project-map.js';
 import { LOG_LINES, busySentence, capLog, durationLine, engineLines, firstDurationLine, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
 import { recentLocalJobs } from './metrics.js';
 import { roundContext } from './round-context.js';
-import { jobTestCounts, selfcheckFindings } from './selfcheck.js';
+import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
 import { Usage, baseRef, engineDir, factoryRoot, isMain, jobDir, engineVersion, loadConfig, readText, run, runCli, tail, writeAtomic } from './util.js';
 
@@ -470,13 +470,13 @@ export function processWarnings(root, config, job, report = join(jobDir(root, jo
 /** Jobs of this repository whose gate the median of the context block covers. */
 const MEDIAN_JOBS = 20;
 
-/** What the `## Tests and gate` block of context.md says (see round-context.js): the job's tests, this gate's duration and load, the median of the last jobs'. Null when it cannot be read. */
+/** What the `## Tests and gate` block of context.md says (see round-context.js): the job's tests (stored in job.json), this gate's duration and load, the median of the last jobs'. Null when it cannot be read. */
 function measureOf(root, config, job, results) {
   try {
     const spans = results.filter((r) => !r.skipped).map((r) => r.spanMs);
     const loads = results.map((r) => r.load).filter((l) => l !== null && l !== undefined);
     return {
-      tests: jobTestCounts(config, job),
+      tests: job.tests ?? null, // computed once per round by `job to gate`: no git here
       spanMs: spans.length ? spans.reduce((a, b) => a + b, 0) : null,
       load: loads.length ? Math.max(...loads) : null,
       history: medianGateSpan(recentLocalJobs(root, MEDIAN_JOBS + 1), { exclude: job.id }),

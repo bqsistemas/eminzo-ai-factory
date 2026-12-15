@@ -47,7 +47,7 @@ import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { contextWorktree } from './context.js';
-import { isTestFile } from './diff.js';
+import { diffEntries, isTestFile } from './diff.js';
 import { isDocsPath } from './docs-paths.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
@@ -213,14 +213,17 @@ export function addedTestLines(worktree, base) {
   return { error: null, files };
 }
 
-/** The test files a branch adds and changes and the lines it adds to them, from `addedTestLines`' files and a `path -> status letter` map. A deleted file counts for neither. */
-export function testCounts(files, statusOf) {
+/**
+ * The test files a branch adds and changes and the lines it adds to them, from `diffEntries` (path, status, added lines per file).
+ * A deleted file counts for neither. Renames are not followed (they are a deletion plus an addition: the new name counts as added), and a
+ * binary or mode-only change counts as a changed file with no lines.
+ */
+export function testCounts(entries) {
   const out = { files_added: 0, files_changed: 0, lines_added: 0 };
-  for (const { path, lines } of files) {
-    const status = statusOf.get(path);
-    if (status === 'D') continue;
-    out[status === 'A' ? 'files_added' : 'files_changed'] += 1;
-    out.lines_added += lines.length;
+  for (const e of entries) {
+    if (e.status === 'D' || !isTest(e.path)) continue;
+    out[e.status === 'A' ? 'files_added' : 'files_changed'] += 1;
+    out.lines_added += e.added ?? 0;
   }
   return out;
 }
@@ -232,15 +235,10 @@ export function sumTestCounts(byRepo) {
   return { files_added: sum('files_added'), files_changed: sum('files_changed'), lines_added: sum('lines_added'), repos: byRepo };
 }
 
-/** `testCounts` of one worktree against its base, or null when git cannot say. */
+/** `testCounts` of one worktree against its base: two git calls (`diffEntries`) whatever the number of files, or null when git cannot say. */
 function branchTestCounts(worktree, base) {
-  const added = addedTestLines(worktree, base);
-  const names = run('git', ['-c', 'core.quotepath=off', 'diff', '--name-status', '-z', '--no-renames', `${base}...HEAD`], { cwd: worktree });
-  if (added.error || names.status !== 0) return null;
-  const parts = names.stdout.split('\0').filter(Boolean);
-  const statusOf = new Map();
-  for (let i = 0; i + 1 < parts.length; i += 2) statusOf.set(parts[i + 1], parts[i][0]);
-  return testCounts(added.files, statusOf);
+  const entries = diffEntries(worktree, base, 'HEAD');
+  return entries ? testCounts(entries) : null;
 }
 
 /**
