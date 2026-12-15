@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { gateTimeoutMinutes } from '../factory/lib/gate.js';
+import { aggregateReport, gateTimeoutMinutes } from '../factory/lib/gate.js';
 import { gateExtras, summarySentence } from '../factory/lib/report.js';
 import { building, ok, setup } from './helpers/check-reuse-harness.js';
 import { gateFixture } from './helpers/gate-fixture.js';
@@ -75,4 +75,14 @@ test('a real failure followed by a hang: both facts are in the report, to build 
   assert.ok(!('gate_retries' in t.json(id)) || t.json(id).gate_retries === 0, 'no retry was used');
   ok(await t.job(id, 'to', 'needs-human', '--note', 'gate timed out after 0.02 minutes'));
   assert.equal(t.json(id).stage, 'needs-human');
+});
+
+test('the aggregate report of several repositories carries the first-run line of the first hung repository that had one', () => {
+  const row = (name, extra) => ({ t: { name, main: false, kind: 'generated' }, pass: false, flakyExit: null, timedOutMinutes: null, firstExit: null, file: `checks-${name}.md`, head: null, skipped: false, ...extra });
+  const text = aggregateReport([row('api', { timedOutMinutes: '0.02' }), row('docs', { timedOutMinutes: '0.02', firstExit: 3 }), row('web', { pass: true })], false);
+  const extras = gateExtras(text);
+  assert.equal(extras.timedOutMinutes, '0.02');
+  assert.equal(extras.firstExit, 3);
+  assert.match(text, /first run of docs had failed for real/);
+  assert.equal(gateExtras(aggregateReport([row('api', { timedOutMinutes: '0.02' })], false)).firstExit, null);
 });

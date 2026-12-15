@@ -257,6 +257,9 @@ function prepareTarget(root, job, t) {
   return { dirty, head, inputs, checksBase, docs: docsOnlyChange(job, t, checksBase) };
 }
 
+/** One line: engine-written values can hold a newline (a path, a git or config error), and a continuation line must never sit unprefixed in the head of a report. */
+const oneLine = (v) => String(v).replace(/\s+/g, ' ').trim();
+
 const MAX_LISTED = 20;
 const filesWord = (n) => `${n} file${n === 1 ? '' : 's'}`;
 /** The `Checks skipped:` line of a documentation-only repository. */
@@ -344,11 +347,11 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     `Checks inputs: ${inputs}`,
     ...(unverified ? ['Verification: none (no automatic verification: the files of this repository show no way to run its tests, so the gate checked nothing; the reviewers and the pull request say so)'] : []),
     `Protected test violations: ${violations.length ? '' : 'none'}`,
-    ...violations.map((v) => `- ${v}`),
+    ...violations.map((v) => `- ${oneLine(v)}`),
     `Uncommitted changes: ${dirty.length ? 'commit them; the gate tests only committed work' : 'none'}`,
-    ...dirty.slice(0, 20).map((v) => `- ${v}`),
+    ...dirty.slice(0, 20).map((v) => `- ${oneLine(v)}`),
     ...(visual ? visualLines(visual) : visualSkippedForChecks ? ['Visual check: not run (checks failed)'] : []),
-    ...(t.main ? projectMapLines(projectMapStatus(t.worktree, t.base)) : []),
+    ...(t.main ? projectMapLines(projectMapStatus(t.worktree, t.base)).map(oneLine) : []),
     '',
     '## Steps',
     '',
@@ -369,7 +372,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     fence,
     '',
   ].join('\n'));
-  return { pass, flakyExit, timedOutMinutes, busy };
+  return { pass, flakyExit, timedOutMinutes, firstExit, busy };
 }
 
 /**
@@ -421,7 +424,7 @@ const timeoutNote = (minutes) => `GATE: FAIL, the checks did not finish in ${min
 const KIND_WORD = { factory: 'its factory', generated: 'generated', none: 'none' };
 
 /** The aggregate report of a multi-repository gate: the verdict on the first line (gateOf reads it), a count, and a row per repository. */
-function aggregateReport(rows, pass) {
+export function aggregateReport(rows, pass) {
   const failed = rows.filter((r) => !r.pass).map((r) => r.t.name);
   const count = `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`;
   const unverified = rows.filter((r) => r.t.kind === 'none').map((r) => r.t.name);
@@ -432,7 +435,7 @@ function aggregateReport(rows, pass) {
     ...engineLines(engineVersion()),
     '',
     count,
-    ...(timedOut.length ? ['', `The checks of ${timedOut.map((r) => r.t.name).join(', ')} did not finish in ${minutesWord(timedOut[0].timedOutMinutes)} and were stopped; a person looks at it, it does not go back to the builder.`, '', timedOutLine(timedOut[0].timedOutMinutes)] : []),
+    ...(timedOut.length ? ['', `The checks of ${timedOut.map((r) => r.t.name).join(', ')} did not finish in ${minutesWord(timedOut[0].timedOutMinutes)} and were stopped; a person looks at it, it does not go back to the builder.`, '', timedOutLine(timedOut[0].timedOutMinutes), ...(timedOut.find((r) => r.firstExit != null) ? [firstRunLine(timedOut.find((r) => r.firstExit != null).firstExit), `(the first run of ${timedOut.find((r) => r.firstExit != null).t.name} had failed for real before its second run hung.)`] : [])] : []),
     ...(flaky.length ? ['', `The checks of ${flaky.map((r) => r.t.name).join(', ')} passed only on a second run, so a person merges this job.`, '', flakyLine(flaky[0].flakyExit)] : []),
     '',
     ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? (r.skipped ? 'pass (checks skipped: only documentation changed)' : 'pass') : 'fail', r.head ?? 'unknown', basename(r.file)])),

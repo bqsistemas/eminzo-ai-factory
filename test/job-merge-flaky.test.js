@@ -28,7 +28,10 @@ test('single repository: a merge gate that passes only on a second run leaves th
   assert.match(t.calls().filter(({ args }) => args[0] === 'pr' && args[1] === 'comment').map((c) => c.body).join('\n'), /passed only on a second run/);
 });
 
-test('several repositories: the merge-time flaky entry survives a reused report, so a later attempt still leaves the merge to a person', () => {
+// The retry in these two tests is synthetic: after a stop the job is `needs-human` (parked_from merging) and no transition leads from there
+// back to approve (`to build` starts a new round). The invariant is still worth pinning for a crash between the gate and the save, a
+// hand-edited stage and any future retry path: a merge-time gate that passed only on a second run is never forgotten within its round.
+test('several repositories: the merge-time flaky entry survives a later clean gate, so a later attempt still leaves the merge to a person', () => {
   const t = atApprove({ autoMerge: true });
   writeFileSync(join(t.root, 'factory/checks.sh'), FLAKY); // changed checks: the main repository runs a real gate at the merge
   const patchFail = (message) => t.fake.setState((s) => { s.fail = message ? { 'pr ready 1 --repo acme/api': message } : {}; });
@@ -39,11 +42,11 @@ test('several repositories: the merge-time flaky entry survives a reused report,
   assert.ok(t.json().gate_flaky.some((f) => f.where === 'merge'));
   assert.match(t.read('merge-checks.md'), /^Flaky:/m);
 
-  retry(); // attempt 2: the previous report still holds for this head: the gate is reused and its report has no Flaky line
+  retry(); // attempt 2: the previous report carries Flaky, so it is not reused: the gate runs again (clean now) and its report has no Flaky line
   assert.equal(okSync(t.job(ID, 'to', 'merging')), `${ID} needs-human`);
-  assert.match(t.read('merge-checks-tienda-web.md'), /gate is reused/);
+  assert.doesNotMatch(t.read('merge-checks-tienda-web.md'), /gate is reused/, 'a flaky report is never reused');
   assert.doesNotMatch(t.read('merge-checks.md'), /^Flaky:/m);
-  assert.ok(t.json().gate_flaky.some((f) => f.where === 'merge'), 'the entry is not forgotten by a reused report');
+  assert.ok(t.json().gate_flaky.some((f) => f.where === 'merge'), 'the entry is not forgotten by a later clean gate of the same round');
 
   patchFail(null); // attempt 3: nothing stops it any more
   retry();
@@ -62,5 +65,23 @@ test('the main repository turn: a merge-time flaky pass posts the person-merge c
   assert.equal(okSync(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);
   assert.ok(t.json().person_merge.includes(REASON), JSON.stringify(t.json().person_merge));
   assert.match(t.prs('acme/tienda-web')[0].comments.map((c) => c.body).join('\n'), /passed only on a second run/);
+  assert.equal(t.calls('merge').length, 0);
+});
+
+test('several repositories: a flaky pass recorded when another repository fails is not reused by the next attempt', () => {
+  const t = atApprove({ autoMerge: true });
+  writeFileSync(join(t.root, 'factory/checks.sh'), FLAKY); // main: passes only on its second run
+  const apiChecks = join(t.checkout('api'), 'factory/checks.sh');
+  writeFileSync(apiChecks, '#!/bin/sh\nexit 3\n'); // api: fails, so the merge stops in the same attempt
+  assert.equal(okSync(t.job(ID, 'to', 'merging')), `${ID} needs-human`);
+  assert.match(t.json().note, /post-sync checks/);
+  assert.ok(t.json().gate_flaky.some((f) => f.where === 'merge'), 'recorded at the stop, before the pass check');
+  assert.match(t.read('merge-checks-tienda-web.md'), /^Flaky:/m);
+
+  writeFileSync(apiChecks, '#!/bin/sh\nexit 0\n'); // attempt 2: api passes now
+  t.patch((j) => { j.stage = 'approve'; delete j.note; delete j.parked_from; });
+  assert.equal(okSync(t.job(ID, 'to', 'merging')), `${ID} awaiting-merge`);
+  assert.doesNotMatch(t.read('merge-checks-tienda-web.md'), /gate is reused/, 'a flaky report is never the evidence for a merge');
+  assert.ok(t.json().person_merge.includes(REASON), JSON.stringify(t.json().person_merge));
   assert.equal(t.calls('merge').length, 0);
 });

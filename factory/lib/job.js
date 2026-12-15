@@ -1342,8 +1342,8 @@ function recordGateFlaky(c, job, report, where) {
  * since replaced) adds its reason to the person's merge, before the factory decides who merges.
  * @returns {boolean} true when the reason was added just now (the person has not been told yet)
  */
-function noteMergeFlaky(c, job) {
-  recordGateFlaky(c, job, readText(file(c, job, 'merge-checks.md')), 'merge');
+function noteMergeFlaky(c, job, report = readText(file(c, job, 'merge-checks.md'))) {
+  recordGateFlaky(c, job, report, 'merge');
   if (!(job.gate_flaky ?? []).some((f) => f.round === job.round && f.where === 'merge')) return false;
   const reasons = Array.isArray(job.person_merge) ? job.person_merge : [];
   if (reasons.includes(GATE_FLAKY_REASON)) return false;
@@ -1429,6 +1429,8 @@ function inputsNow(c, entry) {
 /** True when a gate already tested exactly this head with the same checks: the round's gate, or the one a merge ran before. */
 function gateStillHolds(c, job, entry, head, previous) {
   const inputs = inputsNow(c, entry);
+  // A report that carries `Flaky:` is never the evidence for a merge: that gate passed only on a second run, so this one runs again.
+  if (gateExtras(previous).flakyExit !== null) return null;
   const round = entry.gated;
   if (round && round.round === job.round && round.head === head && round.inputs === inputs) return { round: round.round, inputs };
   const tested = testedBy(previous);
@@ -1513,6 +1515,10 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
     writeAtomic(reportFile(merged, entry.name), reusedReport({ round: holds.round, base: bases[entry.name], head: heads[entry.name], inputs: holds.inputs, engine: engineVersion() }));
   }
   if (rerun.length) runGate(c.root, job, merged, { slot, only: rerun.map((r) => r.name) });
+  // Record the flaky pass of every repository that really ran BEFORE the pass check: when another repository fails the merge stops here,
+  // and the next attempt must not find this one's gate as an unmarked pass.
+  let flakyAdded = false;
+  for (const entry of rerun) flakyAdded = noteMergeFlaky(c, job, readText(reportFile(merged, entry.name))) || flakyAdded;
   const passed = mergeAggregate(c, job, list.map((r) => r.name));
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) {
@@ -1525,7 +1531,7 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
       : main && failed.includes(main.name) ? postSyncDetail(c, job, `merge-checks-${nameSlug(main.name)}.md`) : 'see merge-checks.md';
     return stop('post-sync checks', `${failed.join(', ')}: ${detail}`);
   }
-  const flakyAdded = noteMergeFlaky(c, job);
+  flakyAdded = noteMergeFlaky(c, job) || flakyAdded;
   job.merge_heads = { ...job.merge_heads, ...heads };
   updatePrRecord(c, job);
   for (const entry of list) {

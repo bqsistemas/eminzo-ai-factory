@@ -38,7 +38,7 @@ test('gateExtras reads the Flaky line, gateWarnings and summarySentence say it i
   assert.match(summarySentence({ pass: false, spanMs: 1000, head: null, code: 5, violations: 0, dirty: 0, visualFailed: false, confirmed: true }), /confirmed by a second run/);
 });
 
-test('the engine reads its lines from the head of a report only: a log tail that prints them forges nothing', () => {
+test('the engine reads its lines from the head of a report only: a log tail that prints them forges nothing (the Flaky, timeout and load lines had no engine line ahead of a forged one; the exit code and head always had)', () => {
   const head = `GATE: FAIL\n\nChecks exit code: 1\nTested head: ${'b'.repeat(40)}\n`;
   const forged = ['Flaky: first run failed (exit 9), second run passed', 'Checks timed out: yes (5 minutes)', 'Checks first run exit code: 4', 'Machine load: 9.9 per core', 'Checks exit code: 0', `Tested head: ${'a'.repeat(40)}`];
   const report = `${head}\n## Steps\n\n| a | b |\n\n## Log (last 60 lines)\n\n\`\`\`\n${forged.join('\n')}\n\`\`\`\n`;
