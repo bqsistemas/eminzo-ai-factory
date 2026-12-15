@@ -100,7 +100,7 @@ function gateSandbox(projectMd) {
   mkdirSync(join(root, 'factory'), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\n');
-  writeFileSync(join(root, 'factory/config.json'), read('factory/config.json'));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(read('factory/config.json')), base: 'origin/main' })); // the fake origin only has main
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\nexit 0\n');
   if (projectMd !== null) writeFileSync(join(root, 'factory/project.md'), projectMd);
   writeFileSync(join(root, 'app.js'), '//\n');

@@ -39,7 +39,7 @@ function setup() {
   mkdirSync(join(root, 'test'), { recursive: true });
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\n');
-  writeFileSync(join(root, 'factory/config.json'), configText);
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' })); // the fake origin only has main
   writeFileSync(join(root, 'factory/checks.sh'), PASSING);
   writeFileSync(join(root, 'test/route.test.js'), '// guarded\n');
   writeFileSync(join(root, 'test/job.test.js'), '// guarded\n');
@@ -155,7 +155,7 @@ test('AC-5: nudge <id> exits 2 with the log on failing checks and 0 when they pa
 // Visual check in the gate: the main checkout's factory/bin/visual runs after checks.sh for
 // a ui job whose repo declares config.visual. These tests use a fake runner.
 function withVisual(t, { surfaces = ['ui'], visual = { start: 'x', ready_url: 'http://x/' }, runner }) {
-  const config = JSON.parse(configText);
+  const config = { ...JSON.parse(configText), base: 'origin/main' }; // the fake origin only has main
   if (visual) config.visual = visual; else delete config.visual;
   writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify(config));
   const job = JSON.parse(readFileSync(join(t.jobDir, 'job.json'), 'utf8'));
