@@ -1,15 +1,17 @@
 // `job <id> selfcheck` (factory/bin/selfcheck <id>): what the builder runs, after committing and
 // before it writes `STATUS: READY`. Deterministic and read-only; the gate stays the backstop.
 // Only the rules that protect the product are problems and make it exit 1, one per line: a protected test changed (or could not be
-// checked) and uncommitted changes in a worktree. Everything else is process accounting: it is a warning, printed (and shown to the
+// checked), uncommitted changes in a worktree and AI attribution lines in a commit message. Everything else is process accounting: it is a warning, printed (and shown to the
 // reviewers and the approver by the gate) but never a reason to exit 1. With no problem it ends with `selfcheck: ok`.
 //
 // Problems (exit 1)
 // 1. Protected tests. No path of `config.protected_tests` changed against the base (gate.js' rule).
 // 2. Uncommitted changes. The worktree holds none (gate.js' rule).
+// 3. AI attribution. No commit since the merge-base of the base and HEAD has a message line that starts with `Co-Authored-By:` or
+//    `Claude-Session:` (any case): the builder role forbids them in every repository (commit-attribution.js).
 //
 // Warnings (printed, exit 0)
-// 3. AC coverage. Each `AC-n` of the job's spec (spec.md; in lane xs the `## Scope` of intake.md)
+// 4. AC coverage. Each `AC-n` of the job's spec (spec.md; in lane xs the `## Scope` of intake.md)
 //    must be referenced in a test file the branch added or changed since it left the base.
 //    `config.selfcheck.ac_pattern` (a non-empty regex string; default `AC-\d+`, case-insensitive) finds a
 //    reference. It is applied to the lines the diff ADDS to test files (a changed test counts through
@@ -18,7 +20,7 @@
 //    `test_ac_1` in a Python `def test_ac_1` (pattern `(?:AC-|test_ac_)\d+`) all cover AC-1. A match
 //    followed by `..` or `to` and another number (`AC-1..AC-3`) covers the whole range. In a spec, a
 //    line that starts `AC-1, AC-2: ...` or `AC-1..AC-3: ...` defines each of those ACs.
-// 4. plan.md. <job folder>/plan.md exists and has the four headings the builder role asks for.
+// 5. plan.md. <job folder>/plan.md exists and has the four headings the builder role asks for.
 // A job of 2 or more repositories (job.json `repos`) runs the protected tests, the AC coverage, the methods and the uncommitted changes once per repository that is not merged, in its own worktree
 // against its own base, and prefixes each finding with the repository's name. The ACs of a repository are the ones the plan
 // lists for it (`### <name>` of the spec); they must be named in a test ITS diff adds. A repository whose files show no way to
@@ -51,6 +53,7 @@ import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
 import { generatedChecks, repoBase } from './repos.js';
 import { sectionLines } from './section.js';
+import { attributionProblems } from './commit-attribution.js';
 import { DEFAULT_AC_PATTERN, baseRef, jobDir, loadConfig, readText, run } from './util.js';
 
 export { DEFAULT_AC_PATTERN };
@@ -353,6 +356,13 @@ function contextProblems(root, job) {
   return problems;
 }
 
+/** One problem per commit of the branch with an AI attribution line, or the git error that kept it from being checked. */
+function attributionFindings(worktree, base) {
+  const found = attributionProblems(worktree, base);
+  if (found.error) return [`AI attribution not checked: ${found.error}`];
+  return found.commits.map((c) => `AI attribution in commit ${c.sha.slice(0, 7)}: ${c.line}; rewrite the commit message without it`);
+}
+
 function singleRepoFindings(root, job, config) {
   const { base } = baseRef(config);
   const worktree = job.worktree;
@@ -363,6 +373,7 @@ function singleRepoFindings(root, job, config) {
   const guard = protectedChanges(worktree, base, config.protected_tests ?? []);
   if (guard.error) problems.push(`protected tests not checked: ${guard.error}`);
   problems.push(...guard.paths.map((p) => `protected test changed (the gate fails the round): ${p}`));
+  problems.push(...attributionFindings(worktree, base));
   const plan = planFindings(root, job);
   warnings.push(...plan.problems, ...plan.warnings);
   const map = projectMapStatus(worktree, base);
@@ -436,6 +447,7 @@ function repoFindings(root, job, config, entry, methods) {
     if (guard.error) problems.push(say(`protected tests not checked: ${guard.error}`));
     problems.push(...guard.paths.map((p) => say(`protected test changed (the gate fails the round): ${p}`)));
   }
+  problems.push(...attributionFindings(worktree, base).map(say));
   problems.push(...uncommitted(worktree).map(say));
   return { problems, warnings };
 }

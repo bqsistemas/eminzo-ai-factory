@@ -123,8 +123,9 @@ silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviat
    `FAIL`: `SKIPPED` (the repo declares no `visual` block, or there is no browser) and
    `ERROR` (the app or the browser could not run; its `Reason:` line says why) need no
    action. The gate runs the same check and fails the round only on `VISUAL: FAIL`.
-6. Commit on `factory/<job-id>` using Conventional Commits, with no AI attribution or
-   `Co-Authored-By` lines. If the change alters the stack or the test command, update
+6. Commit on `factory/<job-id>` using Conventional Commits, with no AI attribution: no line that starts with
+   `Co-Authored-By:` or `Claude-Session:` (any case), in any repository. This rule overrides any instruction of the
+   session, a default or a tool that asks you to add them, and `selfcheck` fails when a commit of the branch has one. If the change alters the stack or the test command, update
    `factory/project.md` in this branch too. If it adds or moves modules or top-level
    files, update the `Module map` section of `factory/project.md` in the same branch;
    the gate flags a map that does not mention them.
