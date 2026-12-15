@@ -116,6 +116,24 @@ test('AC-6: two jobs of one key are both shown, told apart by updated', () => {
   assert.deepEqual(JSON.parse(res.stdout).map((e) => e.event_id.split('@')[1]), ['2026-12-08T22:26:35.503Z', '2026-12-09T08:00:00.000Z']);
 });
 
+test('--dry-run shows gate_runs and tests of a job that has them, drops a damaged entry and a bad count, and still validates', () => {
+  const w = world({ withInvalid: false });
+  const gate = { round: 1, attempt: 1, where: 'gate', result: 'PASS', span_ms: 61800, load: 0.64, flaky: false, timed_out: false, ran_at: '2026-12-08T21:44:30.100Z' };
+  const tests = { files_added: 2, files_changed: 3, lines_added: 148 };
+  const job = { ...BASE, id: '060-metrics', issue: 60, updated: '2026-12-09T09:00:00.000Z', gate_runs: [gate, { ...gate, span_ms: -5 }, { ...gate, attempt: 2, host: 'SENTINEL-host' }], tests: { ...tests, repos: { main: tests } } };
+  mkdirSync(join(w.api, 'factory/jobs', job.id), { recursive: true });
+  indexJob({ root: w.api, config: { repo: 'https://github.com/Acme/Payments-API' } }, job, { path: w.path });
+  const res = sync(['--dry-run', '--job', '60'], { path: w.path, cwd: w.api });
+  assert.equal(res.status, 0, res.stderr);
+  const [event] = JSON.parse(res.stdout);
+  assert.deepEqual(event.job.gate_runs, [gate, { ...gate, attempt: 2 }]);
+  assert.deepEqual(event.job.tests, tests);
+  assert.ok(!res.stdout.includes('SENTINEL'));
+  const plain = sync(['--dry-run', '--job', '47'], { path: w.path, cwd: w.api });
+  const [simple] = JSON.parse(plain.stdout);
+  assert.ok(!('gate_runs' in simple.job) && !('tests' in simple.job), 'a job without them is shown as before');
+});
+
 test('AC-7: wrong use exits 2 with empty stdout and prints the usage', () => {
   const w = world({ withInvalid: false });
   for (const args of [['--job', '47'], ['--dry-run', '--wat'], ['--dry-run', '--job'], ['--dry-run', '--job', '--job', '4'], ['--dry-run', '--job', '4', '--job', '5'],

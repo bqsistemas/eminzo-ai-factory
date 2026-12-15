@@ -14,6 +14,8 @@ This repository publishes two products from one GitHub Releases page: the CLI (`
 
 The workflow `.github/workflows/keep-desktop-latest.yml` is the safety net: when any non-desktop release is published or edited, it restores "Latest" to the newest published desktop release. Do not rely on it; follow the rules. Releases are cut from `main`, and the safety net only runs for tags whose commit already contains this workflow (GitHub runs the workflow as it exists at the tagged commit), so a release tagged before it landed is not covered.
 
+**Before a CLI release.** A CLI release that contains `gate_runs` and `tests` in the `job.snapshot` event (sent by `eminzo sync` and by the sync on every job save) goes out only after the dashboard that accepts them (dashboard commit `a3bbe4a` or later) is deployed: an older dashboard rejects the whole sync batch.
+
 ## Asset names (contract)
 
 The desktop build publishes exactly these names, so the download links stay stable:

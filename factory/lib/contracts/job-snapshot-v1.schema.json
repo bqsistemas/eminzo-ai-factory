@@ -711,7 +711,133 @@
                     },
                     "merged": {
                       "type": "boolean"
+                    },
+                    "tests": {
+                      "additionalProperties": false,
+                      "type": "object",
+                      "required": [
+                        "files_added",
+                        "files_changed",
+                        "lines_added"
+                      ],
+                      "properties": {
+                        "files_added": {
+                          "minimum": 0,
+                          "maximum": 2147483647,
+                          "type": "integer"
+                        },
+                        "files_changed": {
+                          "minimum": 0,
+                          "maximum": 2147483647,
+                          "type": "integer"
+                        },
+                        "lines_added": {
+                          "minimum": 0,
+                          "maximum": 2147483647,
+                          "type": "integer"
+                        }
+                      }
                     }
+                  }
+                }
+              },
+              "gate_runs": {
+                "maxItems": 30,
+                "type": "array",
+                "items": {
+                  "additionalProperties": false,
+                  "type": "object",
+                  "required": [
+                    "round",
+                    "attempt",
+                    "where",
+                    "result",
+                    "span_ms",
+                    "load",
+                    "flaky",
+                    "timed_out",
+                    "ran_at"
+                  ],
+                  "properties": {
+                    "round": {
+                      "minimum": 0,
+                      "maximum": 100,
+                      "type": "integer"
+                    },
+                    "attempt": {
+                      "minimum": 1,
+                      "maximum": 10000,
+                      "type": "integer"
+                    },
+                    "where": {
+                      "type": "string",
+                      "enum": [
+                        "gate",
+                        "merge"
+                      ]
+                    },
+                    "result": {
+                      "type": "string",
+                      "enum": [
+                        "PASS",
+                        "FAIL"
+                      ]
+                    },
+                    "span_ms": {
+                      "minimum": 0,
+                      "maximum": 2147483647,
+                      "type": "integer"
+                    },
+                    "load": {
+                      "anyOf": [
+                        {
+                          "minimum": 0,
+                          "maximum": 10000,
+                          "type": "number"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "flaky": {
+                      "type": "boolean"
+                    },
+                    "timed_out": {
+                      "type": "boolean"
+                    },
+                    "ran_at": {
+                      "format": "date-time",
+                      "pattern": "^\\d{4}-\\d{2}-\\d{2}T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d\\.\\d{3}Z$",
+                      "maxLength": 24,
+                      "type": "string"
+                    }
+                  }
+                }
+              },
+              "tests": {
+                "additionalProperties": false,
+                "type": "object",
+                "required": [
+                  "files_added",
+                  "files_changed",
+                  "lines_added"
+                ],
+                "properties": {
+                  "files_added": {
+                    "minimum": 0,
+                    "maximum": 2147483647,
+                    "type": "integer"
+                  },
+                  "files_changed": {
+                    "minimum": 0,
+                    "maximum": 2147483647,
+                    "type": "integer"
+                  },
+                  "lines_added": {
+                    "minimum": 0,
+                    "maximum": 2147483647,
+                    "type": "integer"
                   }
                 }
               }
