@@ -107,7 +107,7 @@ describe('worker prompt', { concurrency: true }, () => {
     const id = await newJob(t);
     await toReview(t, id);
     const out = (await t.job(id, 'prompt')).stdout;
-    assert.match(out, new RegExp(`^Guidance: factory/jobs/${id}/guidance.md$`, 'm'));
+    assert.ok(out.split('\n').includes(`Guidance: ${join(t.root, 'factory/jobs', id)}/guidance.md`), out);
     assert.ok(!out.includes('Review policy: factory/review.md (main checkout)'));
   });
 

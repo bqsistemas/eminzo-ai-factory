@@ -30,7 +30,7 @@
 //                                      spec-review-notes.md (the prompt then names them for the spec writer)
 //   job <id> overlap                   "wait: <id> (<files>)" per job ahead that shares a file, else "none" (a read)
 //   job <id> base [--fresh]            at a failed gate: does <base> fail the same checks? "own: <reason>" (the job's failure: back to
-//                                      the builder as before), "wait: main is broken (#n)" (held at gate: no builder, no round, no
+//                                      the builder as before), "wait: <base branch> is broken (#n)" (held at gate: no builder, no round, no
 //                                      concurrency slot; one fix issue) or, when the base passes again, the base is merged into the
 //                                      job's branch (its own worktree), pushed (never forced, never the base) and the gate re-runs:
 //                                      "resumed: GATE: PASS" (then `to review`), "resumed: GATE: FAIL" (the job's own failure now) or
@@ -706,6 +706,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nEvery pull request of job \`${id}\` is merged, so the factory closes issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nThe job stopped because ${main}#${pr} was closed without merging. A person closes this pull request; the factory never closes it.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`. These pull requests of the job stay open; a person closes them:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nPR #${pr} of job \`${id}\` is merged into \`${branch}\`, which is not the default branch of this repository (\`${def}\`), so GitHub does not close the issue by itself: the factory closes it.\n`,
   }),
   es: Object.freeze({
     intake: intakeBody('es'),
@@ -725,6 +726,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos los pull requests del job \`${id}\` están mergeados, así que la factory cierra el issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nEl job se detuvo porque ${main}#${pr} se cerró sin merge. Una persona cierra este pull request; la factory nunca lo cierra.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`. Estos pull requests del job siguen abiertos; una persona los cierra:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nEl PR #${pr} del job \`${id}\` se mergeó en \`${branch}\`, que no es la rama por defecto de este repositorio (\`${def}\`), así que GitHub no cierra el issue solo: lo cierra la factory.\n`,
   }),
   pt: Object.freeze({
     intake: intakeBody('pt'),
@@ -744,6 +746,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos os pull requests do job \`${id}\` estão mergeados, então a factory fecha o issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nO job parou porque ${main}#${pr} foi fechado sem merge. Uma pessoa fecha este pull request; a factory nunca o fecha.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`. Estes pull requests do job continuam abertos; uma pessoa os fecha:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
+    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nO PR #${pr} do job \`${id}\` foi mergeado em \`${branch}\`, que não é a branch padrão deste repositório (\`${def}\`), então o GitHub não fecha o issue sozinho: a factory o fecha.\n`,
   }),
 });
 
@@ -1264,6 +1267,7 @@ function mergeHoldingSlot(c, job, slot) {
   if (res.status !== 0) return stop('gh pr merge', why(res));
   finish(c, job, 'merged', `merged PR #${job.pr}`);
   job.merged_at = job.finished; // the factory merged it just now
+  closeIssueOffDefault(c, job);
   return job;
 }
 
@@ -1542,6 +1546,30 @@ function closeIssue(c, job) {
 }
 
 /**
+ * A job of one repository merged into a base that is not the default branch of its remote: GitHub never closes the issue through
+ * "Closes #n" there, so the engine comments (naming the PR and the base branch) and closes it. A failure only warns, like closeIssue.
+ * Nothing is called when the base is the default branch, or when the default branch cannot be known (then it only warns).
+ */
+function closeIssueOffDefault(c, job) {
+  if (isMultiRepo(job) || !Number.isInteger(job.pr)) return;
+  const { remote, branch } = baseRef(c.config);
+  let def = null;
+  try { def = defaultBranch(c.root, remote); } catch { /* unknown */ }
+  if (!def) {
+    process.stderr.write(`warning: could not tell the default branch of ${remote}, so issue #${job.issue} is not closed by the factory; close it if PR #${job.pr} did not\n`);
+    return;
+  }
+  if (def === branch) return;
+  try {
+    ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'base-merged', { id: job.id, pr: job.pr, branch, def }));
+    gh(c, ['issue', 'close', String(job.issue), '--reason', 'completed']);
+  } catch (err) {
+    job.note = `${job.note}; could not close #${job.issue}`;
+    process.stderr.write(`warning: could not close #${job.issue}: ${cleanText(err.message)}\n`);
+  }
+}
+
+/**
  * awaiting-merge → merging, several repositories: the factory merges the main PR once every repository listed before it is merged. The
  * state of every pull request is re-read from GitHub; the main branch must still be at the head that was approved.
  */
@@ -1677,6 +1705,7 @@ function finishIfPrMerged(c, job, note, waitingHint = '') {
   finish(c, job, 'merged', note);
   const at = Date.parse(mergedAt ?? '');
   if (!Number.isNaN(at)) job.merged_at = new Date(at).toISOString(); // GitHub's time; without it the field is left out, never the time of this run
+  closeIssueOffDefault(c, job);
 }
 
 /** Refuses unless job.pr is CLOSED (not merged) on GitHub; then comments and finishes the job as rejected. */
@@ -2535,7 +2564,7 @@ function baseCommand(c, id, fresh = false) {
   if (!held && !fresh && again?.verdict === 'own' && again.round === job.round && again.head === facts.head) return `own: ${again.reason}`;
   // The base of this repository says nothing about the checks of the others: only the main repository's failure is asked about it.
   if (facts.mainPassed) return own(`${failedRepos(c, job).join(', ') || 'another repository'} failed; the base of this repository does not decide them`);
-  if (job.base_fix) return own('this job fixes main (factory:base-fix)');
+  if (job.base_fix) return own(`this job fixes ${branch} (factory:base-fix)`);
   if (facts.exit === 0) return own(ownChecksPassed(facts));
   if (!facts.head) return own('the gate report names no tested head');
 
@@ -2549,7 +2578,7 @@ function baseCommand(c, id, fresh = false) {
   try {
     if (baseFixRequested(fetchIssue(c, job.issue))) {
       job.base_fix = true;
-      return own('this job fixes main (factory:base-fix)');
+      return own(`this job fixes ${branch} (factory:base-fix)`);
     }
   } catch { /* the issue could not be read: the label recorded at job new stands */ }
   if (tip.error) return held ? stay() : own(`could not check ${base}: ${cleanText(tip.error)}`);
@@ -3437,17 +3466,20 @@ function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
   const { base, branch } = baseRef(c.config);
+  // Absolute paths of the main checkout, derived from the id (never from job.json): a relative one would resolve against the
+  // worktree an agent works in, where no job folder exists.
+  const folder = `${join(c.root, 'factory/jobs', job.id)}/`;
   return [
-    `Job folder: factory/jobs/${job.id}/`,
-    ...(job.round >= 1 ? [`Round folder: factory/jobs/${job.id}/round-${job.round}/`] : []),
+    `Job folder: ${folder}`,
+    ...(job.round >= 1 ? [`Round folder: ${folder}round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
-    ...(job.lane === 'xs' ? ['Lane: xs', `Spec: factory/jobs/${job.id}/intake.md (## Scope)`] : []),
+    ...(job.lane === 'xs' ? ['Lane: xs', `Spec: ${folder}intake.md (## Scope)`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),
     // The fixed file name, never the stored value: job.json is not a path source.
-    ...(job.stage === 'spec' && job.spec_notes ? [`Spec review notes: factory/jobs/${job.id}/${SPEC_NOTES}`] : []),
+    ...(job.stage === 'spec' && job.spec_notes ? [`Spec review notes: ${folder}${SPEC_NOTES}`] : []),
     ...(job.port ? [`Port: ${job.port}`] : []),
     `Base: ${base}`,
     `Base branch: ${branch}`,
@@ -3458,7 +3490,7 @@ function workerPrompt(c, id) {
     ...(job.stage === 'build' ? budgetLine(c, job) : []),
     ...(job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length ? reviewLines(c, job) : []),
     // A pinned job reads review.md from the guidance map; a job without `guidance` keeps the main checkout's file.
-    ...(job.guidance ? [`Guidance: factory/jobs/${job.id}/guidance.md`] : []),
+    ...(job.guidance ? [`Guidance: ${folder}guidance.md`] : []),
     ...(!job.guidance && job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
     ...contextLines(c, job),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),

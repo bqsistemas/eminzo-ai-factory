@@ -5,15 +5,20 @@
 // <file> may hold {job} and {round}. They resolve to the job and round folders named in
 // the agent's first prompt ("Job folder: ...", "Round folder: ..."), read from the hook
 // input (agent_transcript_path), so one hook line works for every job. Relative paths
-// resolve against the main checkout. With no job context the check is skipped: this is
-// not a factory run. Folder values that are not plain factory/jobs/<id>[/round-N] paths
-// are ignored (fail open, with a note). The check blocks an agent at most MAX_BLOCKS times
+// resolve against the main checkout; the prompt now names them as absolute paths of the main
+// checkout, accepted only when they are exactly <main checkout>/factory/jobs/<id>[/round-N]
+// (any other absolute path is ignored and never read). The file is always looked up in that
+// folder of the main checkout: a copy in the job's worktree or in round-N/ does not count.
+// With no job context the check is skipped: this is not a factory run. Folder values that are
+// not plain factory/jobs/<id>[/round-N] paths are ignored (fail open, with a note). The check blocks an agent at most MAX_BLOCKS times
 // (counted per agent transcript, reset by a pass), so a retry that another Stop hook already
 // consumed still cannot finish without its file, and nothing can loop forever.
+// Not verified: whether this Stop hook runs when an agent ends with SubagentHandback. This suite cannot
+// prove it, so the orchestrator's own `head -1` check of the file (the SKILLs) is the authority.
 // Existing hook patterns are accepted verbatim, but only these fixed contracts are executable.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 
 import { Usage, factoryRoot, firstLine, isMain, readText, runCli } from './util.js';
 
@@ -22,6 +27,21 @@ const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <
 const MAX_BLOCKS = 2;
 const JOB_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const ROUND_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/round-[1-9]\d*$/;
+
+/**
+ * A folder value of the prompt as the relative `factory/jobs/<id>[/round-N]` form: itself when it is
+ * relative, or the tail of an absolute path that is exactly <main checkout>/<that tail>. Anything else is null.
+ */
+function relativeFolder(value) {
+  if (!isAbsolute(value)) return value;
+  const tail = /\/(factory\/jobs\/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*(?:\/round-[1-9]\d*)?)$/.exec(value)?.[1];
+  if (!tail) return null;
+  try {
+    return resolve(value) === resolve(factoryRoot(), tail) ? tail : null;
+  } catch {
+    return null;
+  }
+}
 const PLACEHOLDER = /\{(job|round)\}/g;
 // Keep the exact arguments used by installed hooks. Never compile a CLI-provided pattern:
 // arbitrary regular expressions can cause catastrophic backtracking on an agent's output.
@@ -94,15 +114,17 @@ function folders(transcriptPath) {
     }
     if (entry?.type !== 'user') continue;
     const prompt = promptText(entry.message?.content);
-    const job = /^Job folder: (\S+?)\/?\s*$/m.exec(prompt)?.[1];
-    const round = /^Round folder: (\S+?)\/?\s*$/m.exec(prompt)?.[1];
-    const jobId = job === undefined ? undefined : JOB_FOLDER.exec(job)?.[1];
-    const roundId = round === undefined ? undefined : ROUND_FOLDER.exec(round)?.[1];
+    const job = /^Job folder: (\S.*?)\/?\s*$/m.exec(prompt)?.[1];
+    const round = /^Round folder: (\S.*?)\/?\s*$/m.exec(prompt)?.[1];
+    const jobRel = job === undefined ? undefined : relativeFolder(job);
+    const roundRel = round === undefined ? undefined : relativeFolder(round);
+    const jobId = jobRel ? JOB_FOLDER.exec(jobRel)?.[1] : undefined;
+    const roundId = roundRel ? ROUND_FOLDER.exec(roundRel)?.[1] : undefined;
     if ((job !== undefined && !jobId) || (round !== undefined && (!roundId || (jobId && roundId !== jobId)))) {
       process.stderr.write('factory output contract: ignored a job or round folder that is not a plain factory/jobs/<id>[/round-N] path.\n');
       return {};
     }
-    return { job, round };
+    return { job: jobRel, round: roundRel };
   }
   return {};
 }
