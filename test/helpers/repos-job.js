@@ -56,7 +56,7 @@ export function setup({ related = [{ name: 'api', options: { factory: true } }, 
     checkouts[c.slug] = c.local;
     env = { ...env, ...c.env };
   }
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), repo: `https://github.com/acme/${MAIN}`, related_repos: entries, spec_review: false }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main', repo: `https://github.com/acme/${MAIN}`, related_repos: entries, spec_review: false }, null, 2));
   writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify({ related_checkouts: localOverride ?? checkouts }));
   writeFileSync(join(root, 'app.txt'), 'v1\n');
   git(root, 'add', '.');

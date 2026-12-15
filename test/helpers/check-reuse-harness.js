@@ -76,6 +76,7 @@ function setup() {
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\n');
   const cfg = JSON.parse(configText);
+  cfg.base = 'origin/main'; // the fake origin only has main, whatever the real config says
   delete cfg.auto_merge;
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(cfg));
   writeFileSync(join(root, 'factory/checks.sh'), CHECKS);

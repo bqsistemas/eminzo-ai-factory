@@ -27,7 +27,7 @@ export function baseFixture({ checks = COUNTING, config = {}, files = {} } = {})
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\nignored.dat\n');
   const base = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...base, language: 'en', ...config }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...base, base: 'origin/main', language: 'en', ...config }, null, 2));
   writeFileSync(join(root, 'factory/checks.sh'), checks, { mode: 0o755 });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
   git(root, 'add', '.');
