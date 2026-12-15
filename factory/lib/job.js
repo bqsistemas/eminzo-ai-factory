@@ -97,7 +97,7 @@ import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-b
 import { claimIssue } from './claim.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
-import { engineLines, flakyLine, gateExtras, reusedReport, table } from './report.js';
+import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
@@ -851,6 +851,16 @@ function mainReport(c, job) {
 
 /** Names of the related repositories whose report says FAIL this round. */
 const failedRepos = (c, job) => jobRepos(job).filter((r) => !r.main && gateOf(repoReport(c, job, r)) === 'FAIL').map((r) => r.name);
+
+/**
+ * Refuses to send a job whose gate hit `checks.gate_timeout_minutes` to the builder: a hung suite is not something the builder fixes,
+ * a person looks at it. Names the command to run instead, like the other refusals.
+ */
+function assertGateNotTimedOut(c, job) {
+  const minutes = gateExtras(readText(file(c, job, `round-${job.round}/checks.md`))).timedOutMinutes;
+  if (minutes === null) return;
+  throw new Refused(`the gate timed out after ${minutesWord(minutes)} (checks.gate_timeout_minutes); the builder cannot fix a hung suite, a person looks at it; run: ${engineCommand('job')} ${job.id} to needs-human --note "gate timed out after ${minutesWord(minutes)}"`);
+}
 
 /**
  * A failed gate goes back to build inside the same round: the report and log are archived as
@@ -1675,7 +1685,10 @@ function postSyncDetail(c, job, report = 'merge-checks.md') {
   const plain = 'the gate failed after syncing; see merge-checks.md';
   if (job.base_fix) return plain;
   try {
-    const facts = gateFacts(readText(file(c, job, report)));
+    const text = readText(file(c, job, report));
+    const timedOut = gateExtras(text).timedOutMinutes;
+    if (timedOut !== null) return `the gate timed out after ${minutesWord(timedOut)}; see merge-checks.md`; // a hung suite says nothing about the base
+    const facts = gateFacts(text);
     if (facts.exit === 0 || !facts.head) return plain;
     const result = checkBase(c.root, { job: job.id, scope: facts.base ? { base: facts.base, head: facts.head } : null, config: c.config });
     if (result.status !== 'FAIL') return plain;
@@ -2493,6 +2506,7 @@ function failedGate(c, job) {
   if (!(job.round >= 1)) throw new Refused(`${job.id} has no build round yet`);
   const report = file(c, job, `round-${job.round}/checks.md`);
   if (gateOf(report) !== 'FAIL') throw new Refused(`round-${job.round}/checks.md does not start with GATE: FAIL`);
+  assertGateNotTimedOut(c, job);
   // With several repositories the facts are the main repository's: only its checks say anything about this base.
   const own = mainReport(c, job);
   return { ...gateFacts(readText(own)), mainPassed: isMultiRepo(job) && gateOf(own) === 'PASS' };
@@ -2967,6 +2981,7 @@ export const TRANSITIONS = {
   'gate>build'(c, job) {
     const g = gateOf(file(c, job, `round-${job.round}/checks.md`));
     if (g !== 'FAIL') throw new Refused(`round-${job.round}/checks.md does not start with GATE: FAIL`);
+    assertGateNotTimedOut(c, job); // before the base check: a timeout says nothing about the base
     assertBaseAnswered(c, job); // lane xs retries a failed gate in its own round, within the same budget
     retryGate(c, job);
     clearDecision(c, job);

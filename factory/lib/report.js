@@ -36,14 +36,15 @@ export const engineLines = (version) => (version ? [`ENGINE: ${version}`] : []);
 /**
  * The one sentence under the status line.
  * @param {{pass: boolean, spanMs: number, head: string|null, code: number, violations: number, dirty: number, visualFailed: boolean,
- *   flakyExit?: number|null, confirmed?: boolean}} f
+ *   flakyExit?: number|null, confirmed?: boolean, timedOutMinutes?: string|number|null}} f
  */
 export function summarySentence(f) {
   const commit = f.head ? ` on commit ${f.head.slice(0, 7)}` : '';
   if (f.pass && f.flakyExit != null) return `The checks passed in ${formatSpan(f.spanMs)}${commit}, but only on a second run: the first run failed (exit ${f.flakyExit}), so a person merges this job.`;
   if (f.pass) return `The checks passed in ${formatSpan(f.spanMs)}${commit}.`;
   const why = [];
-  if (f.code !== 0) why.push(`the checks command exited with code ${f.code}${f.confirmed ? ' and the failure was confirmed by a second run' : ''}`);
+  if (f.timedOutMinutes) why.push(`the checks did not finish in ${minutesWord(f.timedOutMinutes)} (checks.gate_timeout_minutes) and were stopped; a person looks at it, it does not go back to the builder`);
+  else if (f.code !== 0) why.push(`the checks command exited with code ${f.code}${f.confirmed ? ' and the failure was confirmed by a second run' : ''}`);
   if (f.violations) why.push(f.violations === 1 ? 'a protected test was changed' : `${f.violations} protected test problems were found`);
   if (f.dirty) why.push('the worktree has uncommitted changes');
   if (f.visualFailed) why.push('the visual check failed');
@@ -53,11 +54,18 @@ export function summarySentence(f) {
 /** `Flaky: first run failed (exit 1), second run passed` (a machine line of checks.md). */
 export const flakyLine = (firstExit) => `Flaky: first run failed (exit ${firstExit}), second run passed`;
 
-/** What the gate says about a failed run it ran once more; every field null when the report says nothing. */
+/** `1 minute`, `30 minutes`, `0.5 minutes`. */
+export const minutesWord = (n) => `${n} minute${Number(n) === 1 ? '' : 's'}`;
+
+/** `Checks timed out: yes (30 minutes)` (a machine line of checks.md). */
+export const timedOutLine = (minutes) => `Checks timed out: yes (${minutesWord(minutes)})`;
+
+/** What the gate says about a failed run it ran once more and about a time limit; every field null when the report says nothing. */
 export function gateExtras(text) {
   const t = String(text ?? '');
   const flaky = t.match(/^Flaky: first run failed \(exit (\d+)\), second run passed$/m)?.[1];
-  return { flakyExit: flaky === undefined ? null : Number(flaky) };
+  const timedOut = t.match(/^Checks timed out: yes \(([\d.]+) minutes?\)$/m)?.[1];
+  return { flakyExit: flaky === undefined ? null : Number(flaky), timedOutMinutes: timedOut ?? null };
 }
 
 /** A markdown table; cells are plain text. */

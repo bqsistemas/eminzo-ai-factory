@@ -37,8 +37,8 @@ test('confirmFailures is on unless checks.confirm_failures is exactly false', ()
 });
 
 test('gateExtras reads the Flaky line, gateWarnings and summarySentence say it in words', () => {
-  assert.deepEqual(gateExtras(`GATE: PASS\n\nChecks exit code: 0\n${flakyLine(3)}\nTested head: x\n`), { flakyExit: 3 });
-  assert.deepEqual(gateExtras('GATE: PASS\nChecks exit code: 0\n'), { flakyExit: null });
+  assert.equal(gateExtras(`GATE: PASS\n\nChecks exit code: 0\n${flakyLine(3)}\nTested head: x\n`).flakyExit, 3);
+  assert.equal(gateExtras('GATE: PASS\nChecks exit code: 0\n').flakyExit, null);
   assert.equal(gateWarnings('GATE: PASS\n').length, 0);
   assert.match(gateWarnings(flakyLine(3))[0], /passed only on a second run \(the first run failed with exit 3\)/);
   assert.match(summarySentence({ pass: true, spanMs: 1000, head: 'abcdef123', code: 0, violations: 0, dirty: 0, visualFailed: false, flakyExit: 3 }), /only on a second run: the first run failed \(exit 3\)/);

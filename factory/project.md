@@ -65,6 +65,10 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   `GATE: PASS` with a `Flaky:` line in `checks.md` (`report.js` `gateExtras`), `gate_flaky` in
   `job.json` (written by `job.js` at gate>review and after the merge's gate) and a `person_merge`
   reason; not run again: failed start, protected tests, uncommitted work. Test: `gate-confirm.test.js`.
+- **Gate time limit:** `checks.gate_timeout_minutes` (opt-in, no default) is passed as `timeoutMs` to
+  `runChecks` by `gate.js`; a timeout is `GATE: FAIL` with `Checks timed out: yes (<n> minutes)`, never
+  confirmed, and `job.js` `assertGateNotTimedOut` makes `to build` and `base` refuse it (the job goes to
+  `needs-human`). Test: `gate-timeout.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test
