@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { indexJob } from '../factory/lib/index-db.js';
-import { main, parseArgs, readStatus, renderText, watch } from '../factory/lib/status.js';
+import { displayWidth, main, parseArgs, readStatus, renderText, watch } from '../factory/lib/status.js';
 
 const NOW = Math.floor(Date.now() / 60_000) * 60_000;
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
@@ -95,7 +95,7 @@ test('AC-3: possibly stuck only for a job with an agent and old activity; --stal
 test('AC-4: control characters never reach the output; NO_COLOR and 40 columns are honoured', () => {
   const f = fixture();
   f.save('shop', job('001-a', 1, 'needs-human', 5, { title: 'bad\u001b[31m title\r\u0007', note: 'note\u001b]0;x\u0007\r\nmore \u009b' }));
-  f.save('shop', job('002-b', 2, 'build', 5, { title: 'x'.repeat(200) }));
+  f.save('shop', job('002-b', 2, 'needs-human', 5, { note: 'x'.repeat(200) }));
   const v = view(f);
   const plain = renderText(v);
   assert.doesNotMatch(plain, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
@@ -104,7 +104,7 @@ test('AC-4: control characters never reach the output; NO_COLOR and 40 columns a
   assert.match(tty, /\u001b\[1m/);
   assert.doesNotMatch(renderText(v, { tty: true, color: false, columns: 120 }), /\u001b/);
   const narrow = renderText(v, { tty: true, color: false, columns: 40 });
-  for (const line of narrow.split('\n')) assert.ok([...line].length <= 40, line);
+  for (const line of narrow.split('\n')) assert.ok(displayWidth(line) <= 40, line);
   assert.match(narrow, /…/);
 });
 
@@ -253,4 +253,35 @@ test('AC-8: --repo with a valid slug that is not in the index exits 1 with one l
   const code = main(['--repo', 'acme/ghost'], { env: f.env, now: NOW, stdout: { write() {} }, stderr: { write: (t) => err.push(t) } });
   assert.equal(code, 1);
   assert.equal(err.join('').trim(), 'status: repository acme/ghost is not in the index');
+});
+
+test('AC-4: wide characters are measured by display width; the next command and the stuck mark are never cut', () => {
+  assert.equal(displayWidth('ab'), 2);
+  assert.equal(displayWidth('🚀'), 2);
+  assert.equal(displayWidth('中文'), 4);
+  assert.equal(displayWidth('e\u0301'), 1);
+  const f = fixture();
+  f.save('shop', job('001-a', 12, 'spec-review', 5, { note: `${'🚀'.repeat(9)}${'中文'.repeat(10)}` }));
+  f.save('shop', job('002-b', 13, 'needs-human', 5, { pr: 5 }));
+  f.save('api', job('003-c', 14, 'build', 90));
+  writeFileSync(f.env.EMINZO_CHECKS_LOCK, JSON.stringify({ pid: process.pid, repository: 'acme/app', job: 'job-9', kind: 'gate', started: ago(10) }));
+  const v = view(f);
+  for (const columns of [40, 80]) {
+    const text = renderText(v, { tty: true, columns });
+    for (const line of text.split('\n')) assert.ok(displayWidth(line) <= columns, `${columns}: ${line}`);
+    const flat = text.replace(/\n\s+/g, ' ');
+    assert.ok(flat.includes('/eminzo-factory revise-spec 12 <notes>'), flat);
+    assert.ok(flat.includes('and /eminzo-factory rework 13'), flat);
+    assert.ok(flat.includes('!! possibly stuck'), flat);
+    assert.ok(flat.includes('busy by acme/app job-9 (gate)'), flat);
+  }
+});
+
+test('long texts are cut with an ellipsis, never in the middle of a character', () => {
+  const f = fixture();
+  f.save('shop', job('001-a', 1, 'needs-human', 5, { note: '🚀'.repeat(400) }));
+  const note = view(f).waiting[0].note;
+  assert.ok(note.endsWith('…'));
+  assert.ok([...note].length <= 300);
+  assert.doesNotMatch(note, /[\ud800-\udfff]$/);
 });

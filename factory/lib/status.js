@@ -43,7 +43,49 @@ const ACTIONS = Object.freeze({
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]+/g;
 /** Display text from the index or a config: no control characters (ESC included), one line, bounded. */
-export const clean = (text, max = 200) => String(text ?? '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+export const clean = (text, max = 200) => {
+  const chars = [...String(text ?? '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim()];
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
+};
+
+const ZERO = [[0x300, 0x36f], [0x1ab0, 0x1aff], [0x1dc0, 0x1dff], [0x200b, 0x200d], [0x20d0, 0x20ff], [0xfe00, 0xfe0f], [0xfe20, 0xfe2f], [0xe0100, 0xe01ef]];
+const WIDE = [[0x1100, 0x115f], [0x2600, 0x27bf], [0x2e80, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe6f], [0xff00, 0xff60], [0xffe0, 0xffe6],
+  [0x1f000, 0x1faff], [0x20000, 0x3fffd]];
+const inRanges = (cp, ranges) => ranges.some(([lo, hi]) => cp >= lo && cp <= hi);
+/** Columns a character takes on a terminal: 0 for combining marks, 2 for emoji and full-width (CJK), else 1. */
+const charWidth = (ch) => { const cp = ch.codePointAt(0); return inRanges(cp, ZERO) ? 0 : inRanges(cp, WIDE) ? 2 : 1; };
+/** Columns a text takes on a terminal. */
+export const displayWidth = (text) => [...String(text)].reduce((n, ch) => n + charWidth(ch), 0);
+/** `text` cut to at most `columns` columns, ending in `…` when something was dropped. */
+function fit(text, columns) {
+  if (displayWidth(text) <= columns) return text;
+  let out = ''; let used = 0;
+  for (const ch of text) {
+    const w = charWidth(ch);
+    if (used + w > columns - 1) break;
+    out += ch; used += w;
+  }
+  return `${out}…`;
+}
+/** A line broken at spaces so each piece fits `limit` columns; continuation lines are indented; a word wider than the line is cut. */
+function wrapLine(text, limit) {
+  if (displayWidth(text) <= limit) return [text];
+  const indent = /^ */.exec(text)[0].length;
+  const cont = ' '.repeat(Math.min(indent + 4, Math.floor(limit / 3)));
+  const parts = text.slice(indent).split(/( +)/);
+  const out = [];
+  let cur = ' '.repeat(indent);
+  let has = false;
+  for (let i = 0; i < parts.length; i += 2) {
+    const word = parts[i];
+    const sep = i > 0 ? parts[i - 1] : '';
+    if (!has) { cur += fit(word, limit - indent); has = true; }
+    else if (displayWidth(cur) + displayWidth(sep) + displayWidth(word) <= limit) cur += sep + word;
+    else { out.push(cur); cur = cont + fit(word, limit - cont.length); }
+  }
+  out.push(cur);
+  return out;
+}
 
 /** `{ watch, json, repo, all, staleMinutes }`; throws Usage for anything else. */
 export function parseArgs(argv) {
@@ -229,7 +271,7 @@ export function readStatus({ env = process.env, now = Date.now, all = false, rep
 // --- text ----------------------------------------------------------------------------
 
 const ESC = '\u001b';
-const STYLES = { head: `${ESC}[1m`, warn: `${ESC}[33m`, dim: `${ESC}[2m` };
+const STYLES = { head: `${ESC}[1m`, mark: `${ESC}[1;33m` };
 const RESET = `${ESC}[0m`;
 
 const spanText = (ms) => (!Number.isFinite(ms) || ms < 60_000 ? '<1m' : formatDuration(ms));
@@ -252,19 +294,19 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
   const lines = [];
   const add = (text, style) => lines.push({ text, style });
   if (!view?.index?.available) {
-    add(unavailableLine(view ?? { index: {} }), 'warn');
+    add(unavailableLine(view ?? { index: {} }));
     return finish(lines, { tty, color, columns });
   }
   const bases = new Map((view.repositories ?? []).map((r) => [r.repository, r.base_branch]));
   const stageFor = (job) => (job.stage_since ? `in stage ${spanText(at - Date.parse(job.stage_since))}` : '');
   const finished = view.finished ?? [];
-  if (view.waiting.length + view.active.length + view.held.length + finished.length === 0) add('No jobs.', 'dim');
+  if (view.waiting.length + view.active.length + view.held.length + finished.length === 0) add('No jobs.');
 
   if (view.waiting.length) {
     add(`Waiting for you (${view.waiting.length})`, 'head');
     for (const j of view.waiting) {
       add(`  ${words(clean(j.repository, 120), clean(j.id, 120), issueText(j), clean(j.stage, 40), Number.isSafeInteger(j.pr) ? `PR #${j.pr}` : '', stageFor(j))}`);
-      if (j.note) add(`      note: ${clean(j.note, 300)}`, 'dim');
+      if (j.note) add(`      note: ${clean(j.note, 300)}`);
       add(`      next: ${clean(j.next, 300)}`);
     }
   }
@@ -279,7 +321,7 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
         const agents = (j.agents ?? []).map((a) => clean(a, 40)).join(', ');
         const last = j.last_activity ? `last activity ${ago(j.last_activity, at)}` : '';
         add(`    ${words(clean(j.id, 120), issueText(j), clean(j.stage, 40), round, stageFor(j), agents, last, money(j))}`);
-        if (j.possibly_stuck) add(`      !! possibly stuck: no activity recorded for ${spanText(at - Date.parse(j.last_activity))}`, 'warn');
+        if (j.possibly_stuck) add(`      !! possibly stuck: no activity recorded for ${spanText(at - Date.parse(j.last_activity))}`, 'mark');
       }
     }
   }
@@ -305,22 +347,26 @@ export function renderText(view, { tty = false, color = false, columns = 80, now
     ? ` by ${[slot.holder.repository ? clean(slot.holder.repository, 120) : 'another repository', slot.holder.job ? clean(slot.holder.job, 120) : '', slot.holder.kind ? `(${clean(slot.holder.kind, 10)})` : ''].filter(Boolean).join(' ')}${slot.holder.started ? ` since ${ago(slot.holder.started, at) || clean(slot.holder.started, 40)}` : ''}`
     : '';
   add('');
-  add(`Checks slot: ${slot.state === 'free' ? 'free' : slot.state === 'off' ? 'off' : `${slot.state}${holder}`}`, 'dim');
+  add(`Checks slot: ${slot.state === 'free' ? 'free' : slot.state === 'off' ? 'off' : `${slot.state}${holder}`}`);
   const t = view.totals;
-  add(`${t.jobs} job${t.jobs === 1 ? '' : 's'} not finished, $${t.cost_usd.toFixed(2)} known cost${t.cost_unavailable ? `, ${t.cost_unavailable} without a cost` : ''}`, 'dim');
+  add(`${t.jobs} job${t.jobs === 1 ? '' : 's'} not finished, $${t.cost_usd.toFixed(2)} known cost${t.cost_unavailable ? `, ${t.cost_unavailable} without a cost` : ''}`);
   return finish(lines, { tty, color, columns });
 }
 
 function finish(lines, { tty, color, columns }) {
   const limit = Math.max(10, Number.isFinite(columns) ? Math.floor(columns) : 80);
-  const out = lines.map(({ text, style }) => {
-    let line = text.replace(CONTROL, ' ').replace(/\s+$/, '');
-    if (tty) {
-      const chars = [...line];
-      if (chars.length > limit) line = `${chars.slice(0, limit - 1).join('')}…`;
-    }
-    return color && style && line ? `${STYLES[style]}${line}${RESET}` : line;
-  });
+  const out = [];
+  for (const { text, style } of lines) {
+    const line = text.replace(CONTROL, ' ').replace(/\s+$/, '');
+    // With a terminal a long line is broken at spaces (the next command stays whole), never cut or left to wrap by itself.
+    const pieces = tty ? wrapLine(line, limit) : [line];
+    pieces.forEach((piece, n) => {
+      if (!color || !piece) return out.push(piece);
+      if (style === 'head' && n === 0) return out.push(`${STYLES.head}${piece}${RESET}`);
+      if (style === 'mark') return out.push(piece.replace('!!', `${STYLES.mark}!!${RESET}`));
+      return out.push(piece);
+    });
+  }
   return `${out.join('\n')}\n`;
 }
 
@@ -392,6 +438,8 @@ export function main(argv, io = {}) {
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
   const tty = Boolean(stdout.isTTY);
+  // `status --all | head -3`: the reader closed the pipe; that is not an error of ours.
+  if (stdout === process.stdout) stdout.on('error', (err) => { if (err?.code === 'EPIPE') process.exit(0); });
   if (options.watch) {
     if (!tty) throw new Usage(`--watch needs a terminal on stdout (${USAGE})`);
     const first = readStatus({ env, now: io.now, repo: options.repo, readConfig: io.readConfig });
