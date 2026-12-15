@@ -497,7 +497,10 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
     findings in `checks.md`; `SKIPPED` (no `visual` block, or no Chrome) and `ERROR` (the app or browser could
     not run; see its `Reason:`) never do. `eminzo-review-ui` reads `visual.md` first instead of re-measuring,
     and measures itself when it is SKIPPED or ERROR.
-  - `GATE: PASS`: `job <id> to review`.
+  - `GATE: PASS`: `job <id> to review`. When `checks.md` carries a `Flaky:` line the checks failed once
+    and passed on the engine's second run: go on to review all the same, tell the person ("job <id>: the gate
+    passed only on a second run"), and leave the merge to them (the engine sets `person_merge` itself, you never
+    merge it). A `GATE: FAIL` has already been run twice (`Failure confirmed:` line): it is not one flaky test.
   <!-- rule: red-base -->
   - `GATE: FAIL`: first run `factory/bin/job <id> base` (foreground, long timeout: it may
     install dependencies and run the checks on `<base>`) and act on its first word.

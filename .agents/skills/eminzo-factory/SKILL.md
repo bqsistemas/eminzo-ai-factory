@@ -184,6 +184,10 @@ Use the scripts for every transition. The stage contract is:
    `job <id> base` can meet the same busy slot: it prints `slot: waiting for the checks slot ...` and changes nothing
    (neither `own:` nor `wait:`): leave the job at gate and run it again on the next pass.
    `factory/bin/job checks-lock` says who has the slot.
+   A `GATE: PASS` whose `checks.md` carries a `Flaky:` line failed once and passed on the engine's second run: go
+   on to review (`job <id> to review`) all the same, tell the person ("job <id>: the gate passed only on a second
+   run") and leave the merge to them (the engine sets `person_merge` itself; you never merge it). A `GATE: FAIL`
+   has already been run twice (`Failure confirmed:` line): it is not one flaky test.
    <!-- rule: red-base -->
    On `GATE: FAIL` first run `factory/bin/job <id> base` (foreground, long timeout: it may install
    dependencies and run the checks on `<base>`) and act on its first word. `own:` returns the job to build with

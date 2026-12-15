@@ -17,7 +17,7 @@ import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, capLog, engineLines, formatSpan, summarySentence, table } from './report.js';
+import { LOG_LINES, capLog, engineLines, flakyLine, formatSpan, gateExtras, summarySentence, table } from './report.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -91,6 +91,9 @@ export function checksCommand(args, { nice = DEFAULT_NICE, platform = process.pl
   if (nice > 0 && platform !== 'win32' && niceAvailable) return { cmd: 'nice', args: ['-n', String(nice), 'sh', ...args] };
   return { cmd: 'sh', args };
 }
+
+/** `checks.confirm_failures`: true unless it is exactly `false`. A failed gate is run once more before it counts; any other value is ignored. */
+export const confirmFailures = (config) => config?.checks?.confirm_failures !== false;
 
 const isSha = (v) => typeof v === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(v);
 
@@ -228,26 +231,46 @@ const filesWord = (n) => `${n} file${n === 1 ? '' : 's'}`;
 const skipLine = (paths) => `Checks skipped: only documentation changed (${filesWord(paths.length)})`;
 const skipList = (paths) => [...paths.slice(0, MAX_LISTED).map((x) => `- ${x}`), ...(paths.length > MAX_LISTED ? [`- ... and ${paths.length - MAX_LISTED} more`] : [])];
 
-/** Runs the checks of one repository. The caller holds the checks slot. */
-function executeTarget(root, job, t, p) {
+/** The protected-test rule for one repository: `{error, paths}`. A related repository without a factory of its own has none. */
+function guardOf(t) {
+  if (t.configError) return { error: t.configError, paths: [] };
+  return t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
+}
+
+/**
+ * Runs the checks of one repository. The caller holds the checks slot.
+ * A first failure that could be intermittent (not a failed start, not a protected-test change, not uncommitted work) is run once more
+ * while the slot is still held, like the base check does: the second run decides, and `confirm` keeps both. Costs one more run only on a failure.
+ */
+function executeTarget(root, config, job, t, p) {
   if (p.docs) return { checks: { code: 0, output: `${[skipLine(p.docs), ...skipList(p.docs)].join('\n')}\n` }, spanMs: 0, skipped: true };
-  const started = Date.now(); // the wait for the slot is not part of the run
   const scope = job.base_fix && t.main ? undefined : { base: p.checksBase ?? undefined, head: p.head ?? undefined };
-  let checks;
-  if (t.main) checks = runChecks(root, t.worktree, { scope });
-  else if (t.generated) {
-    // Another repository's code: no secrets of this machine and no factory environment in it (not even FACTORY_ROOT: it has no factory).
-    const script = writeRepoChecks(jobDir(root, job.id), t.worktree, t.name).path;
-    checks = runChecks(root, t.worktree, { script, scope, dropEnv: [...SECRET_ENV, 'FACTORY_ROOT'], dropFactoryEnv: true });
-  } else checks = runChecks(t.checksRoot, t.worktree, { root: t.checksRoot, scope, dropEnv: SECRET_ENV, dropFactoryEnv: true });
-  return { checks, spanMs: Date.now() - started };
+  const once = () => {
+    const started = Date.now(); // the wait for the slot is not part of the run
+    let checks;
+    if (t.main) checks = runChecks(root, t.worktree, { scope });
+    else if (t.generated) {
+      // Another repository's code: no secrets of this machine and no factory environment in it (not even FACTORY_ROOT: it has no factory).
+      const script = writeRepoChecks(jobDir(root, job.id), t.worktree, t.name).path;
+      checks = runChecks(root, t.worktree, { script, scope, dropEnv: [...SECRET_ENV, 'FACTORY_ROOT'], dropFactoryEnv: true });
+    } else checks = runChecks(t.checksRoot, t.worktree, { root: t.checksRoot, scope, dropEnv: SECRET_ENV, dropFactoryEnv: true });
+    return { checks, spanMs: Date.now() - started };
+  };
+  const guard = guardOf(t);
+  const first = once();
+  const again = confirmFailures(config) && first.checks.code !== 0 && !first.checks.failedToStart && !p.dirty.length && !guard.error && !guard.paths.length;
+  if (!again) return { ...first, guard };
+  const second = once();
+  return { ...second, guard, confirm: { first: first.checks, firstSpanMs: first.spanMs } };
 }
 
 /** Writes the report (and the log next to it) of one repository and returns whether it passed. */
 function reportTarget(root, config, job, t, p, r, outFile) {
-  const { checks, spanMs, skipped = false } = r;
+  const { checks, spanMs, skipped = false, confirm = null } = r;
   const { dirty, head, inputs, checksBase } = p;
-  const guard = t.configError ? { error: t.configError, paths: [] } : t.kind === 'factory' ? protectedChanges(t.worktree, t.base, t.protectedTests) : { error: null, paths: [] };
+  const guard = r.guard ?? guardOf(t);
+  const flakyExit = confirm && checks.code === 0 ? confirm.first.code : null; // passed only on the second run
+  const confirmed = Boolean(confirm) && checks.code !== 0;
   const visual = t.main && checks.code === 0 ? runVisualCheck(root, config, job, outFile) : null;
   const visualSkippedForChecks = t.main && checks.code !== 0 && config.visual && withImplied(job.intake?.surfaces).includes('ui');
   const unverified = t.kind === 'none';
@@ -258,17 +281,22 @@ function reportTarget(root, config, job, t, p, r, outFile) {
   const violations = guard.error ? [guard.error] : guard.paths;
   const logFile = outFile.replace(/\.md$/, '') + '.log';
   writeAtomic(logFile, capLog(checks.output)); // stays in the job folder: see capLog
+  const firstLog = logFile.replace(/\.log$/, '.first-run.log'); // the failed first run is evidence, never overwritten by the final log
+  if (confirm) writeAtomic(firstLog, capLog(confirm.first.output));
+  else rmSync(firstLog, { force: true }); // a stale one from an earlier attempt
   const visualCell = visual ? (visual.status === 'ERROR' ? 'ERROR (not blocking)' : visual.status) : null;
   writeAtomic(outFile, [
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
     ...(t.name ? [`Repository: ${t.name} (${t.slug}) · Checks: ${t.kind}`, ''] : []),
-    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL' }),
+    skipped && pass ? `The checks were skipped: only documentation changed${head ? `, on commit ${head.slice(0, 7)}` : ''}.` : summarySentence({ pass, spanMs, head, code: checks.code, violations: violations.length, dirty: dirty.length, visualFailed: visual?.status === 'FAIL', flakyExit, confirmed }),
     '',
     // `Checks exit code: 0` stays on a skip: red-base.js reads it to tell "the checks failed" from "something else failed", and a skipped
     // gate that fails on an uncommitted file must not be held on a red base it did not cause.
     `Checks exit code: ${checks.code}`,
+    ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
+    ...(confirmed ? [`Failure confirmed: the second run failed too (first run exit ${confirm.first.code}, second run exit ${checks.code})`] : []),
     ...(skipped ? [skipLine(p.docs), ...skipList(p.docs)] : []),
     `Tested head: ${head ?? 'unknown'}`,
     `Checks base: ${checksBase ?? 'none'}`,
@@ -284,7 +312,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     '## Steps',
     '',
     ...table(['Step', 'Result'], [
-      skipped ? ['Checks', `skipped: only documentation changed (${filesWord(p.docs.length)})`] : ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${unverified ? ' (no automatic verification)' : ''}`],
+      skipped ? ['Checks', `skipped: only documentation changed (${filesWord(p.docs.length)})`] : ['Checks (full mode)', `exit ${checks.code} in ${formatSpan(spanMs)}${confirm ? ` (second run; the first exited ${confirm.first.code} in ${formatSpan(confirm.firstSpanMs)}, log: ${basename(firstLog)})` : ''}${unverified ? ' (no automatic verification)' : ''}`],
       ['Protected tests', violations.length ? `${violations.length} problem${violations.length === 1 ? '' : 's'}` : 'none changed'],
       ['Working tree', dirty.length ? 'uncommitted changes' : 'clean'],
       ...(visualCell ? [['Visual check', visualCell]] : []),
@@ -293,19 +321,20 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     '',
     `## Log (last ${LOG_LINES} lines)`,
     '',
-    `Full log: \`${basename(logFile)}\``,
+    `Full log: \`${basename(logFile)}\`${confirm ? `; the first run's log: \`${basename(firstLog)}\`` : ''}`,
     '',
     fence,
     log,
     fence,
     '',
   ].join('\n'));
-  return pass;
+  return { pass, flakyExit };
 }
 
 /**
  * Runs the gate for a job and writes the report. The full checks run holding the machine-wide checks slot (checks-lock.js).
- * `options.slot` says the caller already holds it (and releases it).
+ * `options.slot` says the caller already holds it (and releases it). `options.notes`, an array, receives the sentences a person
+ * should read next to the verdict (a pass that needed a second run); the CLI prints them on stderr.
  *
  * A job with several repositories (`isMultiRepo`) checks each one that is not merged (and, with `options.only`, is named there), in plan
  * order, taking the slot once for all of them. Every repository runs even after a failure, so one round reports every failure. Each
@@ -320,19 +349,21 @@ export function gate(root, job, outFile, options = {}) {
   const list = multi ? jobRepos(job).filter((r) => !r.merged && (!only || only.includes(r.name))) : [{ main: true }];
   const targets = list.map((entry) => targetOf(root, config, job, entry));
   const prepared = targets.map((t) => prepareTarget(root, job, t));
-  const runAll = () => targets.map((t, i) => executeTarget(root, job, t, prepared[i]));
+  const runAll = () => targets.map((t, i) => executeTarget(root, config, job, t, prepared[i]));
   // The slot protects a heavy run: a pass in which every repository is documentation only has nothing to protect.
   const results = options.slot || prepared.every((p) => p.docs) ? runAll() : withChecksSlot(slotOptions({ root, config, job: job.id, kind: 'gate' }), runAll);
   if (!multi) {
-    const pass = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    const { pass, flakyExit } = reportTarget(root, config, job, targets[0], prepared[0], results[0], outFile);
+    if (flakyExit !== null) options.notes?.push(`GATE: PASS only on a second run (the first run failed with exit ${flakyExit}); a person merges this job`);
     writeRoundContext(root, config, job, outFile);
     return pass;
   }
   const rows = targets.map((t, i) => {
     const file = reportFile(outFile, t.name);
-    return { t, pass: reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
+    return { t, ...reportTarget(root, config, job, t, prepared[i], results[i], file), file, head: prepared[i].head, skipped: Boolean(prepared[i].docs) };
   });
   const pass = rows.every((r) => r.pass);
+  for (const r of rows) if (r.flakyExit !== null) options.notes?.push(`${r.t.name}: GATE: PASS only on a second run (the first run failed with exit ${r.flakyExit}); a person merges this job`);
   writeAtomic(outFile, aggregateReport(rows, pass));
   writeRoundContext(root, config, job, outFile);
   return pass;
@@ -345,11 +376,13 @@ function aggregateReport(rows, pass) {
   const failed = rows.filter((r) => !r.pass).map((r) => r.t.name);
   const count = `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`;
   const unverified = rows.filter((r) => r.t.kind === 'none').map((r) => r.t.name);
+  const flaky = rows.filter((r) => r.flakyExit !== null);
   return [
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
     count,
+    ...(flaky.length ? ['', `The checks of ${flaky.map((r) => r.t.name).join(', ')} passed only on a second run, so a person merges this job.`, '', flakyLine(flaky[0].flakyExit)] : []),
     '',
     ...table(['Repository', 'Checks', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.t.name, r.t.main ? 'factory' : KIND_WORD[r.t.kind], r.pass ? (r.skipped ? 'pass (checks skipped: only documentation changed)' : 'pass') : 'fail', r.head ?? 'unknown', basename(r.file)])),
     ...(unverified.length ? ['', `Verification: none (${unverified.join(', ')})`] : []),
@@ -357,20 +390,30 @@ function aggregateReport(rows, pass) {
   ].join('\n');
 }
 
-/** selfcheck's warnings for the job's current head, computed read-only; [] when they cannot be computed (never fails the gate). */
-export function processWarnings(root, config, job) {
+/** What a person should know about a gate that passed only on a second run; [] for any other report. */
+export function gateWarnings(reportText) {
+  const { flakyExit } = gateExtras(reportText);
+  return flakyExit === null ? [] : [`the gate passed only on a second run (the first run failed with exit ${flakyExit}): a flaky test or a loaded machine; the factory will not merge this job, a person does`];
+}
+
+/**
+ * selfcheck's warnings for the job's current head, computed read-only (never fails the gate), plus the gate's own: a pass that needed a
+ * second run. `report` is the checks.md read for the latter, the round's by default.
+ */
+export function processWarnings(root, config, job, report = join(jobDir(root, job.id), `round-${job.round}`, 'checks.md')) {
+  let found = [];
   try {
-    return selfcheckFindings(root, job, config).warnings;
+    found = selfcheckFindings(root, job, config).warnings;
   } catch (err) {
     process.stderr.write(`gate: process warnings not computed: ${err.message}\n`);
-    return [];
   }
+  return [...found, ...gateWarnings(readText(report))];
 }
 
 /** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */
 function writeRoundContext(root, config, job, outFile) {
   try {
-    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job)));
+    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job, outFile)));
   } catch (err) {
     process.stderr.write(`gate: context.md not written: ${err.message}\n`);
   }
@@ -392,14 +435,16 @@ function main(args) {
     out = join(dir, `round-${job.round}`, 'checks.md');
   }
   let pass;
+  const notes = [];
   try {
-    pass = gate(root, job, out);
+    pass = gate(root, job, out, { notes });
   } catch (err) {
     if (!(err instanceof ChecksBusy)) throw err;
     process.stdout.write(`${id} GATE: WAITING for the checks slot held by ${holderSentence(err.holder)}; the job stays at gate, try again on the next pass\n`);
     return EXIT_WAITING;
   }
   process.stdout.write(`${id} GATE: ${pass ? 'PASS' : 'FAIL'}\n`);
+  for (const note of notes) process.stderr.write(`${id} ${note}\n`); // stdout keeps its one-line contract
   return pass ? 0 : 1;
 }
 

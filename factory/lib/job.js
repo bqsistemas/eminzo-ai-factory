@@ -97,7 +97,7 @@ import { endWait, gateFacts, ownChecksPassed, waitLine, waitNote } from './red-b
 import { claimIssue } from './claim.js';
 import { artboardsFor, imagesFor, pendingLines, recordDone, recordFailed, refreshIndex, saveIndex, withSection } from './designs.js';
 import { factsComment, jobFacts } from './record-facts.js';
-import { engineLines, reusedReport, table } from './report.js';
+import { engineLines, flakyLine, gateExtras, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
 import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
@@ -866,12 +866,14 @@ function retryGate(c, job) {
   const folder = file(c, job, `round-${job.round}`);
   archive(folder, 'checks.md', `gate-fail-${k}.md`);
   archive(folder, 'checks.log', `gate-fail-${k}.log`);
+  archive(folder, 'checks.first-run.log', `gate-fail-${k}.first-run.log`); // the log of a first run the gate ran again
   archive(folder, 'visual.md', `gate-fail-${k}.visual.md`); // the gate's (or the builder's) visual result of the failed attempt
   if (isMultiRepo(job)) {
     for (const entry of jobRepos(job)) {
       const slug = nameSlug(entry.name);
       archive(folder, `checks-${slug}.md`, `gate-fail-${k}-${slug}.md`);
       archive(folder, `checks-${slug}.log`, `gate-fail-${k}-${slug}.log`);
+      archive(folder, `checks-${slug}.first-run.log`, `gate-fail-${k}-${slug}.first-run.log`);
     }
     resetRepoGates(job);
   }
@@ -1249,6 +1251,7 @@ function mergeHoldingSlot(c, job, slot) {
   const passed = reuseRoundGate(c, job, synced.stdout.trim(), base) || runGate(c.root, job, file(c, job, 'merge-checks.md'), { slot });
   slot.release(); // postSyncDetail may run the base check, which takes the slot itself
   if (!passed) return stop('post-sync checks', postSyncDetail(c, job));
+  noteMergeFlaky(c, job);
   // GitHub must merge exactly the commit that was just pushed and gated.
   const head = run('git', ['rev-parse', 'HEAD'], wt);
   if (head.status !== 0) return stop('git rev-parse HEAD', why(head));
@@ -1293,14 +1296,38 @@ function forHumanText(decision) {
  * `## For the human` (the change needs a person's eye, not a stop), the job is high risk, or the job or its main repository
  * touches the security surface. Another repository's surfaces do not count: a person merges its pull request anyway.
  */
-function personMergeReasons(job, decision) {
+export function personMergeReasons(job, decision) {
   const reasons = [];
   const human = forHumanText(decision);
   if (human) reasons.push(human.split('\n').map((l) => l.trim()).find(Boolean).replace(/^[-*]\s+/, '').replace(/\.$/, ''));
   if (job.intake?.risk === 'high') reasons.push('risk high');
   const surfaces = [job.intake?.surfaces ?? [], jobRepos(job).find((r) => r.main)?.surfaces ?? []];
   if (surfaces.some((list) => list.includes('security'))) reasons.push('security surface');
+  if ((job.gate_flaky ?? []).some((f) => f.round === job.round)) reasons.push(GATE_FLAKY_REASON);
   return reasons;
+}
+
+const GATE_FLAKY_REASON = 'the gate passed only on a second run';
+
+/**
+ * A gate that passed only on a second run (its report carries the `Flaky:` line) leaves the merge to a person: `job.gate_flaky` lists
+ * `{round, at, first_exit, where}` ('gate' at gate>review, 'merge' for the gate the merge ran) and `personMergeReasons` reads it. A
+ * clean report for the same round and place drops its entry (the gate ran again). Only this script writes the field.
+ * @returns {boolean} true when this report was flaky
+ */
+function recordGateFlaky(c, job, report, where) {
+  const { flakyExit } = gateExtras(report);
+  const rest = (job.gate_flaky ?? []).filter((f) => !(f.round === job.round && f.where === where));
+  if (flakyExit !== null) rest.push({ round: job.round, at: now(), first_exit: flakyExit, where });
+  if (rest.length) job.gate_flaky = rest; else delete job.gate_flaky;
+  return flakyExit !== null;
+}
+
+/** After the gate the merge ran: a pass that needed a second run adds its reason to the person's merge (before the factory decides who merges). */
+function noteMergeFlaky(c, job) {
+  if (!recordGateFlaky(c, job, readText(file(c, job, 'merge-checks.md')), 'merge')) return;
+  const reasons = Array.isArray(job.person_merge) ? job.person_merge : [];
+  if (!reasons.includes(GATE_FLAKY_REASON)) job.person_merge = [...reasons, GATE_FLAKY_REASON];
 }
 
 /** The comment on the main PR of a job a person merges: the reasons and the approver's `## For the human`. */
@@ -1392,15 +1419,17 @@ function mergeAggregate(c, job, names) {
   const rows = names.map((name) => {
     const text = readText(reportFile(file(c, job, 'merge-checks.md'), name));
     const tested = testedBy(text);
-    return { name, pass: /^GATE: PASS/.test(text ?? ''), head: tested.head ?? 'unknown' };
+    return { name, pass: /^GATE: PASS/.test(text ?? ''), head: tested.head ?? 'unknown', flakyExit: gateExtras(text).flakyExit };
   });
   const pass = rows.every((r) => r.pass);
   const failed = rows.filter((r) => !r.pass).map((r) => r.name);
+  const flaky = rows.filter((r) => r.flakyExit !== null);
   writeAtomic(file(c, job, 'merge-checks.md'), [
     `GATE: ${pass ? 'PASS' : 'FAIL'}`,
     ...engineLines(engineVersion()),
     '',
     `${rows.length} repositor${rows.length === 1 ? 'y' : 'ies'}: ${rows.length - failed.length} passed${failed.length ? `, ${failed.length} failed (${failed.join(', ')})` : ''}.`,
+    ...(flaky.length ? ['', `The checks of ${flaky.map((r) => r.name).join(', ')} passed only on a second run, so a person merges this job.`, '', flakyLine(flaky[0].flakyExit)] : []),
     '',
     ...table(['Repository', 'Result', 'Tested head', 'Report'], rows.map((r) => [r.name, r.pass ? 'pass' : 'fail', r.head, `merge-checks-${nameSlug(r.name)}.md`])),
     '',
@@ -1471,6 +1500,7 @@ function mergeRepos(c, job, slot, { only = null } = {}) {
     const detail = main && failed.includes(main.name) ? postSyncDetail(c, job, `merge-checks-${nameSlug(main.name)}.md`) : 'see merge-checks.md';
     return stop('post-sync checks', `${failed.join(', ')}: ${detail}`);
   }
+  noteMergeFlaky(c, job);
   job.merge_heads = { ...job.merge_heads, ...heads };
   updatePrRecord(c, job);
   for (const entry of list) {
@@ -2930,6 +2960,7 @@ export const TRANSITIONS = {
     if (head && tested.head === head && tested.inputs) job.gated = { round: job.round, head, inputs: tested.inputs };
     else delete job.gated;
     if (isMultiRepo(job)) recordRepoHeads(c, job);
+    recordGateFlaky(c, job, readText(file(c, job, `round-${job.round}/checks.md`)), 'gate');
     postProcessWarnings(c, job);
     labelJobPrs(c, job);
   },

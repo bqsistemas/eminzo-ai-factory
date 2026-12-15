@@ -60,6 +60,11 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   fails while the base fails the same checks is held at `gate` with `base_wait` (no new stage)
   and a fix issue (`base fix-issue`), instead of burning rounds. Tests: `test/base-*.test.js`,
   `job-red-base.test.js`.
+- **Gate confirmation:** a failed gate runs the checks once more while it holds the slot
+  (`gate.js` `executeTarget`, `checks.confirm_failures`, default true). A pass on the second run is
+  `GATE: PASS` with a `Flaky:` line in `checks.md` (`report.js` `gateExtras`), `gate_flaky` in
+  `job.json` (written by `job.js` at gate>review and after the merge's gate) and a `person_merge`
+  reason; not run again: failed start, protected tests, uncommitted work. Test: `gate-confirm.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test
