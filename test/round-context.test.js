@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { roundContext } from '../factory/lib/round-context.js';
+import { roundContext, testsAndGateSection } from '../factory/lib/round-context.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -121,4 +121,24 @@ test('process warnings get their own section, left out when there are none', () 
   const text = roundContext(main, config, job, ['AC-1 has no test: nothing references it', 'plan.md is missing']);
   assert.match(text, /## Process warnings\n\nNot blocking: .*\n\n- AC-1 has no test: nothing references it\n- plan\.md is missing\n/);
   assert.ok(text.indexOf('## Open blockers') < text.indexOf('## Process warnings'));
+});
+
+test('tests and gate: an informational block with the tests, this gate and the median of the last jobs; absent without a measure', () => {
+  const tests = { files_added: 2, files_changed: 1, lines_added: 120 };
+  const text = testsAndGateSection({ tests, spanMs: 857000, load: 0.84, history: { median: 542000, jobs: 12 } }).join('\n');
+  assert.match(text, /^## Tests and gate\n\nInformational: nothing here blocks the gate\.\n/);
+  assert.match(text, /- Tests this job adds: 2 files added, 1 changed, 120 lines added\./);
+  assert.match(text, /- This gate: 14m 17s, machine load 0\.8 per core\./);
+  assert.match(text, /- Median gate of the last 12 jobs that passed under normal load: 9m 2s\./);
+  const bare = testsAndGateSection({ tests: null, spanMs: null, load: null, history: { median: null, jobs: 0 } }).join('\n');
+  assert.match(bare, /- This gate: no checks ran\./);
+  assert.match(bare, /- Not enough earlier jobs to compare the gate with \(0 of 3\)\./);
+  assert.doesNotMatch(bare, /Tests this job adds/);
+  assert.match(testsAndGateSection({ tests: null, spanMs: 1000, load: null, history: { median: null, jobs: 1 } }).join('\n'), /\(1 of 3\)/);
+  assert.deepEqual(testsAndGateSection(null), []);
+  const multi = testsAndGateSection({ tests: { files_added: 3, files_changed: 0, lines_added: 15, repos: { api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 0, lines_added: 5 } } }, spanMs: 1000, load: null, history: { median: null, jobs: 0 } }).join('\n');
+  assert.match(multi, /- Tests this job adds: 3 files added, 0 changed, 15 lines added\.\n  - api: 1 file added, 0 changed, 10 lines added\./);
+  const base = { id: '001-x', round: 1, worktree: '/nonexistent', lane: 'normal' };
+  assert.match(roundContext('/nonexistent', config, base, [], { tests, spanMs: 1000, load: null, history: { median: null, jobs: 0 } }), /## Tests and gate/);
+  assert.doesNotMatch(roundContext('/nonexistent', config, base), /Tests and gate/);
 });

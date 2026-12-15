@@ -73,8 +73,13 @@ test('a real failure followed by a hang: both facts are in the report, to build 
   assert.match(back.stderr, /to needs-human --note "gate timed out after 0\.02 minutes"/);
   assert.equal(t.json(id).stage, 'gate', 'nothing moved');
   assert.ok(!('gate_retries' in t.json(id)) || t.json(id).gate_retries === 0, 'no retry was used');
+  assert.equal(t.json(id).gate_runs, undefined, 'a refusal records nothing');
   ok(await t.job(id, 'to', 'needs-human', '--note', 'gate timed out after 0.02 minutes'));
   assert.equal(t.json(id).stage, 'needs-human');
+  const [hung, ...more] = t.json(id).gate_runs;
+  assert.equal(more.length, 0, 'one entry for the one report');
+  assert.deepEqual({ attempt: hung.attempt, where: hung.where, result: hung.result, timed_out: hung.timed_out, round: hung.round }, { attempt: 1, where: 'gate', result: 'FAIL', timed_out: true, round: 1 });
+  assert.equal(hung.span_ms, Number(report.match(/^Checks duration: (\d+) ms$/m)[1]), 'the duration line of the report');
 });
 
 test('the aggregate report of several repositories carries the first-run line of the first hung repository that had one', () => {

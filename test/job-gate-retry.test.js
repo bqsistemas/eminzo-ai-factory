@@ -107,6 +107,23 @@ describe('gate>build keeps the round', { concurrency: true }, () => {
     assert.equal(t.json(id).gate, 'PASS');
   });
 
+  test('AC-4b: gate_runs numbers the recorded runs of the round from 1: with no held run, the FAIL that went back to build is gate-fail-1 and the pass after it is attempt 2', async () => {
+    const t = setup();
+    const id = await atGate(t);
+    t.write(id, 'round-1/checks.md', 'GATE: FAIL\nChecks exit code: 1\nMachine load: 0.5 per core\nChecks duration: 4000 ms\n');
+    ok(t, await t.job(id, 'to', 'build'));
+    const [failed, ...none] = t.json(id).gate_runs;
+    assert.equal(none.length, 0);
+    assert.deepEqual({ round: failed.round, attempt: failed.attempt, where: failed.where, result: failed.result, span_ms: failed.span_ms, load: failed.load, flaky: failed.flaky, timed_out: failed.timed_out }, { round: 1, attempt: 1, where: 'gate', result: 'FAIL', span_ms: 4000, load: 0.5, flaky: false, timed_out: false });
+    assert.match(t.read(id, 'round-1/gate-fail-1.md'), /Checks duration: 4000 ms/, 'attempt 1 is the run archived as gate-fail-1');
+    await backToGate(t, id);
+    t.write(id, 'round-1/checks.md', 'GATE: PASS\nChecks exit code: 0\nChecks duration: 2500 ms\n');
+    ok(t, await t.job(id, 'to', 'review'));
+    const runs = t.json(id).gate_runs;
+    assert.deepEqual(runs.map((r) => [r.attempt, r.result, r.span_ms]), [[1, 'FAIL', 4000], [2, 'PASS', 2500]]);
+    assert.notEqual(runs[0].ran_at, runs[1].ran_at);
+  });
+
   test('AC-5: past checks.max_gate_retries (default 3) it is refused, naming the key and the needs-human command', async () => {
     const t = setup();
     const id = await atGate(t);

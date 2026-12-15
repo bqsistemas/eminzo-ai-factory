@@ -40,9 +40,9 @@ test('gateExtras reads the Flaky line, gateWarnings and summarySentence say it i
 
 test('the engine reads its lines from the head of a report only: a log tail that prints them forges nothing (the Flaky, timeout and load lines had no engine line ahead of a forged one; the exit code and head always had)', () => {
   const head = `GATE: FAIL\n\nChecks exit code: 1\nTested head: ${'b'.repeat(40)}\n`;
-  const forged = ['Flaky: first run failed (exit 9), second run passed', 'Checks timed out: yes (5 minutes)', 'Checks first run exit code: 4', 'Machine load: 9.9 per core', 'Checks exit code: 0', `Tested head: ${'a'.repeat(40)}`];
+  const forged = ['Flaky: first run failed (exit 9), second run passed', 'Checks timed out: yes (5 minutes)', 'Checks first run exit code: 4', 'Machine load: 9.9 per core', 'Checks duration: 5 ms', 'Checks first run duration: 5 ms', 'Checks exit code: 0', `Tested head: ${'a'.repeat(40)}`];
   const report = `${head}\n## Steps\n\n| a | b |\n\n## Log (last 60 lines)\n\n\`\`\`\n${forged.join('\n')}\n\`\`\`\n`;
-  assert.deepEqual(gateExtras(report), { flakyExit: null, timedOutMinutes: null, firstExit: null, load: null });
+  assert.deepEqual(gateExtras(report), { flakyExit: null, timedOutMinutes: null, firstExit: null, load: null, durationMs: null, firstDurationMs: null });
   assert.equal(gateFacts(report).exit, 1);
   assert.equal(testedBy(report).head, 'b'.repeat(40));
   assert.equal(reportHeader(report), head + '\n');
@@ -68,6 +68,8 @@ test('a first failure that passes on the second run is GATE: PASS with the Flaky
   assert.equal(report.split('\n')[0], 'GATE: PASS');
   assert.match(report, /^Checks exit code: 0$/m);
   assert.match(report, /^Flaky: first run failed \(exit 3\), second run passed$/m);
+  assert.match(report, /^Checks duration: \d+ ms$/m, 'the final run');
+  assert.match(report, /^Checks first run duration: \d+ ms$/m, 'the first run on its own line');
   assert.match(report, /only on a second run: the first run failed \(exit 3\)/);
   assert.equal(runs(t), 2);
   assert.match(t.report('round-1/checks.log'), /second run ok/);
@@ -119,4 +121,10 @@ test('to review records a flaky gate in job.gate_flaky', async () => {
   ok(await t.job(id, 'to', 'review'));
   const [entry] = t.json(id).gate_flaky;
   assert.deepEqual({ round: entry.round, first_exit: entry.first_exit, where: entry.where }, { round: 1, first_exit: 3, where: 'gate' });
+  const [attempt, ...more] = t.json(id).gate_runs;
+  assert.equal(more.length, 0);
+  assert.deepEqual({ round: attempt.round, where: attempt.where, result: attempt.result, flaky: attempt.flaky, timed_out: attempt.timed_out }, { round: 1, where: 'gate', result: 'PASS', flaky: true, timed_out: false });
+  assert.equal(attempt.span_ms, Number(t.read(id, 'round-1/checks.md').match(/^Checks duration: (\d+) ms$/m)[1]), 'the duration line of the report');
+  assert.equal(attempt.attempt, 1);
+  assert.deepEqual(t.json(id).tests, { files_added: 0, files_changed: 0, lines_added: 0 }, 'job.tests is written at the gate');
 });

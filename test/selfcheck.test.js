@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { jobTestCounts, sumTestCounts, testCounts } from '../factory/lib/selfcheck.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -243,4 +244,29 @@ test('P2: a heading inside a code fence does not count as a plan.md heading', ()
   assert.equal(res.status, 0, res.stdout);
   assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md lacks the heading: ## Proof/);
+});
+
+test('testCounts: test files added and changed and the lines they add; deleted ones and code do not count', () => {
+  const entries = [
+    { path: 'test/a.test.js', status: 'A', added: 3 }, { path: 'test/b.test.js', status: 'M', added: 1 }, { path: 'pkg/foo_test.go', status: 'A', added: 2 },
+    { path: 'test/gone.test.js', status: 'D', added: 0 }, { path: 'src/a.js', status: 'A', added: 40 }, { path: 'test/img.test.js', status: 'M', added: 0, binary: true },
+  ];
+  assert.deepEqual(testCounts(entries), { files_added: 2, files_changed: 2, lines_added: 6 });
+  assert.deepEqual(testCounts([]), { files_added: 0, files_changed: 0, lines_added: 0 });
+});
+
+test('jobTestCounts reads a real branch: a test added, one changed, one deleted and a non-test file', () => {
+  const t = setup();
+  const job = { worktree: t.worktree };
+  t.commit({ 'src/a.js': 'export {};\nexport {};\n', 'test/new.test.js': 'a\nb\n', 'test/guarded.test.js': '// guarded\nmore\n' });
+  assert.deepEqual(jobTestCounts({ base: 'origin/main' }, job), { files_added: 1, files_changed: 1, lines_added: 3 });
+  git(t.worktree, 'rm', '-q', 'test/guarded.test.js');
+  git(t.worktree, 'commit', '-q', '-m', 'chore: drop');
+  assert.deepEqual(jobTestCounts({ base: 'origin/main' }, job), { files_added: 1, files_changed: 0, lines_added: 2 });
+  assert.equal(jobTestCounts({ base: 'origin/nope' }, job), null, 'git cannot say: no count, no throw');
+});
+
+test('sumTestCounts: the total of several repositories next to each one', () => {
+  const total = sumTestCounts({ api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } });
+  assert.deepEqual(total, { files_added: 3, files_changed: 3, lines_added: 15, repos: { api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } } });
 });

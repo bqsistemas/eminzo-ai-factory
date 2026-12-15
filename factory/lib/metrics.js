@@ -63,6 +63,9 @@ function readJobs(root, names) {
   return jobs;
 }
 
+/** The job.json of the newest `last` local jobs, oldest first. Read-only. */
+export const recentLocalJobs = (root, last = DEFAULT_LAST) => readJobs(root, localNames(root).slice(-last));
+
 /** @returns the metrics object printed by `job metrics --json`. */
 export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {}) {
   const local = localNames(root);

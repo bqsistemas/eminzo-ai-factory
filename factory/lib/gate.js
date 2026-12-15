@@ -17,8 +17,10 @@ import { ChecksBusy, holderSentence, slotOptions, withChecksSlot } from './check
 import { withImplied } from './intake.js';
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { generatedChecks, nameSlug, repoBase, reportFile, writeRepoChecks } from './repos.js';
+import { medianGateSpan } from './gate-runs.js';
 import { projectMapLines, projectMapStatus } from './project-map.js';
-import { LOG_LINES, busySentence, capLog, engineLines, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
+import { LOG_LINES, busySentence, capLog, durationLine, engineLines, firstDurationLine, flakyLine, formatSpan, gateExtras, loadLine, loadPerCore, firstRunLine, minutesWord, summarySentence, table, timedOutLine } from './report.js';
+import { recentLocalJobs } from './metrics.js';
 import { roundContext } from './round-context.js';
 import { selfcheckFindings } from './selfcheck.js';
 import { visualStatus } from './visual-analysis.js';
@@ -337,6 +339,7 @@ function reportTarget(root, config, job, t, p, r, outFile) {
     // gate that fails on an uncommitted file must not be held on a red base it did not cause.
     `Checks exit code: ${checks.code}`,
     ...(load !== null ? [loadLine(load)] : []),
+    ...(skipped ? [] : [durationLine(spanMs), ...(confirm ? [firstDurationLine(confirm.firstSpanMs)] : [])]),
     ...(timedOutMinutes ? [timedOutLine(timedOutMinutes)] : []),
     ...(firstExit !== null ? [firstRunLine(firstExit)] : []),
     ...(flakyExit !== null ? [flakyLine(flakyExit)] : []),
@@ -402,7 +405,7 @@ export function gate(root, job, outFile, options = {}) {
     if (flakyExit !== null) options.notes?.push(`GATE: PASS only on a second run (the first run failed with exit ${flakyExit}); a person merges this job`);
     if (timedOutMinutes) options.notes?.push(timeoutNote(timedOutMinutes));
     if (busy) options.notes?.push(busy);
-    writeRoundContext(root, config, job, outFile);
+    writeRoundContext(root, config, job, outFile, measureOf(root, config, job, results));
     return pass;
   }
   const rows = targets.map((t, i) => {
@@ -414,7 +417,7 @@ export function gate(root, job, outFile, options = {}) {
   for (const r of rows) if (r.timedOutMinutes) options.notes?.push(`${r.t.name}: ${timeoutNote(r.timedOutMinutes)}`);
   for (const r of rows) if (r.flakyExit !== null) options.notes?.push(`${r.t.name}: GATE: PASS only on a second run (the first run failed with exit ${r.flakyExit}); a person merges this job`);
   writeAtomic(outFile, aggregateReport(rows, pass));
-  writeRoundContext(root, config, job, outFile);
+  writeRoundContext(root, config, job, outFile, measureOf(root, config, job, results));
   return pass;
 }
 
@@ -464,10 +467,30 @@ export function processWarnings(root, config, job, report = join(jobDir(root, jo
   return [...found, ...gateWarnings(readText(report))];
 }
 
-/** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */
-function writeRoundContext(root, config, job, outFile) {
+/** Jobs of this repository whose gate the median of the context block covers. */
+const MEDIAN_JOBS = 20;
+
+/** What the `## Tests and gate` block of context.md says (see round-context.js): the job's tests (stored in job.json), this gate's duration and load, the median of the last jobs'. Null when it cannot be read. */
+function measureOf(root, config, job, results) {
   try {
-    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job, outFile)));
+    const spans = results.filter((r) => !r.skipped).map((r) => r.spanMs);
+    const loads = results.map((r) => r.load).filter((l) => l !== null && l !== undefined);
+    return {
+      tests: job.tests ?? null, // computed once per round by `job to gate`: no git here
+      spanMs: spans.length ? spans.reduce((a, b) => a + b, 0) : null,
+      load: loads.length ? Math.max(...loads) : null,
+      history: medianGateSpan(recentLocalJobs(root, MEDIAN_JOBS + 1), { exclude: job.id }),
+    };
+  } catch (err) {
+    process.stderr.write(`gate: tests and gate block not measured: ${err.message}\n`);
+    return null;
+  }
+}
+
+/** round-N/context.md for the reviewers (see round-context.js). Informational: it never fails the gate. */
+function writeRoundContext(root, config, job, outFile, measure = null) {
+  try {
+    writeAtomic(join(dirname(outFile), 'context.md'), roundContext(root, config, job, processWarnings(root, config, job, outFile), measure));
   } catch (err) {
     process.stderr.write(`gate: context.md not written: ${err.message}\n`);
   }

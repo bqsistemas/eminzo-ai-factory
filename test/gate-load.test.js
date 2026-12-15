@@ -2,11 +2,12 @@
 // in checks.md and on its output. Informational: the verdict never changes.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { gate } from '../factory/lib/gate.js';
-import { BUSY_LOAD_PER_CORE, busySentence, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
+import { BUSY_LOAD_PER_CORE, busySentence, durationLine, firstDurationLine, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
+import { GATE_RUNS_KEPT, gateRunFrom, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 
 test('loadPerCore: the 1-minute average over the cores, null where the platform has none', () => {
@@ -31,7 +32,7 @@ function run(load) {
   const job = JSON.parse(readFileSync(join(t.jobDir, 'job.json'), 'utf8'));
   const notes = [];
   const pass = gate(t.root, job, join(t.jobDir, 'round-1/checks.md'), { load, notes });
-  return { pass, notes, text: t.report() };
+  return { pass, notes, text: t.report(), context: t.report('round-1/context.md') };
 }
 
 test('a busy machine: the load line, the sentence and an output note, and the gate still passes', () => {
@@ -46,8 +47,61 @@ test('a busy machine: the load line, the sentence and an output note, and the ga
 test('a quiet machine has the load line and no sentence; an unknown load has neither', () => {
   const quiet = run(0.4);
   assert.match(quiet.text, /^Machine load: 0\.4 per core$/m);
+  assert.match(quiet.text, /^Checks duration: \d+ ms$/m);
+  assert.doesNotMatch(quiet.text, /first run duration/);
+  assert.match(quiet.context, /## Tests and gate\n\nInformational: nothing here blocks the gate\.\n\n- This gate: \d+s, machine load 0\.4 per core\.\n- Not enough earlier jobs to compare the gate with \(0 of 3\)\./);
   assert.doesNotMatch(quiet.text, /busy/);
   assert.deepEqual(quiet.notes, []);
   const unknown = run(null);
   assert.doesNotMatch(unknown.text, /Machine load|busy/);
+});
+
+test('the duration lines round-trip through gateExtras, and only from the head of the report', () => {
+  const head = `GATE: PASS\n${durationLine(857000.4)}\n${firstDurationLine(120000)}\n`;
+  assert.deepEqual([gateExtras(head).durationMs, gateExtras(head).firstDurationMs], [857000, 120000]);
+  assert.equal(gateExtras('GATE: PASS\n').durationMs, null);
+  assert.equal(gateExtras('GATE: PASS\n\n## Log\n\n```\nChecks duration: 5 ms\n```\n').durationMs, null, 'a test that prints the line forges nothing');
+});
+
+const AT = '2026-12-15T10:00:00.000Z';
+const ran = (ms, extra = '') => `GATE: PASS\nChecks exit code: 0\n${durationLine(ms)}\n${extra}`;
+
+test('gateRunFrom: one entry per attempt; nothing when nothing ran; several repositories add up', () => {
+  const entry = gateRunFrom([`${ran(5000)}${loadLine(0.8)}\n`], { round: 2, attempt: 2, where: 'gate', result: 'PASS', ranAt: AT });
+  assert.deepEqual(entry, { round: 2, attempt: 2, where: 'gate', result: 'PASS', span_ms: 5000, load: 0.8, flaky: false, timed_out: false, ran_at: AT });
+  assert.equal(gateRunFrom(['GATE: PASS\nChecks skipped: only documentation changed (1 file)\n'], { round: 1, attempt: 1, where: 'gate', result: 'PASS', ranAt: AT }), null);
+  assert.equal(gateRunFrom([null, 'GATE: PASS\n'], { round: 1, attempt: 1, where: 'merge', result: 'PASS', ranAt: AT }), null, 'a reused report has no duration');
+  const flaky = gateRunFrom([`${ran(4000, 'Flaky: first run failed (exit 1), second run passed\n')}${firstDurationLine(1000)}\n`, `${ran(6000)}Machine load: 2.5 per core\n`, 'GATE: FAIL\nChecks timed out: yes (30 minutes)\nChecks duration: 1000 ms\n'], { round: 1, attempt: 1, where: 'merge', result: 'FAIL', ranAt: AT });
+  assert.deepEqual([flaky.span_ms, flaky.load, flaky.flaky, flaky.timed_out], [11000, 2.5, true, true]);
+});
+
+test('keepGateRuns keeps the last entries; medianGateSpan takes each job\'s last normal-load pass and skips the busy ones', () => {
+  const runs = Array.from({ length: GATE_RUNS_KEPT + 5 }, (_, i) => ({ round: 1, attempt: i }));
+  const kept = keepGateRuns(runs.slice(0, -1), runs.at(-1));
+  assert.equal(kept.length, GATE_RUNS_KEPT);
+  assert.equal(kept.at(-1).attempt, GATE_RUNS_KEPT + 4);
+  const r = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
+  const jobs = [
+    { id: '001-a', gate_runs: [r(100), r(300)] },
+    { id: '002-b', gate_runs: [r(500, { load: 3 }), r(900, { result: 'FAIL' })] },
+    { id: '003-c', gate_runs: [r(700, { load: null })] },
+    { id: '004-d', gate_runs: [r(50, { flaky: true })] },
+    { id: '005-e' },
+    { id: '006-f', gate_runs: [r(900)] },
+    { id: '007-self', gate_runs: [r(99999)] },
+  ];
+  assert.deepEqual(medianGateSpan(jobs, { exclude: '007-self' }), { median: 700, jobs: 3 }, 'a busy, a failed and a flaky run are left out');
+  assert.deepEqual(medianGateSpan(jobs.slice(0, 3), {}), { median: null, jobs: 2 }, 'below 3 jobs there is no median, only the count');
+  assert.deepEqual(medianGateSpan([], {}), { median: null, jobs: 0 });
+});
+
+test('a malformed job.json in the history changes no verdict: the block falls back to its no-history line', () => {
+  const t = gateFixture();
+  mkdirSync(join(t.root, 'factory/jobs/002-broken'), { recursive: true });
+  writeFileSync(join(t.root, 'factory/jobs/002-broken/job.json'), '{ not json');
+  mkdirSync(join(t.root, 'factory/jobs/003-odd'), { recursive: true });
+  writeFileSync(join(t.root, 'factory/jobs/003-odd/job.json'), JSON.stringify({ id: '003-odd', gate_runs: 'nope' }));
+  const job = JSON.parse(readFileSync(join(t.jobDir, 'job.json'), 'utf8'));
+  assert.equal(gate(t.root, job, join(t.jobDir, 'round-1/checks.md'), { load: 0.4 }), true);
+  assert.match(t.report('round-1/context.md'), /Not enough earlier jobs to compare the gate with \(0 of 3\)/);
 });

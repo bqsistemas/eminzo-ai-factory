@@ -55,7 +55,7 @@ Read-only: no edits, commits or branch switches. The gate already ran the full c
   never a `[blocker]`: another round costs another gate.
 - Tests cost the suite and the gate on every job, so judge the tests the diff adds. Report each of these as
   `[minor][test]` (the second tag lets the team count them; a team's own `factory/review.md` may raise one to a
-  `[blocker]`), with the file and what to do instead:
+  `[blocker]`), with the file and what to do instead (`round-N/context.md` has a `## Tests and gate` section: the test files and lines this job adds, this gate's duration and the median of the last jobs'; it is informational, a number there is never a finding by itself):
   - a test at a heavier level than its criterion needs (processes, a real filesystem tree, repositories, a database, the network or a
     browser to check a pure decision): move it down to a function or module test;
   - a test that duplicates the coverage an existing test already gives: drop it or extend that test;
