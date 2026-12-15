@@ -100,7 +100,7 @@ import { factsComment, jobFacts } from './record-facts.js';
 import { gateRunFrom, keepGateRuns } from './gate-runs.js';
 import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
-import { acCriteria, acNumbers, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
+import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
 import { markOnSave, syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
@@ -877,6 +877,12 @@ const roundReports = (c, job) => (isMultiRepo(job)
 function recordGateRun(c, job, where, result, reports) {
   const run = gateRunFrom(reports, { round: job.round, k: job.gate_retries ?? 0, where, result, at: now() });
   if (run) job.gate_runs = keepGateRuns(job.gate_runs, run);
+}
+
+/** `job.tests`: the test files and lines the whole branch adds against its base, refreshed at each gate. Informational; left as it was when git cannot say. */
+function recordTests(c, job) {
+  const tests = jobTestCounts(c.config, job);
+  if (tests) job.tests = tests;
 }
 
 /**
@@ -3001,6 +3007,7 @@ export const TRANSITIONS = {
     else if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
     job.pr = pr;
     job.gate = 'pending';
+    recordTests(c, job);
     if (isMultiRepo(job)) { resetRepoGates(job); routeRepos(c, job, { widen: false }); }
     delete job.gate_fail;
     delete job.building;
@@ -3023,6 +3030,7 @@ export const TRANSITIONS = {
     if (isMultiRepo(job)) recordRepoHeads(c, job);
     recordGateFlaky(c, job, readText(file(c, job, `round-${job.round}/checks.md`)), 'gate');
     recordGateRun(c, job, 'gate', 'PASS', roundReports(c, job));
+    recordTests(c, job);
     postProcessWarnings(c, job);
     labelJobPrs(c, job);
   },

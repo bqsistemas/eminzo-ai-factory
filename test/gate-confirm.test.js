@@ -125,4 +125,5 @@ test('to review records a flaky gate in job.gate_flaky', async () => {
   assert.equal(more.length, 0);
   assert.deepEqual({ round: attempt.round, k: attempt.k, where: attempt.where, result: attempt.result, flaky: attempt.flaky, timed_out: attempt.timed_out }, { round: 1, k: 0, where: 'gate', result: 'PASS', flaky: true, timed_out: false });
   assert.ok(attempt.span_ms >= 0 && typeof attempt.at === 'string');
+  assert.deepEqual(t.json(id).tests, { files_added: 0, files_changed: 0, lines_added: 0 }, 'job.tests is written at the gate');
 });

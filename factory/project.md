@@ -80,6 +80,8 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   second run) in their head (`report.js` `durationLine`, `gateExtras`); `job.json` `gate_runs` (last 30, written by
   `job.js` `recordGateRun`; entry shape in `gate-runs.js` `gateRunFrom`) stays local (not in `job-snapshot.js`).
   Informational only. Tests: `gate-load.test.js`, `gate-confirm.test.js`, `job-merge-flaky.test.js`.
+- **Tests a job adds:** `job.json` `tests` (`selfcheck.js` `jobTestCounts`, `testCounts`; written by `job.js` at
+  `build>gate` and `gate>review`), local like `gate_runs`. Tests: `selfcheck.test.js`, `gate-confirm.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test

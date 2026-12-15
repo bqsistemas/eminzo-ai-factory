@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sumTestCounts, testCounts } from '../factory/lib/selfcheck.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -243,4 +244,16 @@ test('P2: a heading inside a code fence does not count as a plan.md heading', ()
   assert.equal(res.status, 0, res.stdout);
   assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md lacks the heading: ## Proof/);
+});
+
+test('testCounts: test files added and changed and the lines they add; deleted ones and code do not count', () => {
+  const files = [{ path: 'test/a.test.js', lines: ['x', 'y', 'z'] }, { path: 'test/b.test.js', lines: ['q'] }, { path: 'pkg/foo_test.go', lines: ['a', 'b'] }, { path: 'test/gone.test.js', lines: [] }];
+  const status = new Map([['test/a.test.js', 'A'], ['test/b.test.js', 'M'], ['pkg/foo_test.go', 'A'], ['test/gone.test.js', 'D'], ['src/a.js', 'A']]);
+  assert.deepEqual(testCounts(files, status), { files_added: 2, files_changed: 1, lines_added: 6 });
+  assert.deepEqual(testCounts([], new Map()), { files_added: 0, files_changed: 0, lines_added: 0 });
+});
+
+test('sumTestCounts: the total of several repositories next to each one', () => {
+  const total = sumTestCounts({ api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } });
+  assert.deepEqual(total, { files_added: 3, files_changed: 3, lines_added: 15, repos: { api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } } });
 });

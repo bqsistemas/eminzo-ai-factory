@@ -213,6 +213,53 @@ export function addedTestLines(worktree, base) {
   return { error: null, files };
 }
 
+/** The test files a branch adds and changes and the lines it adds to them, from `addedTestLines`' files and a `path -> status letter` map. A deleted file counts for neither. */
+export function testCounts(files, statusOf) {
+  const out = { files_added: 0, files_changed: 0, lines_added: 0 };
+  for (const { path, lines } of files) {
+    const status = statusOf.get(path);
+    if (status === 'D') continue;
+    out[status === 'A' ? 'files_added' : 'files_changed'] += 1;
+    out.lines_added += lines.length;
+  }
+  return out;
+}
+
+/** The counts of every repository added up, with each repository's under `repos`. */
+export function sumTestCounts(byRepo) {
+  const list = Object.values(byRepo);
+  const sum = (key) => list.reduce((n, c) => n + c[key], 0);
+  return { files_added: sum('files_added'), files_changed: sum('files_changed'), lines_added: sum('lines_added'), repos: byRepo };
+}
+
+/** `testCounts` of one worktree against its base, or null when git cannot say. */
+function branchTestCounts(worktree, base) {
+  const added = addedTestLines(worktree, base);
+  const names = run('git', ['-c', 'core.quotepath=off', 'diff', '--name-status', '-z', '--no-renames', `${base}...HEAD`], { cwd: worktree });
+  if (added.error || names.status !== 0) return null;
+  const parts = names.stdout.split('\0').filter(Boolean);
+  const statusOf = new Map();
+  for (let i = 0; i + 1 < parts.length; i += 2) statusOf.set(parts[i + 1], parts[i][0]);
+  return testCounts(added.files, statusOf);
+}
+
+/**
+ * The tests a job adds, the whole branch against its base: `{files_added, files_changed, lines_added}`, and for a job with several
+ * repositories also `repos` (one entry per repository that is not merged). Null when git cannot say for any of them. Read-only.
+ */
+export function jobTestCounts(config, job) {
+  const byRepo = {};
+  for (const entry of jobRepos(job).filter((r) => !r.merged && typeof r.worktree === 'string')) {
+    try {
+      const counts = branchTestCounts(entry.worktree, repoBase(config, entry).base);
+      if (counts) byRepo[entry.name ?? 'main'] = counts;
+    } catch { /* a repository whose base cannot be read has no count */ }
+  }
+  const names = Object.keys(byRepo);
+  if (!names.length) return null;
+  return isMultiRepo(job) ? sumTestCounts(byRepo) : byRepo[names[0]];
+}
+
 /** The AC numbers some added test line references, through `pattern`. */
 function referenced(files, pattern) {
   const found = new Set();
