@@ -25,7 +25,7 @@ Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n>
   | approve-spec <n> | revise-spec <n> <notes>   (Codex: $eminzo-factory ...)
 
 Engine commands (the skill and agents call these; they run on the repository of the current directory):
-  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | setup | profile
+  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | status | setup | profile
   eminzo base [--quiet]                  do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3);
                                          progress on stderr (--quiet turns it off), the answer on stdout; Ctrl+C stops it clean
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to
@@ -40,6 +40,9 @@ Engine commands (the skill and agents call these; they run on the repository of 
                                          person, revoked, pending, marked, backfill, waiting and each repository's state
   eminzo sync share [--off] <owner/name>...  ask the paired workspace for repositories (JSON); --off switches them off here
   eminzo sync --dry-run [--job <ref>]    what would leave this machine for the web, validated; sends nothing, no network
+  eminzo status [--watch] [--json] [--repo <slug>] [--all] [--stale <minutes>]
+                                         the jobs of every repository of this machine: what waits for you (with the next
+                                         command), what runs, what a broken base holds, the checks slot; read-only, runs anywhere
   eminzo selfcheck <job-id>              the builder's check before READY (same as: eminzo job <job-id> selfcheck)
 
 Ask Eminzo (read-only tools for Claude Code, Codex and the desktop):

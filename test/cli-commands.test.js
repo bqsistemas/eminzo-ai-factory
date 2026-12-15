@@ -98,6 +98,29 @@ test('eminzo sync runs the packaged engine in a git repository without a factory
   assert.equal(JSON.parse(used.stdout).error, null);
 });
 
+test('AC-8: eminzo status runs the packaged engine anywhere and rejects wrong use', () => {
+  const t = sandbox();
+  const extra = { EMINZO_INDEX_PATH: join(t.dir, 'none', 'index.sqlite'), EMINZO_CHECKS_LOCK: 'off' };
+  const plain = repoWith(join(t.dir, 'a'), { config: false });
+  const own = repoWith(join(t.dir, 'b'));
+  mkdirSync(join(own, 'factory/lib'), { recursive: true });
+  writeFileSync(join(own, 'factory/lib/job.js'), '// committed engine\n');
+  for (const cwd of [t.home, plain, own]) {
+    const res = t.run(['status'], { cwd, extra });
+    assert.equal(res.status, 1, res.stderr);
+    assert.match(res.stderr, /^status: the job index is not available \(missing\)/);
+    assert.doesNotMatch(res.stderr, /not inside a git repository|no factory in this repo|factory\/bin\/status/);
+    const json = t.run(['status', '--json'], { cwd, extra });
+    assert.equal(JSON.parse(json.stdout).index.reason, 'missing');
+  }
+  for (const args of [['--watch', '--json'], ['--watch'], ['--stale', '0'], ['--repo'], ['--bogus']]) {
+    const res = t.run(['status', ...args], { cwd: t.home, extra });
+    assert.equal(res.status, 2, args.join(' '));
+    assert.match(res.stderr, /^usage: /);
+    assert.equal(res.stderr.trim().split('\n').length, 1);
+  }
+});
+
 test('inside an enabled repo, eminzo sync keeps the repo\'s engine range and committed engine', () => {
   const t = sandbox();
   const pinned = repoWith(join(t.dir, 'a'), { engine: '9.9.x' });
