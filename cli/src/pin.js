@@ -96,7 +96,7 @@ export async function pin({ range, version, env = process.env, cwd = process.cwd
     baseBranch = symbolic.code === 0 ? firstLine(symbolic.stdout).replace(/^origin\//, '') || null : null;
   }
   if (!baseBranch) {
-    const view = run(gh, ['repo', 'view', '--json', 'baseBranchRef', '-q', '.baseBranchRef.name']);
+    const view = run(gh, ['repo', 'view', '--json', 'defaultBranchRef', '-q', '.defaultBranchRef.name']);
     baseBranch = view.code === 0 ? firstLine(view.stdout) || null : null;
   }
   if (!baseBranch) throw new CliError('the default branch of origin is unknown (no origin/HEAD and gh could not tell). Run "git remote set-head origin --auto" and try again.');

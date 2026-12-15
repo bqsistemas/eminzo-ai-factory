@@ -60,6 +60,7 @@ printf '%s\\n' "$*" >> "${log}"
 case "$1 $2" in
   "auth status") exit 0 ;;
   "pr create") echo "${URL_}/pull/9" ;;
+  "repo view") if [ "$4" = "defaultBranchRef" ] && [ "$6" = ".defaultBranchRef.name" ]; then echo main; else echo "Unknown JSON field: $4" >&2; exit 1; fi ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 `, { mode: 0o755 });
@@ -113,4 +114,13 @@ test('AC-1: a config whose base is not usable is refused with the reason and not
     assert.equal(t.git(t.origin, 'branch', '--list', 'chore/*'), '');
     assert.equal(t.ghLog().includes('pr create'), false);
   }
+});
+
+test('AC-1: without origin/HEAD and without a local config, the default branch comes from gh repo view --json defaultBranchRef', () => {
+  const t = setup({ local: null });
+  t.git(t.root, 'remote', 'set-head', 'origin', '-d');
+  const res = t.run([minor, '--json']);
+  assert.equal(res.status, 0, res.stderr + res.stdout);
+  assert.match(t.ghLog(), /^repo view --json defaultBranchRef -q \.defaultBranchRef\.name$/m);
+  assert.match(t.ghLog(), /pr create --repo acme\/shop --base main /);
 });
