@@ -5,6 +5,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
+import { formatSpan } from './report.js';
 import { repoBase } from './repos.js';
 import { sectionLines } from './section.js';
 import { baseRef, firstLine, jobDir, readText, run } from './util.js';
@@ -115,11 +116,34 @@ function warningSection(warnings) {
   return warnings.length ? ['## Process warnings', '', 'Not blocking: selfcheck warns about these; judge them as part of the review.', '', ...capped(warnings.map((w) => `- ${w}`), 'None.'), ''] : [];
 }
 
+const countWord = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+const testsPhrase = (t) => `${countWord(t.files_added, 'file')} added, ${t.files_changed} changed, ${countWord(t.lines_added, 'line')} added`;
+
+/**
+ * The `## Tests and gate` section: what the job adds in tests, how long this gate took and the median of the last jobs' gates, for the
+ * reviewer who judges what the tests cost. Informational. `measure` is `{tests, spanMs, load, history: {median, jobs}}` (gate.js reads
+ * them); nothing, no section. The numbers change on every run, so this never goes into the process warnings.
+ */
+export function testsAndGateSection(measure) {
+  if (!measure) return [];
+  const { tests, spanMs, load, history } = measure;
+  const repos = tests?.repos ? Object.entries(tests.repos).map(([name, t]) => `  - ${name}: ${testsPhrase(t)}.`) : [];
+  return [
+    '## Tests and gate', '',
+    'Informational: nothing here blocks the gate.', '',
+    ...(tests ? [`- Tests this job adds: ${testsPhrase(tests)}.`, ...repos] : []),
+    spanMs > 0 ? `- This gate: ${formatSpan(spanMs)}${load === null || load === undefined ? '' : `, machine load ${load.toFixed(1)} per core`}.` : '- This gate: no checks ran.',
+    history?.median != null ? `- Median gate of the last ${countWord(history.jobs, 'job')} that passed under normal load: ${formatSpan(history.median)}.` : '- No earlier job to compare the gate with.',
+    '',
+  ];
+}
+
 /**
  * The markdown of round-N/context.md for `job` (job.json shape: id, round, worktree, lane, round_heads).
  * `warnings` are selfcheck's warnings for the round's head; they get a `## Process warnings` section, left out when there are none.
+ * `measure` (see `testsAndGateSection`) adds the `## Tests and gate` section.
  */
-export function roundContext(root, config, job, warnings = []) {
+export function roundContext(root, config, job, warnings = [], measure = null) {
   if (isMultiRepo(job)) {
     return [
       `# Round context (round ${job.round})`,
@@ -133,6 +157,7 @@ export function roundContext(root, config, job, warnings = []) {
       '',
       ...capped(openBlockers(root, job), 'None.'),
       '',
+      ...testsAndGateSection(measure),
       ...warningSection(warnings),
     ].join('\n');
   }
@@ -181,6 +206,7 @@ export function roundContext(root, config, job, warnings = []) {
     '',
     ...capped(openBlockers(root, job), 'None.'),
     '',
+    ...testsAndGateSection(measure),
     ...warningSection(warnings),
   ].join('\n');
 }

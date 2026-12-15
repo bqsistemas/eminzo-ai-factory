@@ -76,12 +76,12 @@ The gate reports uncovered added/moved modules as a non-blocking freshness warni
   and remove it after the run. Test: `checks-own-tmpdir.test.js`.
 - **Machine load line:** the gate writes `Machine load: <n> per core` and, above 2 per core, a busy-machine
   sentence (`report.js` `loadPerCore`, `busySentence`); never part of the verdict. Test: `gate-load.test.js`.
-- **Gate duration:** reports carry `Checks duration: <ms> ms` (and `Checks first run duration: <ms> ms` after a
+- **Gate measurement:** reports carry `Checks duration: <ms> ms` (and `Checks first run duration: <ms> ms` after a
   second run) in their head (`report.js` `durationLine`, `gateExtras`); `job.json` `gate_runs` (last 30, written by
-  `job.js` `recordGateRun`; entry shape in `gate-runs.js` `gateRunFrom`) stays local (not in `job-snapshot.js`).
-  Informational only. Tests: `gate-load.test.js`, `gate-confirm.test.js`, `job-merge-flaky.test.js`.
-- **Tests a job adds:** `job.json` `tests` (`selfcheck.js` `jobTestCounts`, `testCounts`; written by `job.js` at
-  `build>gate` and `gate>review`), local like `gate_runs`. Tests: `selfcheck.test.js`, `gate-confirm.test.js`.
+  `job.js` `recordGateRun`; entry shape in `gate-runs.js` `gateRunFrom`) and `tests` (`selfcheck.js` `jobTestCounts`)
+  stay local (not in `job-snapshot.js`); `round-context.js` `testsAndGateSection` shows them and the median gate
+  of the last jobs (`gate-runs.js` `medianGateSpan`); `learning.md` has a `## Tests` section. Informational only.
+  Tests: `gate-load.test.js`, `gate-confirm.test.js`, `round-context.test.js`, `learning.test.js`, `selfcheck.test.js`.
 - **Checks slot:** the full checks (the gate's and the base check's `checks.sh`) run one at a
   time per machine, across every repository: `factory/lib/checks-lock.js` takes
   `~/.eminzo/checks.lock` (`EMINZO_CHECKS_LOCK`, `off` disables it; also off under the Node test
@@ -206,7 +206,7 @@ Portable factory engine:
   `gate.js`/`nudge.js`/`check-stamp.js` checks and fingerprinted reuse; `report.js` readable gate
   reports; `selfcheck.js` the builder's pre-READY check (it also fails on AI attribution lines in the branch's commits, via `commit-attribution.js`: `Co-Authored-By:` and `Claude-Session:`); `guard-tests.js` the builder's Bash hook that refuses the full suite; `protect-tests.js` the builder's PreToolUse
   hook; `approve.js` deterministic approval; `diff.js` scope/XS limits; `overlap.js` shared
-  file scheduling; `round-context.js` review handoffs; `gate-runs.js` the `gate_runs` entry of a gate attempt; `cost.js` provider accounting;
+  file scheduling; `round-context.js` review handoffs (and its `## Tests and gate` section); `gate-runs.js` the `gate_runs` entry of a gate attempt and the median gate of the last jobs; `cost.js` provider accounting;
   `visual*.js` browser checks; `project-map.js` context freshness; `run-mode.js`
   `config.run_mode`; `claim.js` the `job new` issue claim; `designs.js` the designs an issue links (link
   detection, `design/index.json`, the `## Designs` section of issue.md and the `design-*` commands; only `job.js`

@@ -1,9 +1,16 @@
 // What the gate costs, kept so it can be seen: one entry per gate attempt in job.json `gate_runs` (written only by job.js, from the
-// head of the report the gate wrote). Informational: nothing here fails a gate or changes a verdict.
-import { gateExtras } from './report.js';
+// head of the report the gate wrote) and the median of the last jobs' gates. Informational: nothing here fails a gate or changes a verdict.
+import { BUSY_LOAD_PER_CORE, gateExtras } from './report.js';
 
 /** The newest gate attempts a job keeps. */
 export const GATE_RUNS_KEPT = 30;
+
+const median = (values) => {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
 
 /**
  * The `gate_runs` entry of one gate attempt, from the report texts of the repositories that ran (one for a single repository). Null when no
@@ -26,3 +33,18 @@ export function gateRunFrom(reports, { round, k, where, result, at }) {
 
 /** `runs` plus `run`, the newest GATE_RUNS_KEPT only. */
 export const keepGateRuns = (runs, run) => [...(runs ?? []), run].slice(-GATE_RUNS_KEPT);
+
+/**
+ * The median duration of the gate over `jobs` (job.json objects): each job counts once, by its newest gate that passed under normal load
+ * (load below BUSY_LOAD_PER_CORE or unknown). `exclude` is a job id left out (the one being looked at).
+ * @returns {{median: number|null, jobs: number}}
+ */
+export function medianGateSpan(jobs, { exclude = null } = {}) {
+  const spans = [];
+  for (const job of jobs) {
+    if (job.id === exclude || !Array.isArray(job.gate_runs)) continue;
+    const pass = job.gate_runs.filter((r) => r?.where === 'gate' && r.result === 'PASS' && Number.isFinite(r.span_ms) && !(r.load > BUSY_LOAD_PER_CORE));
+    if (pass.length) spans.push(pass.at(-1).span_ms);
+  }
+  return { median: median(spans), jobs: spans.length };
+}

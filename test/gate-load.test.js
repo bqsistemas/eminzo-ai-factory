@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { gate } from '../factory/lib/gate.js';
 import { BUSY_LOAD_PER_CORE, busySentence, durationLine, firstDurationLine, gateExtras, loadLine, loadPerCore } from '../factory/lib/report.js';
-import { GATE_RUNS_KEPT, gateRunFrom, keepGateRuns } from '../factory/lib/gate-runs.js';
+import { GATE_RUNS_KEPT, gateRunFrom, keepGateRuns, medianGateSpan } from '../factory/lib/gate-runs.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 
 test('loadPerCore: the 1-minute average over the cores, null where the platform has none', () => {
@@ -32,7 +32,7 @@ function run(load) {
   const job = JSON.parse(readFileSync(join(t.jobDir, 'job.json'), 'utf8'));
   const notes = [];
   const pass = gate(t.root, job, join(t.jobDir, 'round-1/checks.md'), { load, notes });
-  return { pass, notes, text: t.report() };
+  return { pass, notes, text: t.report(), context: t.report('round-1/context.md') };
 }
 
 test('a busy machine: the load line, the sentence and an output note, and the gate still passes', () => {
@@ -49,6 +49,7 @@ test('a quiet machine has the load line and no sentence; an unknown load has nei
   assert.match(quiet.text, /^Machine load: 0\.4 per core$/m);
   assert.match(quiet.text, /^Checks duration: \d+ ms$/m);
   assert.doesNotMatch(quiet.text, /first run duration/);
+  assert.match(quiet.context, /## Tests and gate\n\nInformational: nothing here blocks the gate\.\n\n- Tests this job adds: 0 files added, 0 changed, 0 lines added\.\n- This gate: \d+s, machine load 0\.4 per core\.\n- No earlier job to compare the gate with\./);
   assert.doesNotMatch(quiet.text, /busy/);
   assert.deepEqual(quiet.notes, []);
   const unknown = run(null);
@@ -74,9 +75,20 @@ test('gateRunFrom: one entry per attempt; nothing when nothing ran; several repo
   assert.deepEqual([flaky.span_ms, flaky.load, flaky.flaky, flaky.timed_out], [11000, 2.5, true, true]);
 });
 
-test('keepGateRuns keeps the last entries only', () => {
+test('keepGateRuns keeps the last entries; medianGateSpan takes each job\'s last normal-load pass and skips the busy ones', () => {
   const runs = Array.from({ length: GATE_RUNS_KEPT + 5 }, (_, i) => ({ round: 1, k: i }));
   const kept = keepGateRuns(runs.slice(0, -1), runs.at(-1));
   assert.equal(kept.length, GATE_RUNS_KEPT);
   assert.equal(kept.at(-1).k, GATE_RUNS_KEPT + 4);
+  const r = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
+  const jobs = [
+    { id: '001-a', gate_runs: [r(100), r(300)] },
+    { id: '002-b', gate_runs: [r(500, { load: 3 }), r(900, { result: 'FAIL' })] },
+    { id: '003-c', gate_runs: [r(700, { load: null })] },
+    { id: '004-d', gate_runs: [] },
+    { id: '005-e' },
+    { id: '006-self', gate_runs: [r(99999)] },
+  ];
+  assert.deepEqual(medianGateSpan(jobs, { exclude: '006-self' }), { median: 500, jobs: 2 });
+  assert.deepEqual(medianGateSpan([], {}), { median: null, jobs: 0 });
 });

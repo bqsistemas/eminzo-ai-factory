@@ -271,7 +271,7 @@ Fix: call src/api/orders.ts instead, or move the query behind it.
 
 In dependency-cruiser, put that text in the rule's `comment`. Name the ADR, the offending file and the allowed way.
 
-When a job ends, the engine also writes `factory/jobs/<id>/learning.md`, a short record of what the gate, the reviewers and the approver said, built from the job folder only (see [How a round runs](how-a-round-runs.md)). The record is then shared on one branch, `factory/learnings`, with one pull request that also promotes lessons seen in 2 or more jobs into `factory/project.md`. Sharing is best effort and on by default; `"learnings": { "share": false }` in `factory/config.json` keeps the records on your machine.
+When a job ends, the engine also writes `factory/jobs/<id>/learning.md`, a short record of what the gate, the reviewers and the approver said (and, in `## Tests`, how many test files and lines the job added and how long its gates took), built from the job folder only (see [How a round runs](how-a-round-runs.md)). The record is then shared on one branch, `factory/learnings`, with one pull request that also promotes lessons seen in 2 or more jobs into `factory/project.md`. Sharing is best effort and on by default; `"learnings": { "share": false }` in `factory/config.json` keeps the records on your machine.
 
 ### Checks run one at a time per machine
 
