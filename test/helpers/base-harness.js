@@ -1,6 +1,6 @@
 // Shared fixture for the base-check tests: a main checkout (factory/config.json, factory/checks.sh), a bare
 // origin, and helpers to move origin/main and to run `factory/bin/base` on it. Never talks to GitHub.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,7 +27,7 @@ export function baseFixture({ checks = COUNTING, config = {}, files = {} } = {})
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\n.worktrees/\nignored.dat\n');
   const base = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...base, language: 'en', ...config }, null, 2));
+  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ ...base, base: 'origin/main', language: 'en', ...config }, null, 2));
   writeFileSync(join(root, 'factory/checks.sh'), checks, { mode: 0o755 });
   for (const [name, text] of Object.entries(files)) writeFileSync(join(root, name), text);
   git(root, 'add', '.');
@@ -54,6 +54,16 @@ export function baseFixture({ checks = COUNTING, config = {}, files = {} } = {})
     },
     bin: (name, args = [], extra = {}) => spawnSync('sh', [join(repo, 'factory/bin', name), ...args], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' }),
     base: (args = [], extra = {}) => spawnSync('sh', [join(repo, 'factory/bin/base'), ...args], { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' }),
+    /** `base` as a child that can be signalled: `done` resolves with {status, signal, stdout, stderr}; `seen()` is what it wrote so far. */
+    baseAsync(args = [], extra = {}) {
+      const child = spawn('sh', [join(repo, 'factory/bin/base'), ...args], { cwd: root, env: { ...env, ...extra }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (d) => { stdout += d; });
+      child.stderr.on('data', (d) => { stderr += d; });
+      const done = new Promise((resolve) => child.on('close', (status, signal) => resolve({ status, signal, stdout, stderr })));
+      return { child, done, seen: () => ({ stdout, stderr }) };
+    },
     runs: () => (existsSync(join(root, 'runs')) ? readFileSync(join(root, 'runs'), 'utf8').trim().split('\n').length : 0),
     state: () => JSON.parse(readFileSync(join(root, 'factory/jobs/.base/state.json'), 'utf8')),
     report: (rel) => readFileSync(join(root, 'factory/jobs/.base', rel), 'utf8'),

@@ -23,23 +23,32 @@
 // project) or, when the main checkout's checks.sh names FACTORY_BASE (so it can narrow) and the caller says
 // what the job changed, `files:<hash of the changed paths>`.
 //
-// factory/bin/base            the tip of the base, every project, never cached.   exit 0 PASS, 1 FAIL, 3 UNKNOWN
+// factory/bin/base [--quiet]  the tip of the base, every project, never cached.   exit 0 PASS, 1 FAIL, 3 UNKNOWN
+//                             By hand it runs the check in a worker process (base-worker.js; the same checkBase as the gate and the
+//                             jobs, which stay synchronous and silent) and draws the progress on stderr (progress.js): a line per
+//                             step, a spinner (TTY) or a heartbeat every 30 s, `base: done in <time>`; --quiet turns that off.
+//                             SIGINT/SIGTERM stop the worker and what it runs, free its locks, print `base: stopped; nothing was
+//                             saved` and exit 130/143. stdout is the answer below, as ever.
 //                             base: PASS <sha12> | base: FAIL <sha12>: <command> | base: UNKNOWN <sha12>: <reason>
 //                             report: factory/jobs/.base/<key12>/checks.md
 // factory/bin/base fix-issue  the one open issue that fixes a failing base, found or created (labels factory and
 //                             factory:base-fix, text in config.language, no log in it).   exit 0, or 1 when refused:
 //                             fix: #<n> created | fix: #<n> open
 //                             refused: the last check of <base> did not fail | <base> moved since; run base again
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { fileURLToPath } from 'node:url';
 
 import { checksInputs } from './check-stamp.js';
 import { SECRET_ENV, runChecks } from './gate.js';
 import { BASE_FIX_LABEL } from './labels.js';
-import { ChecksBusy, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
-import { takeFileLock } from './lock.js';
+import { ChecksBusy, checksLockPath, checksSlotWaitMs, holderSentence, slotOptions, withChecksSlot } from './checks-lock.js';
+import { releaseLockOf, takeFileLock } from './lock.js';
+import { progressReporter } from './progress.js';
 import { LOG_LINES, capLog, engineLines, formatSpan } from './report.js';
 import { lockedInstall, prepareCommand, span } from './stacks.js';
 import { Refused, Usage, baseRef, configLanguage, engineCommand, engineVersion, factoryRoot, isMain, loadConfig, now, readText, run, runCli, tail, writeAtomic } from './util.js';
@@ -157,9 +166,15 @@ const slotWaitMs = (config) => checksSlotWaitMs(config, process.env, envNumber('
 export const lockAge = (config) => envNumber('FACTORY_BASE_PREPARE_TIMEOUT_MS', PREPARE_TIMEOUT_MS) + slotWaitMs(config) + checksTimeoutMinutes(config) * 60 * 1000 + LOCK_MARGIN_MS;
 const defaultLockAge = () => lockAge(null);
 
+/** A progress callback that never throws and may be absent. */
+const emitter = (progress) => (event) => {
+  if (typeof progress !== 'function') return;
+  try { progress(event); } catch { /* progress is display only: it never stops a check */ }
+};
+
 /** Takes factory/jobs/.base/lock, waiting for a live holder. @returns {{ok: true, release: () => void}|{ok: false, reason: string}} */
-function takeLock(dir, waitMs, pollMs, maxAgeMs = defaultLockAge()) {
-  const taken = takeFileLock(join(dir, 'lock'), { waitMs, pollMs, maxAgeMs });
+function takeLock(dir, waitMs, pollMs, maxAgeMs = defaultLockAge(), onWait) {
+  const taken = takeFileLock(join(dir, 'lock'), { waitMs, pollMs, maxAgeMs, onWait });
   if (taken.ok) return taken;
   if (taken.error) return { ok: false, reason: `cannot take the lock: ${taken.error}` };
   return { ok: false, reason: `another base check is still running${taken.pid ? ` (pid ${taken.pid}; if it is gone, remove factory/jobs/.base/lock)` : ''}` };
@@ -403,17 +418,21 @@ function reportText(r, { base, prepare, prepareRun, scope, log }) {
  * @param {string} root the main checkout
  * @param {{ job?: string|null, scope?: {base: string, head: string}|null, fresh?: boolean, byHand?: boolean, config?: object }} [options]
  *   `job` names the job the check is for (cached); `scope` says what it changed (hex shas) so a checks.sh that
- *   names FACTORY_BASE checks only that; `fresh` skips the cache; `byHand` never reads or needs it.
+ *   names FACTORY_BASE checks only that; `fresh` skips the cache; `byHand` never reads or needs it; `progress(event)`, when given,
+ *   hears each step ({step: 'fetch'|'check'|'lock-wait'|'worktree'|'install'|'slot-wait'|'checks', ...}) and nothing else changes.
  * @returns the stored record ({key, sha, scope, files, job, inputs, prepare, status, command, reason, exit, at, span_ms,
  *   report, fix_issue}), plus `fromCache`; `sha` and `key` are null and `report` is null when the check stopped before it had them.
  */
-export function checkBase(root, { job = null, scope = null, fresh = false, byHand = false, config = loadConfig(root) } = {}) {
+export function checkBase(root, { job = null, scope = null, fresh = false, byHand = false, config = loadConfig(root), progress = null } = {}) {
   const { base, remote } = baseRef(config);
+  const emit = emitter(progress);
   const unknown = (reason, sha = null, extra = {}) => ({ key: null, sha, scope: 'full', files: null, job, inputs: null, prepare: '', status: 'UNKNOWN', command: null, reason: clean(reason), exit: null, at: now(), span_ms: 0, report: null, fix_issue: null, fromCache: false, ...extra });
 
+  emit({ step: 'fetch', remote });
   const tip = resolveTip(root, base, remote);
   if (tip.error) return unknown(tip.error);
   const sha = tip.sha;
+  emit({ step: 'check', base, sha });
   const prepare = prepareFor(config, filesAt(root, sha));
   const inputs = checksInputs(root);
 
@@ -450,12 +469,12 @@ export function checkBase(root, { job = null, scope = null, fresh = false, byHan
   const hit = cached();
   if (hit) return { ...hit, fromCache: true };
 
-  const lock = takeLock(dir, envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), envNumber('FACTORY_BASE_LOCK_POLL_MS', 2000), lockAge(config));
+  const lock = takeLock(dir, envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), envNumber('FACTORY_BASE_LOCK_POLL_MS', 2000), lockAge(config), ({ pid }) => emit({ step: 'lock-wait', ...(Number.isInteger(pid) ? { pid } : {}) }));
   if (!lock.ok) return unknown(lock.reason, sha, { key });
   try {
     const again = cached(); // another check may have answered while this one waited
     if (again) return { ...again, fromCache: true };
-    return runCheck(root, dir, { base, config, prepare, wanted, identity });
+    return runCheck(root, dir, { base, config, prepare, wanted, identity, emit });
   } finally {
     lock.release();
   }
@@ -471,7 +490,7 @@ function prune(dir, state, current) {
   } catch { /* a leftover folder is harmless */ }
 }
 
-function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
+function runCheck(root, dir, { base, config, prepare, wanted, identity, emit = () => {} }) {
   const record = (fields) => ({ ...identity, command: null, reason: null, exit: null, at: now(), span_ms: 0, report: `${identity.key.slice(0, 12)}/checks.md`, fix_issue: null, ...fields });
   const finish = (rec, extras) => {
     const folder = join(dir, identity.key.slice(0, 12));
@@ -489,11 +508,13 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
   };
   const stop = (reason, extras = {}) => finish(record({ status: 'UNKNOWN', reason: clean(reason) }), { log: null, ...extras });
 
+  emit({ step: 'worktree', path: '.worktrees/.base' });
   const checkout = checkoutBase(root, identity.sha);
   if (checkout.error) return stop(checkout.error);
 
   let prepareRun = null;
   if (prepare.command) {
+    emit({ step: 'install', command: prepare.command });
     prepareRun = runPrepare(checkout.path, prepare);
     if (prepareRun.error || prepareRun.code !== 0) {
       return stop(`the prepare step failed (${prepareFailure(prepareRun)})`, { prepareRun });
@@ -505,7 +526,8 @@ function runCheck(root, dir, { base, config, prepare, wanted, identity }) {
   // (which the caller holds): that order everywhere, and the gate takes only the slot.
   let checks;
   try {
-    checks = withChecksSlot(slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), maxAgeMs: lockAge(config) }), () => {
+    checks = withChecksSlot({ ...slotOptions({ root, config, job: 'base', kind: 'base', fallbackWaitMs: envNumber('FACTORY_BASE_LOCK_WAIT_MS', 20 * 60 * 1000), maxAgeMs: lockAge(config) }), onWait: ({ held }) => emit({ step: 'slot-wait', holder: holderSentence(held) }) }, () => {
+      emit({ step: 'checks', limitMinutes: limit });
       const began = Date.now(); // the wait for the slot is not part of the run
       const result = runChecks(root, checkout.path, { trace: true, timeoutMs: limit * 60 * 1000, dropEnv: SECRET_ENV, dropFactoryEnv: true, ...(wanted ? { scope: wanted } : {}) });
       return { result, began };
@@ -780,16 +802,85 @@ function fixIssueMain() {
   return 0;
 }
 
+const STOP_GRACE_MS = 5000;
+const SIGNAL_CODES = { SIGINT: 130, SIGTERM: 143 };
+
+/**
+ * `base` by hand: a worker runs the synchronous check (the same code as the gate and the jobs) and this process draws the
+ * progress on stderr and handles SIGINT/SIGTERM. stdout and the exit codes 0/1/3 are the answer's, as ever.
+ */
+function byHandMain(root, config, quiet) {
+  const reporter = progressReporter({ stream: process.stderr, quiet, heartbeatMs: envNumber('FACTORY_BASE_HEARTBEAT_MS', 30_000) });
+  const began = Date.now();
+  const posix = process.platform !== 'win32';
+  const worker = spawn(process.execPath, [fileURLToPath(new URL('./base-worker.js', import.meta.url))], {
+    env: { ...process.env, FACTORY_ROOT: root },
+    stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+    detached: posix, // its own process group: a Ctrl+C of the terminal reaches only this process, which stops the whole group
+  });
+  const killGroup = (signal) => {
+    try { if (posix && worker.pid) process.kill(-worker.pid, signal); else worker.kill(signal); } catch { /* already gone */ }
+  };
+
+  let result = null;
+  let failure = null;
+  let stopping = null;
+  let killTimer = null;
+  const onEvent = (line) => {
+    let event;
+    try { event = JSON.parse(line); } catch { return; }
+    if (!event || typeof event !== 'object') return;
+    if (event.step === 'result' && event.result && typeof event.result === 'object') result = event.result;
+    else if (event.step === 'error') failure = String(event.message ?? 'the base check failed');
+    else if (!stopping) reporter.step(event);
+  };
+  const onSignal = (signal) => {
+    if (stopping || result) return; // the next ones are ignored (eminzo forwards SIGINT and the terminal sends it too); a finished check ends normally
+    stopping = signal;
+    reporter.close();
+    killGroup('SIGTERM');
+    killTimer = setTimeout(() => killGroup('SIGKILL'), STOP_GRACE_MS);
+  };
+  const signals = Object.keys(SIGNAL_CODES);
+  const handlers = signals.map((signal) => { const h = () => onSignal(signal); process.on(signal, h); return [signal, h]; });
+
+  return new Promise((resolve, reject) => {
+    createInterface({ input: worker.stderr }).on('line', (text) => { if (text.trim()) reporter.line(text); });
+    createInterface({ input: worker.stdio[3] }).on('line', onEvent);
+    worker.on('error', (err) => { failure = `could not start the base check: ${err.message}`; });
+    worker.on('close', (code, signal) => {
+      clearTimeout(killTimer);
+      for (const [name, h] of handlers) process.off(name, h);
+      // The worker is over: whatever lock it still holds is dead (only a file whose pid is the worker's).
+      const releaseLocks = () => {
+        releaseLockOf(join(baseDir(root), 'lock'), worker.pid);
+        releaseLockOf(checksLockPath(), worker.pid);
+      };
+      releaseLocks();
+      if (stopping) {
+        killGroup('SIGKILL'); // a grandchild that ignored SIGTERM
+        reporter.stopped();
+        resolve(SIGNAL_CODES[stopping]);
+        return;
+      }
+      reporter.close();
+      if (failure && !result) { reject(new Error(failure)); return; }
+      const answer = result ?? { status: 'UNKNOWN', sha: null, reason: `the check stopped without an answer (${signal ? `killed by ${signal}` : `exit ${code}`})`, report: null };
+      if (result) reporter.done(Date.now() - began);
+      process.stdout.write(`${answerLine(answer, config.base)}\n`);
+      if (answer.report) process.stdout.write(`report: factory/jobs/.base/${answer.report}\n`);
+      if (answer.writeError) process.stderr.write(`base: the answer could not be saved: ${answer.writeError}\n`);
+      resolve(answer.status === 'PASS' ? 0 : answer.status === 'FAIL' ? 1 : EXIT_UNKNOWN);
+    });
+  });
+}
+
 function main(args) {
   if (args.length === 1 && args[0] === 'fix-issue') return fixIssueMain();
-  if (args.length) throw new Usage('base [fix-issue]');
+  if (args.length > 1 || (args.length === 1 && args[0] !== '--quiet')) throw new Usage('base [--quiet] | base fix-issue');
   const root = factoryRoot();
   const config = loadConfig(root);
-  const result = checkBase(root, { byHand: true, config });
-  process.stdout.write(`${answerLine(result, config.base)}\n`);
-  if (result.report) process.stdout.write(`report: factory/jobs/.base/${result.report}\n`);
-  if (result.writeError) process.stderr.write(`base: the answer could not be saved: ${result.writeError}\n`);
-  return result.status === 'PASS' ? 0 : result.status === 'FAIL' ? 1 : EXIT_UNKNOWN;
+  return byHandMain(root, config, args[0] === '--quiet');
 }
 
 if (isMain(import.meta.url)) runCli(main);
