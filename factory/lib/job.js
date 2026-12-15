@@ -706,7 +706,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nEvery pull request of job \`${id}\` is merged, so the factory closes issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nThe job stopped because ${main}#${pr} was closed without merging. A person closes this pull request; the factory never closes it.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nPR #${pr} was closed without merging, so the factory stopped job \`${id}\`. These pull requests of the job stay open; a person closes them:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
-    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nPR #${pr} of job \`${id}\` is merged into \`${branch}\`, which is not the default branch of this repository (\`${def}\`), so GitHub does not close the issue by itself: the factory closes it.\n`,
+    'base-merged': ({ id, pr, branch = 'the base', def = 'the default branch' }) => `${marker('note', id)}\nPR #${pr} of job \`${id}\` is merged into \`${branch}\`, which is not the default branch of this repository (\`${def}\`), so GitHub does not close the issue by itself: the factory closes it.\n`,
   }),
   es: Object.freeze({
     intake: intakeBody('es'),
@@ -726,7 +726,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos los pull requests del job \`${id}\` están mergeados, así que la factory cierra el issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nEl job se detuvo porque ${main}#${pr} se cerró sin merge. Una persona cierra este pull request; la factory nunca lo cierra.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nEl PR #${pr} se cerró sin merge, así que la factory detuvo el job \`${id}\`. Estos pull requests del job siguen abiertos; una persona los cierra:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
-    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nEl PR #${pr} del job \`${id}\` se mergeó en \`${branch}\`, que no es la rama por defecto de este repositorio (\`${def}\`), así que GitHub no cierra el issue solo: lo cierra la factory.\n`,
+    'base-merged': ({ id, pr, branch = 'la base', def = 'la rama por defecto' }) => `${marker('note', id)}\nEl PR #${pr} del job \`${id}\` se mergeó en \`${branch}\`, que no es la rama por defecto de este repositorio (\`${def}\`), así que GitHub no cierra el issue solo: lo cierra la factory.\n`,
   }),
   pt: Object.freeze({
     intake: intakeBody('pt'),
@@ -746,7 +746,7 @@ const TEMPLATES = Object.freeze({
     'repos-merged': ({ id, issue, list = [] }) => `${marker('note', id)}\nTodos os pull requests do job \`${id}\` estão mergeados, então a factory fecha o issue #${issue}:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
     'repos-stopped': ({ id, main = '', pr }) => `${marker('note', id)}\nO job parou porque ${main}#${pr} foi fechado sem merge. Uma pessoa fecha este pull request; a factory nunca o fecha.\n`,
     'repos-rejected': ({ id, pr, list = [] }) => `${marker('note', id)}\nO PR #${pr} foi fechado sem merge, então a factory parou o job \`${id}\`. Estes pull requests do job continuam abertos; uma pessoa os fecha:\n${list.map((r) => `- ${r.slug}#${r.pr}`).join('\n')}\n`,
-    'base-merged': ({ id, pr, branch, def }) => `${marker('note', id)}\nO PR #${pr} do job \`${id}\` foi mergeado em \`${branch}\`, que não é a branch padrão deste repositório (\`${def}\`), então o GitHub não fecha o issue sozinho: a factory o fecha.\n`,
+    'base-merged': ({ id, pr, branch = 'a base', def = 'a branch padrão' }) => `${marker('note', id)}\nO PR #${pr} do job \`${id}\` foi mergeado em \`${branch}\`, que não é a branch padrão deste repositório (\`${def}\`), então o GitHub não fecha o issue sozinho: a factory o fecha.\n`,
   }),
 });
 
