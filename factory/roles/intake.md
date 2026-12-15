@@ -83,7 +83,7 @@ to change, one list item per file, each an exact repo-relative path in backticks
 directories, globs, prose paths or negated lines such as "do not touch `x`", the script
 ignores them), what not to touch, and 1 to 3 acceptance criteria as
 `- AC-1 [test]: Given ..., when ..., then ...`, each tagged with how it is verified: `[test]` (behavior in code,
-one automated test each), `[demo]` (a purely visual result the UI lens looks at) or `[inspect]` (docs, copy, comments,
+an automated test proves it, written first; one test may prove several criteria, and extending an existing test counts), `[demo]` (a purely visual result the UI lens looks at) or `[inspect]` (docs, copy, comments,
 styles or a config value: the code reviewer reads the diff). Never `[demo]` or `[inspect]` for something that changes
 how code behaves, and never a criterion that only asserts the text of a doc or label. A change to a code file
 needs at least one `[test]` criterion (a change to tooling, manifest or lock files only, such as `package.json` or `yarn.lock`, does not; app config and data do), and every criterion of a `RISK: high`

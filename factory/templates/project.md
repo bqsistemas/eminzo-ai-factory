@@ -30,6 +30,17 @@ when a change alters the stack, the commands or the modules; the gate flags a
 - Build: `<command>`
 - Format: `<command>`, or say the repo has none
 
+## Testing
+
+How this repository is tested. Builders and reviewers use it to pick the cheapest test that proves a criterion.
+
+- Levels: the test levels used here (for example unit, integration, end to end) and what each one may touch: only
+  functions, a real filesystem tree, processes, a database, the network or a browser.
+- Helpers: the helper or fixture to use at each level.
+- One test file: the command that runs a single test file, for example `<command> <path>`.
+- Expensive harnesses: which ones exist, what one use costs (time, processes) and when it is justified.
+- Cleanup: how a test removes what it creates (temp folders, processes, ports), also when it fails.
+
 ## Module map
 
 One line per module or folder: its path in backticks, then what it does. Use a folder

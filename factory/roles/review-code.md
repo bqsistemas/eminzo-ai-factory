@@ -52,7 +52,20 @@ Read-only: no edits, commits or branch switches. The gate already ran the full c
   under `## Criteria` that you checked it there. For each `[demo]` criterion do the same only when no `ui` or
   `ux` lens is routed (`agents.reviewers` in `<job folder>/job.json`, read-only); otherwise those lenses confirm it.
 - A test that only asserts the text of a doc, a label or a style (a change-detector test) is a `[minor]`,
-  never a `[blocker]`: another round costs another gate and the test is harmless.
+  never a `[blocker]`: another round costs another gate.
+- Tests cost the suite and the gate on every job, so judge the tests the diff adds. Report each of these as
+  `[minor][test]` (the second tag lets the team count them; a team's own `factory/review.md` may raise one to a
+  `[blocker]`), with the file and what to do instead:
+  - a test at a heavier level than its criterion needs (processes, a real filesystem tree, repositories, a database, the network or a
+    browser to check a pure decision): move it down to a function or module test;
+  - a test that duplicates the coverage an existing test already gives: drop it or extend that test;
+  - a test that leaves files, folders, processes or ports behind, also when it fails;
+  - a slow test with no reason for it.
+  `## Testing` in `factory/project.md` says what the levels and expensive harnesses are here. When it is missing or only a placeholder,
+  file no level finding that you cannot ground in the repository's own tests. One test that proves several
+  criteria, or an extended existing test, is correct, not a finding.
+- The other direction is a `[blocker]`: a test whose level cannot fail when the behavior the criterion names breaks (for example a mock
+  standing in for the integration the criterion is about) is no real test of that criterion.
 - Correct logic, including edge cases: empty input, boundaries, error paths, a failure halfway through
   (what stays written), concurrent calls, and volume (unbounded queries or lists, per-row work, hard limits).
 - The diff stays inside the spec's scope: no unrelated changes, no dead code.
@@ -93,11 +106,12 @@ Files not opened: <path> (<why>)
 ## Findings
 - [blocker] `path:line`: problem → fix
 - [minor] `path:line`: problem → fix
+- [minor][test] `path:line`: the test is at a heavier level than its criterion needs → move it to a unit test
 
 ## Criteria
-- AC-1 [test]: `<test file>` "<test name>" fails if <the code change that would break it>
+- AC-1 [test]: unit, `<test file>` "<test name>" fails if <the code change that would break it>
 - AC-2 [inspect]: checked in the diff: <what you read>
-(one line per `[test]` criterion, in a repeat review only those whose code or test this round changed; one per `[inspect]` criterion, and per `[demo]` one when no `ui` or `ux` lens is routed, every round; omit the section when there are none)
+(one line per `[test]` criterion, with the level its test uses (the names `## Testing` gives them), in a repeat review only those whose code or test this round changed; one per `[inspect]` criterion, and per `[demo]` one when no `ui` or `ux` lens is routed, every round; omit the section when there are none)
 
 ## Skills
 Skills read: <names>

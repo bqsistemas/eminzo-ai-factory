@@ -88,7 +88,7 @@ and deliverables.
   ("fast", "easy", "better") are not criteria; ask what would make them checkable.
 - One owner per criterion: a criterion describes only behaviour of the deliverable that covers it. If one mixes the
   actions of two deliverables, split it so each half has its owner.
-- One behaviour per criterion, and at most 8 criteria per deliverable (the factory's spec takes 3 to 8): split the
+- One behaviour per criterion, and at most 8 criteria per deliverable (the factory's spec takes at most 8): split the
   deliverable or move shared rules to Definitions.
 - A criterion with an action is one line, "Given ..., when ..., then ..." in the brief's language (Spanish "Dado ...,
   cuando ..., entonces ...", Portuguese "Dado ..., quando ..., então ..."). "When" is the user's intent (open the list,
@@ -127,7 +127,7 @@ stores nothing; give the person the returned text to keep.
 ### 5. Deliverables
 
 - Propose deliverables that each deliver value on their own and say which criteria they cover (`covers: BC-1`). A
-  deliverable covers 3 to 8 criteria, and every criterion has exactly one deliverable that owns it.
+  deliverable covers at most 8 criteria, and every criterion has exactly one deliverable that owns it.
 - When the product has related repositories (the related repositories your prompt lists, or `eminzo related` in a
   terminal), the factory builds a deliverable as one job that changes every repository it needs, with one pull request
   per repository. Cut deliverables by value, by who confirms or merges each part, and by size, never by repository:

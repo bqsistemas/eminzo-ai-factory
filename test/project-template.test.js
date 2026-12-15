@@ -21,7 +21,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 
 test('the template has every required section', () => {
   const template = read('factory/templates/project.md');
-  assert.deepEqual(REQUIRED_SECTIONS, ['Snapshot', 'Stack', 'Commands', 'Module map', 'UI contract', 'Conventions']);
+  assert.deepEqual(REQUIRED_SECTIONS, ['Snapshot', 'Stack', 'Commands', 'Testing', 'Module map', 'UI contract', 'Conventions']);
   for (const name of REQUIRED_SECTIONS) assert.ok(headings(template).includes(name), `template lacks ## ${name}`);
   assert.match(template, /## UI contract[^\n]*optional/i, 'UI contract is marked optional');
 });

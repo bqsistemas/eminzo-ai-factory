@@ -179,8 +179,10 @@ Todos los agentes comparten unas reglas:
 
 - **Trabaja** en la copia aislada del proyecto (el worktree), en una rama propia
   `factory/<id-del-trabajo>`.
-- **Primero los tests:** escribe un test por cada criterio de aceptación, ve que
-  fallen y recién después programa hasta que pasen.
+- **Primero los tests:** escribe los tests que prueban cada criterio de aceptación (un
+  test puede probar varios criterios, y ampliar un test existente cuenta), en el nivel
+  más barato que lo demuestre, ve que fallen y recién después programa hasta que pasen.
+  Cada test borra lo que crea, también cuando falla.
 - **Corre las comprobaciones** del proyecto (`checks.sh`). En Claude, un *hook*
   se las vuelve a correr automáticamente cuando intenta terminar.
 - **Publica:**

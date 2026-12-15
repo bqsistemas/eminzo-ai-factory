@@ -34,7 +34,7 @@ export const SECTIONS = Object.freeze([
 ].map((s) => Object.freeze(s)));
 
 const LANGS = ['en', 'es', 'pt'];
-/** The most acceptance criteria one deliverable should cover: the factory's spec takes 3 to 8. */
+/** The most acceptance criteria one deliverable should cover: the factory's spec takes at most 8. */
 const MAX_CRITERIA = 8;
 const PLACEHOLDER = Object.freeze({ en: '_To complete._', es: '_Por completar._', pt: '_A completar._' });
 const PLACEHOLDERS = new Set(Object.values(PLACEHOLDER));
@@ -275,7 +275,7 @@ export function validateBrief(brief) {
   for (const c of brief.criteria) if (!covered.has(c.id)) warnings.push(`acceptance criterion ${c.id} is not covered by any deliverable`);
   for (const d of brief.deliverables) if (d.size === 'l') warnings.push(`deliverable ${d.id} is large: consider splitting it`);
   for (const d of brief.deliverables) {
-    if (d.covers.length > MAX_CRITERIA) warnings.push(`deliverable ${d.id} covers ${d.covers.length} acceptance criteria; the factory's spec takes 3 to ${MAX_CRITERIA}: split it or move shared rules to Definitions`);
+    if (d.covers.length > MAX_CRITERIA) warnings.push(`deliverable ${d.id} covers ${d.covers.length} acceptance criteria; the factory's spec takes at most ${MAX_CRITERIA}: split it or move shared rules to Definitions`);
   }
   for (const d of brief.deliverables) {
     if (!d.uses?.length) continue;

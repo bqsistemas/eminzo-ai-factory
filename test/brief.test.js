@@ -278,7 +278,7 @@ test('warns about a deliverable that covers more than 8 criteria', () => {
   brief.deliverables = [{ id: 'D1', title: 'Big', size: 'm', risk: 'low', covers: brief.criteria.map((c) => c.id), after: [] }];
   const { problems, warnings } = validateBrief(parseBrief(renderBrief(brief, 'en')));
   assert.deepEqual(problems, []);
-  assert.deepEqual(warnings, ['deliverable D1 covers 9 acceptance criteria; the factory\'s spec takes 3 to 8: split it or move shared rules to Definitions']);
+  assert.deepEqual(warnings, ['deliverable D1 covers 9 acceptance criteria; the factory\'s spec takes at most 8: split it or move shared rules to Definitions']);
   brief.criteria = brief.criteria.slice(0, 8);
   brief.deliverables[0].covers = brief.criteria.map((c) => c.id);
   assert.deepEqual(validateBrief(parseBrief(renderBrief(brief, 'en'))).warnings, []);

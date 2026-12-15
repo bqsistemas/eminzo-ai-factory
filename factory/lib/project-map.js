@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { readText, run } from './util.js';
 
-export const REQUIRED_SECTIONS = Object.freeze(['Snapshot', 'Stack', 'Commands', 'Module map', 'UI contract', 'Conventions']);
+export const REQUIRED_SECTIONS = Object.freeze(['Snapshot', 'Stack', 'Commands', 'Testing', 'Module map', 'UI contract', 'Conventions']);
 
 /** Body of the `## <name>` section (without its heading), or '' when there is none. */
 export function sectionText(markdown, name) {
