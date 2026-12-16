@@ -1,0 +1,184 @@
+{
+  "id": "047-with-gate-metrics",
+  "title": "Sentinel title of with-gate-metrics",
+  "note": "sentinel note",
+  "branch": "factory/with-gate-metrics",
+  "worktree": "/tmp/sentinel/with-gate-metrics",
+  "port": 3010,
+  "issue": 47,
+  "pr": 52,
+  "engine_version": "0.4.0",
+  "provider": "claude",
+  "lane": "normal",
+  "intake": {
+    "risk": "medium",
+    "size": "s",
+    "surfaces": [
+      "ui"
+    ]
+  },
+  "stage": "merged",
+  "stage_log": [
+    {
+      "stage": "intake",
+      "round": null,
+      "at": "2026-12-08T21:00:00.000Z"
+    },
+    {
+      "stage": "spec",
+      "round": null,
+      "at": "2026-12-08T21:05:10.120Z"
+    },
+    {
+      "stage": "build",
+      "round": 1,
+      "at": "2026-12-08T21:20:00.500Z"
+    },
+    {
+      "stage": "gate",
+      "round": 1,
+      "at": "2026-12-08T21:40:30.250Z"
+    },
+    {
+      "stage": "review",
+      "round": 1,
+      "at": "2026-12-08T21:45:00.000Z"
+    },
+    {
+      "stage": "approve",
+      "round": 1,
+      "at": "2026-12-08T22:00:00.000Z"
+    },
+    {
+      "stage": "merged",
+      "round": 1,
+      "at": "2026-12-08T22:26:35.503Z"
+    }
+  ],
+  "started": "2026-12-08T21:00:00.000Z",
+  "updated": "2026-12-08T22:26:35.503Z",
+  "finished": "2026-12-08T22:26:35.503Z",
+  "approve_entered": "2026-12-08T22:00:00.000Z",
+  "round": 2,
+  "max_rounds": 3,
+  "history": [
+    {
+      "gate": "FAIL",
+      "reviews": {}
+    },
+    {
+      "gate": "PASS",
+      "reviews": {
+        "code": "PASS",
+        "security": "PASS"
+      }
+    }
+  ],
+  "reviews": {
+    "code": "PASS",
+    "security": "PASS"
+  },
+  "gate_retries_total": 1,
+  "decision": "APPROVE",
+  "approval": {
+    "by": "script"
+  },
+  "cost_status": "available",
+  "cost_usd": 4.82,
+  "cost_by_agent": {
+    "by_role": {
+      "builder": 2.1,
+      "code": 1.2,
+      "security": 0.9,
+      "approver": 0.62
+    },
+    "by_round": {
+      "1": 4.2,
+      "unassigned": 0.62
+    }
+  },
+  "agents": {
+    "builder": "claude-opus-4-7",
+    "reviewers": {
+      "code": "claude-sonnet-4-6",
+      "security": "claude-sonnet-4-6"
+    }
+  },
+  "models": {
+    "builder": "claude-opus-4-7",
+    "approver": "claude-sonnet-4-6",
+    "reviewers": {
+      "code": "claude-sonnet-4-6",
+      "security": "claude-sonnet-4-6"
+    }
+  },
+  "tests": {
+    "files_added": 2,
+    "files_changed": 3,
+    "lines_added": 148,
+    "repos": {
+      "main": {
+        "files_added": 99,
+        "files_changed": 99,
+        "lines_added": 99
+      }
+    }
+  },
+  "gate_runs": [
+    {
+      "round": 1,
+      "attempt": 1,
+      "where": "gate",
+      "result": "FAIL",
+      "span_ms": 94250,
+      "load": 1.82,
+      "flaky": false,
+      "timed_out": false,
+      "ran_at": "2026-12-08T21:42:10.250Z"
+    },
+    {
+      "round": 1,
+      "attempt": 2,
+      "where": "gate",
+      "result": "PASS",
+      "span_ms": 61800,
+      "load": 0.64,
+      "flaky": false,
+      "timed_out": false,
+      "ran_at": "2026-12-08T21:44:30.100Z"
+    },
+    {
+      "round": 2,
+      "attempt": 1,
+      "where": "gate",
+      "result": "FAIL",
+      "span_ms": 600000,
+      "load": 3.4,
+      "flaky": false,
+      "timed_out": true,
+      "ran_at": "2026-12-08T22:00:00.000Z"
+    },
+    {
+      "round": 2,
+      "attempt": 2,
+      "where": "gate",
+      "result": "PASS",
+      "span_ms": 58300,
+      "load": null,
+      "flaky": true,
+      "timed_out": false,
+      "ran_at": "2026-12-08T22:12:45.900Z"
+    },
+    {
+      "round": 2,
+      "attempt": 1,
+      "where": "merge",
+      "result": "PASS",
+      "span_ms": 47100,
+      "load": 0.31,
+      "flaky": false,
+      "timed_out": false,
+      "ran_at": "2026-12-08T22:25:50.000Z"
+    }
+  ]
+}

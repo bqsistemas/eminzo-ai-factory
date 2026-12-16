@@ -11,22 +11,23 @@ const fixtures = fileURLToPath(new URL('./fixtures/job-snapshot/', import.meta.u
 const load = (kind, file) => JSON.parse(readFileSync(`${fixtures}${kind}/${file}`, 'utf8'));
 const batch = (event) => ({ schema_version: 1, batch_id: '00000000-0000-4000-8000-000000000000', priority: 'live', events: [event] });
 
-test('AC-2: the pinned schema is usable and accepts the 8 valid fixtures', () => {
+test('AC-2: the pinned schema is usable and accepts the 10 valid fixtures', () => {
   const schema = checkSchema(snapshotSchema());
   const files = readdirSync(`${fixtures}valid`).sort();
-  assert.equal(files.length, 8);
+  assert.equal(files.length, 10);
   for (const file of files) assert.deepEqual(validate(schema, batch(load('valid', file))), [], file);
 });
 
-test('AC-2: each of the 5 invalid fixtures is rejected at the field that breaks it, without its value', () => {
-  const where = { title: '/job/title', branch: '/job/branch', worktree: '/job/worktree', 'unknown-field': '/job/mood', 'local-path': '/job/repos/0/checkout' };
+test('AC-2: each of the 7 invalid fixtures is rejected at the field that breaks it, without its value', () => {
+  const where = { title: '/job/title', branch: '/job/branch', worktree: '/job/worktree', 'unknown-field': '/job/mood', 'local-path': '/job/repos/0/checkout', 'gate-run-unknown-field': '/job/gate_runs/0/host', 'tests-negative': '/job/tests/files_changed' };
+  const keyword = { 'tests-negative': 'minimum' };
   const files = readdirSync(`${fixtures}invalid`).sort();
-  assert.equal(files.length, 5);
+  assert.equal(files.length, 7);
   for (const file of files) {
     const event = load('invalid', file);
     const errors = validateSnapshot(event);
-    const expected = where[file.replace('.json', '')];
-    assert.ok(errors.some((e) => e.path === expected && e.keyword === 'additionalProperties'), `${file}: ${JSON.stringify(errors)}`);
+    const name = file.replace('.json', '');
+    assert.ok(errors.some((e) => e.path === where[name] && e.keyword === (keyword[name] ?? 'additionalProperties')), `${file}: ${JSON.stringify(errors)}`);
     const text = JSON.stringify(errors);
     for (const value of ['Add refund endpoint', 'factory/047-refunds', '.worktrees/047-refunds', '/Users/alex', 'happy']) assert.ok(!text.includes(value), `${file} leaks ${value}`);
   }
