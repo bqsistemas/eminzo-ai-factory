@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { jobTestCounts, sumTestCounts, testCounts } from '../factory/lib/selfcheck.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '001-dark-mode';
@@ -22,7 +23,7 @@ const MAP = '# Project\n\n## Module map\n- `src/`: the app\n\n## Conventions\nno
 
 /** A main checkout with a bare origin, protected test, a project.md and a job worktree on its own branch. */
 function setup({ config = {}, lane, spec = SPEC, intake = INTAKE, map = MAP, plan = PLAN } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-selfcheck-'));
+  const dir = tempDir('factory-selfcheck-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
@@ -165,6 +166,20 @@ test('one spec line can define several ACs (AC-1, AC-2 and AC-1..AC-3) and one t
   assert.equal(t.selfcheck().status, 0);
 });
 
+test('an existing test extended with the criterion named only in an added comment line counts as coverage', () => {
+  const t = setup({ spec: '# Spec: x\n\n## Acceptance criteria\n- AC-2: remembers the choice\n' });
+  writeFileSync(join(t.root, 'test/theme.test.js'), "test('AC-1: toggles', () => {});\n");
+  git(t.root, 'add', '.');
+  git(t.root, 'commit', '-q', '-m', 'test: existing');
+  git(t.root, 'push', '-q', 'origin', 'main');
+  git(t.root, 'fetch', '-q', 'origin');
+  git(t.worktree, 'merge', '-q', 'origin/main');
+  t.commit({ 'test/theme.test.js': "test('AC-1: toggles', () => {});\n// AC-2: the choice is remembered\nassert.ok(true);\n" });
+  const res = t.selfcheck();
+  assert.equal(res.status, 0, res.stdout);
+  assert.doesNotMatch(res.stdout, /has no test/);
+});
+
 test('an added line that looks like a diff header, and a test path with spaces, are read as content', () => {
   const t = setup();
   t.commit({ 'test/my theme.test.js': "// AC-1\n++ AC-2\n" });
@@ -229,4 +244,29 @@ test('P2: a heading inside a code fence does not count as a plan.md heading', ()
   assert.equal(res.status, 0, res.stdout);
   assert.match(res.stdout, /selfcheck: warning: /);
   assert.match(res.stdout, /plan\.md lacks the heading: ## Proof/);
+});
+
+test('testCounts: test files added and changed and the lines they add; deleted ones and code do not count', () => {
+  const entries = [
+    { path: 'test/a.test.js', status: 'A', added: 3 }, { path: 'test/b.test.js', status: 'M', added: 1 }, { path: 'pkg/foo_test.go', status: 'A', added: 2 },
+    { path: 'test/gone.test.js', status: 'D', added: 0 }, { path: 'src/a.js', status: 'A', added: 40 }, { path: 'test/img.test.js', status: 'M', added: 0, binary: true },
+  ];
+  assert.deepEqual(testCounts(entries), { files_added: 2, files_changed: 2, lines_added: 6 });
+  assert.deepEqual(testCounts([]), { files_added: 0, files_changed: 0, lines_added: 0 });
+});
+
+test('jobTestCounts reads a real branch: a test added, one changed, one deleted and a non-test file', () => {
+  const t = setup();
+  const job = { worktree: t.worktree };
+  t.commit({ 'src/a.js': 'export {};\nexport {};\n', 'test/new.test.js': 'a\nb\n', 'test/guarded.test.js': '// guarded\nmore\n' });
+  assert.deepEqual(jobTestCounts({ base: 'origin/main' }, job), { files_added: 1, files_changed: 1, lines_added: 3 });
+  git(t.worktree, 'rm', '-q', 'test/guarded.test.js');
+  git(t.worktree, 'commit', '-q', '-m', 'chore: drop');
+  assert.deepEqual(jobTestCounts({ base: 'origin/main' }, job), { files_added: 1, files_changed: 0, lines_added: 2 });
+  assert.equal(jobTestCounts({ base: 'origin/nope' }, job), null, 'git cannot say: no count, no throw');
+});
+
+test('sumTestCounts: the total of several repositories next to each one', () => {
+  const total = sumTestCounts({ api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } });
+  assert.deepEqual(total, { files_added: 3, files_changed: 3, lines_added: 15, repos: { api: { files_added: 1, files_changed: 0, lines_added: 10 }, web: { files_added: 2, files_changed: 3, lines_added: 5 } } });
 });

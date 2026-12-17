@@ -47,7 +47,7 @@ import { join } from 'node:path';
 
 import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { contextWorktree } from './context.js';
-import { isTestFile } from './diff.js';
+import { diffEntries, isTestFile } from './diff.js';
 import { isDocsPath } from './docs-paths.js';
 import { protectedChanges, uncommitted } from './gate.js';
 import { projectMapStatus } from './project-map.js';
@@ -211,6 +211,51 @@ export function addedTestLines(worktree, base) {
     files.push({ path, lines });
   }
   return { error: null, files };
+}
+
+/**
+ * The test files a branch adds and changes and the lines it adds to them, from `diffEntries` (path, status, added lines per file).
+ * A deleted file counts for neither. Renames are not followed (they are a deletion plus an addition: the new name counts as added), and a
+ * binary or mode-only change counts as a changed file with no lines.
+ */
+export function testCounts(entries) {
+  const out = { files_added: 0, files_changed: 0, lines_added: 0 };
+  for (const e of entries) {
+    if (e.status === 'D' || !isTest(e.path)) continue;
+    out[e.status === 'A' ? 'files_added' : 'files_changed'] += 1;
+    out.lines_added += e.added ?? 0;
+  }
+  return out;
+}
+
+/** The counts of every repository added up, with each repository's under `repos`. */
+export function sumTestCounts(byRepo) {
+  const list = Object.values(byRepo);
+  const sum = (key) => list.reduce((n, c) => n + c[key], 0);
+  return { files_added: sum('files_added'), files_changed: sum('files_changed'), lines_added: sum('lines_added'), repos: byRepo };
+}
+
+/** `testCounts` of one worktree against its base: two git calls (`diffEntries`) whatever the number of files, or null when git cannot say. */
+function branchTestCounts(worktree, base) {
+  const entries = diffEntries(worktree, base, 'HEAD');
+  return entries ? testCounts(entries) : null;
+}
+
+/**
+ * The tests a job adds, the whole branch against its base: `{files_added, files_changed, lines_added}`, and for a job with several
+ * repositories also `repos` (one entry per repository that is not merged). Null when git cannot say for any of them. Read-only.
+ */
+export function jobTestCounts(config, job) {
+  const byRepo = {};
+  for (const entry of jobRepos(job).filter((r) => !r.merged && typeof r.worktree === 'string')) {
+    try {
+      const counts = branchTestCounts(entry.worktree, repoBase(config, entry).base);
+      if (counts) byRepo[entry.name ?? 'main'] = counts;
+    } catch { /* a repository whose base cannot be read has no count */ }
+  }
+  const names = Object.keys(byRepo);
+  if (!names.length) return null;
+  return isMultiRepo(job) ? sumTestCounts(byRepo) : byRepo[names[0]];
 }
 
 /** The AC numbers some added test line references, through `pattern`. */

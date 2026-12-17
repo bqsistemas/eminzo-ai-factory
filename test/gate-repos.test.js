@@ -4,14 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID, MAIN, git, ok, repo, setup } from './helpers/repos-job.js';
 import { gate, runChecks, SECRET_ENV } from '../factory/lib/gate.js';
 import { checksInputs } from '../factory/lib/check-stamp.js';
 import { ChecksBusy } from '../factory/lib/checks-lock.js';
+import { tempDir } from './helpers/tmp.js';
 
 const PASS = (label) => `#!/bin/sh\necho "${label} ran in $(pwd) root=$FACTORY_ROOT"\ntouch "$MARKS/${label}"\nexit 0\n`;
 const FAIL = (label) => `#!/bin/sh\necho "${label} broke"\ntouch "$MARKS/${label}"\nexit 3\n`;
@@ -21,7 +21,7 @@ const NODE = (test = 'node -e "console.log(\'docs suite ran\')"') => JSON.string
 function atGate({ api = PASS('api'), main = PASS('main'), docsFiles = null, related } = {}) {
   const t = setup(related ? { related } : undefined);
   ok(t.job(ID, 'to', 'build'));
-  const marks = mkdtempSync(join(tmpdir(), 'gate-marks-'));
+  const marks = tempDir('gate-marks-');
   t.marks = marks;
   t.env.MARKS = marks;
   mkdirSync(join(t.checkout('api'), 'factory'), { recursive: true });
@@ -183,7 +183,7 @@ test('a merged repository is left out, and `only` limits the repositories that r
 });
 
 test('a busy checks slot: nothing runs and nothing is written, for any repository, and the exit is 4', () => {
-  const lock = join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'checks.lock');
+  const lock = join(tempDir('gate-slot-'), 'checks.lock');
   const t = atGate();
   Object.assign(t.env, { EMINZO_CHECKS_LOCK: lock, EMINZO_CHECKS_WAIT_MS: '300', EMINZO_CHECKS_POLL_MS: '30' });
   writeFileSync(lock, JSON.stringify({ pid: process.pid, repository: 'other/repo', job: '007-other', kind: 'gate', started: new Date().toISOString() }));
@@ -197,8 +197,8 @@ test('a busy checks slot: nothing runs and nothing is written, for any repositor
 });
 
 test('the slot is taken once for the whole gate, and a caller that holds it is not made to wait', () => {
-  const lock = join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'checks.lock');
-  const seen = join(mkdtempSync(join(tmpdir(), 'gate-slot-')), 'seen');
+  const lock = join(tempDir('gate-slot-'), 'checks.lock');
+  const seen = join(tempDir('gate-slot-'), 'seen');
   const probe = (label) => `#!/bin/sh\ncat "${lock}" >> "${seen}"\necho >> "${seen}"\ntouch "$MARKS/${label}"\nexit 0\n`;
   const t = atGate({ api: probe('api'), main: probe('main') });
   Object.assign(t.env, { EMINZO_CHECKS_LOCK: lock });
@@ -220,7 +220,7 @@ test('the slot is taken once for the whole gate, and a caller that holds it is n
 });
 
 test('runChecks: `script` replaces the checks.sh and `root` sets FACTORY_ROOT', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'run-checks-'));
+  const dir = tempDir('run-checks-');
   mkdirSync(join(dir, 'factory'));
   writeFileSync(join(dir, 'factory/checks.sh'), '#!/bin/sh\necho main\n');
   writeFileSync(join(dir, 'other.sh'), '#!/bin/sh\necho "other root=$FACTORY_ROOT"\n');

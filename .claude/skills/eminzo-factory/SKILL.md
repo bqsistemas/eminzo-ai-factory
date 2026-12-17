@@ -122,7 +122,7 @@ developer's spec review).
   corroborate them with tests and documentation. Record that product and functional context in the
   dedicated section of `factory/project.md`, with evidence-based distinctions between confirmed
   behavior and unknowns. Also record the project's architecture, actual stack/versions,
-  verified run/test/build/format commands (the formatter, or that the repo has none), a useful module map covering the code, UI contract when
+  verified run/test/build/format commands (the formatter, or that the repo has none), a `## Testing` section (the test levels it uses and what each may touch, the helper or fixture for each level, the command that runs one test file, the expensive harnesses and when they are justified, how a test cleans up what it creates), a useful module map covering the code, UI contract when
   applicable, and concrete development constraints. Be concise and technical: describe behavior
   and boundaries that future task builders need, not a file dump. Never guess; mark genuinely
   unknown details as unknown and do not claim a command was run unless it was. Preserve valid
@@ -497,7 +497,15 @@ goes to `needs-human` like any job. The script refuses `review → build` in lan
     findings in `checks.md`; `SKIPPED` (no `visual` block, or no Chrome) and `ERROR` (the app or browser could
     not run; see its `Reason:`) never do. `eminzo-review-ui` reads `visual.md` first instead of re-measuring,
     and measures itself when it is SKIPPED or ERROR.
-  - `GATE: PASS`: `job <id> to review`.
+  - `GATE: PASS`: `job <id> to review`. When `checks.md` carries a `Flaky:` line the checks failed once
+    and passed on the engine's second run: go on to review all the same, tell the person ("job <id>: the gate
+    passed only on a second run"), and leave the merge to them (the engine sets `person_merge` itself, you never
+    merge it). A `GATE: FAIL` that carries a `Failure confirmed:` line was run twice: it is not one flaky test.
+  - A gate whose `checks.md` has `Checks timed out: yes (<n> minutes)` (`checks.gate_timeout_minutes`) is a
+    hung or too slow suite, not something the builder fixes: do not run `base`, do not `to build`; run
+    `job <id> to needs-human --note "gate timed out after <n> minutes"` and tell the person.
+  - A `Machine load:` line above 2 per core comes with a sentence saying the machine was busy when the checks
+    started: informational, mention it to the person if a gate failed or was flaky; it never changes what you do.
   <!-- rule: red-base -->
   - `GATE: FAIL`: first run `factory/bin/job <id> base` (foreground, long timeout: it may
     install dependencies and run the checks on `<base>`) and act on its first word.

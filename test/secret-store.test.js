@@ -1,12 +1,12 @@
 // The secure store of `eminzo sync`: the system's own commands, the secret only on stdin, no fallback file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { secretStore, which } from '../factory/lib/secret-store.js';
 import { WORKSPACE_ID, credentialFor, fakeStoreCommands, fakeWeb, machine, syncCliAsync } from './helpers/fake-web.js';
+import { tempDir } from './helpers/tmp.js';
 
 const SECRET = credentialFor(WORKSPACE_ID, 'Z');
 const KEY = `https://eminzo.example.com|${WORKSPACE_ID}`;
@@ -86,7 +86,7 @@ test('AC-2: login with no store command exits 1 naming it, makes no request and 
   const web = await fakeWeb();
   const m = machine();
   m.setUrl(web.url, 'home');
-  const empty = mkdtempSync(join(tmpdir(), 'sync-empty-path-'));
+  const empty = tempDir('sync-empty-path-');
   try {
     const res = await syncCliAsync(['login', '--json'], m, { PATH: empty });
     assert.equal(res.status, 1, res.stderr);
@@ -131,7 +131,7 @@ test('AC-2: get tells an item that is not there (null) from a store that does no
 });
 
 test('AC-2: which() never takes a command from a relative PATH entry', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'sync-which-'));
+  const dir = tempDir('sync-which-');
   const fake = fakeStoreCommands(dir);
   const here = process.cwd();
   try {

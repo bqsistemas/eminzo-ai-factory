@@ -3,14 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ID, MAIN, SPEC, git, ok, refused, setup } from './helpers/repos-job.js';
 import { relatedCheckout } from './helpers/related-checkout.js';
 import { branchOnRemote, createRepoWorktree, defaultBranch, isUnderReposRoot, nameSlug, removeRepoWorktree, repoWorktree } from '../factory/lib/repos.js';
 import { remoteFor } from '../factory/lib/related.js';
+import { tempDir } from './helpers/tmp.js';
 
 const names = (job) => job.repos.map((r) => r.name);
 
@@ -193,7 +193,7 @@ test('finishing the job removes the worktrees of the related repositories and le
 
 // --- lib/repos.js ---------------------------------------------------------------------------------------------------
 
-const temp = () => mkdtempSync(join(tmpdir(), 'factory-repos-'));
+const temp = () => tempDir('factory-repos-');
 // The fake ssh of the checkout serves its remote to this process (tests of a file run one after the other).
 const own = (options) => { const c = relatedCheckout(options); Object.assign(process.env, c.env); return c; };
 

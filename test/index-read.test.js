@@ -1,16 +1,16 @@
 // The read-only reader of the local job index (factory/lib/index-read.js): it never creates, migrates or drops anything.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readdirSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
 import { SCHEMA_VERSION, indexJob } from '../factory/lib/index-db.js';
 import { readIndex } from '../factory/lib/index-read.js';
+import { tempDir } from './helpers/tmp.js';
 
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-const temp = () => mkdtempSync(join(tmpdir(), 'eminzo-index-read-'));
+const temp = () => tempDir('eminzo-index-read-');
 const ctx = { root: '/work/web', config: { repo: 'https://github.com/Acme/Web' } };
 const job = { id: '007-x', issue: 7, stage: 'build', round: 1, started: '2026-01-01T00:00:00.000Z', updated: '2026-01-01T00:00:00.000Z' };
 

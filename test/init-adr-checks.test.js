@@ -1,18 +1,18 @@
 // PR 3.1: `eminzo init checks` advises on accepted ADRs without a check, and never touches an existing checks.sh.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const bin = join(fileURLToPath(new URL('..', import.meta.url)), 'factory/bin/init');
 const CHECKS = '#!/bin/sh\nexit 0\n';
 const adr = (n, title, status, extra = '') => `# ADR-00${n} ${title}\n\n## Status\n\n${status}\n\n${extra}\n`;
 
 function repo(files, { tracked = true } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'adr-checks-'));
+  const root = tempDir('adr-checks-');
   const git = (...a) => spawnSync('git', a, { cwd: root, encoding: 'utf8' });
   git('init', '-q');
   mkdirSync(join(root, 'factory'), { recursive: true });

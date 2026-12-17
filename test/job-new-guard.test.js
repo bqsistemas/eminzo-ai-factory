@@ -6,13 +6,13 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { claimIssue } from '../factory/lib/claim.js';
 import { Refused } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -170,7 +170,7 @@ const git = (cwd, ...args) => execFileSync('git', args, {
 }).trim();
 
 function setup({ base = 'origin/main' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-guard-'));
+  const dir = tempDir('factory-guard-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

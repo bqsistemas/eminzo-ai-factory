@@ -99,7 +99,8 @@ Only if the request was ambiguous: the reading you chose.
 
 ## Design
 Files or modules to add or change, one list item (or table row) per file, each an exact repo-relative path in backticks with its line range (`path:start-end`),
-the public interface (signatures, CLI flags, endpoints, UI states), and data shapes.
+the public interface (signatures, CLI flags, endpoints, UI states), and data shapes. For every `[test]` criterion, name the existing
+test file the builder should extend when there is one (find it before you write the Design); name a new test file only when no existing one covers that behavior.
 
 ## Acceptance criteria
 - AC-1 [test]: Given ..., when ..., then ...
@@ -131,10 +132,14 @@ and `- Why: <one sentence>`. Omit the section otherwise.
 ```
 
 **Rules**
-- 3 to 8 acceptance criteria, each `Given ..., when ..., then ...` and each tagged with HOW it is verified:
-  `- AC-n [test]: ...`, `[demo]` or `[inspect]`. Choose the method by what the criterion protects:
+- As few acceptance criteria as deliver the request, at most 8, each `Given ..., when ..., then ...` and each tagged with HOW it is
+  verified: `- AC-n [test]: ...`, `[demo]` or `[inspect]`. One behavior is one criterion: never split a behavior into
+  several criteria to look thorough, and never add one for a case with the same outcome that an existing criterion already covers. A case that behaves differently (an error, a permission, a boundary, an empty input) is its own criterion. Choose the method by what the criterion protects:
   - `[test]`: behavior in code: logic, data, an API, permissions or auth, state, calculations, errors, CLI output,
-    and UI behavior (clicking X does Y). Each one gets one automated test, written first.
+    and UI behavior (clicking X does Y). An automated test, written first, proves each one; one test may prove several
+    criteria, and extending an existing test counts, so do not ask for a new test per criterion. Pick the cheapest level that still exercises what the criterion names, and never reword a criterion to avoid an integration test it needs: a pure function or module test before a test that needs processes, a real filesystem tree,
+    a database, the network or a browser, and an end-to-end test only when the criterion is about the pieces working
+    together. The `## Testing` section of `factory/project.md` says what the levels and helpers are in this repository; when it is missing or only a placeholder, infer them from the existing tests, the README and the manifest. The pressure for fewer tests does not relax risk `high`: there, cover the failure paths of every criterion even when that adds tests.
   - `[demo]`: a purely visual result (layout, spacing, colour, visual hierarchy) that the UI or UX review lens
     looks at. It needs no test.
   - `[inspect]`: documentation, copy or text, comments, style-only changes, renames, and the values of

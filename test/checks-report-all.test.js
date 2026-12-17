@@ -4,17 +4,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { checksFor } from '../factory/lib/stacks.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repoOf = (files, packageJson = null) => ({ files, packageJson, read: () => '' });
 
 /** A sandbox with the generated script and stub tools in bin/. A stub exits with `codes[name]` (default 0) and logs its arguments. */
 function sandbox(repo, codes = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'checks-all-'));
+  const root = tempDir('checks-all-');
   const bin = join(root, 'bin');
   mkdirSync(bin);
   for (const tool of ['npm', 'npx', 'go', 'python', 'cargo']) {

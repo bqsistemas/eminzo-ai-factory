@@ -45,3 +45,16 @@ for (const [name, tokens] of Object.entries(GOLDEN)) {
     for (const token of tokens) assert.ok(text.includes(token), `${name}.md lost ${JSON.stringify(token)}`);
   });
 }
+
+// The roles prove a criterion, they do not count tests: the old rule must not come back, and the tokens other code and roles rely on stay.
+test('roles drop one-test-per-criterion and carry the tokens the engine, reviewers and project.md depend on', () => {
+  const flat = (name) => role(name).replace(/\s+/g, ' ');
+  for (const name of ['intake', 'spec-writer', 'builder']) {
+    assert.doesNotMatch(flat(name), /one automated test each|Each one gets one automated test|write one test and put/, name);
+  }
+  assert.doesNotMatch(flat('review-code'), /harmless/);
+  assert.match(flat('builder'), /`AC-1\.\.AC-3: \.\.\.`/);
+  for (const name of ['spec-writer', 'builder', 'review-code']) assert.match(flat(name), /`## Testing`/, name);
+  assert.match(flat('review-code'), /`\[minor\]\[test\]`/);
+  assert.match(flat('review-code'), /cannot fail when the behavior the criterion names breaks[^.]*no real test/);
+});

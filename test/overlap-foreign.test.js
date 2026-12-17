@@ -2,12 +2,12 @@
 // counts in this repository's overlap check.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scopeTokens } from '../factory/lib/diff.js';
 import { jobScope, overlaps } from '../factory/lib/overlap.js';
+import { tempDir } from './helpers/tmp.js';
 
 const spec = (...lines) => `# Spec: x\n\n## Design\n${lines.map((l) => `- ${l}`).join('\n')}\n\n## Acceptance criteria\n- AC-1: y\n`;
 
@@ -32,7 +32,7 @@ function addJob(dir, job, specText) {
 }
 
 test('prefixed tokens neither block nor match local paths in overlaps', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-overlap-foreign-'));
+  const dir = tempDir('factory-overlap-foreign-');
   const older = addJob(dir, { id: '001-a', stage: 'review' }, spec('`api:src/routes.js`: there'));
   const mine = addJob(dir, { id: '002-b', stage: 'build' }, spec('`src/routes.js`: here', '`api:src/routes.js`: there'));
   assert.deepEqual([...jobScope(dir, older)], []);

@@ -1,9 +1,9 @@
 // A bare remote, clones of it (one per "machine"), a stateful fake gh and learning records, for the tests of the shared
 // learning branch. Nothing here touches a real remote or GitHub.
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tempDir } from './tmp.js';
 
 export const GIT_ENV = {
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x',
@@ -30,7 +30,7 @@ else { process.stderr.write('unexpected gh call\\n'); process.exit(1); }
 /** A bare origin with main (config + project.md), a fake gh, and `clone(name)` for each machine. */
 /** `records` (path -> text) are committed on main, like records a team already merged. */
 export function makeWorld({ records = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-learnings-'));
+  const dir = tempDir('factory-learnings-');
   const origin = join(dir, 'origin.git');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
   const seed = join(dir, 'seed');

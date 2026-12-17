@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-import { remoteFor } from './related.js';
+import { engineGitTimeout, remoteFor } from './related.js';
 import { acPattern, checksFor } from './stacks.js';
 import { Refused, baseRef, loadConfig, run, writeAtomic } from './util.js';
 
@@ -51,7 +51,7 @@ export function defaultBranch(checkout, remote) {
  * @throws {Refused} when no remote is `repo`, the fetch fails, or the base cannot be known
  */
 export function repoBranch({ checkout, repo, factory }) {
-  const remote = remoteFor(checkout, repo);
+  const remote = remoteFor(checkout, repo, { timeoutMs: engineGitTimeout() });
   if (!remote) throw new Refused(`no remote of ${checkout} is ${repo}, so the job cannot fetch or push there`);
   const fetched = git(checkout, ['fetch', remote]);
   if (fetched.status !== 0) throw new Refused(`could not fetch ${remote} in ${checkout} (${why(fetched)})`);
@@ -85,7 +85,7 @@ export function dropLocalBranch(checkout, id) {
  * @throws {Refused} when no remote is `repo`, the fetch fails or git cannot add the worktree
  */
 export function createRepoWorktree({ checkout, worktree, id, repo, branch }) {
-  const remote = remoteFor(checkout, repo);
+  const remote = remoteFor(checkout, repo, { timeoutMs: engineGitTimeout() });
   if (!remote) throw new Refused(`no remote of ${checkout} is ${repo}, so the job cannot fetch or push there; nothing was created`);
   const fetched = git(checkout, ['fetch', remote]);
   if (fetched.status !== 0) throw new Refused(`could not fetch ${remote} in ${checkout} (${why(fetched)}); nothing was created`);

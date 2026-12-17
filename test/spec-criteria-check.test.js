@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { specCriteriaProblems } from '../factory/lib/selfcheck.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -67,7 +67,7 @@ test('a multi-repo spec keeps its ### sub-headings in the section and AC numbers
 // --- the transitions -----------------------------------------------------------------------------------------------------------
 
 function setup(spec, { team = {}, risk = 'high' } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-spec-criteria-'));
+  const dir = tempDir('factory-spec-criteria-');
   const root = join(dir, 'root');
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });

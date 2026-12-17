@@ -5,10 +5,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '001-cards';
@@ -22,7 +22,7 @@ const MAP = '# Project\n\n## Module map\n- `src/`: the app\n- `docs/`: guides\n-
 const spec = (...acs) => `# Spec: cards\n\n## Acceptance criteria\n${acs.join('\n')}\n`;
 
 function setup({ acs = ['- AC-1 [test]: a', '- AC-2 [demo]: b'], risk, lane, config = {}, intake, specText } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-methods-'));
+  const dir = tempDir('factory-methods-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

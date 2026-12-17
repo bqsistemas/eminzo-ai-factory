@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { reportHeader } from './report.js';
 import { LOCAL_CONFIG, engineDir, installedEngine, run } from './util.js';
 
 const SHA = /^[0-9a-f]{40,64}$/;
@@ -86,8 +87,9 @@ export function worktreeTree(worktree) {
 
 /** The `Tested head:` and `Checks inputs:` lines of a gate report; null fields when missing. */
 export function testedBy(text) {
-  const head = (text ?? '').match(/^Tested head: (\S+)$/m)?.[1] ?? null;
-  const inputs = (text ?? '').match(/^Checks inputs: (\S+)$/m)?.[1] ?? null;
+  const header = reportHeader(text); // never the log tail
+  const head = header.match(/^Tested head: (\S+)$/m)?.[1] ?? null;
+  const inputs = header.match(/^Checks inputs: (\S+)$/m)?.[1] ?? null;
   return { head: SHA.test(head ?? '') ? head : null, inputs: INPUTS.test(inputs ?? '') ? inputs : null };
 }
 

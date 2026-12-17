@@ -5,13 +5,13 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { fakeAgentClis } from './helpers/fake-agent-clis.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
@@ -20,7 +20,7 @@ const configText = readFileSync(join(repo, 'factory/templates/config.json'), 'ut
 let dist;
 
 before(() => {
-  dist = join(mkdtempSync(join(tmpdir(), 'eminzo-cmd-dist-')), 'dist');
+  dist = join(tempDir('eminzo-cmd-dist-'), 'dist');
   build({ out: dist });
 });
 
@@ -28,7 +28,7 @@ const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
 
 /** A temp HOME and a temp folder for repos; `run` spawns eminzo there. */
 function sandbox() {
-  const dir = mkdtempSync(join(tmpdir(), 'eminzo-cmd-'));
+  const dir = tempDir('eminzo-cmd-');
   const home = join(dir, 'home');
   mkdirSync(home);
   // Fake claude and codex first on PATH: install registers its MCP server through them, never through a real one.

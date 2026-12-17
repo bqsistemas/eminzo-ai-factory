@@ -2,14 +2,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { computeMetrics, median } from '../factory/lib/metrics.js';
+import { computeMetrics, median, metricsText } from '../factory/lib/metrics.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { hasMetrics, metricsRows, renderMetricsTable } from '../factory/metrics-table.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -23,13 +23,13 @@ const JOBS = {
 };
 
 function fixture(jobs = JOBS) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-metrics-'));
+  const root = tempDir('factory-metrics-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
   for (const [id, j] of Object.entries(jobs)) {
     const dir = join(root, 'factory/jobs', id);
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'job.json'), JSON.stringify({ id, round: j.round, stage: j.stage ?? 'merged', ...(j.time ? { time_by_kind: j.time } : {}) }));
+    writeFileSync(join(dir, 'job.json'), JSON.stringify({ id, round: j.round, stage: j.stage ?? 'merged', ...(j.time ? { time_by_kind: j.time } : {}), ...(j.extra ?? {}) }));
     j.gates.forEach((g, i) => {
       mkdirSync(join(dir, `round-${i + 1}`), { recursive: true });
       writeFileSync(join(dir, `round-${i + 1}/checks.md`), `GATE: ${g}\n`);
@@ -118,17 +118,48 @@ const counted = { type: 'object', required: ['changes', 'total', 'rate'], additi
   properties: { changes: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0 }, rate: { type: ['number', 'null'], minimum: 0 } } };
 const SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['version', 'last', 'jobs', 'gate_pass_round1', 'rounds_per_job', 'changes_by_lens', 'minutes_by_kind', 'repeated_lessons'],
+  required: ['version', 'last', 'jobs', 'gate_pass_round1', 'rounds_per_job', 'gate_duration', 'gate_runs', 'tests_added', 'changes_by_lens', 'minutes_by_kind', 'repeated_lessons'],
   properties: {
     version: { type: 'integer', minimum: 1 }, last: { type: 'integer', minimum: 1 }, jobs: { type: 'integer', minimum: 0 },
     gate_pass_round1: { type: 'object', required: ['passed', 'total', 'rate'], additionalProperties: false,
       properties: { passed: { type: 'integer', minimum: 0 }, total: { type: 'integer', minimum: 0 }, rate: { type: ['number', 'null'], minimum: 0 } } },
     rounds_per_job: { type: 'object', required: ['median', 'jobs'], additionalProperties: false, properties: { median: { type: ['number', 'null'], minimum: 1 }, jobs: { type: 'integer', minimum: 0 } } },
+    gate_duration: { type: 'object', required: ['median_ms', 'jobs'], additionalProperties: false, properties: { median_ms: { type: ['number', 'null'], minimum: 0 }, jobs: { type: 'integer', minimum: 0 } } },
+    gate_runs: { type: 'object', required: ['jobs', 'runs', 'flaky', 'timed_out'], additionalProperties: false,
+      properties: { jobs: { type: 'integer', minimum: 0 }, runs: { type: 'integer', minimum: 0 }, flaky: { type: 'integer', minimum: 0 }, timed_out: { type: 'integer', minimum: 0 } } },
+    tests_added: { type: 'object', required: ['files_median', 'lines_median', 'jobs'], additionalProperties: false,
+      properties: { files_median: { type: ['number', 'null'], minimum: 0 }, lines_median: { type: ['number', 'null'], minimum: 0 }, jobs: { type: 'integer', minimum: 0 } } },
     changes_by_lens: { type: 'object', additionalProperties: counted },
     minutes_by_kind: { type: 'object', additionalProperties: { type: 'object', required: ['total', 'jobs'], additionalProperties: false, properties: { total: { type: 'number', minimum: 0 }, jobs: { type: 'integer', minimum: 1 } } } },
     repeated_lessons: { type: 'array', items: { type: 'object', required: ['text', 'count'], additionalProperties: false, properties: { text: { type: 'string' }, count: { type: 'integer', minimum: 2 } } } },
   },
 };
+
+test('gate and test numbers cover finished jobs that recorded them; older and running jobs are skipped, and the text says how many each covers', () => {
+  const run = (span_ms, extra = {}) => ({ where: 'gate', result: 'PASS', span_ms, load: 0.5, ...extra });
+  const tests = (files_added, lines_added) => ({ files_added, files_changed: 0, lines_added });
+  const base = { round: 1, gates: ['PASS'], reviews: [], lessons: [] };
+  const jobs = {
+    '001-old': base,
+    '002-a': { ...base, extra: { gate_runs: [run(60_000)], tests: tests(1, 10) } },
+    '003-b': { ...base, extra: { gate_runs: [run(120_000, { flaky: true }), run(90_000, { timed_out: true })], tests: tests(3, 50) } },
+    '004-c': { ...base, extra: { gate_runs: [run(180_000)], tests: tests(2, 30) } },
+    '004-empty': { ...base, extra: { gate_runs: [] } },
+    '005-running': { ...base, stage: 'build', extra: { gate_runs: [run(999_000)], tests: tests(9, 900) } },
+  };
+  const m = computeMetrics(fixture(jobs), 20);
+  assert.deepEqual(m.gate_duration, { median_ms: 90_000, jobs: 3 }, '60s, 90s (003: its flaky run is left out), 180s; the running job is not counted');
+  assert.deepEqual(m.gate_runs, { jobs: 3, runs: 4, flaky: 1, timed_out: 1 });
+  assert.deepEqual(m.tests_added, { files_median: 2, lines_median: 30, jobs: 3 });
+  const text = metricsText(m);
+  assert.match(text, /^gate duration on normal load \(median\): 1m 30s \(3 finished jobs\)$/m);
+  assert.match(text, /^gate runs flaky \/ timed out: 1 \/ 1 in 4 runs \(3 finished jobs\)$/m);
+  assert.match(text, /^tests added per job \(median\): 2 files, 30 lines \(3 finished jobs\)$/m);
+  const none = metricsText(computeMetrics(fixture({ '001-old': base }), 20));
+  assert.match(none, /^gate duration on normal load \(median\): n\/a \(0 finished jobs with a clean pass, 3 needed\)$/m);
+  assert.match(none, /^gate runs flaky \/ timed out: n\/a \(no finished job has gate_runs\)$/m);
+  assert.match(none, /^tests added per job \(median\): n\/a \(no finished job has tests\)$/m);
+});
 
 test('P7 AC-3: --json validates against a schema, for full and for empty data', () => {
   for (const root of [fixture(), fixture({})]) {

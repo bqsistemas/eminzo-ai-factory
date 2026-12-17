@@ -1,12 +1,13 @@
 // Job 066: `factory/bin/related` reports, read-only, how each related repository is checked out on this machine.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_COMMANDS } from '../cli/src/engine.js';
+import { tempDir } from './helpers/tmp.js';
 
 const bin = fileURLToPath(new URL('../factory/bin/related', import.meta.url));
 const cli = fileURLToPath(new URL('../cli/bin/eminzo.js', import.meta.url));
@@ -17,13 +18,13 @@ const sh = (cwd, ...args) => {
   assert.equal(res.status, 0, res.stderr);
 };
 const gitRepo = (origin) => {
-  const dir = mkdtempSync(join(tmpdir(), 'related-co-'));
+  const dir = tempDir('related-co-');
   sh(dir, 'init', '-q');
   if (origin) sh(dir, 'remote', 'add', 'origin', origin);
   return dir;
 };
 function mainRepo(related, local) {
-  const root = mkdtempSync(join(tmpdir(), 'related-main-'));
+  const root = tempDir('related-main-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ engine: '0.2.x', repo: 'acme/main', ...(related === undefined ? {} : { related_repos: related }) }));
   if (local !== undefined) writeFileSync(join(root, 'factory/config.local.json'), typeof local === 'string' ? local : JSON.stringify(local));
@@ -34,7 +35,7 @@ const related = (root, args = []) => spawnSync(bin, args, { encoding: 'utf8', en
 describe('factory/bin/related', () => {
   test('AC-1: one entry per related repository with its state, and never a remote URL', () => {
     const ok = gitRepo('https://github.com/ACME/Payments-API.git');
-    const notRepo = mkdtempSync(join(tmpdir(), 'related-plain-'));
+    const notRepo = tempDir('related-plain-');
     const other = gitRepo('https://x-access-token:s3cret@github.com/other/thing.git');
     const noOrigin = gitRepo();
     const repos = ['acme/payments-api', 'acme/none', 'acme/gone', 'acme/plain', 'acme/other', 'acme/noorigin'];
@@ -111,10 +112,10 @@ describe('git calls are bounded', () => {
   test('a git that hangs makes the checkout missing after the timeout instead of blocking', async () => {
     const { chmodSync } = await import('node:fs');
     const { checkoutState } = await import('../factory/lib/related.js');
-    const dir = mkdtempSync(join(tmpdir(), 'related-hang-'));
+    const dir = tempDir('related-hang-');
     writeFileSync(join(dir, 'git'), '#!/bin/sh\nexec sleep 5\n');
     chmodSync(join(dir, 'git'), 0o755);
-    const checkout = mkdtempSync(join(tmpdir(), 'related-hang-co-'));
+    const checkout = tempDir('related-hang-co-');
     const saved = { PATH: process.env.PATH, ms: process.env.EMINZO_GIT_TIMEOUT_MS };
     process.env.PATH = `${dir}:${saved.PATH}`;
     process.env.EMINZO_GIT_TIMEOUT_MS = '200';

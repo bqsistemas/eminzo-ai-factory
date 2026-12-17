@@ -1,10 +1,10 @@
 // Shared fixture for the base-check tests: a main checkout (factory/config.json, factory/checks.sh), a bare
 // origin, and helpers to move origin/main and to run `factory/bin/base` on it. Never talks to GitHub.
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './tmp.js';
 
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
 export const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@e.x' };
@@ -19,7 +19,7 @@ export const GREEN = '#!/bin/sh\necho "checks passed"\nexit 0\n';
  *   factory/config.json (`checks: { prepare }` for the prepare step); `files` are committed to main.
  */
 export function baseFixture({ checks = COUNTING, config = {}, files = {} } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-base-'));
+  const dir = tempDir('factory-base-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory'), { recursive: true });

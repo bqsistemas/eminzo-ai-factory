@@ -2,12 +2,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { findChrome } from '../factory/lib/visual-analysis.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'factory/bin/visual');
@@ -16,7 +16,7 @@ const ID = '001-visual';
 
 // A throwaway "repo": factory/config.json, one job folder and a page served by a node one-liner.
 function setup(visual, page = '<!doctype html><title>t</title><p>hello</p>') {
-  const root = mkdtempSync(join(tmpdir(), 'factory-visual-'));
+  const root = tempDir('factory-visual-');
   mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
   mkdirSync(join(root, 'site'), { recursive: true });
   writeFileSync(join(root, 'site/index.html'), page);

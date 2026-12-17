@@ -4,15 +4,15 @@
 // is a plain 404 that says nothing about this machine.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
 import { createDashboardServer } from '../factory/lib/dashboard.js';
+import { tempDir } from './helpers/tmp.js';
 
-const temp = (name) => mkdtempSync(join(tmpdir(), `related-files-${name}-`));
+const temp = (name) => tempDir(`related-files-${name}-`);
 const sh = (cwd, ...args) => assert.equal(spawnSync('git', args, { cwd, encoding: 'utf8' }).status, 0);
 const JOB = '074-detalle-de-pago';
 

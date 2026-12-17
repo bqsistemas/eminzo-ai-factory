@@ -28,6 +28,7 @@ test('main is broken: the gate failure waits at gate, spends no round, and one f
   assert.equal(t.fake.creates().length, 1);
   assert.equal(t.baseRuns(), 2, 'the first FAIL of a tip is confirmed by a second, fresh run');
   assert.equal(t.board().jobs.find((j) => j.id === id).base_wait.fix_issue, 1);
+  assert.deepEqual(job.gate_runs.map((r) => [r.attempt, r.where, r.result]), [[1, 'gate', 'FAIL']], 'the FAIL that caused the hold is kept');
 });
 
 test('to build is refused while the job waits, and job.json is untouched', async () => {
@@ -154,6 +155,7 @@ test('the PR is merged while the job waits: to merged clears the wait', async ()
   assert.equal(job.base_wait, undefined);
   assert.equal(job.base_waits.length, 1);
   assert.equal(job.base_waits[0].fix_issue, 1);
+  assert.equal(job.gate_runs.length, 1, 'the same report is not recorded again when the job leaves the gate');
 });
 
 test('gh cannot create the issue: the job still waits, and the note says how to create it', async () => {

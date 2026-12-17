@@ -1,18 +1,18 @@
 // `eminzo status`: the read-only view of the jobs of every repository in the local index.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { indexJob } from '../factory/lib/index-db.js';
 import { displayWidth, main, parseArgs, readStatus, renderText, watch } from '../factory/lib/status.js';
+import { tempDir } from './helpers/tmp.js';
 
 const NOW = Math.floor(Date.now() / 60_000) * 60_000;
 const ago = (minutes) => new Date(NOW - minutes * 60_000).toISOString();
-const temp = () => mkdtempSync(join(tmpdir(), 'status-'));
+const temp = () => tempDir('status-');
 
 function fixture() {
   const dir = temp();

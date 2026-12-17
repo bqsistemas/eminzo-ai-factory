@@ -184,6 +184,15 @@ Use the scripts for every transition. The stage contract is:
    `job <id> base` can meet the same busy slot: it prints `slot: waiting for the checks slot ...` and changes nothing
    (neither `own:` nor `wait:`): leave the job at gate and run it again on the next pass.
    `factory/bin/job checks-lock` says who has the slot.
+   A `GATE: PASS` whose `checks.md` carries a `Flaky:` line failed once and passed on the engine's second run: go
+   on to review (`job <id> to review`) all the same, tell the person ("job <id>: the gate passed only on a second
+   run") and leave the merge to them (the engine sets `person_merge` itself; you never merge it). A `GATE: FAIL`
+   that carries a `Failure confirmed:` line was run twice: it is not one flaky test.
+   A gate whose `checks.md` has `Checks timed out: yes (<n> minutes)` (`checks.gate_timeout_minutes`) is a hung or
+   too slow suite, not something the builder fixes: do not run `base`, do not `to build`; run
+   `job <id> to needs-human --note "gate timed out after <n> minutes"` and tell the person.
+   A `Machine load:` line above 2 per core comes with a sentence saying the machine was busy when the checks started:
+   informational, mention it to the person if a gate failed or was flaky; it never changes what you do.
    <!-- rule: red-base -->
    On `GATE: FAIL` first run `factory/bin/job <id> base` (foreground, long timeout: it may install
    dependencies and run the checks on `<base>`) and act on its first word. `own:` returns the job to build with
@@ -394,7 +403,7 @@ never interpret a displayed `$0.00` as verified Codex cost.
   them with tests and documentation. Create or refresh `factory/project.md` using
   `factory/templates/project.md` as its required structure. Record this product and functional
   context in its dedicated section, distinguishing confirmed behavior from unknowns. Also document
-  purpose/architecture, verified stack and commands (run, test, build and the formatter, or that the repo has none), module map,
+  purpose/architecture, verified stack and commands (run, test, build and the formatter, or that the repo has none), a `## Testing` section (test levels and what each may touch, the helper per level, the command for one test file, expensive harnesses and when they are justified, test cleanup), module map,
   applicable UI contract and concrete development constraints. Be concise and technical, never
   guess or claim commands were run unless they were, preserve valid repo-specific guidance,
   remove stale TODOs, update the date, and add `<!-- eminzo:setup-complete -->` only after the

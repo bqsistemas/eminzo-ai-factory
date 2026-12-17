@@ -2,13 +2,13 @@
 // takes its default (on), and the config is read only when a multi-repository job waits for a merge.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { waitingOnPeople } from '../factory/lib/state/queries.js';
+import { tempDir } from './helpers/tmp.js';
 
 const root = () => {
-  const dir = mkdtempSync(join(tmpdir(), 'waiting-no-config-'));
+  const dir = tempDir('waiting-no-config-');
   mkdirSync(join(dir, 'factory', 'jobs'), { recursive: true });
   return dir;
 };

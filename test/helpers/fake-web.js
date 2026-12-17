@@ -127,14 +127,14 @@ export { json as answer };
 
 // --- the machine side of the tests: an index with jobs, a temporary HOME, a store in memory, `sync` in process -----
 
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 import { indexJob } from '../../factory/lib/index-db.js';
 import { main as syncMain } from '../../factory/lib/sync.js';
+import { tempDir } from './tmp.js';
 
 const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 export const syncScript = join(repoRoot, 'factory/lib/sync.js');
@@ -149,7 +149,7 @@ export const JOB = {
  * FACTORY_ROOT of the runs) and `env`. `add(slug, job)` indexes a job of the GitHub repository `owner/name`.
  */
 export function machine() {
-  const dir = mkdtempSync(join(tmpdir(), 'sync-machine-'));
+  const dir = tempDir('sync-machine-');
   const home = join(dir, 'home');
   const root = join(dir, 'root');
   mkdirSync(home, { recursive: true });

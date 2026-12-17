@@ -104,7 +104,7 @@ codex plugin marketplace add google/elephant-goldfish-model && codex plugin add 
   warns about a criterion no deliverable covers, about a large deliverable, about a deliverable that waits for another
   but `uses` none of its criteria, about a deliverable whose issue would exceed 30,000 characters in its never-dropped
   sections (too long for Jira; added by the MCP tool), about a deliverable that covers more than 8
-  criteria (the factory's spec takes 3 to 8) and about a criterion that starts with Given/Dado, a clause and a
+  criteria (the factory's spec takes at most 8) and about a criterion that starts with Given/Dado, a clause and a
   comma but has no when/cuando/quando. It also blocks a `uses` id that is not a criterion, or that no deliverable in `after` covers.
 - `brief_template` returns the empty brief with Definitions, a one-line Given/when/then criterion and a `uses` example,
   in the repository's language.

@@ -5,7 +5,9 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { jobGateSpan } from './gate-runs.js';
 import { lessonsOf } from './lessons.js';
+import { formatSpan } from './report.js';
 import { BLOCKER_LINE } from './round-context.js';
 import { sectionLines } from './section.js';
 import { jobDir, readText, writeAtomic } from './util.js';
@@ -99,6 +101,24 @@ function reviewItems(files, rounds) {
   return out;
 }
 
+/** The `## Tests` lines: the test files and lines the job added, the gate durations by round, the gate time the trends compare (`Gate on normal load`), and the rounds whose gate was flaky or timed out. Empty for a job that measured nothing. */
+function testsItems(job) {
+  const runs = Array.isArray(job.gate_runs) ? job.gate_runs.filter((r) => Number.isFinite(r?.round) && Number.isFinite(r.span_ms)) : [];
+  const t = job.tests;
+  const rounds = (pick) => [...new Set(runs.filter(pick).map((r) => r.round))];
+  // Newest first: the 160-character cut drops the oldest rounds, never the newest one or its merge entry.
+  const byRound = [...new Set(runs.map((r) => r.round))].sort((a, b) => b - a).map((n) => `round ${n}: ${runs.filter((r) => r.round === n).reverse().map((r) => `${r.where === 'merge' ? 'merge ' : ''}${formatSpan(r.span_ms)}`).join(', ')}`);
+  const flaky = rounds((r) => r.flaky);
+  const hung = rounds((r) => r.timed_out);
+  return [
+    ...(t && Number.isFinite(t.files_added) ? [`Test files: ${t.files_added} added, ${t.files_changed} changed; test lines added: ${t.lines_added}`] : []),
+    ...(byRound.length ? [`Gate durations: ${byRound.join('; ')}`] : []),
+    // The one number the gate trends of the shared records compare (see `jobGateSpan`); `(<n> ms)` is what `parseRecord` reads back.
+    ...(jobGateSpan(job) !== null ? [`Gate on normal load: ${formatSpan(jobGateSpan(job))} (${Math.round(jobGateSpan(job))} ms)`] : []),
+    ...(flaky.length || hung.length ? [[flaky.length ? `Gate flaky: round ${flaky.join(', ')}` : '', hung.length ? `gate timed out: round ${hung.join(', ')}` : ''].filter(Boolean).join('; ')] : []),
+  ].map((text) => oneLine(text, ITEM_MAX));
+}
+
 const guidanceSha = (job) => (typeof job.guidance?.sha === 'string' ? job.guidance.sha.slice(0, 12) : 'none');
 
 /**
@@ -111,6 +131,7 @@ export function buildLearning({ job, files = {} }) {
   const plain = (items) => items.map((text) => ({ text }));
   const sections = [
     { title: 'Gate', items: gateItems(files, rounds) },
+    { title: 'Tests', items: plain(testsItems(job)) },
     { title: 'Reviews', items: reviewItems(files, rounds) },
     { title: 'Lessons', items: plain(lessonsOf(files['decision.md'] ?? '').map((t) => oneLine(t, ITEM_MAX))) },
     { title: 'Guidance used', items: plain(itemsOf(files['build.md'], 'Guidance used')) },

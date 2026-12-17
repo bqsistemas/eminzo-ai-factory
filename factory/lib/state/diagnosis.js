@@ -4,6 +4,8 @@
 //
 // The proposals only describe a change; nothing here changes the config or a file. Each proposal needs a
 // minimum of evidence (see the thresholds below) so a handful of jobs does not produce advice.
+import { GROWTH_RATIO, flakyJobs, gateGrowth, gateSample, refList } from '../gate-runs.js';
+import { formatSpan } from '../report.js';
 import { specReviewFor } from '../util.js';
 import { jobRoundsView, readJobs, roundCauses } from './jobs.js';
 import { share, spread } from './stats.js';
@@ -41,7 +43,7 @@ export function causeLabel(cause) {
   return 'not recorded';
 }
 
-function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config }) {
+function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config, growth, flaky }) {
   const out = [];
   const gate = causes.gate ?? 0;
   if (gate >= THRESHOLDS.causeRounds && share(gate, extra) >= THRESHOLDS.causeShare) {
@@ -49,6 +51,22 @@ function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config
       id: 'gate-failures',
       text: `${gate} of ${extra} extra attempts (rounds and gate retries) came from a failed gate. Read the archived gate-fail-*.md reports in those jobs' round folders to see what failed, and make the builder run the targeted tests of the files it touched before STATUS: READY (the full checks run only in the gate). Look for tests that fail and then pass without a change.`,
       evidence: { extra_rounds: gate, of: extra },
+    });
+  }
+  if (growth?.grew) {
+    const named = growth.top.length ? ` Most test lines added: issues ${refList(growth.top)}.` : '';
+    out.push({
+      id: 'suite-growth',
+      text: `The median gate of the last ${growth.recent.jobs} jobs is ${formatSpan(growth.recent.median)}, ${growth.ratio} times the ${formatSpan(growth.before.median)} of the ${growth.before.jobs} jobs before (normal-load passes only).${named} Check whether the suite is growing faster than it pays back: slow tests, duplicated cases, a check that could run on the changed files only.`,
+      evidence: { ratio: growth.ratio, threshold: GROWTH_RATIO, recent: growth.recent, before: growth.before, jobs: growth.top },
+    });
+  }
+  if (flaky.length) {
+    const refs = flaky.map((f) => f.ref);
+    out.push({
+      id: 'flaky-gate',
+      text: `The gate passed only on a second run in ${flaky.length} of the recent jobs (issues ${refList(refs)}). It is not an extra round, but each one ran the checks twice. Find the test that fails and then passes without a change, and fix or quarantine it.`,
+      evidence: { jobs: refs, runs: flaky.reduce((n, f) => n + f.flaky_runs, 0) },
     });
   }
   for (const [lens, l] of Object.entries(lenses)) {
@@ -102,9 +120,9 @@ function proposals({ causes, extra, lenses, escalation, costByRisk, jobs, config
 export function diagnosis(root, { from, to, now = Date.now(), config = {}, jobs, detailOf = (job) => jobRoundsView(root, job, now) } = {}) {
   const end = to === undefined ? now : at(to);
   const start = from === undefined ? end - 30 * DAY : at(from);
-  const details = (jobs ?? readJobs(root))
-    .filter((j) => FINISHED.has(j.stage) && at(j.finished) !== null && at(j.finished) >= start && at(j.finished) < end)
-    .map((j) => detailOf(j));
+  const finished = (jobs ?? readJobs(root))
+    .filter((j) => FINISHED.has(j.stage) && at(j.finished) !== null && at(j.finished) >= start && at(j.finished) < end);
+  const details = finished.map((j) => detailOf(j));
 
   const causes = {};
   let extra = 0;
@@ -140,6 +158,7 @@ export function diagnosis(root, { from, to, now = Date.now(), config = {}, jobs,
       if (d.decision === 'ESCALATE') e.escalated += 1;
     }
   }
+  const samples = finished.map(gateSample);
   for (const l of Object.values(lenses)) l.rate = share(l.changes, l.total);
   for (const e of Object.values(escalation)) e.rate = share(e.escalated, e.jobs);
 
@@ -153,7 +172,7 @@ export function diagnosis(root, { from, to, now = Date.now(), config = {}, jobs,
   const firstPass = details.filter((d) => d.round === 1 && d.gate_retries === 0).length;
   const timeBySize = Object.fromEntries(SIZES.map((size) => [size, spread(details.filter((d) => d.size === size).map((d) => d.minutes.until_approval))]));
 
-  const found = proposals({ causes, extra: extra + retries, lenses, escalation, costByRisk, jobs: details.length, config });
+  const found = proposals({ causes, extra: extra + retries, growth: gateGrowth(samples), flaky: flakyJobs(samples), lenses, escalation, costByRisk, jobs: details.length, config });
   const top = extraCauses[0];
   const summary = details.length
     ? `${details.length} jobs finished from ${iso(start)} to ${iso(end)} with ${extra} extra round${extra === 1 ? '' : 's'}${retries ? ` and ${retries} gate ${retries === 1 ? 'retry' : 'retries'}` : ''}`

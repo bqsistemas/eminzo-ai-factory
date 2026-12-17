@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { deliveryMetrics } from '../factory/lib/state/delivery.js';
@@ -12,6 +11,7 @@ import { diagnosis } from '../factory/lib/state/diagnosis.js';
 import { jobDetail, jobRoundsView, readJobs } from '../factory/lib/state/jobs.js';
 import { periodSummary } from '../factory/lib/state/queries.js';
 import { stateFixture } from './helpers/factory-state-fixture.js';
+import { tempDir } from './helpers/tmp.js';
 
 const NOW = Date.parse('2026-11-12T15:00:00Z');
 const { root } = stateFixture({ now: NOW });
@@ -89,7 +89,7 @@ const EDGE_CASES = {
 
 for (const [name, c] of Object.entries(EDGE_CASES)) {
   test(`lean and full round reads agree on ${name}`, () => {
-    const dir = fs.mkdtempSync(join(tmpdir(), 'factory-lean-'));
+    const dir = tempDir('factory-lean-');
     const folder = join(dir, 'factory/jobs/401-edge');
     const round = (n) => join(folder, `round-${n}`);
     fs.mkdirSync(round(1), { recursive: true });

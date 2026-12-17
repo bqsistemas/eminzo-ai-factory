@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { RUN_MODES, runMode } from '../factory/lib/run-mode.js';
 import { OVERRIDABLE, Refused, validateLocal } from '../factory/lib/util.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -27,7 +27,7 @@ function tree(dir) {
 }
 
 function cli(config, local) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-run-mode-'));
+  const root = tempDir('factory-run-mode-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
   if (local !== undefined) writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify(local));
@@ -112,7 +112,7 @@ test('job run-mode refuses a local "queue", even when the team is also queue', (
 });
 
 test('AC-1: job run-mode takes no arguments', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-run-mode-'));
+  const root = tempDir('factory-run-mode-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
   const res = spawnSync(join(repo, 'factory/bin/job'), ['run-mode', 'queue'], {

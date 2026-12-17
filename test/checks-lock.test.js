@@ -2,13 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ChecksBusy, checksLockPath, slotOptions, checksSlotHolder, checksSlotWaitMs, holderSentence, takeChecksSlot, withChecksSlot } from '../factory/lib/checks-lock.js';
+import { tempDir } from './helpers/tmp.js';
 
-const dir = () => mkdtempSync(join(tmpdir(), 'checks-lock-'));
+const dir = () => tempDir('checks-lock-');
 const fast = { waitMs: 150, pollMs: 20 };
 const who = (job = 'job-1', kind = 'gate') => ({ repository: 'acme/web', job, kind });
 

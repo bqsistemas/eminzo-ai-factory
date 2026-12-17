@@ -2,8 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { codexJobCost, readCodexRollouts } from '../factory/lib/cost.js';
@@ -11,6 +10,7 @@ import { costLabel, costTimeHtml, olderMergedHtml } from '../factory/activity.js
 import { formatCost, headerStats } from '../factory/header-stats.js';
 import { stageDetails } from '../factory/job-files.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { tempDir } from './helpers/tmp.js';
 
 const root = '/repo';
 const job = { id: '034-cost', provider: 'codex', worktree: '/repo/.worktrees/034-cost' };
@@ -106,7 +106,7 @@ test('AC-3: full worker contracts accept preceding boilerplate messages, not pro
 });
 
 test('AC-4/AC-7: sync preserves unavailable fork/context/quoted states and board parity across repeats', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-cost-review-'));
+  const dir = tempDir('factory-cost-review-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const base = join(dir, 'repo'), sessions = join(dir, 'sessions');
   const stored = { ...job, stage: 'build', round: 2, reviews: {}, worktree: join(base, '.worktrees', job.id) };
@@ -191,7 +191,7 @@ test('AC-3/AC-4: a job contract plus later root context retains mixed outside-or
 });
 
 test('AC-4/AC-7: repeated sync and summary never publish a partial cost after outside-to-root usage', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-cost-root-review-'));
+  const dir = tempDir('factory-cost-root-review-');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const base = join(dir, 'repo'), sessions = join(dir, 'sessions');
   const worktree = join(base, '.worktrees', job.id);

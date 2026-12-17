@@ -106,6 +106,24 @@ function blockerCounts(blockers) {
 }
 
 /**
+ * `value` rebuilt with exactly the keys `node` (an object schema) lists, when what is left is valid for it; otherwise undefined. The
+ * limits (bounds, enums, the date format, the key set) are the pinned contract's own, read from `node`, never repeated here.
+ */
+function wellFormed(node, value) {
+  if (!isObject(value) || !node?.properties) return undefined;
+  const out = {};
+  for (const key of Object.keys(node.properties)) if (own(value, key) && value[key] !== undefined) out[key] = value[key];
+  return validate(node, out).length === 0 ? out : undefined;
+}
+
+/** The well-formed entries of `job.gate_runs` (newest of them, up to the contract's limit), or undefined when there is none to send. */
+function gateRunsOf(node, runs) {
+  if (!Array.isArray(runs)) return undefined;
+  const kept = runs.map((run) => wellFormed(node.items, run)).filter((run) => run !== undefined).slice(-node.maxItems);
+  return kept.length ? kept : undefined;
+}
+
+/**
  * The `job.snapshot` event of a job. `repo` is its repository as `owner/name`, `blockers` is `blockersOf(folder)`.
  * Pure. Throws an Error (with a fixed message, never a value of the job) when the job cannot be told apart in the web:
  * no repository, no event id or a repository of the plan without a GitHub name.
@@ -126,13 +144,27 @@ export function buildSnapshot(job, { repo, blockers } = {}) {
   // A yes/no, never the reasons. A job that never had the key leaves it out (the pinned fixtures do the same).
   if (job.person_merge === undefined) delete source.person_merge;
   else source.person_merge = Array.isArray(job.person_merge) && job.person_merge.length > 0;
+  // The gate and test numbers are rebuilt entry by entry and checked against the contract: job.json is a local file that can be old,
+  // hand-edited or damaged, and one bad value must cost that field, never the sync of the whole batch.
+  delete source.gate_runs;
+  delete source.tests;
+  const gateRuns = gateRunsOf(jobSchema.properties.gate_runs, job.gate_runs);
+  if (gateRuns) source.gate_runs = gateRuns;
+  const tests = wellFormed(jobSchema.properties.tests, job.tests);
+  if (tests) source.tests = tests;
   const counts = blockerCounts(blockers);
   if (counts) source.blockers = counts; else delete source.blockers;
   if (Array.isArray(job.repos) && job.repos.length) {
     source.repos = jobRepos(job).map((entry) => {
       const entryRepo = entry.main ? slug : repoOf(entry.slug);
       if (!entryRepo) throw new Error('a repository of the plan is not a GitHub owner/name');
-      return { repo: entryRepo, role: entry.role, main: Boolean(entry.main), pr: entry.pr ?? null, merged: entry.merged === true };
+      const out = { repo: entryRepo, role: entry.role, main: Boolean(entry.main), pr: entry.pr ?? null, merged: entry.merged === true };
+      // `job.tests.repos` is keyed by the repository's name, `main` for the main one when the plan gives it none (`jobTestCounts`).
+      const byRepo = isObject(job.tests?.repos) ? job.tests.repos : {};
+      const key = entry.name ?? 'main';
+      const entryTests = own(byRepo, key) ? wellFormed(jobSchema.properties.repos.items.properties.tests, byRepo[key]) : undefined;
+      if (entryTests) out.tests = entryTests;
+      return out;
     });
   } else {
     delete source.repos;

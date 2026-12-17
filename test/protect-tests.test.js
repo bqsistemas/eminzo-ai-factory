@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const hook = join(repo, 'factory/bin/protect-tests');
@@ -17,7 +18,7 @@ const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8',
 const REASON = 'protected test; the gate fails the round';
 
 function setup() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'factory-protect-')));
+  const dir = realpathSync(tempDir('factory-protect-'));
   const root = join(dir, 'root');
   mkdirSync(join(root, 'factory'), { recursive: true });
   mkdirSync(join(root, 'test'), { recursive: true });
@@ -65,7 +66,7 @@ test('malformed input or a repo without config fails open (the gate is the backs
   const t = setup();
   const bad = spawnSync('sh', [hook], { cwd: t.worktree, input: 'not json', encoding: 'utf8' });
   assert.equal(bad.status, 0);
-  const bare = mkdtempSync(join(tmpdir(), 'factory-protect-bare-'));
+  const bare = tempDir('factory-protect-bare-');
   git(bare, 'init', '-q', '-b', 'main');
   assert.equal(t.call({ tool_name: 'Edit', tool_input: { file_path: join(bare, 'test/guarded.test.js') } }, bare).status, 0);
 });
@@ -131,7 +132,7 @@ test('every fail-open path says why on stderr', () => {
   const bad = spawnSync('sh', [hook], { cwd: t.worktree, input: 'not json', encoding: 'utf8' });
   assert.equal(bad.status, 0);
   assert.match(bad.stderr, /protect-tests: not enforced: .*not JSON/);
-  const bare = mkdtempSync(join(tmpdir(), 'factory-protect-noconfig-'));
+  const bare = tempDir('factory-protect-noconfig-');
   git(bare, 'init', '-q', '-b', 'main');
   const res = t.call({ tool_name: 'Edit', tool_input: { file_path: join(bare, 'a.js') } }, bare);
   assert.equal(res.status, 0);

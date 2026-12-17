@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checksInputs } from '../../factory/lib/check-stamp.js';
 import { LOCAL_CONFIG } from '../../factory/lib/util.js';
+import { tempDir } from './tmp.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -81,7 +81,7 @@ function teamConfig() {
 
 /** A bare root (no git) with only factory/config.json. */
 function plainRoot(team = teamConfig()) {
-  const root = mkdtempSync(join(tmpdir(), 'factory-local-'));
+  const root = tempDir('factory-local-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(team));
   return root;
@@ -93,7 +93,7 @@ const untracked = () => false;
 const quiet = () => {};
 
 function setup({ team = teamConfig() } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-local-cli-'));
+  const dir = tempDir('factory-local-cli-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);

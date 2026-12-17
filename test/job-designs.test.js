@@ -3,14 +3,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
-import {
-  existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, symlinkSync, truncateSync, writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { setup, ok, INTAKE } from './helpers/job-harness.js';
 import { createDashboardServer } from '../factory/lib/dashboard.js';
+import { tempDir } from './helpers/tmp.js';
 
 const UUID = '123e4567-e89b-12d3-a456-426614174000';
 const MB = 1024 * 1024;
@@ -217,7 +215,7 @@ describe('job designs', { concurrency: true }, () => {
     assert.equal((await t.job(id, 'design-done', url)).status, 2, 'missing argument: usage');
 
     // The artifact folder, then design/ itself, as symlinks.
-    const outside = mkdtempSync(join(tmpdir(), 'factory-design-outside-'));
+    const outside = tempDir('factory-design-outside-');
     writeFileSync(join(outside, 'page.html'), '<p>outside</p>');
     writeFileSync(join(outside, 'keep.bin'), 'binary');
     symlinkSync(outside, join(jobPath(t, id), 'design/claude-zzz'));
@@ -225,7 +223,7 @@ describe('job designs', { concurrency: true }, () => {
     assert.ok(existsSync(join(outside, 'keep.bin')));
 
     const other = await newJob(t, 11, { body: url });
-    const real = mkdtempSync(join(tmpdir(), 'factory-design-real-'));
+    const real = tempDir('factory-design-real-');
     mkdirSync(join(real, 'claude-abc'));
     writeFileSync(join(real, 'claude-abc/keep.bin'), 'binary');
     writeFileSync(join(real, 'index.json'), t.read(other, 'design/index.json'));
@@ -249,7 +247,7 @@ describe('job designs', { concurrency: true }, () => {
     const t = setup();
     const url = 'https://claude.ai/artifact/abc';
     const id = await newJob(t, 13, { body: url });
-    const outside = mkdtempSync(join(tmpdir(), 'factory-design-target-'));
+    const outside = tempDir('factory-design-target-');
     writeFileSync(join(outside, 'secret.txt'), 'SECRET');
     put(t, id, 'design/claude-abc/page.html', '<p>x</p>');
     put(t, id, 'design/claude-abc/.secret.html', 'hidden');
@@ -306,7 +304,7 @@ describe('job designs', { concurrency: true }, () => {
   });
 
   test('AC-4: the dashboard answers 404 for anything inside a job design folder', async () => {
-    const outer = mkdtempSync(join(tmpdir(), 'factory-dash-design-'));
+    const outer = tempDir('factory-dash-design-');
     const root = join(outer, 'factory');
     const job = join(root, 'jobs/014-x');
     mkdirSync(join(job, 'design/claude-abc/project'), { recursive: true });
@@ -430,7 +428,7 @@ describe('job designs', { concurrency: true }, () => {
     put(t, id, 'design/claude-abc/project/home.dc.html', '<img src="/_blob/h1"><img src="https://x.example/a.png"><link href="a.css"><img src="../up.png">');
     put(t, id, 'design/claude-abc/page.html', '<img src="img/logo.svg"><div style="background:url(/_blob/h1)"></div>');
     put(t, id, 'design/claude-abc/project/notes.txt', '<img src="/_blob/in-a-txt">');
-    const outside = mkdtempSync(join(tmpdir(), 'factory-design-html-'));
+    const outside = tempDir('factory-design-html-');
     writeFileSync(join(outside, 'evil.html'), '<img src="/_blob/outside">');
     symlinkSync(join(outside, 'evil.html'), join(jobPath(t, id), 'design/claude-abc/linked.html'));
     assert.equal(ok(t, await t.job(id, 'design-images', base)), 'path img/logo.svg assets/1-logo.svg\nblob h1 assets/2-h1');

@@ -2,13 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { route } from '../factory/lib/route.js';
 import { parseIntake } from '../factory/lib/job.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -62,7 +62,7 @@ test('AC-1: parseIntake reads the four-line header and throws on a bad decision,
 });
 
 test('AC-1: factory/bin/route prints the routing JSON for a job intake.md and writes nothing', () => {
-  const root = mkdtempSync(join(tmpdir(), 'factory-route-'));
+  const root = tempDir('factory-route-');
   const id = '004-dark-mode-toggle';
   const dir = join(root, 'factory/jobs', id);
   mkdirSync(dir, { recursive: true });

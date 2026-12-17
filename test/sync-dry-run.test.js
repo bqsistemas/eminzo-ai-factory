@@ -1,22 +1,22 @@
 // `eminzo sync --dry-run`: the snapshots the engine would send, read from the index, validated, nothing sent.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { ENGINE_COMMANDS } from '../cli/src/engine.js';
 import { listKitFiles } from '../cli/src/installer/kit.js';
 import { indexJob, requireSqlite } from '../factory/lib/index-db.js';
+import { tempDir } from './helpers/tmp.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repoRoot, 'factory/bin/sync');
 const cli = join(repoRoot, 'cli/bin/eminzo.js');
 const fixtures = join(repoRoot, 'test/fixtures/job-snapshot');
 const json = (file) => JSON.parse(readFileSync(file, 'utf8'));
-const tmp = (name) => mkdtempSync(join(tmpdir(), `sync-${name}-`));
+const tmp = (name) => tempDir(`sync-${name}-`);
 
 const BASE = {
   pr: null, stage: 'build', started: '2026-12-08T21:00:00.000Z', round: 1, max_rounds: 3, history: [], reviews: {}, decision: null,
@@ -114,6 +114,24 @@ test('AC-6: two jobs of one key are both shown, told apart by updated', () => {
   indexJob({ root: w.api, config: { repo: 'https://github.com/Acme/Payments-API' } }, { ...BASE, id: '047-again', issue: 47, updated: '2026-12-09T08:00:00.000Z' }, { path: w.path });
   const res = sync(['--dry-run', '--job', '47'], { path: w.path, cwd: w.api });
   assert.deepEqual(JSON.parse(res.stdout).map((e) => e.event_id.split('@')[1]), ['2026-12-08T22:26:35.503Z', '2026-12-09T08:00:00.000Z']);
+});
+
+test('--dry-run shows gate_runs and tests of a job that has them, drops a damaged entry and a bad count, and still validates', () => {
+  const w = world({ withInvalid: false });
+  const gate = { round: 1, attempt: 1, where: 'gate', result: 'PASS', span_ms: 61800, load: 0.64, flaky: false, timed_out: false, ran_at: '2026-12-08T21:44:30.100Z' };
+  const tests = { files_added: 2, files_changed: 3, lines_added: 148 };
+  const job = { ...BASE, id: '060-metrics', issue: 60, updated: '2026-12-09T09:00:00.000Z', gate_runs: [gate, { ...gate, span_ms: -5 }, { ...gate, attempt: 2, host: 'SENTINEL-host' }], tests: { ...tests, repos: { main: tests } } };
+  mkdirSync(join(w.api, 'factory/jobs', job.id), { recursive: true });
+  indexJob({ root: w.api, config: { repo: 'https://github.com/Acme/Payments-API' } }, job, { path: w.path });
+  const res = sync(['--dry-run', '--job', '60'], { path: w.path, cwd: w.api });
+  assert.equal(res.status, 0, res.stderr);
+  const [event] = JSON.parse(res.stdout);
+  assert.deepEqual(event.job.gate_runs, [gate, { ...gate, attempt: 2 }]);
+  assert.deepEqual(event.job.tests, tests);
+  assert.ok(!res.stdout.includes('SENTINEL'));
+  const plain = sync(['--dry-run', '--job', '47'], { path: w.path, cwd: w.api });
+  const [simple] = JSON.parse(plain.stdout);
+  assert.ok(!('gate_runs' in simple.job) && !('tests' in simple.job), 'a job without them is shown as before');
 });
 
 test('AC-7: wrong use exits 2 with empty stdout and prints the usage', () => {

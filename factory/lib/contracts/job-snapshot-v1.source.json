@@ -1,11 +1,11 @@
 {
   "repo": "bqsistemas/eminzo-ai-dashboard",
-  "commit": "eaaa2c54af196261354fd214b49264659971b944",
+  "commit": "a3bbe4a55c9813e283c82c096902ba7483382e8e",
   "files": [
     {
       "from": "packages/schema/json-schema/job-snapshot-v1.schema.json",
       "to": "factory/lib/contracts/job-snapshot-v1.schema.json",
-      "sha256": "ed35abaf5b857ddf2e8aeeb8cb3770b4afdfea01109259a9a24f566767deb99f"
+      "sha256": "0c37a8e26ad528bd5cf5b7e23438e83510eac9ef89638d595a2147d22ac684e5"
     },
     {
       "from": "packages/schema/fixtures/job-snapshot/valid/codex-with-cost.json",
@@ -48,6 +48,16 @@
       "sha256": "27a5bc520994bdf4c177b5f91479f496f4400b1e131db15bc203d4b2d83b96db"
     },
     {
+      "from": "packages/schema/fixtures/job-snapshot/valid/with-gate-metrics.json",
+      "to": "test/fixtures/job-snapshot/valid/with-gate-metrics.json",
+      "sha256": "87b138205a656bce9081b508ae98dff25cd6f3d06fbfd38baf3ce1d204371ddd"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/valid/multi-repo-with-tests.json",
+      "to": "test/fixtures/job-snapshot/valid/multi-repo-with-tests.json",
+      "sha256": "9be23488e9558f1bb51425b127325297a79e0d74c0c213df382aec301f08a737"
+    },
+    {
       "from": "packages/schema/fixtures/job-snapshot/invalid/branch.json",
       "to": "test/fixtures/job-snapshot/invalid/branch.json",
       "sha256": "a67f222777f7e970dd55461850e6b6259e3bb5de51aaa432d8b4bd911c638d5b"
@@ -71,6 +81,16 @@
       "from": "packages/schema/fixtures/job-snapshot/invalid/worktree.json",
       "to": "test/fixtures/job-snapshot/invalid/worktree.json",
       "sha256": "6912099b7501f079dab5198248f933cfde142a91c8e01066b9a6c932438ab935"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/gate-run-unknown-field.json",
+      "to": "test/fixtures/job-snapshot/invalid/gate-run-unknown-field.json",
+      "sha256": "db8d38d33da6137f2e1fb5004fba556f1f2f49598ccb00b20121a2b48fb6d9a6"
+    },
+    {
+      "from": "packages/schema/fixtures/job-snapshot/invalid/tests-negative.json",
+      "to": "test/fixtures/job-snapshot/invalid/tests-negative.json",
+      "sha256": "4389507b28b19a0029a12749abcc50082f1d00c84cf88863d8b64b4290e54b70"
     }
   ]
 }

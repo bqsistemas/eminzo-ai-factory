@@ -2,11 +2,11 @@
 // the runner can execute them in parallel processes).
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scopeTokens } from '../../factory/lib/diff.js';
+import { tempDir } from './tmp.js';
 
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
 export const GIT_ENV = {
@@ -28,7 +28,7 @@ export function fixture({
   spec = SPEC(), intake = 'ACCEPT\nRISK: low\nSURFACES: ui\nRESCOPED: no\nSIZE: xs\n\n## Scope\n- `src/label.js`: the label\n',
   job = {}, config = {}, edit = null, verdicts = { code: 'PASS' }, gate = 'GATE: PASS', build = 'STATUS: READY\n\n## Spec deviations\nNone\n',
 } = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'factory-approve-'));
+  const dir = tempDir('factory-approve-');
   const origin = join(dir, 'origin.git');
   const root = join(dir, 'root');
   git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
