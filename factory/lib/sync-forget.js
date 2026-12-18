@@ -4,13 +4,14 @@
 // (their marks and confirmations leave the job index), so the next `eminzo sync` sends them to the active workspace.
 //
 // stdout (--json): `{ "removed": [{ "url", "workspace_id", "slug" }], "released": <number|null>, "credentials_kept": <bool>,
-// "error": null | "not_paired" | "invalid_address" }`. Without --json, one line. A store that is not available or does not
+// "error": null | "not_paired" | "invalid_address" | "invalid_pairing_file" }`. Without --json, one line. A store that is not available or does not
 // answer never stops the removal (`credentials_kept: true`); an index that is not available gives `released: null`.
 import { indexPath, releaseWorkspaces } from './index-db.js';
 import { baseUrl, credentialKey, readPairings, syncUrlProblem, writePairings } from './sync-local.js';
 
 const MESSAGES = {
   not_paired: 'this computer is not paired with that address; eminzo sync status lists the pairings',
+  invalid_pairing_file: '~/.eminzo/sync.json cannot be read; fix or delete it, then pair again with eminzo sync login',
   invalid_address: 'that is not a valid web address (an https:// URL, http:// only for localhost, with no user, query or fragment)',
 };
 
@@ -24,10 +25,17 @@ export function forget({ env = process.env, address, json = false, out, err, sto
   if (syncUrlProblem(address)) return fail('invalid_address');
   const url = baseUrl(address);
 
-  const data = readPairings(env);
+  let data;
+  try { data = readPairings(env); } catch { return fail('invalid_pairing_file'); }
   const gone = data.pairings.filter((p) => p.url === url);
   if (!gone.length) return fail('not_paired');
   data.pairings = data.pairings.filter((p) => p.url !== url);
+
+  // The marks go first: if this stops before sync.json is written, the pairing is still there and forget can be run again;
+  // a mark that survives a stop after the write names a workspace no pairing has, which the next send treats as no mark.
+  const still = new Set(data.pairings.map((p) => p.workspace_id));
+  const orphans = [...new Set(gone.map((p) => p.workspace_id))].filter((id) => !still.has(id));
+  const released = orphans.length ? releaseWorkspaces(orphans, indexFile) : 0;
   writePairings(env, data); // an `active` that names a removed pairing is dropped by writePairings
 
   let kept = false;
@@ -39,10 +47,6 @@ export function forget({ env = process.env, address, json = false, out, err, sto
       kept = true;
     }
   }
-
-  const still = new Set(data.pairings.map((p) => p.workspace_id));
-  const orphans = [...new Set(gone.map((p) => p.workspace_id))].filter((id) => !still.has(id));
-  const released = orphans.length ? releaseWorkspaces(orphans, indexFile) : 0;
 
   const removed = gone.map((p) => ({ url: p.url, workspace_id: p.workspace_id, slug: p.workspace?.slug ?? null }));
   if (json) {

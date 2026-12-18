@@ -446,7 +446,8 @@ export function clearConfirmed(workspaceId, path = indexPath()) {
 //
 // sync_destination keeps, per job (`job_ref`, `owner/name#issue` in lower case), the one workspace it goes to: the active
 // workspace when the save hook first saw it, or when it first entered a batch to the active workspace. A mark is written
-// once and never changes: there is no function here that changes or deletes one. Like sync_confirmed it is created on use,
+// once: it changes only when `eminzo sync forget` releases the workspace's marks (releaseWorkspaces) or when the mark names
+// a workspace no pairing has any more (an orphan: claimDestination replaces it). Like sync_confirmed it is created on use,
 // outside TABLES and SCHEMA (SCHEMA_VERSION and change_counter do not move); losing the index loses the marks and what was
 // confirmed together, and the jobs take the active workspace again on their first send.
 
@@ -464,20 +465,26 @@ export function destinationsFor(path) {
 }
 
 /**
- * Marks each of `refs` with `workspaceId` unless it has a mark already (which stays). Returns the Set of the `refs` whose
+ * Marks each of `refs` with `workspaceId` unless it has a mark already (which stays). `known` (an array of workspace ids,
+ * the ones of every pairing in sync.json) makes a mark naming a workspace outside it an orphan that is replaced. Returns the Set of the `refs` whose
  * mark is now `workspaceId` (the new ones and the ones that already were), or null when the index is unavailable. Never
  * throws.
  */
-export function claimDestination(workspaceId, refs, at = new Date().toISOString(), path) {
+export function claimDestination(workspaceId, refs, at = new Date().toISOString(), path, known = null) {
   return withIndex((db) => {
     db.exec(DESTINATION);
     return transaction(db, () => {
-      const insert = db.prepare(`INSERT INTO sync_destination (job_ref, workspace_id, marked_at) VALUES (?, ?, ?)
-        ON CONFLICT(job_ref) DO NOTHING`);
+      const ids = known === null ? null : [...new Set(known.map(String))];
+      const insert = db.prepare(ids === null
+        ? `INSERT INTO sync_destination (job_ref, workspace_id, marked_at) VALUES (?, ?, ?)
+          ON CONFLICT(job_ref) DO NOTHING`
+        : `INSERT INTO sync_destination (job_ref, workspace_id, marked_at) VALUES (?, ?, ?)
+          ON CONFLICT(job_ref) DO UPDATE SET workspace_id = excluded.workspace_id, marked_at = excluded.marked_at
+          WHERE sync_destination.workspace_id NOT IN (${ids.map(() => '?').join(', ') || "''"})`);
       const read = db.prepare('SELECT workspace_id FROM sync_destination WHERE job_ref = ?');
       const mine = new Set();
       for (const ref of refs) {
-        insert.run(String(ref), String(workspaceId), String(at));
+        insert.run(String(ref), String(workspaceId), String(at), ...(ids ?? []));
         if (read.get(String(ref))?.workspace_id === String(workspaceId)) mine.add(String(ref));
       }
       return mine;

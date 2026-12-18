@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { confirmedFor, destinationsFor } from '../factory/lib/index-db.js';
-import { credentialKey } from '../factory/lib/sync-local.js';
+import { claimDestination, confirmedFor, destinationsFor } from '../factory/lib/index-db.js';
+import { credentialKey, markRevoked, upsertPairing, writePairings, readPairings } from '../factory/lib/sync-local.js';
 import {
   OTHER_WORKSPACE_ID, WORKSPACE_ID, fakeWeb, machine, memoryStore, pair, runSync,
 } from './helpers/fake-web.js';
@@ -80,7 +80,7 @@ test('forget removes only the pairings of that address, deletes their credential
     const res = await runSync(['forget', `${t.w1.url}/`, '--json'], t.m, { store: t.store, fetch: async () => assert.fail('no network') });
     assert.equal(res.code, 0, res.err);
     const body = JSON.parse(res.out);
-    assert.ok(body.removed[0].slug === null || body.removed[0].slug === 'old');
+    assert.equal(body.removed[0].slug, 'old', 'the slug the web gave (read by the first sync)');
     assert.deepEqual(body, { removed: [{ url: t.w1.url, workspace_id: W1, slug: body.removed[0].slug }], released: 2, credentials_kept: false, error: null });
     assert.notEqual(readFileSync(syncFile(t.m), 'utf8'), before);
     const kept = t.m.pairings();
@@ -160,6 +160,8 @@ test('forget removes a revoked pairing too, and a store that fails still removes
   const t = await setup();
   try {
     await pair(t.m, t.w1, t.store);
+    markRevoked(t.m.env, t.w1.url, W1);
+    assert.equal(t.m.pairings().pairings[0].revoked, true, 'the pairing is revoked before it is forgotten');
     const broken = { ...t.store, delete() { throw new Error('locked'); } };
     const res = await runSync(['forget', t.w1.url, '--json'], t.m, { store: broken });
     assert.equal(res.code, 0, res.err);
@@ -191,5 +193,83 @@ test('forget with the index unavailable still removes the pairings and reports r
     assert.equal(body.removed.length, 1);
     assert.deepEqual(t.m.pairings().pairings, []);
     assert.match((await runSync(['forget', 'https://x.example.com'], m, { store: t.store })).err, /not paired/);
+  } finally { await t.close(); }
+});
+
+test('forget matches the address after normalization (case, default port, trailing slash) and removes every pairing at one url', async () => {
+  const m = machine();
+  const store = memoryStore();
+  const WA = '11111111-1111-4111-8111-111111111111';
+  const WB = '22222222-2222-4222-8222-222222222222';
+  const WC = '33333333-3333-4333-8333-333333333333';
+  for (const [url, ws] of [['https://host.example.com', WA], ['https://host.example.com', WB], ['https://other.example.com', WC]]) {
+    upsertPairing(m.env, { url, workspace_id: ws, instance_id: 'c1a2b3c4-d5e6-4f70-8a9b-0c1d2e3f4a5b' });
+    store.put(credentialKey({ url, workspace_id: ws }), `${ws}.${'S'.repeat(43)}`);
+  }
+  const res = await runSync(['forget', 'HTTPS://Host.Example.com:443/', '--json'], m, { store });
+  assert.equal(res.code, 0, res.err + (res.message ?? ''));
+  const body = JSON.parse(res.out);
+  assert.deepEqual(body.removed.map((r) => r.workspace_id).sort(), [WA, WB]);
+  assert.deepEqual(m.pairings().pairings.map((p) => p.workspace_id), [WC]);
+  assert.deepEqual([...store.map.keys()], [credentialKey({ url: 'https://other.example.com', workspace_id: WC })]);
+});
+
+test('forget with a broken sync.json prints a JSON error and exits 1', async () => {
+  const m = machine();
+  mkdirSync(join(m.home, '.eminzo'), { recursive: true });
+  writeFileSync(syncFile(m), '{ not json');
+  const res = await runSync(['forget', 'https://host.example.com', '--json'], m, { store: memoryStore() });
+  assert.equal(res.code, 1);
+  assert.deepEqual(JSON.parse(res.out), { removed: [], released: null, credentials_kept: false, error: 'invalid_pairing_file' });
+  assert.equal(readFileSync(syncFile(m), 'utf8'), '{ not json');
+});
+
+test('a mark whose workspace no pairing has is an orphan: the job goes to the active workspace and the mark is replaced', async () => {
+  const t = await setup();
+  try {
+    await pair(t.m, t.w2, t.store);
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    const GHOST = '99999999-9999-4999-8999-999999999999';
+    claimDestination(GHOST, ['acme/api#1'], T(0), t.m.index);
+    assert.deepEqual(Object.values(marks(t.m)), [GHOST]);
+    const res = await runSync([], t.m, { store: t.store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(sentTo(t.w2).length, 1, 'the orphaned job went to the active workspace');
+    assert.deepEqual(Object.values(marks(t.m)), [W2]);
+  } finally { await t.close(); }
+});
+
+test('the marks of a revoked pairing still hold: its jobs do not move to the active workspace', async () => {
+  const t = await setup();
+  try {
+    await pair(t.m, t.w1, t.store);
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    assert.equal((await runSync([], t.m, { store: t.store })).code, 0);
+    await pair(t.m, t.w2, t.store);
+    markRevoked(t.m.env, t.w1.url, W1);
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(5) });
+    assert.equal((await runSync([], t.m, { store: t.store })).code, 0);
+    assert.deepEqual(sentTo(t.w2), []);
+    assert.deepEqual(Object.values(marks(t.m)), [W1]);
+  } finally { await t.close(); }
+});
+
+test('a forget that died after writing sync.json (marks not released) recovers on the next sync', async () => {
+  const t = await setup();
+  try {
+    await pair(t.m, t.w1, t.store);
+    t.m.add('acme/api', { id: '001-job', issue: 1, updated: T(1) });
+    assert.equal((await runSync([], t.m, { store: t.store })).code, 0);
+    await pair(t.m, t.w2, t.store);
+    const data = readPairings(t.m.env);
+    data.pairings = data.pairings.filter((p) => p.workspace_id !== W1);
+    writePairings(t.m.env, data); // the crash: pairing gone, mark still W1
+    assert.deepEqual(Object.values(marks(t.m)), [W1]);
+    const res = await runSync([], t.m, { store: t.store });
+    assert.equal(res.code, 0, res.err);
+    assert.equal(sentTo(t.w2).length, 1);
+    assert.deepEqual(Object.values(marks(t.m)), [W2]);
+    const status = JSON.parse((await runSync(['status'], t.m, { store: t.store })).out);
+    assert.equal(status.workspaces.length, 1);
   } finally { await t.close(); }
 });
