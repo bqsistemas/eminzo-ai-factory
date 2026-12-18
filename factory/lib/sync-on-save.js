@@ -56,14 +56,15 @@ export function syncOnSaveEnabled(env = process.env) {
  */
 export function markOnSave(env, jobRef, at = new Date().toISOString()) {
   try {
-    const chosen = activePairing(readPairings(env));
+    const data = readPairings(env);
+    const chosen = activePairing(data);
     if (!chosen) return;
     const ref = String(jobRef);
     const repo = ref.replace(/#\d+$/, '');
     const path = indexPath(env);
     const kept = repoStatesFor(chosen.workspace_id, path)?.get(repo);
     if (!kept || kept.switch === 'off' || (kept.state !== 'registered' && kept.state !== 'pending')) return;
-    claimDestination(chosen.workspace_id, [ref], at, path);
+    claimDestination(chosen.workspace_id, [ref], at, path, data.pairings.map((p) => p.workspace_id));
   } catch {
     // best-effort: the job takes its mark on its first send
   }
@@ -104,7 +105,7 @@ export async function syncOnSave({
     const lim = { ...send.LIMITS, ...limits };
     const pool = send.candidates({ path, limits: lim });
     if (!pool.available) return result;
-    const marks = destinationsFor(path);
+    const marks = send.liveMarks(destinationsFor(path), data);
     if (!marks) return result;
 
     let secretStore = null;
@@ -128,7 +129,7 @@ export async function syncOnSave({
       const pending = send.pendingOf(send.eligibleOf(pool.jobs, marks, pairing, activeId), read.remote, confirmed, send.offOf(states)).sort(byNewest);
       const priority = pairing.backfill ? 'backfill' : 'live';
       const [whole = []] = send.batchesOf(pending, priority, lim);
-      const first = send.claimBatch(whole, marks, pairing, new Date(now()).toISOString(), path);
+      const first = send.claimBatch(whole, marks, pairing, new Date(now()).toISOString(), path, send.knownWorkspaces(data));
       if (!first) { problems.push(`${read.remote.workspace.slug}: the job index is not available (the destination of a job cannot be written); the jobs stay pending`); result.failed++; continue; }
       if (first.length) {
         const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: first.map((j) => j.snapshot) };

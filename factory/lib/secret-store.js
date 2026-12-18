@@ -37,7 +37,9 @@ export function which(cmd, env = process.env) {
 
 const failed = (what) => new Error(what === 'read the credential'
   ? 'the secure store did not respond when asked to read the credential (is it locked, or is there no desktop session?)'
-  : `the secure store did not respond when asked to ${what}; nothing was kept`);
+  : what === 'remove the credential'
+    ? 'the secure store did not respond when asked to remove the credential'
+    : `the secure store did not respond when asked to ${what}; nothing was kept`);
 
 function checkInputs(key, secret) {
   if (!SAFE.test(String(key))) throw new Error('the secure store key has a character it cannot take');
@@ -67,6 +69,11 @@ public static class EminzoCred {
     c.CredentialBlobSize = b.Length; c.CredentialBlob = Marshal.AllocHGlobal(b.Length);
     try { Marshal.Copy(b, 0, c.CredentialBlob, b.Length); return CredWriteW(ref c, 0); } finally { Marshal.FreeHGlobal(c.CredentialBlob); }
   }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool CredDeleteW(string target, int type, int flags);
+  public static bool Delete(string target) {
+    if (CredDeleteW(target, 1, 0)) return true;
+    return Marshal.GetLastWin32Error() == 1168; // ERROR_NOT_FOUND: nothing to delete is success
+  }
   public static string Read(string target) {
     IntPtr p; if (!CredReadW(target, 1, 0, out p)) return null;
     try {
@@ -84,31 +91,35 @@ function powershellArgs(target, body) {
 }
 
 /**
- * The secure store of this platform: `{ available, missing, put(key, secret), get(key) }`. `missing` names the command
+ * The secure store of this platform: `{ available, missing, put(key, secret), get(key), delete(key) }`. `missing` names the command
  * that was not found when `available` is false. `put` returns true or throws (a fixed message); after writing it reads the
  * secret back, so a store that said yes and kept nothing is a failure. `get` returns the secret, null when the store has
- * none for `key`, and throws (a fixed message) when the store does not answer. `timeoutMs` bounds each child (the sync of a
+ * none for `key`, and throws (a fixed message) when the store does not answer. `delete` removes the credential of `key`
+ * (a key that is not there is success), checks it is gone, and throws (a fixed message) when the store does not answer. `timeoutMs` bounds each child (the sync of a
  * job save passes the time it has left). `run`, `which` and `platform` are for tests.
  */
 export function secretStore({ platform = process.platform, run: runChild = defaultRun, which: find = which, env = process.env, timeoutMs = STORE_TIMEOUT_MS } = {}) {
   const run = (cmd, args, opts = {}) => runChild(cmd, args, { ...opts, timeoutMs });
   const command = Object.hasOwn(COMMANDS, platform) ? COMMANDS[platform] : null;
-  if (!command) return { available: false, missing: 'security, secret-tool or powershell.exe', put() { throw failed('save the credential'); }, get: () => null };
+  if (!command) return { available: false, missing: 'security, secret-tool or powershell.exe', put() { throw failed('save the credential'); }, get: () => null, delete() { throw failed('remove the credential'); } };
   const path = find(command, env);
-  if (!path) return { available: false, missing: command, put() { throw failed('save the credential'); }, get: () => null };
+  if (!path) return { available: false, missing: command, put() { throw failed('save the credential'); }, get: () => null, delete() { throw failed('remove the credential'); } };
 
   const ops = {
     darwin: {
       put: (key, secret) => run(path, ['-i'], { input: `add-generic-password -U -s "${SERVICE}" -a "${key}" -l "${LABEL}" -w "${secret}"\n` }),
       get: (key) => run(path, ['find-generic-password', '-s', SERVICE, '-a', key, '-w']),
+      delete: (key) => run(path, ['delete-generic-password', '-s', SERVICE, '-a', key]),
     },
     linux: {
       put: (key, secret) => run(path, ['store', `--label=${LABEL}`, 'service', SERVICE, 'account', key], { input: secret }),
       get: (key) => run(path, ['lookup', 'service', SERVICE, 'account', key]),
+      delete: (key) => run(path, ['clear', 'service', SERVICE, 'account', key]),
     },
     win32: {
       put: (key, secret) => run(path, powershellArgs(`${SERVICE}:${key}`, '$s = [Console]::In.ReadToEnd()\nif (-not [EminzoCred]::Write($target, $s)) { exit 1 }'), { input: secret }),
       get: (key) => run(path, powershellArgs(`${SERVICE}:${key}`, '$v = [EminzoCred]::Read($target)\nif ($null -eq $v) { exit 3 }\n[Console]::Out.Write($v)')),
+      delete: (key) => run(path, powershellArgs(`${SERVICE}:${key}`, 'if (-not [EminzoCred]::Delete($target)) { exit 1 }')),
     },
   }[platform];
 
@@ -147,5 +158,17 @@ export function secretStore({ platform = process.platform, run: runChild = defau
       return true;
     },
     get,
+    delete(key) {
+      checkInputs(key);
+      let res;
+      try { res = ops.delete(key); } catch { throw failed('remove the credential'); }
+      if (!res || res.error || typeof res.status !== 'number') throw failed('remove the credential');
+      // security exits 44 and secret-tool 1 (silently) when there was nothing to remove: that is success.
+      if (res.status !== 0 && !notFound(res)) throw failed('remove the credential');
+      let back;
+      try { back = get(key); } catch { throw failed('remove the credential'); }
+      if (back !== null) throw failed('remove the credential');
+      return true;
+    },
   };
 }

@@ -141,7 +141,7 @@ test('AC-7: wrong use exits 2 with empty stdout and prints the usage', () => {
     const res = sync(args, { path: w.path, cwd: w.api });
     assert.equal(res.status, 2, `${args.join(' ')}: ${res.stderr}`);
     assert.equal(res.stdout, '', args.join(' '));
-    assert.match(res.stderr, /sync \[login \[--json\] \| status \| --dry-run \[--job <ref>\]\]/, args.join(' '));
+    assert.match(res.stderr, /sync \[login \[--json\] \[--url <address>\] \| forget <address> \[--json\] \| status \| --dry-run \[--job <ref>\]\]/, args.join(' '));
     assert.equal(res.ghCalled, false);
   }
 });

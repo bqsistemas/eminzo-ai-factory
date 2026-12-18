@@ -180,6 +180,7 @@ export function memoryStore() {
     available: true, missing: null, map,
     put(key, secret) { map.set(key, secret); return true; },
     get(key) { return map.has(key) ? map.get(key) : null; },
+    delete(key) { map.delete(key); return true; },
   };
 }
 
@@ -250,10 +251,16 @@ if (name === 'security') {
     if (!(account in data)) process.exit(44);
     process.stdout.write(data[account] + '\\n'); process.exit(0);
   }
+  if (args[0] === 'delete-generic-password') {
+    const account = args[args.indexOf('-a') + 1];
+    if (!(account in data)) process.exit(44);
+    delete data[account]; save(); process.exit(0);
+  }
   process.exit(1);
 }
 const account = args[args.indexOf('account') + 1];
 if (args[0] === 'store') { data[account] = stdin(); save(); process.exit(0); }
+if (args[0] === 'clear') { delete data[account]; save(); process.exit(0); }
 if (args[0] === 'lookup') { if (!(account in data)) process.exit(1); process.stdout.write(data[account]); process.exit(0); }
 process.exit(1);
 `;

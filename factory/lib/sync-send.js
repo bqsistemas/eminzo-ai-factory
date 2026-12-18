@@ -77,6 +77,19 @@ const slugsOf = (list) => new Set((Array.isArray(list) ? list : []).filter((r) =
 const unconfirmed = (j, confirmed) => !confirmed.has(j.ref) || j.updated > confirmed.get(j.ref);
 
 /**
+ * `marks` without the orphans: a mark whose workspace belongs to no pairing of `data` (readPairings; a revoked pairing
+ * still counts) is as if the job had none, so it takes the active workspace and claimBatch replaces the mark. Null stays null.
+ */
+export function liveMarks(marks, data) {
+  if (!marks) return marks;
+  const known = new Set(data.pairings.map((p) => p.workspace_id));
+  return new Map([...marks].filter(([, workspaceId]) => known.has(workspaceId)));
+}
+
+/** The workspace ids of every pairing of `data` (revoked ones too): what claimDestination takes as `known`. */
+export const knownWorkspaces = (data) => [...new Set(data.pairings.map((p) => p.workspace_id))];
+
+/**
  * The jobs that may go to `pairing`: the ones marked with its workspace (`marks`: Map<job_ref, workspace_id>) and, when
  * its workspace is the active one (`activeId`, null when none), the ones without a mark.
  */
@@ -93,10 +106,10 @@ export function eligibleOf(jobs, marks, pairing, activeId) {
  * process marked with another workspace meanwhile is left out). Null when the marks cannot be written: the batch must not
  * go. `marks` is updated.
  */
-export function claimBatch(page, marks, pairing, at, indexPath) {
+export function claimBatch(page, marks, pairing, at, indexPath, known = null) {
   const unmarked = page.filter((j) => !marks.has(j.ref)).map((j) => j.ref);
   if (unmarked.length) {
-    const mine = claimDestination(pairing.workspace_id, unmarked, at, indexPath);
+    const mine = claimDestination(pairing.workspace_id, unmarked, at, indexPath, known);
     if (!mine) return null;
     for (const ref of unmarked) marks.set(ref, mine.has(ref) ? pairing.workspace_id : null);
   }
@@ -230,7 +243,7 @@ export async function sendPending({
   const registeredAnywhere = new Set();
   const pool = candidates({ path: indexPath, report: (repo, text) => notes.push({ repo, text }), limits: lim });
   if (!pool.available) { say(`sync: the job index is not available (${pool.reason})`); return 1; }
-  const marks = destinationsFor(indexPath);
+  const marks = liveMarks(destinationsFor(indexPath), data);
   if (!marks) { say('sync: the job index is not available (the destination of each job cannot be read)'); return 1; }
   if (needsUse(data)) say(NEEDS_USE);
 
@@ -255,7 +268,7 @@ export async function sendPending({
     let stopped = false;
     for (let i = 0; i < pages.length; i++) {
       if (i > 0 && pairing.backfill) await sleep(pauseMs);
-      const page = claimBatch(pages[i], marks, pairing, new Date(now()).toISOString(), indexPath);
+      const page = claimBatch(pages[i], marks, pairing, new Date(now()).toISOString(), indexPath, knownWorkspaces(data));
       if (!page) { say(`sync: ${name}: the job index is not available (the destination of a job cannot be written); nothing more goes to this workspace in this run`); stopped = true; break; }
       if (!page.length) continue;
       const batch = { schema_version: 1, batch_id: randomUUID(), priority, events: page.map((j) => j.snapshot) };
@@ -305,7 +318,7 @@ export async function status({
   };
   let marks;
   const marksOf = () => {
-    if (marks === undefined) marks = jobs() ? destinationsFor(indexPath) : null;
+    if (marks === undefined) marks = jobs() ? liveMarks(destinationsFor(indexPath), data) : null;
     return marks;
   };
   const workspaces = [];
