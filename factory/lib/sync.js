@@ -2,7 +2,8 @@
 //
 //   sync                       send each job to its workspace: the one it is marked with, else the active one (sync-send.js)
 //   sync use [<workspace>]     set (or print) the active workspace, as one JSON object (sync-use.js; local, no network, no store)
-//   sync login [--json]        pair this computer with a workspace (sync-login.js; device flow, secure store)
+//   sync login [--json] [--url <address>]   pair this computer with a workspace (sync-login.js; device flow, secure store)
+//   sync forget <address> [--json]          remove the pairings of a web, their credentials and job marks (sync-forget.js; local only)
 //   sync status                the pairings as one JSON object on stdout (sync-send.js)
 //   sync share [--off] <owner/name>...   ask the paired workspace for repositories, or switch them off here (sync-share.js)
 //   sync --dry-run [--job <owner>/<name>#<issue> | #<issue> | <issue>]
@@ -23,7 +24,7 @@ import { readIndex } from './index-read.js';
 import { isRepoSlug } from './related-repos.js';
 import { JOB_ID, Refused, Usage, effectiveConfig, factoryRoot, isMain, runCli } from './util.js';
 
-const USAGE = 'sync [login [--json] | status | --dry-run [--job <ref>]] | sync use [<workspace>] | sync share [--off] <owner/name>... (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>; <workspace>: a workspace id or slug)';
+const USAGE = 'sync [login [--json] [--url <address>] | forget <address> [--json] | status | --dry-run [--job <ref>]] | sync use [<workspace>] | sync share [--off] <owner/name>... (<ref>: <owner>/<name>#<issue>, #<issue> or <issue>; <workspace>: a workspace id or slug)';
 const GITHUB_REPO = /^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/;
 const MAX_ISSUE = 2147483647;
 
@@ -85,11 +86,8 @@ function parseRef(ref) {
 
 function parseArgs(args) {
   if (args.length === 0) return { kind: 'send' };
-  if (args[0] === 'login') {
-    if (args.length === 1) return { kind: 'login', json: false };
-    if (args.length === 2 && args[1] === '--json') return { kind: 'login', json: true };
-    throw new Usage(`login takes only --json\n${USAGE}`);
-  }
+  if (args[0] === 'login') return parseLogin(args.slice(1));
+  if (args[0] === 'forget') return parseForget(args.slice(1));
   if (args[0] === 'status') {
     if (args.length === 1) return { kind: 'status' };
     throw new Usage(`status takes no option (its output is always JSON)\n${USAGE}`);
@@ -109,6 +107,39 @@ function parseArgs(args) {
   }
   if (!dryRun) throw new Usage(USAGE);
   return { kind: 'dry-run', only: ref === null ? null : parseRef(ref) };
+}
+
+/** `login [--json] [--url <address>]`: each option at most once; --url takes one value (validated by login, which refuses a bad one). */
+function parseLogin(args) {
+  let json = false;
+  let url = null;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--json') {
+      if (json) throw new Usage(`--json given twice\n${USAGE}`);
+      json = true;
+    } else if (args[i] === '--url') {
+      if (url !== null) throw new Usage(`--url given twice\n${USAGE}`);
+      const value = args[++i];
+      if (value === undefined || value.startsWith('--')) throw new Usage(`--url needs a value\n${USAGE}`);
+      url = value;
+    } else throw new Usage(`login takes only --json and --url <address>\n${USAGE}`);
+  }
+  return { kind: 'login', json, url };
+}
+
+/** `forget <address> [--json]`: exactly one address (not an option); it is validated by forget. */
+function parseForget(args) {
+  let json = false;
+  const addresses = [];
+  for (const arg of args) {
+    if (arg === '--json') {
+      if (json) throw new Usage(`--json given twice\n${USAGE}`);
+      json = true;
+    } else if (arg.startsWith('-')) throw new Usage(`unknown option ${JSON.stringify(String(arg).slice(0, 40))}\n${USAGE}`);
+    else addresses.push(arg);
+  }
+  if (addresses.length !== 1) throw new Usage(`forget takes one web address\n${USAGE}`);
+  return { kind: 'forget', json, address: addresses[0] };
 }
 
 /** `use [<workspace>]`: at most one argument, not an option, without control characters, at most 256 characters. Never echoed. */
@@ -168,7 +199,11 @@ async function online(command, env, deps) {
   const parts = { ...deps, env, out, err, store };
   if (command.kind === 'login') {
     const { login } = await import('./sync-login.js');
-    return login({ ...parts, root: deps.root === undefined ? rootOrNull() : deps.root, json: command.json });
+    return login({ ...parts, root: deps.root === undefined ? rootOrNull() : deps.root, json: command.json, url: command.url });
+  }
+  if (command.kind === 'forget') {
+    const { forget } = await import('./sync-forget.js');
+    return forget({ ...parts, address: command.address, json: command.json });
   }
   if (command.kind === 'share') {
     const { share } = await import('./sync-share.js');

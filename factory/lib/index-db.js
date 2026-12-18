@@ -485,6 +485,31 @@ export function claimDestination(workspaceId, refs, at = new Date().toISOString(
   }, path);
 }
 
+/**
+ * Releases the jobs of `workspaceIds` (a forgotten pairing): deletes their marks from sync_destination, so each job takes
+ * the active workspace again on the next send, and what they confirmed from sync_confirmed. Returns the number of jobs
+ * whose mark was deleted, or null when the index is unavailable. An index file that does not exist has nothing to release
+ * (0) and is not created. Never throws.
+ */
+export function releaseWorkspaces(workspaceIds, path = indexPath()) {
+  const ids = [...new Set(workspaceIds.map(String))];
+  if (!ids.length || !path || !existsSync(path)) return path ? 0 : null;
+  return withIndex((db) => {
+    db.exec(DESTINATION);
+    db.exec(CONFIRMED);
+    return transaction(db, () => {
+      let released = 0;
+      const marks = db.prepare('DELETE FROM sync_destination WHERE workspace_id = ?');
+      const confirmed = db.prepare('DELETE FROM sync_confirmed WHERE workspace_id = ?');
+      for (const id of ids) {
+        released += Number(marks.run(id).changes);
+        confirmed.run(id);
+      }
+      return released;
+    });
+  }, path);
+}
+
 // --- what each workspace decided about each repository (eminzo sync share) ----------------------
 //
 // sync_repository keeps, per paired workspace and repository (`owner/name` in lower case), the local switch (`switch`:
