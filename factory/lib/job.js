@@ -49,6 +49,8 @@
 //                                      (job.json time_by_kind) and repeated lessons, over the last N jobs (default 20), plus the
 //                                      team's jobs from the records in the repo; a read.
 //                                      board.json also carries the same object as `metrics` for the dashboard
+//   job metrics baseline [--json]      cost per merged PR, rounds, first-pass yield and median tokens and tool calls per role over the finished
+//                                      local jobs (job.json usage_by_agent; jobs without it are counted apart); a read
 //   job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]
 //                                      delivery metrics (DORA), cost and work in progress of a period (default: 30 days, 4 weeks), from
 //                                      the local jobs only, no GitHub; --json is one line (schema 1, the contract of the desktop); a read
@@ -71,7 +73,8 @@ import { basename, dirname, join } from 'node:path';
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
 import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
 import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
-import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
+import { baselineText, computeBaseline } from './baseline.js';
+import { codexAccounting, jobCostBreakdown, jobUsageBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
@@ -2782,6 +2785,7 @@ function switchProvider(c, id, provider) {
   job.agents = agents;
   job.models = models;
   delete job.cost_by_agent;
+  delete job.usage_by_agent;
   if (provider === 'codex') {
     Object.assign(job, { cost_usd: null, cost_status: 'unavailable', cost_reason: 'no_associated_usage' });
   } else {
@@ -3481,23 +3485,29 @@ function sync(c, id) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
   refreshFromFiles(c, job);
-  const before = { cost_usd: job.cost_usd, cost_status: job.cost_status, cost_reason: job.cost_reason, cost_by_agent: job.cost_by_agent };
+  const before = { cost_usd: job.cost_usd, cost_status: job.cost_status, cost_reason: job.cost_reason, cost_by_agent: job.cost_by_agent, usage_by_agent: job.usage_by_agent };
   delete job.cost_by_agent; // rebuilt below; an unavailable cost must not keep a stale breakdown
+  delete job.usage_by_agent; // same rule: tokens and tool calls follow the cost
   if (job.provider === 'codex') {
-    Object.assign(job, codexJobCost(readCodexRollouts(codexSessionsDir(), c.root), job,
-      c.config.providers?.codex?.prices ?? {}, c.root));
+    const rollouts = readCodexRollouts(codexSessionsDir(), c.root);
+    const prices = c.config.providers?.codex?.prices ?? {};
+    const { cost, usage } = codexAccounting(rollouts, job, prices, c.root);
+    Object.assign(job, cost);
+    if (usage) job.usage_by_agent = usage;
   } else {
     const transcripts = readAgentTranscripts(transcriptsDir(c.root));
     const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, c.config.prices ?? {});
     if (Object.keys(byAgent.by_role ?? {}).length) {
       job.cost_usd = cost_usd;
       job.cost_by_agent = byAgent;
+      job.usage_by_agent = jobUsageBreakdown(transcripts, job.id, c.config.prices ?? {});
       job.cost_status = 'available';
       job.cost_reason = null;
     } else if (before.cost_status === 'available') {
       // No usage found (transcripts can be pruned): the cost already known stays.
       Object.assign(job, before);
       if (before.cost_by_agent === undefined) delete job.cost_by_agent;
+      if (before.usage_by_agent === undefined) delete job.usage_by_agent;
     } else {
       Object.assign(job, { cost_usd: null, cost_status: 'pending', cost_reason: null });
     }
@@ -3714,7 +3724,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3797,6 +3807,10 @@ function main(args) {
       if (err instanceof delivery.PeriodError) throw new Usage(USAGE);
       throw err;
     }
+  } else if (first === 'metrics' && second === 'baseline' && (args.length === 2 || (args.length === 3 && third === '--json'))) {
+    const c = context();
+    const b = computeBaseline(c.root, { orchestrator: { claude: orchestratorCost(transcriptsDir(c.root), c.config.prices ?? {}), codex: 'not reported' } });
+    out = args.length === 3 ? JSON.stringify(b, null, 2) : baselineText(b);
   } else if (first === 'metrics') {
     const json = args.includes('--json');
     const m = computeMetrics(factoryRoot(), parseLast(args.slice(1).filter((a) => a !== '--json'), USAGE), { records: repoRecords(context()) });

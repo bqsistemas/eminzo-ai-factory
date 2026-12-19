@@ -92,18 +92,13 @@ function agentBreakdown(byRole, byRound) {
 const add = (map, key, usd) => map.set(key, (map.get(key) ?? 0) + usd);
 
 /**
- * USD cost of one job with its breakdown by role and by round.
- * @param {(string | {text: string, agentType?: string})[]} transcripts JSONL contents, optionally with the agent type from the transcript's .meta.json
- * @param {string} jobId
- * @param {Record<string, {input:number, output:number, cache_write:number, cache_read:number}>} prices USD per million tokens, by model alias
- * @returns {{cost_usd: number, by_role: Record<string, number>, by_round: Record<string, number>}}
+ * Every assistant message of the transcripts that belong to `jobId`, with the role and round it is attributed to.
+ * This is the single attribution used by the cost and by the usage. `repeat` is true when the message id was already
+ * seen: Claude Code writes one line per content block, each repeating the usage of the whole message.
  */
-export function jobCostBreakdown(transcripts, jobId, prices) {
+function* jobMessages(transcripts, jobId) {
   const needle = `factory/jobs/${jobId}/`;
-  const aliases = Object.keys(prices ?? {});
   const seen = new Set();
-  const byRole = new Map(), byRound = new Map();
-  let total = 0;
   for (const item of transcripts) {
     const text = typeof item === 'string' ? item : item?.text;
     if (!String(text).includes(needle)) continue;
@@ -115,19 +110,75 @@ export function jobCostBreakdown(transcripts, jobId, prices) {
     for (const e of lines) {
       if (e?.type === 'user') round = promptRound(promptText(e.message?.content), round);
       const message = e?.type === 'assistant' ? e.message : null;
-      if (!message?.usage) continue;
-      if (message.id) {
-        if (seen.has(message.id)) continue; // usage repeats on every content block
+      if (!message) continue;
+      let repeat = false;
+      if (message.usage && message.id) {
+        repeat = seen.has(message.id);
         seen.add(message.id);
       }
-      const usd = messageUsd(message, aliases, prices);
-      if (usd === null) continue;
-      total += usd;
-      add(byRole, role, usd);
-      add(byRound, roundKey(round), usd);
+      yield { message, role, round, repeat };
     }
   }
+}
+
+/**
+ * USD cost of one job with its breakdown by role and by round.
+ * @param {(string | {text: string, agentType?: string})[]} transcripts JSONL contents, optionally with the agent type from the transcript's .meta.json
+ * @param {string} jobId
+ * @param {Record<string, {input:number, output:number, cache_write:number, cache_read:number}>} prices USD per million tokens, by model alias
+ * @returns {{cost_usd: number, by_role: Record<string, number>, by_round: Record<string, number>}}
+ */
+export function jobCostBreakdown(transcripts, jobId, prices) {
+  const aliases = Object.keys(prices ?? {});
+  const byRole = new Map(), byRound = new Map();
+  let total = 0;
+  for (const { message, role, round, repeat } of jobMessages(transcripts, jobId)) {
+    if (!message.usage || repeat) continue; // usage repeats on every content block
+    const usd = messageUsd(message, aliases, prices);
+    if (usd === null) continue;
+    total += usd;
+    add(byRole, role, usd);
+    add(byRound, roundKey(round), usd);
+  }
   return { cost_usd: total, ...agentBreakdown(byRole, byRound) };
+}
+
+const emptyLeaf = () => ({ input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0, tool_calls: 0 });
+const addLeaf = (map, key, delta) => {
+  const leaf = map.get(key) ?? emptyLeaf();
+  for (const field of Object.keys(leaf)) leaf[field] += delta[field];
+  map.set(key, leaf);
+};
+
+/**
+ * Tokens and tool calls of one job by role and by round (usage_by_agent), with the attribution and the pricing filter of
+ * jobCostBreakdown: a message the cost leaves out (model without a price) is left out here too, so both breakdowns have the
+ * same roles and rounds. tool_calls counts `tool_use` blocks once per block id.
+ */
+export function jobUsageBreakdown(transcripts, jobId, prices) {
+  const aliases = Object.keys(prices ?? {});
+  const byRole = new Map(), byRound = new Map();
+  const tools = new Set();
+  for (const { message, role, round, repeat } of jobMessages(transcripts, jobId)) {
+    const model = typeof message.model === 'string' ? message.model : '';
+    if (!message.usage || !aliases.some((a) => model.includes(a))) continue;
+    const u = message.usage;
+    const blocks = Array.isArray(message.content) ? message.content : [];
+    const calls = blocks.filter((b) => {
+      if (b?.type !== 'tool_use') return false;
+      if (typeof b.id !== 'string') return true;
+      if (tools.has(b.id)) return false;
+      tools.add(b.id);
+      return true;
+    }).length;
+    const delta = repeat
+      ? { ...emptyLeaf(), tool_calls: calls }
+      : { input_tokens: count(u.input_tokens), output_tokens: count(u.output_tokens),
+        cache_read_tokens: count(u.cache_read_input_tokens), cache_creation_tokens: count(u.cache_creation_input_tokens), tool_calls: calls };
+    addLeaf(byRole, role, delta);
+    addLeaf(byRound, roundKey(round), delta);
+  }
+  return agentBreakdown(byRole, byRound);
 }
 
 /** USD cost of one job (the total of jobCostBreakdown). */
@@ -286,7 +337,7 @@ function codexRollout(text) {
 
 const within = (path, base) => typeof path === 'string' && isAbsolute(path)
   && (resolve(path) === resolve(base) || resolve(path).startsWith(`${resolve(base)}${sep}`));
-const unavailable = (cost_reason) => ({ cost_usd: null, cost_status: 'unavailable', cost_reason });
+const unavailable = (cost_reason) => ({ cost: { cost_usd: null, cost_status: 'unavailable', cost_reason }, usage: null });
 const validPrice = (p) => p && ['input', 'cache_read', 'cache_write', 'output']
   .every((key) => Number.isFinite(p[key]) && p[key] >= 0);
 const tokenKeys = ['input_tokens', 'cached_input_tokens', 'cache_write_input_tokens', 'output_tokens'];
@@ -305,6 +356,20 @@ const magnitude = (s) => s.usage.input_tokens + s.usage.output_tokens;
  * history boundary here; fail closed rather than billing copied parent usage.
  */
 export function codexJobCost(rollouts, job, prices, root) {
+  return codexAccounting(rollouts, job, prices, root).cost;
+}
+
+/**
+ * usage_by_agent of a Codex job (the same attribution and fail-closed rules as codexJobCost; null when the cost is
+ * unavailable). Input is the ordinary input (cached tokens are reported apart, as cache_read_tokens). Codex rollouts carry no
+ * tool-call count and no cache writes in practice: those fields are null, never 0 (cache_creation_tokens only when a write was seen).
+ */
+export function codexJobUsage(rollouts, job, prices, root) {
+  return codexAccounting(rollouts, job, prices, root).usage;
+}
+
+/** One pass over the rollouts: `{cost, usage}` (what codexJobCost and codexJobUsage return), for callers that need both. */
+export function codexAccounting(rollouts, job, prices, root) {
   const sessions = new Map();
   for (const source of rollouts) {
     const r = typeof source === 'string' ? codexRollout(source) : source;
@@ -314,7 +379,7 @@ export function codexJobCost(rollouts, job, prices, root) {
     sessions.set(r.meta.id, copies);
   }
   let total = 0, found = false;
-  const byRole = new Map(), byRound = new Map();
+  const byRole = new Map(), byRound = new Map(), usageRole = new Map(), usageRound = new Map();
   const worktree = job.worktree || join(root, '.worktrees', job.id);
   for (const copies of sessions.values()) {
     const relevant = copies.some((r) => within(r.meta.cwd, worktree)
@@ -360,14 +425,22 @@ export function codexJobCost(rollouts, job, prices, root) {
       total += usd;
       add(byRole, snapshot.role ?? 'unknown', usd);
       add(byRound, roundKey(snapshot.round), usd);
+      const delta = { input_tokens: u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens, output_tokens: u.output_tokens,
+        cache_read_tokens: u.cached_input_tokens, cache_creation_tokens: u.cache_write_input_tokens, tool_calls: 0 };
+      addLeaf(usageRole, snapshot.role ?? 'unknown', delta);
+      addLeaf(usageRound, roundKey(snapshot.round), delta);
       found = true;
       counted = true;
     }
   }
   if (!found) return unavailable('no_associated_usage');
-  return Number.isFinite(total)
-    ? { cost_usd: total, cost_status: 'available', cost_reason: null, cost_by_agent: agentBreakdown(byRole, byRound) }
-    : unavailable('invalid_usage');
+  if (!Number.isFinite(total)) return unavailable('invalid_usage');
+  const reported = (map) => new Map([...map].map(([key, l]) => [key,
+    { ...l, cache_creation_tokens: l.cache_creation_tokens || null, tool_calls: null }]));
+  return {
+    cost: { cost_usd: total, cost_status: 'available', cost_reason: null, cost_by_agent: agentBreakdown(byRole, byRound) },
+    usage: agentBreakdown(reported(usageRole), reported(usageRound)),
+  };
 }
 
 /** Read regular JSONL files recursively; do not follow symlinks. No state writes. */

@@ -122,6 +122,35 @@ y Codex, además de `cost_usd`, que no cambia:
   borra el desglose viejo. El dashboard muestra "Agent cost" en el inspector del
   pipeline solo cuando hay datos para la etapa seleccionada.
 
+## Tokens y llamadas a herramientas (`usage_by_agent`)
+
+`job <id> sync` escribe también `usage_by_agent` junto a `cost_by_agent`, con la
+misma atribución (rol y ronda), el mismo orden de claves y la misma regla
+fail-closed. `cost_usd` y `cost_by_agent` no cambian.
+
+```json
+"usage_by_agent": {
+  "by_role":  { "builder": { "input_tokens": 120, "output_tokens": 9000, "cache_read_tokens": 410000, "cache_creation_tokens": 30000, "tool_calls": 85 } },
+  "by_round": { "1": { "...": "misma hoja" }, "unassigned": { "...": "misma hoja" } }
+}
+```
+
+- **Claude**: los campos `usage` de los mensajes del assistant, una vez por
+  `message.id` (el uso se repite en cada bloque de contenido). `tool_calls` cuenta
+  los bloques `tool_use`, una vez por id de bloque. Un mensaje de un modelo sin
+  precio queda fuera, igual que en el costo, así que roles y rondas coinciden.
+- **Codex**: `input_tokens` es la entrada ordinaria (sin los tokens en caché, que
+  van en `cache_read_tokens`). Los rollouts no traen conteo de llamadas a
+  herramientas ni escrituras de caché: `tool_calls` es `null` y
+  `cache_creation_tokens` es `null` salvo que se haya visto una escritura. Nunca
+  se rellena con 0.
+- Un costo `unavailable` no lleva `usage_by_agent`, y un sync que lo vuelve no
+  disponible borra el anterior. Si los transcripts se podaron y se conserva el
+  costo ya conocido, también se conserva su uso.
+- El uso queda **local**: no entra en el snapshot `job.snapshot` ni en su
+  contrato (`job-snapshot-v1`).
+- `job metrics baseline` lo agrega por rol; ver [baseline.md](baseline.md).
+
 ## Por qué los jobs 032, 034, 035 y 036 mostraban "Cost unavailable"
 
 Se revisaron los rollouts reales (`~/.codex`, solo metadatos) con las reglas de
