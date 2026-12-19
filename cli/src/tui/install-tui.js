@@ -50,14 +50,14 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
   const shell = detectShell(env);
   const rcFiles = rcTargets({ shell, home, env }).map((f) => (f.startsWith(`${home}/`) ? `~/${f.slice(home.length + 1)}` : f));
   const names = Object.keys(TOOLS).filter((n) => Object.hasOwn(d.manifest, n));
-  // Both tools start unchecked: nothing is downloaded unless the person asks.
+  // Both tools start checked: the person unchecks what they do not want downloaded.
   let state = initialState({
     version,
     mcp,
     welcome: { files },
     // --no-path ('skip') hides the offer; --path ('add') checks it, even when the folder is already on the PATH.
     path: path === 'skip' ? null : { shell, files: rcFiles, onPath: binOnPath(home, env), ...(path === 'add' ? { checked: true } : {}) },
-    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: false })),
+    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: true })),
   });
 
   const color = !env.NO_COLOR;

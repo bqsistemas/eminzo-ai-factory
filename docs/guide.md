@@ -52,15 +52,13 @@ eminzo install
 
 On a terminal, a plain `eminzo install` opens a full-screen installer in four steps: Welcome (what will be installed and a check of
 this machine: Claude Code, Codex, `gh`, git, Node), Runtimes (Claude Code and Codex; the detected ones are pre-checked and at
-least one is required), Tools (CodeGraph and Engram, both unchecked; installing never switches a capability on) and Review (what
+least one is required), Tools (CodeGraph and Engram, both checked, so you uncheck what you do not want; installing never switches a capability on) and Review (what
 will be written and downloaded). Then progress per item and a summary with the next steps. Keys: arrows or `j`/`k` move, `Space`
 toggles, `Enter` continues, `b` goes back, `q` or `Esc` cancels without writing anything, `Ctrl-C` stops. The logo is an image on
 iTerm2, WezTerm, Kitty and Ghostty (not inside tmux; `EMINZO_NO_IMAGES=1` turns it off) and text elsewhere. Without a terminal,
 in CI (`CI` set), with `TERM=dumb`, or with `--runtimes`, `--with`, `--no-tools`, `--dry-run` or `--yes`, the text install runs
 as before. `--runtimes claude,codex` installs for only those runtimes (default: both). `--yes` asks nothing: every runtime found on
-this machine and no tools (`--with` adds them). `NO_COLOR` turns the colors off. The CLI README says how to regenerate the logo.
-
-**Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
+this machine and both tools: `--yes` installs both tools, `--no-tools` skips them and `--with` picks a subset. `NO_COLOR` turns the colors off. The CLI README says how to regenerate the logo.
 
 Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into
 `~/.eminzo/tools/<name>/<version>/`, outside your repositories, at the version pinned in the manifest the CLI ships

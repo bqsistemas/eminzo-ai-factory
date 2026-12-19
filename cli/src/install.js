@@ -14,7 +14,7 @@ import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
 import { RUNTIME_IDS, runtimeOf } from './runtimes.js';
 import { selfInstall } from './self-install.js';
-import { removeTools } from './tools.js';
+import { TOOL_SIZES, removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -67,7 +67,7 @@ export function planInstall({ dist, home, force = false, runtimes = RUNTIME_IDS 
 }
 
 /** What install puts on this machine, shown before it does anything. */
-export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS }) {
+export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false, yes = false, runtimes = RUNTIME_IDS }) {
   const claude = runtimes.includes('claude');
   const codex = runtimes.includes('codex');
   const names = [claude && 'Claude Code', codex && 'Codex'].filter(Boolean).join(' and ');
@@ -79,7 +79,9 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
     mcp
       ? `  - the "eminzo" MCP server (read-only factory tools) in ${names}`
       : '  - not the "eminzo" MCP server (--no-mcp)',
-    ...(tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
+    ...(tools.length && yes
+      ? [`  - the managed tools ${tools.map((t) => (TOOL_SIZES[t] ? `${t} (${TOOL_SIZES[t]})` : t)).join(', ')} (~/.eminzo/tools; --yes takes the installer's defaults, --no-tools skips them), pinned and checked against the checksums eminzo ships`]
+      : tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
     ...(noTools ? ['  - not the managed tools (--no-tools)'] : []),
     'Only eminzo\'s own files and its "eminzo" MCP entry are added or updated; nothing else is changed.',
     '',
@@ -87,8 +89,8 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {}, path = 'print', selfInstall: copyCli = true }) {
-  out.write(installHeader({ version, dryRun, mcp, tools, noTools, runtimes }));
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, yes = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {}, path = 'print', selfInstall: copyCli = true }) {
+  out.write(installHeader({ version, dryRun, mcp, tools, noTools, yes, runtimes }));
   // The CLI copy and its launcher come first: the MCP entries below run the launcher by its absolute path.
   // `selfInstall: false` is for tests that do not cover the copy; the CLI never passes it (main.js), so `eminzo install` always copies.
   const cli = copyCli ? selfInstall({ home, dist, version, force, dryRun, ...self }) : { action: 'same' };

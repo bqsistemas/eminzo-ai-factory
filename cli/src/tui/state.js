@@ -21,7 +21,7 @@ export const stepOf = (screen) => Math.min(4, Math.max(1, SCREENS.indexOf(screen
  *   tools: { tool: string, label: string, desc: string, size: string, status: string, checked?: boolean }[], env?: object | null }} data
  */
 export function initialState({ version, welcome = {}, mcp, tools, env = null, path = null }) {
-  const items = tools.map((t) => ({ id: t.tool, tool: t.tool, label: t.label, desc: t.desc, size: t.size, status: t.status, checked: t.checked === true }));
+  const items = tools.map((t) => ({ id: t.tool, tool: t.tool, label: t.label, desc: t.desc, size: t.size, status: t.status, checked: t.checked !== false }));
   const state = {
     screen: 'welcome', version, welcome, mcp, env: null, items, cursor: 0, error: null, touched: false,
     runtimes: RUNTIME_IDS.map((id) => ({ id, label: RUNTIME_LABELS[id], found: false, version: null, checked: false })),
@@ -44,7 +44,7 @@ function applyEnv(state, env) {
   };
 }
 
-/** The tools the person left checked (none by default). */
+/** The tools the person left checked (both by default). */
 export const selectedTools = (state) => state.items.filter((i) => i.tool && i.checked).map((i) => i.tool);
 /** The runtimes the person left checked. */
 export const selectedRuntimes = (state) => state.runtimes.filter((r) => r.checked).map((r) => r.id);

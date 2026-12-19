@@ -169,7 +169,7 @@ test('eminzo install always self-installs: main passes it on, text path and TUI 
   const dist = builtDist();
   const h = home();
   const env = { HOME: h, EMINZO_DIST: dist, PATH: `${fakeAgentClis(h)}:/usr/bin:/bin`, SHELL: '/bin/zsh' };
-  assert.equal(await main(['install', '--yes', '--no-path'], { env, stdout: quiet }), 0);
+  assert.equal(await main(['install', '--yes', '--no-tools', '--no-path'], { env, stdout: quiet }), 0);
   assert.ok(existsSync(join(h, '.eminzo/cli/current.json')), 'the text install copied the CLI');
 
   const seen = [];
@@ -177,6 +177,6 @@ test('eminzo install always self-installs: main passes it on, text path and TUI 
   assert.equal(seen[0].selfInstall, true, 'the TUI path installs the CLI too');
 
   const h2 = home();
-  assert.equal(await main(['install', '--yes', '--no-path'], { env: { ...env, HOME: h2, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1' }, stdout: quiet }), 0);
+  assert.equal(await main(['install', '--yes', '--no-tools', '--no-path'], { env: { ...env, HOME: h2, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1' }, stdout: quiet }), 0);
   assert.equal(existsSync(join(h2, '.eminzo/cli')), false, 'the test-only variable skips the copy');
 });

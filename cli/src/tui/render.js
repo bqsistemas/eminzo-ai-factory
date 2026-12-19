@@ -143,13 +143,13 @@ function stepper(state, width, th) {
     const n = i + 1;
     const done = n < current || (running && n === current);
     const here = n === current && !running;
-    const glyph = here ? `[${String(n).padStart(2, '0')}]` : done ? '( ✓)' : `(${String(n).padStart(2, '0')})`;
-    return { n, here, label: s.label, glyph, plainWidth: 4 + 1 + s.label.length, paint: (text) => (here ? th.brand(th.bold(text)) : done ? text : th.muted(text)) };
+    const glyph = here ? `[${String(n).padStart(2, '0')}]` : done ? '(✓)' : `(${String(n).padStart(2, '0')})`;
+    return { n, here, label: s.label, glyph, gw: glyph.length, plainWidth: glyph.length + 1 + s.label.length, paint: (text) => (here ? th.brand(th.bold(text)) : done ? text : th.muted(text)) };
   });
   const full = items.reduce((n, it) => n + it.plainWidth, 0) + 3 * 5;
   const compact = width < full;
   const parts = items.map((it) => (compact && !it.here ? it.paint(it.glyph) : it.paint(`${it.glyph} ${it.label}`)));
-  const used = items.reduce((n, it) => n + (compact && !it.here ? 4 : it.plainWidth), 0);
+  const used = items.reduce((n, it) => n + (compact && !it.here ? it.gw : it.plainWidth), 0);
   const gap = Math.max(1, Math.min(14, Math.floor((width - used - 2 * 3) / 3)));
   const rule = th.border('─'.repeat(gap));
   const line = parts.map((p, i) => (i ? ` ${rule} ${p}` : p)).join('');
@@ -251,7 +251,7 @@ function toolsScreen(state, { th, inner }) {
   if (!state.items.length) lines.push(th.muted('No optional tools in this build.'));
   return {
     title: 'Optional developer tools',
-    subtitle: 'Both are off by default. Check the ones you want downloaded.',
+    subtitle: "Both are selected. Uncheck what you don't want downloaded.",
     panels: [{ title: 'Tools', lines }],
     note: 'Installing a tool does not switch anything on: capabilities stay off until you enable them in ~/.eminzo/config.json (eminzo job capabilities shows them).',
   };

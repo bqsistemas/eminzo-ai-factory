@@ -42,7 +42,7 @@ test('without a terminal no rc file is touched, and the exact line to add is pri
 
 test('--yes behaves like no terminal: it prints the line and leaves the rc alone', () => {
   const t = sandbox();
-  const res = t.run('install', '--yes');
+  const res = t.run('install', '--yes', '--no-tools');
   assert.equal(res.status, 0, res.stderr);
   assert.equal(block(join(t.home, '.zshrc')), false);
   assert.match(res.stdout, /export PATH=/);
@@ -50,29 +50,29 @@ test('--yes behaves like no terminal: it prints the line and leaves the rc alone
 
 test('--path adds the block to the shell\'s rc once, and says to open a new terminal', () => {
   const t = sandbox();
-  const first = t.run('install', '--yes', '--path');
+  const first = t.run('install', '--yes', '--no-tools', '--path');
   assert.equal(first.status, 0, first.stderr);
   assert.equal(block(join(t.home, '.zshrc')), true);
   assert.match(first.stdout, /add ~\/\.zshrc/);
   assert.match(first.stdout, /open a new terminal/i);
   const text = readFileSync(join(t.home, '.zshrc'), 'utf8');
-  t.run('install', '--yes', '--path');
+  t.run('install', '--yes', '--no-tools', '--path');
   assert.equal(readFileSync(join(t.home, '.zshrc'), 'utf8'), text, 'a second run changes nothing');
 });
 
 test('--path with fish writes conf.d/eminzo.fish; with an unknown shell it says so and writes nothing', () => {
   const fish = sandbox('/usr/bin/fish');
-  assert.equal(fish.run('install', '--yes', '--path').status, 0);
+  assert.equal(fish.run('install', '--yes', '--no-tools', '--path').status, 0);
   assert.equal(block(join(fish.home, '.config/fish/conf.d/eminzo.fish')), true);
   const other = sandbox('/bin/tcsh');
-  const res = other.run('install', '--yes', '--path');
+  const res = other.run('install', '--yes', '--no-tools', '--path');
   assert.equal(res.status, 0);
   assert.match(res.stdout, /not zsh, bash or fish/);
 });
 
 test('--no-path skips the offer and the hint; --path and --no-path together are a usage error', () => {
   const t = sandbox();
-  const res = t.run('install', '--yes', '--no-path');
+  const res = t.run('install', '--yes', '--no-tools', '--no-path');
   assert.equal(res.status, 0, res.stderr);
   assert.doesNotMatch(res.stdout, /PATH/);
   assert.equal(t.run('install', '--path', '--no-path').status, 2);
@@ -81,14 +81,14 @@ test('--no-path skips the offer and the hint; --path and --no-path together are 
 test('when ~/.eminzo/bin is already on the PATH nothing is printed about it', () => {
   const t = sandbox();
   t.env.PATH = `${join(t.home, '.eminzo/bin')}${delimiter}${t.env.PATH}`;
-  const res = spawnSync(process.execPath, [bin, 'install', '--yes'], { env: t.env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [bin, 'install', '--yes', '--no-tools'], { env: t.env, encoding: 'utf8' });
   assert.doesNotMatch(res.stdout, /not on your PATH/);
 });
 
 test('uninstall removes the block, the launcher and the CLI copy, and keeps the person\'s data', () => {
   const t = sandbox('/bin/zsh', { real: true });
   writeFileSync(join(t.home, '.zshrc'), 'export A=1\n');
-  assert.equal(t.run('install', '--yes', '--path').status, 0);
+  assert.equal(t.run('install', '--yes', '--no-tools', '--path').status, 0);
   for (const f of ['config.json', 'sync.json', 'index.sqlite']) writeFileSync(join(t.home, '.eminzo', f), 'data');
   mkdirSync(join(t.home, '.eminzo/memory'));
   const res = t.run('uninstall');
@@ -102,7 +102,7 @@ test('uninstall removes the block, the launcher and the CLI copy, and keeps the 
 
 test('the installed launcher runs the copied CLI: eminzo --version through ~/.eminzo/bin/eminzo', () => {
   const t = sandbox('/bin/zsh', { real: true });
-  assert.equal(t.run('install', '--yes').status, 0);
+  assert.equal(t.run('install', '--yes', '--no-tools').status, 0);
   const res = spawnSync(join(t.home, '.eminzo/bin/eminzo'), ['--version'], { env: { ...t.env, EMINZO_DIST: undefined }, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(res.stdout.trim(), JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8')).version);

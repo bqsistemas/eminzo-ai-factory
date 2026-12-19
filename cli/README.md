@@ -91,7 +91,7 @@ first one:
 2. **Runtimes**: Claude Code and Codex. The detected ones (on the `PATH`, or with a config folder) are pre-checked; one that was not
    found can still be checked (its files are written; the MCP server is registered when the tool exists) and shows a warning.
    At least one runtime is required to continue. Only the checked runtimes get skills, agents and MCP registration.
-3. **Tools**: CodeGraph and Engram, both **unchecked** by default, each with what it does, its size and whether it is already
+3. **Tools**: CodeGraph and Engram, both **checked** by default (uncheck what you do not want), each with what it does, its size and whether it is already
    installed. Installing never switches a capability on: they stay off until you enable them in `~/.eminzo/config.json`
    (see Capability switches in the guide).
 4. **Review**: exactly what will be written and downloaded, and where. `Enter` installs; progress per item (download, checksum,
@@ -104,10 +104,8 @@ terminal is restored on exit, on Ctrl-C, on SIGTERM and on an error. Cancelling 
 It opens only when stdin and stdout are both terminals, `CI` is not set, `TERM` is not `dumb`, and no choice was made by a
 flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--runtimes`, `--with`, `--no-tools`, `--dry-run`, `--yes`) the
 text install runs with the same output as before. `--runtimes claude,codex` limits the install to those runtimes (default:
-both); `--yes` asks nothing and takes the defaults: every runtime found on this machine (both when none is) and **no tools**;
-`--with codegraph,engram` adds tools to it. `--force` and `--no-mcp` work in both.
-
-**Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
+both); `--yes` asks nothing and takes the defaults: every runtime found on this machine (both when none is) and both tools
+(`--yes` installs both tools, `--no-tools` skips them, `--with engram` picks a subset). `--force` and `--no-mcp` work in both.
 
 The look follows one palette (`#0B1117` background, `#39FF14` brand (Eminzo green), `#E6EDF3` text, `#8B949E` secondary, `#303B45` borders) in
 truecolor, with a 256-color fallback; `NO_COLOR` removes every color. The installer does not paint the background: it keeps
@@ -383,7 +381,7 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path \| --no-path]` | installs the skill and agents for Claude Code and Codex in your home folder, copies the CLI to `~/.eminzo/cli` with a launcher in `~/.eminzo/bin` (works with any Node 22.13+), and registers the `eminzo` MCP server in both; it lists everything it adds. `--runtimes claude,codex` limits it to those runtimes (default both); `--yes` asks nothing: every runtime found here and no tools. `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
+| `eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path \| --no-path]` | installs the skill and agents for Claude Code and Codex in your home folder, copies the CLI to `~/.eminzo/cli` with a launcher in `~/.eminzo/bin` (works with any Node 22.13+), and registers the `eminzo` MCP server in both; it lists everything it adds. `--runtimes claude,codex` limits it to those runtimes (default both); `--yes` asks nothing: every runtime found here and both tools (`--no-tools` skips them). `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
 | `eminzo uninstall [--dry-run]` | removes what `install` added, `~/.eminzo/tools` included (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer, the active one and the launcher's), that `node:sqlite` loads, git, gh (signed in, token scopes), Claude Code and Codex, the CLI copy and launcher in `~/.eminzo`, the PATH, the MCP registrations, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]` | the same as `/eminzo-factory enable`, from a terminal. `--base origin/<branch>` starts from that branch instead of the default one (only `origin`; the branch must exist there), writes it as `base` in `factory/config.json` and opens the pull request into it; a missing value, a value starting with `-`, another remote or a branch that is not safe is refused (exit 2) and a branch that does not exist on origin is refused, with nothing written |
