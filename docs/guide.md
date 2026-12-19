@@ -321,7 +321,7 @@ The product is what Eminzo already means by it: the main repository plus its `re
 
 **Sharing.** Sharing memory with the team (Git Sync on the open plan, the Eminzo web workspace or Engram Cloud on the paid plan) is future work and is not in this version: everything above lives on your machine in `~/.eminzo/memory/`.
 
-**The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`, `conflicts`, `levels`), `writes` (`kind`, `ok`, `at`, and `problem` when it failed) and `promoted` (`kind`, `to`, `ok`, `repos`). With memory switched off, not installed or failing, the job goes on exactly as before.
+**The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`, `conflicts`, `levels`), `writes` (`kind`, `ok`, `at`, and `problem` when it failed) and `promoted` (`kind`, `to`, `ok`, `repos`). A repository with no memory yet (Engram answers a search with `engram: unknown project: <name>`) is a read that found nothing: `state` `ok`, 0 results, no `problem`. `problem` only describes the latest operation: it is dropped when a later read or write succeeds. With memory switched off, not installed or failing, the job goes on exactly as before.
 
 ### Other developers of the same repository
 

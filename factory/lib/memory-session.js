@@ -5,7 +5,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { effectiveConfig } from './util.js';
-import { MAX_ENTRY_CHARS, MEMORY_TIMEOUT_MS, SKIP, capText, cleanLine, engramOptions, parseObservation, parseSearch, sourceOf, usable } from './memory.js';
+import { MAX_ENTRY_CHARS, MEMORY_TIMEOUT_MS, SKIP, capText, cleanLine, engramOptions, isUnknownProject, parseObservation, projectOf, parseSearch, sourceOf, usable } from './memory.js';
 import { LEVEL_LIMITS, memoryScope, settle } from './memory-levels.js';
 import { homeOf } from './sync-local.js';
 import { ToolError } from './mcp/protocol.js';
@@ -32,15 +32,17 @@ function runAsync(spawn, path, args, options, timeoutMs) {
   return new Promise((resolve, reject) => {
     let child;
     let out = '';
+    let err = '';
     let done = false;
     const end = (fn, value) => { if (done) return; done = true; clearTimeout(timer); child?.kill('SIGKILL'); fn(value); };
     const timer = setTimeout(() => end(reject, new ToolError(`engram ${args[0]} timed out after ${timeoutMs} ms`)), timeoutMs);
     try {
-      child = spawn(path, args, { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'ignore'], shell: false, windowsHide: true });
-    } catch (err) { return end(reject, new ToolError(`cannot run engram: ${err.message}`)); }
+      child = spawn(path, args, { cwd: options.cwd, env: options.env, stdio: ['ignore', 'pipe', 'pipe'], shell: false, windowsHide: true });
+    } catch (e) { return end(reject, new ToolError(`cannot run engram: ${e.message}`)); }
+    child.stderr?.on('data', (d) => { if (err.length < 2000) err += d; });
     child.stdout.on('data', (d) => { out += d; if (out.length > MAX_OUTPUT) end(reject, new ToolError(`engram ${args[0]} printed more than ${MAX_OUTPUT} characters`)); });
-    child.on('error', (err) => end(reject, new ToolError(`cannot run engram: ${err.message}`)));
-    child.on('close', (code) => (code === 0 ? end(resolve, out) : end(reject, new ToolError(`engram ${args[0]} failed (exit ${code})`))));
+    child.on('error', (e) => end(reject, new ToolError(`cannot run engram: ${e.message}`)));
+    child.on('close', (code) => (code === 0 ? end(resolve, out) : args[0] === 'search' && isUnknownProject(err, projectOf(args)) ? end(resolve, '') : end(reject, new ToolError(`engram ${args[0]} failed (exit ${code})`))));
   });
 }
 

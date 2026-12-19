@@ -156,6 +156,75 @@ describe('job memory: the pinned read', { concurrency: true }, () => {
   });
 });
 
+describe('job memory: a repository with no memory yet', { concurrency: true }, () => {
+  test('an unknown project is state ok with no results and no problem', async () => {
+    const t = setup();
+    const fake = installedEngram();
+    t.env.HOME = fake.home;
+    t.env.FAKE_UNKNOWN_PROJECT = '1';
+    enable(t);
+    const id = await newJob(t);
+    const m = t.json(id).memory;
+    assert.equal(m.state, 'ok');
+    assert.equal(m.problem, undefined);
+    assert.equal(m.read.results, 0);
+    assert.equal(existsSync(join(t.root, 'factory/jobs', id, 'memory.md')), false);
+  });
+});
+
+describe('job memory: a stale problem', { concurrency: true }, () => {
+  test('a failed read, then a successful read, leaves no problem', async () => {
+    const t = setup();
+    const fake = installedEngram({ seed: SEED() });
+    t.env.HOME = fake.home;
+    t.env.FAKE_MODE = 'fail';
+    enable(t);
+    const id = await newJob(t);
+    assert.ok(t.json(id).memory.problem);
+    delete t.env.FAKE_MODE;
+    t.write(id, 'intake.md', INTAKE('NEEDS-INFO'));
+    ok(t, await t.job(id, 'to', 'needs-info'));
+    t.comment(7, 'alice', 'here is the answer');
+    ok(t, await t.job(id, 'to', 'intake'));
+    const m = t.json(id).memory;
+    assert.equal(m.state, 'ok');
+    assert.equal('problem' in m, false);
+  });
+
+  test('a failed read, then a successful write, still shows the read problem', async () => {
+    const t = setupMerged();
+    const fake = installedEngram();
+    t.env.HOME = fake.home;
+    t.env.FAKE_MODE = 'fail';
+    enable(t);
+    const id = await jobAt(t, 'approve');
+    assert.ok(t.json(id).memory.problem);
+    delete t.env.FAKE_MODE;
+    t.write(id, 'decision.md', 'APPROVE\nDone.\n\n## Lessons\n- Never edit the lockfile by hand.\n');
+    t.setPr(31, { state: 'MERGED', mergedAt: '2026-12-01T10:20:30.456Z' });
+    okMerged(t, await t.job(id, 'to', 'merged'));
+    const m = t.json(id).memory;
+    assert.equal(m.state, 'failed');
+    assert.match(m.problem, /exit 3/);
+    assert.equal(m.writes.every((w) => w.ok), true);
+  });
+
+  test('a failed write records its own problem', async () => {
+    const t = setupMerged();
+    const fake = installedEngram();
+    t.env.HOME = fake.home;
+    t.env.FAKE_FAIL_ON = 'save';
+    enable(t);
+    const id = await jobAt(t, 'approve');
+    t.write(id, 'decision.md', 'APPROVE\nDone.\n\n## Lessons\n- Never edit the lockfile by hand.\n');
+    t.setPr(31, { state: 'MERGED', mergedAt: '2026-12-01T10:20:30.456Z' });
+    okMerged(t, await t.job(id, 'to', 'merged'));
+    const m = t.json(id).memory;
+    assert.equal(m.state, 'failed');
+    assert.match(m.problem, /save failed/);
+  });
+});
+
 describe('job memory: a failed re-read', { concurrency: true }, () => {
   const rerun = async (t, id) => {
     t.write(id, 'intake.md', INTAKE('NEEDS-INFO'));

@@ -50,6 +50,32 @@ describe('memory_search and memory_get', { concurrency: true }, () => {
     assert.deepEqual(by.memory_get.inputSchema.required, ['id']);
   });
 
+  test('a repository with no memory yet (unknown project) is an empty result, not a tool error', async () => {
+    const { call, fake } = setup({ env: { FAKE_UNKNOWN_PROJECT: '1' } });
+    const res = await call('memory_search', { query: 'imports' });
+    assert.deepEqual(res.results, []);
+    assert.ok(fake.calls().some((c) => c.argv[0] === 'search'));
+  });
+
+  test('only the exact one-line message on stderr for the asked project is empty; anything else is a tool error', async () => {
+    const cases = [
+      ['another project', { FAKE_SEARCH_ERR: 'engram: unknown project: repo:other:thing' }],
+      ['the message plus another error', { FAKE_SEARCH_ERR: 'engram: unknown project: {project}\nengram: disk I/O error' }],
+      ['the message on stdout', { FAKE_SEARCH_ERR: 'engram: unknown project: {project}', FAKE_SEARCH_ERR_ON: 'stdout' }],
+    ];
+    for (const [label, env] of cases) {
+      const { fail } = setup({ env });
+      assert.match(await fail('memory_search', { query: 'imports' }), /failed/, label);
+    }
+    const { call } = setup({ env: { FAKE_SEARCH_ERR: 'engram: unknown project: {project}' } });
+    assert.deepEqual((await call('memory_search', { query: 'imports' })).results, []);
+  });
+
+  test('any other failing search is still a tool error', async () => {
+    const { fail } = setup({ env: { FAKE_FAIL_ON: 'search' } });
+    assert.match(await fail('memory_search', { query: 'imports' }), /failed/);
+  });
+
   test('memory off: a tool error that says so, and nothing is spawned', async () => {
     const { call, fail, fake } = setup({ enabled: false, seed: [LESSON('001-a', 'sort imports')] });
     assert.match(await fail('memory_search', { query: 'imports' }), /memory is off/i);

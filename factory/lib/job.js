@@ -113,7 +113,7 @@ import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questi
 import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { codeIndexStatus, ensureIndex } from './code-index.js';
 import {
-  clarificationsEntry, escalationEntry, lessonsEntry, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry, memoryPromptLines,
+  clarificationsEntry, escalationEntry, lessonsEntry, memoryAfterWrite, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry, memoryPromptLines,
 } from './memory.js';
 import { memoryReadLevels, memoryScope, promoteEntry, promoteExplicit } from './memory-levels.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
@@ -600,10 +600,8 @@ function saveMemory(c, job, kind, entry) {
   try {
     const res = memoryWrite({ entry, project: repoProject(c.config), root: c.root });
     if (res.state === 'off') return;
-    const record = job.memory ?? { state: res.state };
-    const rest = (record.writes ?? []).filter((w) => w.kind !== kind);
-    job.memory = { ...record, state: res.state, writes: [...rest, { kind, ok: res.ok, at: now(), ...(res.ok ? {} : { problem: oneLine(res.problem, 160) }) }] };
-    if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem, 160)}); the job goes on\n`);
+    job.memory = memoryAfterWrite(job.memory, kind, res, now());
+    if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem || 'unknown write failure', 160)}); the job goes on\n`);
     else raiseMemory(c, job, kind, entry);
   } catch (err) {
     process.stderr.write(`warning: the memory could not save the ${kind} (${cleanText(String(err?.message ?? err))})\n`);
