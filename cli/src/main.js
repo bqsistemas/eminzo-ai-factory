@@ -108,7 +108,7 @@ function show(args, dist) {
 }
 
 /** @returns {Promise<number>} exit status */
-export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null, installTools: toolsInstaller = null } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null, installTools: toolsInstaller = null, selfInstall = true } = {}) {
   const [command, ...args] = argv;
   try {
     if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -124,8 +124,6 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
     const home = homeDir(env);
     switch (command) {
       case 'install': {
-        // Test-only: lets the suite skip copying the CLI into a temp HOME. Never document it for people; only this exact value counts.
-        const selfInstall = env.EMINZO_TEST_ONLY_SKIP_SELF_INSTALL !== '1';
         const taken = await takeWith(args);
         let tools = taken.tools;
         const chosen = takeValue(taken.rest, '--runtimes');

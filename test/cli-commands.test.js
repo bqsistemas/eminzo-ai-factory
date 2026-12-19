@@ -15,6 +15,8 @@ import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
+/** The same CLI with the self-install off (main's `selfInstall: false` option), for runs into a temp HOME that do not cover the copy. */
+const noSelfInstallBin = join(repo, 'test/helpers/eminzo-no-self-install.js');
 const version = JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8')).version;
 const configText = readFileSync(join(repo, 'factory/templates/config.json'), 'utf8');
 let dist;
@@ -32,12 +34,12 @@ function sandbox() {
   const home = join(dir, 'home');
   mkdirSync(home);
   // Fake claude and codex first on PATH: install registers its MCP server through them, never through a real one.
-  const env = { ...process.env, ...GIT_ENV, HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
+  const env = { ...process.env, ...GIT_ENV, HOME: home, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   delete env.EMINZO_ENGINE;
   delete env.FACTORY_ROOT;
-  const run = (args, { cwd = dir, extra = {} } = {}) => spawnSync(process.execPath, [bin, ...args], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });
+  const run = (args, { cwd = dir, extra = {}, real = false } = {}) => spawnSync(process.execPath, [real ? bin : noSelfInstallBin, ...args], { cwd, env: { ...env, ...extra }, encoding: 'utf8' });
   return { dir, home, env, run };
 }
 
@@ -277,7 +279,7 @@ test('doctor passes when everything is in place and names each failing check oth
   const before = t.run(['doctor'], { cwd: root, extra });
   assert.equal(before.status, 1);
   assert.match(before.stdout, /✗ Skills, agents\s+not installed[^\n]*\n[^\n]*→ eminzo install/);
-  t.run(['install'], { extra: { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '0' } }); // the doctor checks the real copy and launcher
+  t.run(['install'], { real: true }); // the doctor checks the real copy and launcher
   const after = t.run(['doctor'], { cwd: root, extra });
   assert.equal(after.status, 0, after.stdout);
   assert.match(after.stdout, /✓ Engine range/);
@@ -328,7 +330,7 @@ test('doctor --json gives each check an id and the state of the repository', () 
   writeFileSync(join(tools, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   symlinkSync(bin, join(tools, 'eminzo'));
   const extra = { FACTORY_GH: join(tools, 'gh'), PATH: `${tools}:${process.env.PATH}` };
-  t.run(['install'], { extra: { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '0' } }); // the doctor checks the real copy and launcher
+  t.run(['install'], { real: true }); // the doctor checks the real copy and launcher
   const res = t.run(['doctor', '--json'], { cwd: root, extra });
   assert.equal(res.status, 0, res.stdout);
   const out = JSON.parse(res.stdout);

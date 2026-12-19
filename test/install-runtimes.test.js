@@ -26,7 +26,7 @@ function machine({ withClaude = true, withCodex = true } = {}) {
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
   const bin = fakeAgentClis(dir);
-  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
+  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
   delete env.CI; delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME;
   void withClaude; void withCodex;
   return { dir, home, bin, env };
@@ -99,7 +99,7 @@ test('detectRuntimesSync: a binary on PATH or a config folder counts; neither me
 
 async function cli(args, m, extra = {}) {
   const stdout = sink();
-  const code = await main(args, { env: { ...m.env, ...extra }, cwd: m.dir, stdin: { isTTY: false }, stdout });
+  const code = await main(args, { env: { ...m.env, ...extra }, cwd: m.dir, stdin: { isTTY: false }, stdout, selfInstall: false });
   return { code, out: stdout.chunks.join('') };
 }
 
