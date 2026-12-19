@@ -805,3 +805,15 @@ test('--runtimes makes install skip the full-screen installer: the choice is alr
   assert.equal(r.code, 0);
   assert.match(r.out, /not Claude Code \(--runtimes\)/);
 });
+
+test('render: git and gh read Checking… while the check runs and Unknown once the budget has ended, never Not found before an answer', () => {
+  const running = { ...ENV, git: { found: null, version: null }, gh: { found: null, signedIn: false }, complete: false };
+  const during = frameAt(initialState({ ...catalog(), env: running }), 140, 40);
+  assert.match(during, /GitHub CLI\s+—\s+Checking…/);
+  assert.match(during, /Git\s+—\s+Checking…/);
+  assert.doesNotMatch(during, /Not installed/);
+  const after = frameAt(initialState({ ...catalog(), env: { ...running, complete: true } }), 140, 40);
+  assert.match(after, /GitHub CLI\s+—\s+Unknown/);
+  assert.match(after, /Git\s+—\s+Unknown/);
+  assert.doesNotMatch(after, /Not installed/);
+});

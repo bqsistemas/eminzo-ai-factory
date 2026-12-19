@@ -42,8 +42,10 @@ export async function detectEnvironment({ home, env = process.env, run = default
   const timeout = Math.max(50, Math.min(1500, budgetMs));
   const result = {
     runtimes: Object.fromEntries(RUNTIME_IDS.map((id) => [id, { found: false, version: null }])),
-    git: { found: false, version: null },
-    gh: { found: false, signedIn: false },
+    // null: not answered yet. It is never reported as missing before the probe has answered.
+    git: { found: null, version: null },
+    gh: { found: null, signedIn: false },
+    complete: false,
     node: { version: nodeVersion, ok: nodeSupported(nodeVersion) },
   };
   // A probe's answer: never throws, never anything but a plain { ok, stdout, error } object.
@@ -85,5 +87,6 @@ export async function detectEnvironment({ home, env = process.env, run = default
   await Promise.race([Promise.allSettled(probes), new Promise((resolve) => { timer = setTimeout(resolve, budgetMs); timer.unref?.(); })]);
   clearTimeout(timer);
   over = true;
+  result.complete = true;
   return result;
 }

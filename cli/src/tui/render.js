@@ -63,6 +63,7 @@ const fit = (line, n) => (visible(line) > n ? clip(line.replace(ANSI, ''), n) : 
 
 const cleanFiles = (files) => Object.fromEntries(Object.entries(files ?? {}).map(([k, v]) => [clean(k), { write: Number(v?.write) || 0, skipped: Number(v?.skipped) || 0 }]));
 const cleanFound = (v) => ({ found: v?.found === true, version: v?.version ? clean(v.version) : null });
+const cleanProbe = (v) => ({ found: v?.found === true ? true : v?.found === false ? false : null, version: v?.version ? clean(v.version) : null });
 
 /** Every string a state carries, cleaned. */
 function safe(state) {
@@ -73,8 +74,9 @@ function safe(state) {
     welcome: { files: cleanFiles(state.welcome?.files) },
     env: env && {
       runtimes: Object.fromEntries(Object.entries(env.runtimes ?? {}).map(([k, v]) => [clean(k), cleanFound(v)])),
-      git: cleanFound(env.git),
-      gh: { found: env.gh?.found === true, signedIn: env.gh?.signedIn === true },
+      git: cleanProbe(env.git),
+      gh: { ...cleanProbe(env.gh), signedIn: env.gh?.signedIn === true },
+      complete: env.complete !== false,
       node: { version: clean(env.node?.version), ok: env.node?.ok === true },
     },
     runtimes: state.runtimes.map((r) => ({ ...r, id: clean(r.id), label: clean(r.label), version: r.version ? clean(r.version) : null })),
@@ -185,10 +187,13 @@ function environmentRows(state) {
   const filesRow = !Object.keys(state.welcome.files).length ? { level: 'info', label: 'Existing files', text: 'Unknown' }
     : files.skipped ? { level: 'warn', label: 'Existing files', text: `${files.skipped} changed by you` }
       : { level: 'ok', label: 'Existing files', text: files.write ? `${files.write} to write` : 'Up to date' };
+  const unknown = env.complete ? 'Unknown' : 'Checking…';
   return [
     runtime('claude'),
     runtime('codex'),
+    env.gh.found === null ? { level: 'info', label: 'GitHub CLI', text: unknown } :
     { level: !env.gh.found ? 'info' : env.gh.signedIn ? 'ok' : 'warn', label: 'GitHub CLI', text: !env.gh.found ? 'Not installed' : env.gh.signedIn ? 'Signed in' : 'Not signed in (gh auth login)' },
+    env.git.found === null ? { level: 'info', label: 'Git', text: unknown } :
     { level: env.git.found ? 'ok' : 'warn', label: 'Git', text: env.git.found ? `Found${env.git.version ? ` v${env.git.version}` : ''}` : 'Not found' },
     { level: env.node.ok ? 'ok' : 'warn', label: 'Node.js', text: env.node.ok ? `v${env.node.version}` : `v${env.node.version} (needs 22.13 or newer)` },
     filesRow,

@@ -72,7 +72,11 @@ function flags(args, allowed) {
 function takeValue(args, name) {
   const at = args.findIndex((a) => a === name || a.startsWith(`${name}=`));
   if (at < 0) return { rest: args, value: undefined };
-  if (args[at] === name) return { rest: [...args.slice(0, at), ...args.slice(at + 2)], value: args[at + 1] ?? '' };
+  if (args[at] === name) {
+    // A following flag is not the value: it stays in the arguments.
+    if (args[at + 1] === undefined || args[at + 1].startsWith('-')) return { rest: [...args.slice(0, at), ...args.slice(at + 1)], value: '' };
+    return { rest: [...args.slice(0, at), ...args.slice(at + 2)], value: args[at + 1] };
+  }
   return { rest: [...args.slice(0, at), ...args.slice(at + 1)], value: args[at].slice(name.length + 1) };
 }
 

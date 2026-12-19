@@ -103,3 +103,16 @@ test('onUpdate gets a snapshot as each probe answers, so a slow probe does not h
   first.git.found = 'mutated';
   assert.notEqual(seen.at(-1).git.found, 'mutated', 'each snapshot is a copy');
 });
+
+test('git and gh start unknown; a probe that never answers ends unknown, not "not found"', async () => {
+  const hang = () => new Promise(() => {});
+  const seen = [];
+  const r = await detectEnvironment({ home: home(), env: {}, run: script({ 'git --version': hang, 'gh auth status': hang }), onPath: present(), budgetMs: 50, nodeVersion: '22.14.0', onUpdate: (s) => seen.push(s) });
+  assert.equal(r.git.found, null);
+  assert.equal(r.gh.found, null);
+  assert.equal(r.complete, true);
+  assert.ok(seen.every((s) => s.complete === false && s.git.found === null), 'while it runs, nothing is claimed');
+  const slow = await detectEnvironment({ home: home(), env: {}, run: script({ 'git --version': { ok: true, stdout: 'git version 2.50.1' }, 'gh auth status': hang }), onPath: present(), budgetMs: 50, nodeVersion: '22.14.0' });
+  assert.deepEqual(slow.gh, { found: null, signedIn: false });
+  assert.equal(slow.git.found, true);
+});

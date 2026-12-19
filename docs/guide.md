@@ -59,6 +59,8 @@ in CI (`CI` set), with `TERM=dumb`, or with `--runtimes`, `--with`, `--no-tools`
 as before. `--runtimes claude,codex` installs for only those runtimes (default: both). `--yes` asks nothing: every runtime found on
 this machine and no tools (`--with` adds them). `NO_COLOR` turns the colors off. The CLI README says how to regenerate the logo.
 
+**Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
+
 Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into
 `~/.eminzo/tools/<name>/<version>/`, outside your repositories, at the version pinned in the manifest the CLI ships
 (CodeGraph from a shipped lockfile, Engram from a sha256-checked release archive), and runs them by absolute path. Only

@@ -18,7 +18,7 @@ export const runtimeOf = (path) => RUNTIME_IDS.find((id) => PREFIXES[id].some((p
 /** `claude,codex` -> ['claude', 'codex'] (canonical order, no repeats). Throws a usage error otherwise. */
 export function parseRuntimes(value) {
   const names = String(value ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-  if (!names.length) throw new CliError('--runtimes needs a value: --runtimes claude,codex (or just one of them)', 2);
+  if (!names.length) throw new CliError('--runtimes needs a value: claude, codex or claude,codex', 2);
   const bad = names.find((n) => !RUNTIME_IDS.includes(n));
   if (bad) throw new CliError(`--runtimes: unknown runtime "${bad}" (accepted: ${RUNTIME_IDS.join(', ')})`, 2);
   return RUNTIME_IDS.filter((id) => names.includes(id));

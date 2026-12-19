@@ -2,7 +2,7 @@
 // every detected runtime and no managed tools.
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { build } from '../cli/build.mjs';
@@ -158,4 +158,37 @@ test('ADR 0004 and the docs describe the new defaults: --yes is detected runtime
   const help = readFileSync(new URL('../cli/src/main.js', import.meta.url), 'utf8');
   assert.match(help, /--runtimes claude,codex limits it to those runtimes/);
   assert.match(help, /--yes asks nothing: every runtime found on this machine \(both when none is\) and no tools/);
+});
+
+// ---------- review fixes ----------
+
+test('a run limited to some runtimes keeps the install partial when another runtime was left partial or older', () => {
+  const manifestOf = (home) => JSON.parse(readFileSync(join(home, '.eminzo', 'install.json'), 'utf8'));
+  const a = machine();
+  install({ dist, version: '1.0.0', home: a.home, env: a.env, out: quiet });
+  install({ dist, version: '2.0.0', home: a.home, env: a.env, runtimes: ['codex'], out: quiet });
+  assert.equal(manifestOf(a.home).version, 'partial', 'older files of the uncovered runtime');
+  const b = machine();
+  install({ dist, version: '1.0.0', home: b.home, env: b.env, out: quiet });
+  writeFileSync(join(b.home, '.eminzo', 'install.json'), JSON.stringify({ ...manifestOf(b.home), version: 'partial' }));
+  install({ dist, version: '1.0.0', home: b.home, env: b.env, runtimes: ['codex'], out: quiet });
+  assert.equal(manifestOf(b.home).version, 'partial', 'a partial install stays partial');
+  const c = machine();
+  install({ dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['claude'], out: quiet });
+  install({ dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['codex'], out: quiet });
+  assert.equal(manifestOf(c.home).version, '1.0.0', 'same version on both sides is current');
+  install({ dist, version: '2.0.0', home: a.home, env: a.env, out: quiet });
+  assert.equal(manifestOf(a.home).version, '2.0.0', 'a full run clears it');
+});
+
+test('--runtimes followed by a flag or by nothing is a usage error that names the accepted values', async () => {
+  for (const args of [['install', '--runtimes'], ['install', '--runtimes', '--dry-run'], ['install', '--runtimes=']]) {
+    const stderr = [];
+    const orig = process.stderr.write.bind(process.stderr);
+    process.stderr.write = (s) => { stderr.push(String(s)); return true; };
+    let code;
+    try { code = (await cli(args, machine())).code; } finally { process.stderr.write = orig; }
+    assert.equal(code, 2, args.join(' '));
+    assert.match(stderr.join(''), /--runtimes needs a value: claude, codex or claude,codex/, args.join(' '));
+  }
 });

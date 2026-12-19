@@ -116,10 +116,13 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   const held = plan.filter((s) => ['skip', 'keep'].includes(s.action) && recorded.has(s.path));
   // What an earlier run recorded for a runtime this run did not touch stays recorded (and its MCP entry stays owned).
   const other = [...recorded].filter(([path]) => !runtimes.includes(runtimeOf(path))).map(([path, hash]) => ({ path, sha256: hash }));
+  // A run for some runtimes cannot vouch for the others: if files of a runtime it did not cover were left partial or by an older eminzo, the install stays partial.
+  const before = readInstallManifest(home);
+  const leftBehind = other.length > 0 && Boolean(before) && (before.version === PARTIAL || before.version !== version);
   const registered = mcp ? registerMcp(mcpPlan, { env, previous, out }) : previous;
   const owned = Object.fromEntries(RUNTIME_IDS.map((id) => [id, runtimes.includes(id) ? registered[id] : previous[id]]));
   const manifest = {
-    version: skipped.length ? PARTIAL : version,
+    version: skipped.length || leftBehind ? PARTIAL : version,
     files: [...written.map((s) => ({ path: s.path, sha256: sha256(s.content) })), ...held.map((s) => ({ path: s.path, sha256: recorded.get(s.path) })), ...other],
     mcp: { claude: owned.claude === true, codex: owned.codex === true },
   };
