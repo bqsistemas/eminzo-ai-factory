@@ -114,6 +114,8 @@ export function xsLimitProblems(entries, config) {
 const LIST_LINE = /^\s*(?:[-*+]|\d+[.)]|\|)\s/;
 // `<name>:path/file.ext` (the name is a repository name or an `owner/name` slug): the path belongs to another repository.
 const FOREIGN = /^[A-Za-z0-9][\w.-]*(?:\/[\w.-]+)?:(?![/:])(?!(?:.*\/)?\.\.(?:\/|$))[\w.@-]+(?:\/[\w.@-]+)*$/;
+// `Impact: <symbol>: <consumers>` lines of a spec's Design are evidence for the reviewers, never scope.
+const IMPACT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?(?:\*\*|__)?Impact(?:\*\*|__)?:/;
 const NEGATED = /\b(?:not|do not|don't|dont|without|except)\b/i;
 
 /**
@@ -131,7 +133,7 @@ export function scopeTokens(text, title) {
   const foreign = new Set();
   const unsafe = [];
   for (const line of lines) {
-    if (!LIST_LINE.test(line) || NEGATED.test(line)) continue;
+    if (!LIST_LINE.test(line) || NEGATED.test(line) || IMPACT.test(line)) continue;
     for (const m of line.matchAll(/`([^`\n]+)`/g)) {
       const token = m[1].trim().replace(/:\d+(?:-\d+)?$/, '');
       if (!/[\w]/.test(token) || /\s/.test(token)) continue; // code, not a path

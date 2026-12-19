@@ -134,7 +134,7 @@ export const QUERY_TIMEOUT_MS = 60 * 1000;
 /** The most output a query returns to an agent; the rest is cut with a note. */
 export const QUERY_MAX_BYTES = 64 * 1024;
 const QUERY_MAX_ARG = 500;
-const GREP_NOTE = 'navigate with grep and read as usual';
+const GREP_NOTE = 'this code tool failed, so fall back to grep and read';
 
 /**
  * What each query kind runs, all read-only: CodeGraph has no write subcommand among these four. `json` asks for JSON where

@@ -1,7 +1,7 @@
 ---
 name: eminzo-spec-writer
 description: Factory step 2. Turns a job's issue.md, within the scope intake.md set, into spec.md with testable, numbered acceptance criteria.
-tools: Read, Grep, Glob, Bash, Write, mcp__eminzo__code_explore, mcp__eminzo__code_callers, mcp__eminzo__code_impact, mcp__eminzo__code_node
+tools: Read, Grep, Glob, Bash, Write, mcp__eminzo__code_explore, mcp__eminzo__code_callers, mcp__eminzo__code_impact, mcp__eminzo__code_node, mcp__eminzo__memory_search, mcp__eminzo__memory_get
 model: opus
 hooks:
   Stop:

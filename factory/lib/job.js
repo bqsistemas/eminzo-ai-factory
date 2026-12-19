@@ -4024,7 +4024,19 @@ function codeIndexLine(job) {
   const rec = job.code_index;
   if (rec?.state !== 'ok' || rec.stage !== job.stage || rec.round !== job.round) return [];
   // The index is the main repository's worktree only: a job that also builds in related repositories says so.
-  return [`Code index: ready${isMultiRepo(job) ? ' for the main repository only' : ''} (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
+  return [`Code index: ready${isMultiRepo(job) ? ' for the main repository only' : ''} (eminzo mcp, job ${job.id}): use code_explore (where), code_callers (who uses), code_impact (what a change reaches; required before changing a shared symbol), code_node (one symbol) before grep`];
+}
+
+/** The stages whose agent has the memory tools (the intake reads memory once, through memory.md). */
+const MEMORY_TOOL_STAGES = ['spec', 'build', 'approve'];
+
+/** `Memory tools: ready (...)`: only when memory is on, Engram is usable and the stage's agent has `memory_search` and `memory_get`; they answer for this repository's project. */
+function memoryToolsLine(c, job) {
+  if (!MEMORY_TOOL_STAGES.includes(job.stage) || !memoryOn(c)) return [];
+  // The tools need Engram installed and trusted (the same check they make); without it they would only answer with an error.
+  if (!memoryStatus({ root: c.root }).available) return [];
+  const project = repoProject(c.config);
+  return project ? [`Memory tools: ready (eminzo mcp: memory_search, memory_get; repo ${project})`] : [];
 }
 
 /** `Memory: <path>`: only when a read found something (a later read that could not run keeps it), so memory.md is there and has results. */
@@ -4061,6 +4073,7 @@ function workerPrompt(c, id) {
     ...clarifyLines(c, job),
     ...codeIndexLine(job),
     ...memoryLine(c, job),
+    ...memoryToolsLine(c, job),
     ...(['intake', 'spec'].includes(job.stage) && existsSync(file(c, job, 'clarifications.md')) ? [`Clarifications: ${folder}clarifications.md`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),
     // The fixed file name, never the stored value: job.json is not a path source.

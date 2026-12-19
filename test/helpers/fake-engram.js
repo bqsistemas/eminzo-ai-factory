@@ -4,7 +4,9 @@
 // FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|mcp breaks only that command, FAKE_HANG_ON=<command> hangs it. `mcp` speaks the minimal MCP over stdio
 // (initialize, tools/list, tools/call mem_get_observation) like `engram mcp --tools=core`; FAKE_MCP_MISSING=1 answers `not found`,
 // FAKE_MCP_EARLY=1 exits after initialize, FAKE_MCP_PROJECT=<p> answers with another project line,
-// FAKE_MCP_NOISE=<bytes> writes that much to stderr. Like Engram, search cuts the text
+// FAKE_MCP_NOISE=<bytes> writes that much to stderr. FAKE_MCP_LIVE=1 makes `mcp` answer line by line while stdin stays open (a long-lived
+// session), exiting at EOF; there FAKE_MCP_DIE_AFTER=<n> exits after n tool calls and FAKE_MCP_HANG_CALL=1 never answers a tool call, FAKE_MCP_INIT_DELAY=<ms> answers initialize late and
+// refuses a tool call that arrives before that answer. Like Engram, search cuts the text
 // at 300 characters and ends it with `...`.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,7 +17,7 @@ export const ENGRAM_VERSION = '3.8.0';
 const FAKE = (log) => `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }) + '\\n');
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }) + '\\n');
 const [cmd, ...rest] = process.argv.slice(2);
 const mode = process.env.FAKE_MODE;
 if (process.env.FAKE_HANG_ON === cmd) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); process.exit(0); }
@@ -44,6 +46,27 @@ if (cmd === 'save') {
   if (!shown.length) { process.stdout.write('No memories found for: "' + positional.join(' ') + '"\\n'); process.exit(0); }
   process.stdout.write('Found ' + shown.length + ' memories:\\n\\n');
   shown.forEach((o, i) => process.stdout.write('[' + (i + 1) + '] #' + o.id + ' (' + o.type + ') \\u2014 ' + o.title + '\\n    ' + (o.content.length > 300 ? o.content.slice(0, 300) + '...' : o.content).split('\\n').join('\\n    ') + '\\n    ' + o.date + ' | project: ' + o.project + ' | scope: project\\n\\n'));
+} else if (cmd === 'mcp' && process.env.FAKE_MCP_LIVE) {
+  const project = flag('--project');
+  let calls = 0;
+  let ready = false;
+  const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
+  require('node:readline').createInterface({ input: process.stdin }).on('line', (line) => {
+    if (!line.trim()) return;
+    const m = JSON.parse(line);
+    if (m.method === 'initialize') {
+      const answer = () => { ready = true; reply(m.id, { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'engram', version: '3.8.0' } }); };
+      if (process.env.FAKE_MCP_INIT_DELAY) setTimeout(answer, Number(process.env.FAKE_MCP_INIT_DELAY)); else answer();
+    } else if (m.method === 'tools/call' && m.params.name === 'mem_get_observation') {
+      if (!ready) { reply(m.id, { content: [{ type: 'text', text: 'not initialized' }], isError: true }); return; }
+      calls += 1;
+      if (process.env.FAKE_MCP_HANG_CALL) return;
+      const o = store.find((x) => x.id === m.params.arguments.id);
+      if (!o) reply(m.id, { content: [{ type: 'text', text: 'Observation not found' }], isError: true });
+      else reply(m.id, { content: [{ type: 'text', text: JSON.stringify({ project, result: '#' + o.id + ' [' + o.type + '] ' + o.title + '\\n' + o.content + '\\nSession: s\\nProject: ' + (process.env.FAKE_MCP_PROJECT || o.project) + '\\nScope: project\\nCreated: ' + o.date }) }] });
+      if (process.env.FAKE_MCP_DIE_AFTER && calls >= Number(process.env.FAKE_MCP_DIE_AFTER)) setTimeout(() => process.exit(0), 20);
+    }
+  }).on('close', () => process.exit(0));
 } else if (cmd === 'mcp') {
   const input = fs.readFileSync(0, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l));
   const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
