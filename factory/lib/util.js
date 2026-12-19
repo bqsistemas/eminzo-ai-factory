@@ -72,6 +72,10 @@ export const LOCAL_CONFIG = 'factory/config.local.json';
 export const OVERRIDABLE = Object.freeze(['concurrency', 'default_provider', 'language', 'max_rounds', 'auto_merge', 'spec_review', 'discovery', 'run_mode']);
 /** Keys only config.local.json may set, with their own rule: personal data, not an override of a team value. */
 export const LOCAL_ONLY = Object.freeze(['related_checkouts', 'sync']);
+/** Capability switches (ADR 0004), read in layers by capabilities.js; every layer may carry them. Not overrides of a team value. */
+export const CAPABILITY_KEYS = Object.freeze(['clarify', 'code_index', 'memory', 'issue_comments']);
+/** Who may write issue comments the engine reads: the issue's author only, or the team. */
+export const ISSUE_COMMENT_SOURCES = Object.freeze(['author', 'team']);
 /** The discovery methods of the product stage (see discovery.js): Eminzo's basic one, and Google's Elephant-Goldfish. */
 export const DISCOVERY_METHODS = Object.freeze(['eminzo', 'elephant-goldfish']);
 
@@ -93,6 +97,19 @@ export function syncUrlProblem(value) {
   }
   if (url.username || url.password) return 'url must not carry a user or a password';
   if (url.search || url.hash || value.includes('?') || value.includes('#')) return 'url must not have a query or a fragment';
+  return null;
+}
+
+/** Why a capability value (any layer) is not allowed, or null: a switch is `{ enabled: boolean }`, issue_comments has `from` and `answers_needs_info`. */
+export function capabilityProblem(key, value) {
+  if (!isPlainObject(value)) return 'must be an object';
+  const allowed = key === 'issue_comments' ? ['from', 'answers_needs_info'] : ['enabled'];
+  for (const [leaf, v] of Object.entries(value)) {
+    if (!allowed.includes(leaf)) return `${leaf} is not a key of ${key} (allowed: ${allowed.join(', ')})`;
+    if (key === 'issue_comments' ? !ISSUE_COMMENT_SOURCES.includes(v) : typeof v !== 'boolean') {
+      return `${leaf} must be ${key === 'issue_comments' ? ISSUE_COMMENT_SOURCES.map((x) => `"${x}"`).join(' or ') : 'true or false'}`;
+    }
+  }
   return null;
 }
 
@@ -129,8 +146,10 @@ function localProblem(team, key, value) {
       // The web this person pairs with (`eminzo sync login`): { "url": "<base URL>" } and nothing else.
       if (!isPlainObject(value) || Object.keys(value).length !== 1 || !Object.hasOwn(value, 'url')) return 'must be an object with only "url", like { "url": "https://eminzo.example.com" }';
       return syncUrlProblem(value.url);
+    case 'clarify': case 'code_index': case 'memory': case 'issue_comments':
+      return capabilityProblem(key, value);
     default:
-      return `not an overridable key (allowed: ${[...OVERRIDABLE, ...LOCAL_ONLY].join(', ')})`;
+      return `not an overridable key (allowed: ${[...OVERRIDABLE, ...LOCAL_ONLY, ...CAPABILITY_KEYS].join(', ')})`;
   }
 }
 
@@ -142,7 +161,7 @@ function localProblem(team, key, value) {
 export function validateLocal(team, local) {
   if (!isPlainObject(local)) throw new Refused('config.local.json: must be a JSON object');
   for (const key of Object.keys(local)) {
-    const problem = localProblem(isPlainObject(team) ? team : {}, OVERRIDABLE.includes(key) || LOCAL_ONLY.includes(key) ? key : null, local[key]);
+    const problem = localProblem(isPlainObject(team) ? team : {}, OVERRIDABLE.includes(key) || LOCAL_ONLY.includes(key) || CAPABILITY_KEYS.includes(key) ? key : null, local[key]);
     if (problem) throw new Refused(`config.local.json: ${key}: ${problem}`);
   }
 }

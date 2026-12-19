@@ -213,6 +213,21 @@ checkout it finds. A different worktree of a related repository is not that chec
 requests). The `git fetch` of a related checkout and the `git push` of its branch use the credentials git already has on this
 machine (SSH key, credential helper), never `account`: make sure those can push to the repository.
 
+### Capability switches
+
+Optional capabilities (`clarify`, `code_index`, `memory`) are all off until you turn them on, and turning one on needs no
+commit in your repository. Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
+`"author"` (default) or `"team"`. The same keys are read in layers, lowest to highest, and a layer without a key falls
+through to the one below, per value:
+
+1. the engine default: everything off;
+2. `~/.eminzo/config.json`: this machine, every repository (it keeps its `sync` key as it is);
+3. `factory/config.json`: the team, optional (`eminzo enable` never writes these keys);
+4. `factory/config.local.json`: you, in one repository.
+
+A wrong type or value is refused, naming the file and the key. `eminzo job capabilities [--json]` prints each value and
+the layer that set it (`default`, `home`, `team` or `local`); it changes nothing.
+
 ### Other developers of the same repository
 
 Each one does steps 1 to 4 on their machine, pulls the default branch, and starts with step 9. The
@@ -394,6 +409,7 @@ reach the builder.
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | the delivery metrics (DORA), cost and work in progress of a period, from the jobs on this machine only (never GitHub): deployments per week, change lead time, failures caused by a broken base branch and their recovery, change fail rate, rework rate, first-pass rate, cost (jobs without cost data are counted apart, never as 0) and the jobs in progress now. The period is the last 30 days by default (`--days` 1 to 365, or `--from` and `--to`, a date alone meaning the whole local day), with the period before it and `--weeks` weekly blocks (default 4, 0 to 12). `--json` prints one line of JSON (schema 1); without it, a short summary. Invalid arguments exit 2. Ask Eminzo reads the same numbers with the `delivery_metrics` tool |
 | `eminzo job <id> base [--fresh]` | after a failed gate: does the base fail the same checks (for the job's own scope)? Prints `own: <reason>` (the job's failure: back to the builder) or `wait: <base branch> is broken (#n)` (the job is held at `gate`, with the fix issue; no builder, no round); exit 0. `to build` and `promote` refuse a real gate failure it has not answered. A `factory:base-fix` job is never held. When the base passes again, for a job that was held, it merges the base into the job's branch (in its own worktree), pushes the branch and re-runs the gate: `resumed: GATE: PASS` (go to review), `resumed: GATE: FAIL` (the job's own failure) or `needs-human: <note>` (conflict or failed push) |
 | `eminzo job config [<key>]` | the effective configuration, and whether each key comes from `config.json` or `config.local.json` |
+| `eminzo job capabilities [--json]` | each capability switch and the layer that set it (`default`, `home`, `team`, `local`); a read, nothing is written |
 | `eminzo profile <job-id>` | where the builder's time went in a job (checks, waits, git, other) from its Claude transcripts; stored in `job.json` and shown on the dashboard's build stage. A repository adds its own check commands in `config.json` `profile.patterns` (`{ "check": ["run e2e"] }`) |
 | `eminzo selfcheck <job-id>` | what the builder runs before `STATUS: READY`: no protected test changed and nothing is uncommitted (exit 1 names each problem otherwise). Warnings, never failing: a `[test]` `AC-n` with no test in the diff (see "How each criterion is verified" in `docs/how-a-round-runs.md`), a missing or incomplete `plan.md`, a stale Module map. Prints `selfcheck: ok` when there is no problem |
 | `eminzo nudge <job-id> [--full]` | a manual command (no agent runs it; the full checks run only in the gate): runs the repository's `factory/checks.sh` for a job: focused by default (only what the change touches, when `checks.sh` reads `FACTORY_CHECK_MODE`; see How a round runs), `--full` runs everything; the gate and the merge run the job's scope (`FACTORY_BASE`, `FACTORY_HEAD`), which is everything for a `checks.sh` that ignores them |

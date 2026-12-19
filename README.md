@@ -206,6 +206,7 @@ The complete walkthrough, including updating, removing and troubleshooting, is i
 ## Configuration
 
 Team settings live in `factory/config.json`; personal ones go in the gitignored `factory/config.local.json`.
+Capability switches (`clarify`, `code_index`, `memory`, `issue_comments`) are off by default and are read in layers: `~/.eminzo/config.json`, then `factory/config.json`, then `factory/config.local.json`; `eminzo job capabilities` shows which layer set each one.
 
 | Key | Default | What it does |
 |---|---|---|
