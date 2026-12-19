@@ -175,6 +175,31 @@ function cap(text, maxBytes, force = false) {
 const outsidePath = (text) => text.startsWith('/') || /^[A-Za-z]:/u.test(text) || text.includes('\\') || text.split('/').includes('..');
 
 const STDERR_LIMIT = 64 * 1024;
+/** At most this many codegraph children at once for the agents' queries; the rest wait their turn (the slot is handed over, never raced). */
+export const MAX_CONCURRENT_QUERIES = 2;
+const KILL_GRACE_MS = 2000;
+let activeQueries = 0;
+const waitingQueries = [];
+
+async function withQuerySlot(fn) {
+  if (activeQueries >= MAX_CONCURRENT_QUERIES) await new Promise((wake) => { waitingQueries.push(wake); });
+  else activeQueries += 1;
+  try {
+    return await fn();
+  } finally {
+    const next = waitingQueries.shift();
+    if (next) next(); // the slot passes to the next waiter without being freed
+    else activeQueries -= 1;
+  }
+}
+
+/** SIGKILL to the child's whole process group on POSIX (it leads its own group), to the child alone elsewhere or when that fails. */
+function killTree(child) {
+  try {
+    if (process.platform !== 'win32' && child.pid) { process.kill(-child.pid, 'SIGKILL'); return; }
+  } catch { /* fall back to the child */ }
+  try { child.kill('SIGKILL'); } catch { /* already gone */ }
+}
 
 /**
  * Runs `file args` without blocking the event loop: no shell, SIGKILL at the timeout, stdout and stderr read as they stream.
@@ -186,6 +211,7 @@ function execStreaming(spawn, file, args, { cwd, env, timeoutMs }) {
     let out = '';
     let err = '';
     let overflow = false;
+    let timedOut = false;
     let child;
     let timer = null;
     const finish = (result) => {
@@ -195,21 +221,26 @@ function execStreaming(spawn, file, args, { cwd, env, timeoutMs }) {
       resolveRun({ stdout: out, stderr: err, overflow, ...result });
     };
     try {
-      child = spawn(file, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      child = spawn(file, args, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
     } catch (error) {
       return finish({ error });
     }
-    timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* already gone */ } finish({ timedOut: true }); }, timeoutMs);
+    // On timeout the whole group is killed; the answer waits for the child to close (a short grace at most).
+    timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child);
+      setTimeout(() => finish({ timedOut: true }), KILL_GRACE_MS).unref();
+    }, timeoutMs);
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
       if (done || overflow) return;
       out += chunk;
-      if (out.length > MAX_BUFFER) { overflow = true; out = out.slice(0, MAX_BUFFER); try { child.kill('SIGKILL'); } catch { /* already gone */ } finish({ status: 0 }); }
+      if (out.length > MAX_BUFFER) { overflow = true; out = out.slice(0, MAX_BUFFER); killTree(child); finish({ status: 0 }); }
     });
     child.stderr.on('data', (chunk) => { if (err.length < STDERR_LIMIT) err += chunk; });
     child.on('error', (error) => finish({ error }));
-    child.on('close', (status, signal) => finish({ status, signal }));
+    child.on('close', (status, signal) => finish(timedOut ? { timedOut: true } : { status, signal }));
   });
 }
 
@@ -238,7 +269,7 @@ export async function runQuery({ kind, input, worktree, root = null, home, env =
   try {
     const script = realpathSync(status.path);
     const args = [script, query.command, input.trim(), '-p', worktree, ...(query.json ? ['-j'] : [])];
-    const res = await execStreaming(spawn, process.execPath, args, { cwd: worktree, env: { ...env, ...INDEX_ENV }, timeoutMs });
+    const res = await withQuerySlot(() => execStreaming(spawn, process.execPath, args, { cwd: worktree, env: { ...env, ...INDEX_ENV }, timeoutMs }));
     if (res.timedOut) return no('failed', `codegraph ${query.command} timed out after ${Math.round(timeoutMs / 1000)}s; ${GREP_NOTE}`);
     if (res.error) return no('failed', `cannot run codegraph: ${res.error.message}; ${GREP_NOTE}`);
     const overflow = res.overflow;

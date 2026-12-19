@@ -158,7 +158,7 @@ export function createMcpServer({ name, version, instructions, tools, log = () =
  * client's way to stop the server) and every started message has been answered.
  * @param {{ handle(message: unknown): Promise<object | null> }} server
  */
-export function serveStdio(server, { input = process.stdin, output = process.stdout } = {}) {
+export function serveStdio(server, { input = process.stdin, output = process.stdout, log = (text) => process.stderr.write(`eminzo mcp: ${text}\n`) } = {}) {
   const lines = createInterface({ input, crlfDelay: Infinity, terminal: false });
   const running = new Set();
   const send = (response) => {
@@ -177,7 +177,8 @@ export function serveStdio(server, { input = process.stdin, output = process.std
       send(await server.handle(message));
     })();
     running.add(task);
-    task.finally(() => running.delete(task));
+    // A request whose response cannot be serialized or written is logged and dropped: it never takes the server down.
+    task.catch((err) => log(`request failed: ${err?.stack ?? err}`)).finally(() => running.delete(task));
   });
   return new Promise((resolve) => {
     lines.on('close', () => { Promise.allSettled([...running]).then(() => resolve()); });

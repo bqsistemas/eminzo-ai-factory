@@ -2,7 +2,8 @@
 // server, answered by the managed CodeGraph through the same resolver and env flags as the engine's index.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runQuery, QUERY_MAX_BYTES } from '../factory/lib/code-index.js';
 import { factoryTools } from '../factory/lib/mcp/tools.js';
@@ -169,6 +170,20 @@ describe('runQuery', { concurrency: true }, () => {
     assert.ok(Buffer.byteLength(res.text) <= QUERY_MAX_BYTES + 200);
   });
 
+  test('a timeout kills the whole process group: a grandchild does not outlive it', { skip: process.platform === 'win32' }, async () => {
+    const fake = installed();
+    const { root, wt } = factory();
+    const pidFile = join(fake.home, 'grandchild.pid');
+    const res = await runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home, { FAKE_MODE: 'hang', FAKE_GRANDCHILD: pidFile }), timeoutMs: 1500 });
+    assert.match(res.problem, /timed out/);
+    const pid = Number(readFileSync(pidFile, 'utf8'));
+    assert.ok(pid > 0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
+    if (alive) process.kill(pid, 'SIGKILL');
+    assert.equal(alive, false, 'the grandchild is gone');
+  });
+
   test('impact takes a symbol or a repo-relative path only: absolute paths, drive letters, backslashes and .. segments are refused', async () => {
     const fake = installed();
     const { root, wt } = factory();
@@ -180,6 +195,26 @@ describe('runQuery', { concurrency: true }, () => {
     for (const input of ['greet', 'src/a.js', 'Foo.bar', 'a..b.js']) {
       assert.equal((await runQuery({ kind: 'impact', input, worktree: wt, root, env: envOf(fake.home) })).ok, true, input);
     }
+  });
+});
+
+// Alone in its suite: the limit is shared by every query of the process, so no other test may hold a slot meanwhile.
+describe('query slots', () => {
+  test('at most two codegraph children run at once; the others wait and all are answered', async () => {
+    const fake = installed();
+    const { root, wt } = factory();
+    let live = 0;
+    let peak = 0;
+    const counting = (file, args, options) => {
+      const child = spawn(file, args, options);
+      live += 1;
+      peak = Math.max(peak, live);
+      child.on('close', () => { live -= 1; });
+      return child;
+    };
+    const results = await Promise.all([1, 2, 3, 4, 5].map((n) => runQuery({ kind: 'explore', input: `q${n}`, worktree: wt, root, spawn: counting, env: envOf(fake.home, { FAKE_STDOUT: 'ok', FAKE_SLEEP: '250' }) })));
+    assert.deepEqual(results.map((r) => r.ok), [true, true, true, true, true]);
+    assert.equal(peak, 2);
   });
 });
 
@@ -209,6 +244,27 @@ describe('code tools in the MCP server', { concurrency: true }, () => {
     input.end();
     await served;
     assert.deepEqual(seen, [2, 1]);
+  });
+
+  test('serveStdio survives a response that cannot be written and answers the next request', async () => {
+    const { PassThrough } = await import('node:stream');
+    const { serveStdio } = await import('../factory/lib/mcp/protocol.js');
+    const answers = [{ jsonrpc: '2.0', id: 1, result: 1n }, { jsonrpc: '2.0', id: 2, result: 'ok' }, { jsonrpc: '2.0', id: 3, result: 'ok' }];
+    const srv = { handle: async (m) => answers[m.id - 1] };
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const seen = [];
+    let writes = 0;
+    const realWrite = output.write.bind(output);
+    output.write = (chunk) => { writes += 1; if (writes === 1) throw new Error('EPIPE'); return realWrite(chunk); };
+    output.on('data', (d) => seen.push(...String(d).trim().split('\n').map((l) => JSON.parse(l).id)));
+    const logs = [];
+    const served = serveStdio(srv, { input, output, log: (t) => logs.push(t) });
+    for (const id of [1, 2, 3]) input.write(`${JSON.stringify({ jsonrpc: '2.0', id, method: 'ping' })}\n`);
+    input.end();
+    await served;
+    assert.deepEqual(seen, [3], 'request 1 cannot be serialized and request 2 hit a failing write: request 3 is still answered');
+    assert.equal(logs.length, 2);
   });
 
   test('tools/list offers the four, read-only, each with a job and one text argument', async () => {
