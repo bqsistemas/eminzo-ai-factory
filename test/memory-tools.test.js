@@ -50,6 +50,18 @@ describe('memory_search and memory_get', { concurrency: true }, () => {
     assert.deepEqual(by.memory_get.inputSchema.required, ['id']);
   });
 
+  test('a repository with no memory yet (unknown project) is an empty result, not a tool error', async () => {
+    const { call, fake } = setup({ env: { FAKE_UNKNOWN_PROJECT: '1' } });
+    const res = await call('memory_search', { query: 'imports' });
+    assert.deepEqual(res.results, []);
+    assert.ok(fake.calls().some((c) => c.argv[0] === 'search'));
+  });
+
+  test('any other failing search is still a tool error', async () => {
+    const { fail } = setup({ env: { FAKE_FAIL_ON: 'search' } });
+    assert.match(await fail('memory_search', { query: 'imports' }), /failed/);
+  });
+
   test('memory off: a tool error that says so, and nothing is spawned', async () => {
     const { call, fail, fake } = setup({ enabled: false, seed: [LESSON('001-a', 'sort imports')] });
     assert.match(await fail('memory_search', { query: 'imports' }), /memory is off/i);

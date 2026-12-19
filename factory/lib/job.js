@@ -600,9 +600,10 @@ function saveMemory(c, job, kind, entry) {
   try {
     const res = memoryWrite({ entry, project: repoProject(c.config), root: c.root });
     if (res.state === 'off') return;
-    const record = job.memory ?? { state: res.state };
+    const { problem: _stale, ...record } = job.memory ?? { state: res.state };
     const rest = (record.writes ?? []).filter((w) => w.kind !== kind);
-    job.memory = { ...record, state: res.state, writes: [...rest, { kind, ok: res.ok, at: now(), ...(res.ok ? {} : { problem: oneLine(res.problem, 160) }) }] };
+    // The state is the latest call's: an ok clears the old problem, a failure records its own.
+    job.memory = { ...record, state: res.state, ...(res.ok || !res.problem ? {} : { problem: oneLine(res.problem, 200) }), writes: [...rest, { kind, ok: res.ok, at: now(), ...(res.ok ? {} : { problem: oneLine(res.problem, 160) }) }] };
     if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem, 160)}); the job goes on\n`);
     else raiseMemory(c, job, kind, entry);
   } catch (err) {

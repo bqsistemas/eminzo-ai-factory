@@ -158,6 +158,21 @@ describe('memory write', { concurrency: true }, () => {
 const row = (project, title, content, extra = {}) => ({ project, title, content, ...extra });
 
 describe('memory read', { concurrency: true }, () => {
+  test('an unknown project (the first read of a repository) is an empty result, not a failure', () => {
+    const fake = installedEngram();
+    const res = memoryRead({ root: teamRoot(true), env: envOf(fake.home, { FAKE_UNKNOWN_PROJECT: '1' }), project: PROJECT, query: 'header' });
+    assert.deepEqual([res.ok, res.state, res.results, res.problem], [true, 'ok', [], null]);
+  });
+
+  test('only that exact message is the empty result: any other Engram error stays a failure', () => {
+    const fake = installedEngram();
+    const odd = (stderr) => memoryRead({ root: teamRoot(true), env: envOf(fake.home), project: PROJECT, query: 'header', spawn: () => ({ status: 1, stderr, stdout: '' }) });
+    for (const stderr of ['engram: unknown command "x"', 'engram: unknown project', 'database is locked: unknown project: x']) {
+      assert.equal(odd(stderr).state, 'failed', stderr);
+    }
+    assert.equal(odd('engram: unknown project: repo:acme:app\n').state, 'ok');
+  });
+
   test('searches the explicit project only, with a limit, and parses what Engram prints', () => {
     const fake = installedEngram({ seed: [
       row(PROJECT, 'Lessons (job 001-a): Header', 'Source: lessons of job 001-a\n- keep the header short', { type: 'learning' }),
@@ -310,11 +325,24 @@ describe('entries', () => {
     const spec = '# Spec: Header abbreviate\n\n## Goal\nx\n\n## Acceptance criteria\n- AC-1 [test]: the header shows 3 letters.\n- AC-2 [demo]: it is shown on mobile.\n\n## Design\n- AC-9: not a criterion\n';
     const e = specEntry({ job, spec });
     assert.equal(e.topic, 'job/007-header/spec');
-    assert.match(e.content, /^Spec: Spec: Header abbreviate$/m);
+    assert.match(e.content, /^Spec: Header abbreviate$/m);
     assert.match(e.content, /^- AC-1 \[test\]: the header shows 3 letters\.$/m);
     assert.match(e.content, /^- AC-2 \[demo\]: it is shown on mobile\.$/m);
     assert.doesNotMatch(e.content, /AC-9/);
     assert.equal(specEntry({ job, spec: '# t\nno criteria' }), null);
+  });
+  test('spec: a heading that already says Spec: is not prefixed twice, whatever its case or spacing', () => {
+    for (const heading of ['Spec: Header abbreviate', 'SPEC:Header abbreviate', 'spec :   Header abbreviate']) {
+      const e = specEntry({ job, spec: `# ${heading}\n\n## Acceptance criteria\n- AC-1: ok.\n` });
+      assert.match(e.content, /^Spec: Header abbreviate$/m, heading);
+    }
+    assert.match(specEntry({ job, spec: '# Specification of x\n\n## Acceptance criteria\n- AC-1: ok.\n' }).content, /^Spec: Specification of x$/m);
+  });
+  test('the other entries never double their kind in a fact line', () => {
+    const c = clarificationsEntry({ job, text: '- Q: a → A: b (@ana)\n' });
+    const l = lessonsEntry({ job, decision: 'APPROVE\n\n## Lessons\n- Never x.\n' });
+    const x = escalationEntry({ job, reason: 'it drifted' });
+    for (const e of [c, l, x]) assert.doesNotMatch(e.content, /^(Clarifications|Lessons|Escalation):/im);
   });
   test('escalation: the reason in one line, cut', () => {
     const e = escalationEntry({ job, reason: `the  change\n## drops\u0000 the retry ${'x'.repeat(600)}` });

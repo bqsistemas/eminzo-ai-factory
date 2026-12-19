@@ -81,15 +81,22 @@ export function repoProject(config) {
 }
 
 /**
+ * Engram 3.8.0 answers a search of a project that has no entry yet with `engram: unknown project: <name>` (exit 1). That is "no
+ * memory yet", not a failure. Only that exact line counts; any other message stays a failure.
+ */
+export const isUnknownProject = (text) => /^engram: unknown project: \S+$/m.test(String(text ?? '').replace(/\r/g, '').trim());
+
+/**
  * One Engram call: the pinned binary by absolute path, no shell, the factory's data directory, every ENGRAM_* of the caller dropped
  * (so no ENGRAM_PROJECT or token reaches it), stdin closed, a timeout and an output cap.
- * @returns {{ ok: boolean, stdout: string, problem: string | null }}
+ * @returns {{ ok: boolean, stdout: string, problem: string | null, unknownProject?: boolean }}
  */
 function runEngram({ status, args, home, env, spawn, timeoutMs }) {
   try {
     const res = spawn(status.path, args, engramOptions({ home, env, timeoutMs }));
     if (res.error) return { ok: false, stdout: '', problem: res.error.code === 'ETIMEDOUT' ? `engram ${args[0]} timed out after ${Math.round(timeoutMs / 1000)}s` : `cannot run engram: ${res.error.message}` };
     if (res.status !== 0) {
+      if (args[0] === 'search' && isUnknownProject(res.stderr || res.stdout)) return { ok: false, stdout: '', problem: null, unknownProject: true };
       const message = String(res.stderr || res.stdout || '').trim().split('\n').slice(-3).join(' | ').slice(0, 300);
       return { ok: false, stdout: '', problem: `engram ${args[0]} failed (exit ${res.status ?? res.signal})${message ? `: ${message}` : ''}` };
     }
@@ -247,6 +254,7 @@ export function memoryRead({ query, project, limit = MAX_RESULTS, full = false, 
   const left = () => (deadline == null ? timeoutMs : Math.min(timeoutMs, deadline - Date.now()));
   if (left() <= 0) return no('failed', 'the memory read passed its deadline');
   const res = runEngram({ status: u.status, args: ['search', String(query).trim(), '--project', project, '--limit', String(n), '--match', 'any'], ...where, timeoutMs: left() });
+  if (res.unknownProject) return { ok: true, state: 'ok', results: [], problem: null };
   if (!res.ok) return no('failed', res.problem);
   let results = parseSearch(res.stdout).slice(0, n);
   let fullProblem;
@@ -412,7 +420,7 @@ export function specEntry({ job, spec }) {
   const all = (sectionLines(spec, 'Acceptance criteria') ?? []).map((l) => /^\s*[-*]\s*(AC-\d+\b.*)$/.exec(l.text)?.[1]).filter(Boolean).map((l) => oneLine(l, 200));
   if (!all.length) return null;
   const shown = all.slice(0, 8);
-  return make('spec', job, 'decision', 'spec.md', [`Spec: ${oneLine(title ?? job.title, 150)}`, ...shown.map((l) => `- ${l}`), ...(all.length > shown.length ? [`- (${all.length - shown.length} more)`] : [])]);
+  return make('spec', job, 'decision', 'spec.md', [`Spec: ${oneLine(title ?? job.title, 150).replace(/^spec\s*:\s*/i, '') || oneLine(job.title, 150)}`, ...shown.map((l) => `- ${l}`), ...(all.length > shown.length ? [`- (${all.length - shown.length} more)`] : [])]);
 }
 
 /** The reason a job was escalated, in one line. Null when there is none. */
