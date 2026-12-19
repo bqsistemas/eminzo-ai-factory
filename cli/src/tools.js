@@ -3,8 +3,8 @@
 // uses the network; a job only asks `toolPath`. The core takes fetch, spawn and the platform as arguments (tests inject them).
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, win32 } from 'node:path';
 
 import { CLI_ROOT, CliError, tilde } from './paths.js';
 
@@ -57,7 +57,11 @@ export function toolStatus(name, { home, manifest = loadManifest(), platform = p
   try { marker = JSON.parse(readFileSync(join(dir, MARKER), 'utf8')); } catch { return broken('incomplete install (no record of its integrity)'); }
   if (marker.name !== name || marker.version !== spec.version) return broken('the install record does not match this version');
   if (!existsSync(path)) return broken(`the binary is missing (${entryOf(spec, platform)})`);
-  if (marker.entrySha256 && sha256(readFileSync(path)) !== marker.entrySha256) return broken('the binary changed since it was installed (integrity check failed)');
+  // The record must carry the hash of the entry file (for npm, the file behind node_modules/.bin): a record without it is not trusted.
+  if (typeof marker.entrySha256 !== 'string') return broken('the install record has no integrity hash (integrity check failed)');
+  let actual;
+  try { actual = sha256(readFileSync(realpathSync(path))); } catch { return broken(`the binary is missing (${entryOf(spec, platform)})`); }
+  if (actual !== marker.entrySha256) return broken('the binary changed since it was installed (integrity check failed)');
   return { installed: true, version: spec.version, path, ok: true, problem: null };
 }
 
@@ -75,19 +79,71 @@ function run(spawn, cmd, args, options, what) {
   if (res.status !== 0) throw new ToolError(`${what} failed${res.stderr ? `: ${String(res.stderr).trim().split('\n').slice(-5).join(' | ')}` : ''}`);
 }
 
-async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env }) {
+const MAX_BYTES = 200 * 1024 * 1024;
+const FETCH_TIMEOUT_MS = 120_000;
+
+/** The response body, refusing a declared or running size above `max` (it stops reading at the cap). */
+async function readCapped(res, max, what) {
+  const tooLarge = () => new ToolError(`${what} is too large (more than ${max} bytes); refusing`);
+  const declared = Number(res.headers?.get?.('content-length'));
+  if (Number.isFinite(declared) && declared > max) throw tooLarge();
+  if (!res.body?.getReader) {
+    const all = Buffer.from(await res.arrayBuffer());
+    if (all.length > max) throw tooLarge();
+    return all;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.length;
+    if (total > max) {
+      await reader.cancel().catch(() => {});
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/** The system tar by absolute path (never the PATH), or a clear refusal. */
+function tarCommand(platform, env, exists) {
+  if (platform === 'win32') return win32.join(env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
+  if (exists('/usr/bin/tar')) return '/usr/bin/tar';
+  throw new ToolError('unpacking needs the system tar at /usr/bin/tar, which is not there; install it and run eminzo install again');
+}
+
+/** [command, leading args] to run npm: the npm next to the running node, without a shell; POSIX falls back to `npm`, Windows refuses. */
+function npmCommand(platform, execPath, exists) {
+  const dirs = [execPath];
+  try { dirs.push(realpathSync(execPath)); } catch { /* a path that does not exist: only the first */ }
+  for (const exe of dirs) {
+    const cli = platform === 'win32'
+      ? win32.join(win32.dirname(exe), 'node_modules', 'npm', 'bin', 'npm-cli.js')
+      : join(dirname(exe), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
+    if (exists(cli)) return [execPath, [cli]];
+  }
+  if (platform === 'win32') throw new ToolError('npm-cli.js was not found next to this node; reinstall Node.js with npm and run eminzo install again');
+  return ['npm', []];
+}
+
+async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, maxBytes = MAX_BYTES, timeoutMs = FETCH_TIMEOUT_MS }) {
   const key = platformKey(platform, arch);
   const asset = spec.assets?.[key];
   if (!asset) throw new ToolError(`${name} has no build for ${key} (available: ${Object.keys(spec.assets ?? {}).join(', ')})`);
   const url = `https://github.com/${spec.source}/releases/download/${spec.tag}/${asset.file}`;
-  const res = await fetch(url);
+  const tar = tarCommand(platform, env, exists);
+  const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new ToolError(`downloading ${url} failed (HTTP ${res.status})`);
-  const bytes = Buffer.from(await res.arrayBuffer());
+  if (res.url && !res.url.startsWith('https://')) throw new ToolError(`downloading ${url} ended at a URL that is not https (${res.url}); refusing`);
+  const bytes = await readCapped(res, maxBytes, asset.file);
   const got = sha256(bytes);
   if (got !== asset.sha256) throw new ToolError(`checksum mismatch for ${asset.file}: expected ${asset.sha256}, got ${got}; nothing was unpacked`);
   const archive = join(stage, `.download-${asset.file}`);
   writeFileSync(archive, bytes);
-  run(spawn, 'tar', ['-xf', archive, '-C', stage], { env }, `unpacking ${asset.file}`);
+  run(spawn, tar, ['-xf', archive, ...(platform === 'win32' ? [] : ['--no-same-owner']), '-C', stage], { env }, `unpacking ${asset.file}`);
   rmSync(archive, { force: true });
   const entry = join(stage, entryOf(spec, platform));
   if (!existsSync(entry)) throw new ToolError(`${entryOf(spec, platform)} is not in the archive ${asset.file}`);
@@ -95,13 +151,16 @@ async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, e
   return { entrySha256: sha256(readFileSync(entry)) };
 }
 
-function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env }) {
+function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists }) {
   const key = platformKey(platform, arch);
   if (spec.platforms && !spec.platforms.includes(key)) throw new ToolError(`${name} has no build for ${key} (available: ${spec.platforms.join(', ')})`);
   for (const file of ['package.json', 'package-lock.json']) copyFileSync(join(shipped, spec.dir, file), join(stage, file));
-  run(spawn, 'npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', stage], { env, shell: platform === 'win32' }, `npm ci for ${name}`);
-  if (!existsSync(join(stage, entryOf(spec, platform)))) throw new ToolError(`${entryOf(spec, platform)} is missing after npm ci`);
-  return {};
+  const [cmd, lead] = npmCommand(platform, execPath, exists);
+  run(spawn, cmd, [...lead, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', stage], { env }, `npm ci for ${name}`);
+  const entry = join(stage, entryOf(spec, platform));
+  if (!existsSync(entry)) throw new ToolError(`${entryOf(spec, platform)} is missing after npm ci`);
+  // What the lockfile cannot say: the file the entry resolves to (the shim behind node_modules/.bin) is hashed now and rechecked by doctor.
+  return { entrySha256: sha256(readFileSync(realpathSync(entry))) };
 }
 
 /**
@@ -110,7 +169,7 @@ function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env }) {
  */
 export async function installTool(name, {
   home, manifest = loadManifest(), fetch = globalThis.fetch, spawn = defaultSpawn, platform = process.platform, arch = process.arch,
-  env = process.env, shipped = join(CLI_ROOT, 'tools'),
+  env = process.env, shipped = join(CLI_ROOT, 'tools'), execPath = process.execPath, exists = existsSync, rename = renameSync, ...limits
 }) {
   const spec = specOf(manifest, name);
   const opts = { home, manifest, platform };
@@ -124,11 +183,10 @@ export async function installTool(name, {
   const stage = mkdtempSync(join(parent, `.stage-${spec.version}-`));
   try {
     const record = spec.kind === 'npm'
-      ? stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env })
-      : await stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env });
+      ? stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists })
+      : await stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, ...limits });
     writeFileSync(join(stage, MARKER), `${JSON.stringify({ name, version: spec.version, ...record }, null, 2)}\n`);
-    rmSync(final, { recursive: true, force: true });
-    renameSync(stage, final);
+    putInPlace(stage, final, rename);
   } catch (err) {
     rmSync(stage, { recursive: true, force: true });
     tidy(parent);
@@ -138,9 +196,35 @@ export async function installTool(name, {
   return { name, version: spec.version, outcome: 'installed' };
 }
 
-/** Older pinned versions are not kept: only the version this eminzo pins stays. */
+/** Stage -> final. An existing final folder is set aside first and restored if the new one cannot be put in place. */
+function putInPlace(stage, final, rename) {
+  if (!existsSync(final)) {
+    rename(stage, final);
+    return;
+  }
+  const old = `${final}.old-${Date.now()}`;
+  rename(final, old);
+  try {
+    rename(stage, final);
+  } catch (err) {
+    rename(old, final);
+    throw err;
+  }
+  rmSync(old, { recursive: true, force: true });
+}
+
+const ONE_HOUR = 3600_000;
+
+/** Older pinned versions are not kept. A .stage- or .old- folder may belong to a concurrent install: it goes only when an hour old. */
 function dropOtherVersions(parent, version) {
-  for (const other of readdirSync(parent)) if (other !== version) rmSync(join(parent, other), { recursive: true, force: true });
+  for (const other of readdirSync(parent)) {
+    if (other === version) continue;
+    const path = join(parent, other);
+    if (other.startsWith('.stage-') || other.includes('.old-')) {
+      try { if (Date.now() - statSync(path).mtimeMs < ONE_HOUR) continue; } catch { continue; }
+    }
+    rmSync(path, { recursive: true, force: true });
+  }
 }
 
 /** Removes `parent` when nothing is left in it (a failed first install leaves no folder behind). */

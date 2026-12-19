@@ -79,9 +79,17 @@ eminzo install --no-tools                # no tools (what a plain `eminzo instal
 CodeGraph (an npm package) and Engram (a binary from its GitHub release) are installed by eminzo itself, outside your
 repositories, into `~/.eminzo/tools/<name>/<version>/`, and run by absolute path, never from your `PATH`: a copy you
 installed yourself is neither used nor touched. Each version is pinned in the manifest the CLI ships
-(`cli/tools/manifest.json`): CodeGraph installs with `npm ci --ignore-scripts` from the lockfile shipped beside it, and Engram
-downloads its platform's archive and checks its sha256 against the manifest before unpacking (it needs the system `tar`;
-`npm` must be on your `PATH` for CodeGraph). The network is used only by `eminzo install`, never during a job. A tool that fails
+(`cli/tools/manifest.json`): CodeGraph installs with `npm ci --ignore-scripts` from the lockfile shipped beside it (it ships prebuilt native
+binaries as per-platform optional packages; `npm ci` fetches only yours and nothing is compiled), and Engram
+downloads its platform's archive (https only, 120 s timeout, 200 MB cap) and checks its sha256 against the manifest before unpacking.
+Unpacking uses the system `tar` by absolute path (`/usr/bin/tar`, or `System32\tar.exe` on Windows), and npm runs through the
+npm next to the `node` that runs eminzo, without a shell (on macOS and Linux it falls back to `npm` on the `PATH` when that
+one is not found; Windows refuses instead).
+
+What is verified: for Engram, the archive's sha256 before unpacking, and the sha256 of the installed binary, which `eminzo doctor`
+rechecks. For CodeGraph, npm checks the sha512 of every package against the lockfile while installing, and eminzo records the
+sha256 of the file the entry resolves to (the launcher behind `node_modules/.bin/codegraph`) and `doctor` rechecks it; the other
+files under `node_modules` are not hashed again after install. The network is used only by `eminzo install`, never during a job. A tool that fails
 to install never undoes the skill and agents: it is reported, the others still install, and `install` exits 1 (run it again
 to retry). `eminzo doctor` lists each tool as `not installed` (fine, they are optional), `installed vX` or `broken` (a
 warning; the binary is missing or changed), and `eminzo uninstall` removes `~/.eminzo/tools` and nothing outside it.

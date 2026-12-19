@@ -4,7 +4,7 @@ import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -50,15 +50,16 @@ const okFetch = (log = []) => async (url) => { log.push(url); return { ok: true,
 function fakeSpawn(log = [], { npmStatus = 0, tarStatus = 0 } = {}) {
   return (cmd, args) => {
     log.push([cmd, ...args]);
-    if (cmd === 'tar') {
+    if (/(^|[\\/])tar(\.exe)?$/.test(cmd)) {
       if (tarStatus === 0) writeFileSync(join(args[args.indexOf('-C') + 1], 'engram'), '#!/bin/sh\necho engram\n');
       return { status: tarStatus, stderr: tarStatus ? 'tar: broken' : '' };
     }
-    if (cmd === 'npm' || cmd === 'npm.cmd') {
+    if (args.includes('ci')) {
       if (npmStatus !== 0) return { status: npmStatus, stderr: 'npm ERR! boom' };
       const bin = join(args[args.indexOf('--prefix') + 1], 'node_modules/.bin');
       mkdirSync(bin, { recursive: true });
       writeFileSync(join(bin, 'codegraph'), '#!/bin/sh\necho codegraph\n');
+      writeFileSync(join(bin, 'codegraph.cmd'), '@echo codegraph\n');
       return { status: 0, stderr: '' };
     }
     return { status: 1, stderr: 'unexpected' };
@@ -67,7 +68,7 @@ function fakeSpawn(log = [], { npmStatus = 0, tarStatus = 0 } = {}) {
 
 function ctx(extra = {}) {
   const home = tempDir('eminzo-tools-home-');
-  return { home, manifest: manifest(), shipped: shipped(), platform: 'linux', arch: 'x64', fetch: okFetch(), spawn: fakeSpawn(), ...extra };
+  return { home, manifest: manifest(), shipped: shipped(), platform: 'linux', arch: 'x64', fetch: okFetch(), spawn: fakeSpawn(), execPath: '/fake/bin/node', exists: () => true, ...extra };
 }
 
 const leftovers = (home, name) => (existsSync(join(home, '.eminzo/tools', name)) ? readdirSync(join(home, '.eminzo/tools', name)) : []);
@@ -111,7 +112,7 @@ test('a checksum mismatch refuses before unpacking and leaves nothing installed'
   const log = [];
   const c = ctx({ spawn: fakeSpawn(log), fetch: async () => ({ ok: true, status: 200, arrayBuffer: async () => Buffer.from('tampered') }) });
   await assert.rejects(installTool('engram', c), /checksum/i);
-  assert.equal(log.filter(([cmd]) => cmd === 'tar').length, 0, 'nothing was unpacked');
+  assert.equal(log.filter(([cmd]) => /tar$/.test(cmd)).length, 0, 'nothing was unpacked');
   assert.deepEqual(leftovers(c.home, 'engram'), []);
   assert.equal(toolPath('engram', c), null);
 });
@@ -144,8 +145,9 @@ test('windows takes the zip, unpacks it with tar and runs engram.exe', async () 
   const log = [];
   const c = ctx({ platform: 'win32', spawn: (cmd, args) => { log.push([cmd, ...args]); writeFileSync(join(args[args.indexOf('-C') + 1], 'engram.exe'), 'MZ'); return { status: 0, stderr: '' }; } });
   await installTool('engram', c);
-  assert.equal(log[0][0], 'tar');
+  assert.equal(log[0][0], 'C:\\Windows\\System32\\tar.exe', 'the system tar, not the PATH');
   assert.match(log[0].join(' '), /\.zip/);
+  assert.ok(!log[0].includes('--no-same-owner'), 'bsdtar on Windows is given plain arguments');
   assert.equal(toolPath('engram', c), join(c.home, '.eminzo/tools/engram/1.0.0/engram.exe'));
 });
 
@@ -160,14 +162,31 @@ test('an npm tool installs with npm ci from the shipped lockfile, with scripts o
   const c = ctx({ spawn: fakeSpawn(log) });
   const res = await installTool('codegraph', c);
   assert.equal(res.outcome, 'installed');
-  const [cmd, ...args] = log[0];
-  assert.equal(cmd, 'npm');
+  const [cmd, cli, ...args] = log[0];
+  assert.equal(cmd, '/fake/bin/node', 'npm runs through the node that runs eminzo, without a shell');
+  assert.equal(cli, '/fake/lib/node_modules/npm/bin/npm-cli.js');
   assert.deepEqual(args.slice(0, 4), ['ci', '--ignore-scripts', '--no-audit', '--no-fund']);
   const stage = args[args.indexOf('--prefix') + 1];
   assert.equal(dirname(stage), join(c.home, '.eminzo/tools/codegraph'), 'staged beside the final folder so the rename is atomic');
   assert.equal(toolPath('codegraph', c), join(c.home, '.eminzo/tools/codegraph/2.0.0/node_modules/.bin/codegraph'));
   assert.equal(readFileSync(join(c.home, '.eminzo/tools/codegraph/2.0.0/package-lock.json'), 'utf8'), '{"lockfileVersion":3}');
   assert.deepEqual(leftovers(c.home, 'codegraph'), ['2.0.0']);
+});
+
+test('npm is found next to the running node; without it POSIX falls back to npm without a shell and Windows refuses', async () => {
+  const posix = []; const noCli = (p) => !/npm-cli\.js$/.test(p);
+  await installTool('codegraph', ctx({ spawn: fakeSpawn(posix), exists: noCli }));
+  assert.equal(posix[0][0], 'npm');
+  assert.equal(posix[0][1], 'ci');
+  const win = []; const c = ctx({ platform: 'win32', arch: 'x64', spawn: fakeSpawn(win), exists: noCli });
+  c.manifest.codegraph.platforms.push('win32-x64');
+  await assert.rejects(installTool('codegraph', c), /npm-cli\.js/);
+  assert.deepEqual(win, [], 'no shell is ever used on Windows');
+  const found = []; const w = ctx({ platform: 'win32', arch: 'x64', spawn: fakeSpawn(found), execPath: 'C:\\node\\node.exe' });
+  w.manifest.codegraph.platforms.push('win32-x64');
+  await installTool('codegraph', w);
+  assert.equal(found[0][0], 'C:\\node\\node.exe');
+  assert.equal(found[0][1], 'C:\\node\\node_modules\\npm\\bin\\npm-cli.js');
 });
 
 test('a failing npm ci reports its output and leaves nothing installed', async () => {
@@ -367,4 +386,103 @@ test('eminzo uninstall removes the managed tools and leaves a tool the person in
   assert.equal(existsSync(join(t.home, '.eminzo/tools')), false);
   assert.equal(readFileSync(join(t.home, '.local/bin/engram'), 'utf8'), 'mine');
   assert.ok(existsSync(join(t.home, '.codegraph')));
+});
+
+// --- hardening (security review) ---------------------------------------------------------------------------------------
+
+const streamOf = (chunks) => new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
+
+test('tar is the system one (never the PATH), is given --no-same-owner on POSIX, and is refused clearly when absent', async () => {
+  const log = [];
+  await installTool('engram', ctx({ spawn: fakeSpawn(log) }));
+  assert.equal(log[0][0], '/usr/bin/tar');
+  assert.deepEqual(log[0].slice(1, 2), ['-xf']);
+  assert.ok(log[0].includes('--no-same-owner'));
+  const c = ctx({ exists: (p) => p !== '/usr/bin/tar', spawn: fakeSpawn(log) });
+  await assert.rejects(installTool('engram', c), /\/usr\/bin\/tar/);
+  assert.deepEqual(leftovers(c.home, 'engram'), []);
+  const win = [];
+  await installTool('engram', ctx({ platform: 'win32', env: { SystemRoot: 'D:\\WIN' }, spawn: (cmd, args) => { win.push(cmd); writeFileSync(join(args[args.indexOf('-C') + 1], 'engram.exe'), 'MZ'); return { status: 0 }; } }));
+  assert.equal(win[0], 'D:\\WIN\\System32\\tar.exe');
+});
+
+test('the download has a timeout, follows redirects, refuses a non-https final url and an oversized body', async () => {
+  const seen = [];
+  const c = ctx({ fetch: async (url, init) => { seen.push(init); return { ok: true, status: 200, url, headers: new Headers(), arrayBuffer: async () => BYTES }; } });
+  await installTool('engram', c);
+  assert.equal(seen[0].redirect, 'follow');
+  assert.ok(seen[0].signal instanceof AbortSignal);
+
+  const http = ctx({ fetch: async () => ({ ok: true, status: 200, url: 'http://evil.example/a.tar.gz', headers: new Headers(), arrayBuffer: async () => BYTES }) });
+  await assert.rejects(installTool('engram', http), /https/);
+  assert.deepEqual(leftovers(http.home, 'engram'), []);
+
+  const declared = ctx({ maxBytes: 10, fetch: async (url) => ({ ok: true, status: 200, url, headers: new Headers({ 'content-length': '11' }), body: streamOf([BYTES]) }) });
+  await assert.rejects(installTool('engram', declared), /too large|exceeds/i);
+
+  let pulled = 0;
+  const body = new ReadableStream({ pull(controller) { pulled += 1; controller.enqueue(Buffer.alloc(8)); } });
+  const unbounded = ctx({ maxBytes: 20, fetch: async (url) => ({ ok: true, status: 200, url, headers: new Headers(), body }) });
+  await assert.rejects(installTool('engram', unbounded), /too large|exceeds/i);
+  assert.ok(pulled < 10, 'it stopped reading past the cap');
+  assert.deepEqual(leftovers(unbounded.home, 'engram'), []);
+
+  const ok = ctx({ fetch: async (url) => ({ ok: true, status: 200, url, headers: new Headers(), body: streamOf([BYTES.subarray(0, 4), BYTES.subarray(4)]) }) });
+  assert.equal((await installTool('engram', ok)).outcome, 'installed');
+});
+
+test('a release install record without the binary hash is broken; an npm tool records and checks its entry (the shim behind the symlink)', async () => {
+  const c = ctx();
+  await installTool('engram', c);
+  const marker = join(c.home, '.eminzo/tools/engram/1.0.0/.eminzo-tool.json');
+  const record = JSON.parse(readFileSync(marker, 'utf8'));
+  assert.match(record.entrySha256, /^[0-9a-f]{64}$/);
+  delete record.entrySha256;
+  writeFileSync(marker, JSON.stringify(record));
+  const status = toolStatus('engram', c);
+  assert.equal(status.ok, false);
+  assert.match(status.problem, /integrity/);
+  assert.equal(toolPath('engram', c), null);
+
+  const spawn = (cmd, args) => {
+    const bin = join(args[args.indexOf('--prefix') + 1], 'node_modules/.bin');
+    const pkg = join(args[args.indexOf('--prefix') + 1], 'node_modules/@acme/codegraph');
+    mkdirSync(bin, { recursive: true }); mkdirSync(pkg, { recursive: true });
+    writeFileSync(join(pkg, 'shim.js'), 'console.log(1)');
+    symlinkSync('../@acme/codegraph/shim.js', join(bin, 'codegraph'));
+    return { status: 0 };
+  };
+  const n = ctx({ spawn });
+  await installTool('codegraph', n);
+  const npmRecord = JSON.parse(readFileSync(join(n.home, '.eminzo/tools/codegraph/2.0.0/.eminzo-tool.json'), 'utf8'));
+  assert.equal(npmRecord.entrySha256, sha('console.log(1)'));
+  assert.equal(toolStatus('codegraph', n).ok, true);
+  writeFileSync(join(n.home, '.eminzo/tools/codegraph/2.0.0/node_modules/@acme/codegraph/shim.js'), 'evil()');
+  assert.match(toolStatus('codegraph', n).problem, /integrity/);
+});
+
+test('replacing a broken install is atomic: the old folder is set aside and restored if the new one cannot be put in place', async () => {
+  const c = ctx();
+  await installTool('engram', c);
+  const file = toolPath('engram', c);
+  writeFileSync(file, 'broken');
+  const final = join(c.home, '.eminzo/tools/engram/1.0.0');
+  const calls = [];
+  const failing = (from, to) => { calls.push([from, to]); if (calls.length === 2) throw new Error('disk gone'); renameSync(from, to); };
+  await assert.rejects(installTool('engram', { ...c, rename: failing }), /disk gone/);
+  assert.equal(readFileSync(file, 'utf8'), 'broken', 'the previous folder is back');
+  assert.deepEqual(leftovers(c.home, 'engram'), ['1.0.0'], 'no stage or .old folder left');
+  assert.match(calls[0][1], /1\.0\.0\.old-/);
+  assert.equal((await installTool('engram', c)).outcome, 'installed');
+  assert.deepEqual(leftovers(c.home, 'engram'), ['1.0.0']);
+  assert.ok(existsSync(final));
+});
+
+test('cleaning up other versions leaves a recent .stage or .old folder (a concurrent install) and drops an hour-old one', async () => {
+  const c = ctx();
+  const parent = join(c.home, '.eminzo/tools/engram');
+  const mk = (name, ageMs) => { mkdirSync(join(parent, name), { recursive: true }); const t = new Date(Date.now() - ageMs); utimesSync(join(parent, name), t, t); };
+  mk('.stage-1.0.0-fresh', 1000); mk('1.0.0.old-fresh', 1000); mk('.stage-1.0.0-stale', 2 * 3600e3); mk('1.0.0.old-stale', 2 * 3600e3); mk('0.9.0', 0);
+  await installTool('engram', c);
+  assert.deepEqual(leftovers(c.home, 'engram').sort(), ['.stage-1.0.0-fresh', '1.0.0', '1.0.0.old-fresh']);
 });

@@ -10,7 +10,7 @@ Enforced by: `test/managed-tools.test.js`
 
 ## Context
 
-- CodeGraph (ADR 0002) and Engram (ADR 0003) give Eminzo capabilities it does not have. CodeGraph is an npm package (JavaScript and WASM); Engram is a Go binary per platform, with a `checksums.txt` on each GitHub release.
+- CodeGraph (ADR 0002) and Engram (ADR 0003) give Eminzo capabilities it does not have. CodeGraph is an npm package that ships prebuilt native binaries through per-platform optional dependencies (pinned by sha512 in its lockfile; nothing is compiled); Engram is a Go binary per platform, with a `checksums.txt` on each GitHub release.
 - The engine and the CLI have no runtime dependencies (`factory/project.md`), and `@eminzo/factory` declares none. A runtime or optional npm dependency would break that rule, download for everyone, and still not cover Engram.
 - Every change that needs a file in a user's repository costs one pull request per repository. Today `eminzo enable` writes only the repository's own files (`factory/config.json`, `factory/checks.sh`, `factory/project.md`, `.gitignore`, `.claude/settings.json`) and no engine code.
 - `~/.eminzo/` already holds this machine's state: `install.json`, `index.sqlite`, `checks.lock`, `sync.json` and `config.json` (today only `sync.url`).
