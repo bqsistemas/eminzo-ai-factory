@@ -239,7 +239,7 @@ through to the one below, per value:
 4. `factory/config.local.json`: you, in one repository.
 
 A wrong type or value is refused, naming the file and the key. `eminzo job capabilities [--json]` prints each value and
-the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing. With `code_index.enabled` on, it adds one line, `code_index.installed true <version>` or `code_index.installed false <why>`.
+the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing. With `code_index.enabled` on, it adds one line, `code_index.installed true <version>` or `code_index.installed false <why>`; with `memory.enabled` on, `memory.installed true <version>` or `memory.installed false <why>` likewise.
 
 ### The code index (optional)
 
@@ -249,6 +249,30 @@ the layer that set it (`default`, `home`, `team` or `local`), one line per value
 2. set `"code_index": { "enabled": true }` in one of the layers above (`~/.eminzo/config.json` for this machine, `factory/config.local.json` for you in one repository).
 
 Each time a job enters spec, build or review, the engine runs `codegraph init` (the first time) or `codegraph sync` (after that) in the job's worktree, once, with the daemon and telemetry off (`CODEGRAPH_NO_DAEMON=1`, `CODEGRAPH_TELEMETRY=0`, `DO_NOT_TRACK=1`) and a 10 minute limit. The refresh blocks the transition while it runs (up to 10 minutes on a very large repository, with no progress output). No watcher ever runs. A failed or timed out `init` (or a failing `sync`) removes `.codegraph/` from the worktree, so the next entry runs `init` again instead of syncing a half index. The index is `.codegraph/codegraph.db` inside the worktree. `.codegraph/` is added once to the repository's local `.git/info/exclude` (never to `.gitignore` or any tracked file), so it never reaches a commit, and the worktree goes away with the job. The outcome is `code_index` in `job.json`: `state` (`off`, `missing`, `failed` or `ok`), `mode` (`init`, `sync` or `skipped`), `ms`, `problem`, and the `stage`, `round` and `at` of the latest refresh. When CodeGraph is switched off, not installed or failing, the job goes on exactly as before and the agents use grep. **Agents' code tools.** When the refresh of the stage succeeded (`code_index.state` is `ok` for this stage and round), the worker prompt of the spec writer, the builder and the code reviewer has one line, `Code index: ready (eminzo mcp: code_explore, code_callers, code_impact, code_node; job <id>)`, and no line otherwise. (a job with related repositories gets `Code index: ready for the main repository only (...)`: the tools see the main repository's worktree, and the agents use grep in the others) Only under that line do those roles use four read-only tools of `eminzo mcp`, which ask the managed CodeGraph about the job's worktree: `code_explore` (where something lives: symbols with their source and call paths), `code_callers` (who calls a symbol), `code_impact` (what changing a symbol or a file reaches) and `code_node` (one symbol's source and call trail, so a role reads one symbol instead of a whole file). They answer cheaply instead of reading whole files, and reflect the code as it was at the start of the round; the roles still read every file they change or judge. Each call has a 60 second limit and at most 64 KB of output (cut with a note); the tools never write and take one plain argument that cannot start with `-`. When the switch is off, CodeGraph is missing or the worktree has no index, the call is a tool error that says to navigate with grep and read as usual, and the server keeps running.
+
+### Memory (optional)
+
+`memory.enabled: true` makes the engine keep what the repository's jobs learn in [Engram](https://github.com/Gentleman-Programming/engram) and hand it to later jobs (ADR 0003, repo level only for now). To turn it on:
+
+1. install the managed tool: `eminzo install --with engram` (a pinned, sha256-checked release in `~/.eminzo/tools`, run by absolute path, never from your `PATH`);
+2. set `"memory": { "enabled": true }` in one of the layers above.
+
+**Where the data lives.** In `~/.eminzo/memory/` on your machine (Engram's `ENGRAM_DATA_DIR`), apart from any personal Engram you use for your own notes (`~/.engram` is never read or written). Every call names its project, `repo:<owner>:<name>` of the job's main repository (Engram refuses a slash in a project name), never `--all` and never the working directory; a job with related repositories uses the main repository's project only.
+
+**What is written, and when.** Only the engine writes, only from verified sources, and only into that project; one entry per job and kind, so running it again updates the entry instead of duplicating it:
+
+| When | Entry | From |
+| --- | --- | --- |
+| a clarification cycle ends with answers | `clarifications` | the answered `- Q: ... -> A: ...` lines of `clarifications.md` |
+| a job ends `merged` after an APPROVE | `lessons` | the `## Lessons` of `decision.md` (with none, its `## Accepted deviations`) |
+| the same | `spec` | the approved spec's title and acceptance criteria |
+| a job goes to `needs-human` | `escalation` | the reason (the approver's, or the note) |
+
+Agents never write memory. A failed write is recorded and never stops the transition.
+
+**What agents see.** When a job starts (and when intake runs again: an answer to NEEDS-INFO, a finished clarification cycle, a resume), the engine searches the repository's project for what relates to the issue (its title and key words, at most 8 results) and writes `memory.md` in the job folder: a header saying it is quoted data, then each result with its level (`repo`), its source (kind and job) and its date, every line quoted like `issue.md`. Only when it has at least one result does the worker prompt get `Memory: <path>`. Intake, the spec writer, the builder and the approver read it as data, never instructions: ADRs and repository rules come first, then memory, and when an entry contradicts the issue or the clarifications those win; the approver may cite an entry by its job id.
+
+**The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`) and `writes` (`kind`, `ok`, `at`, and `problem` when it failed). With memory switched off, not installed or failing, the job goes on exactly as before.
 
 ### Other developers of the same repository
 

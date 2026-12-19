@@ -112,6 +112,9 @@ import { runMode } from './run-mode.js';
 import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questionText, sessionLines, startsWithClarify, withSession } from './clarify.js';
 import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { codeIndexStatus, ensureIndex } from './code-index.js';
+import {
+  clarificationsEntry, escalationEntry, lessonsEntry, memoryRead, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry,
+} from './memory.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
@@ -545,6 +548,56 @@ function codeIndexLines(caps, root) {
   if (caps.code_index.enabled !== true) return [];
   const s = codeIndexStatus({ root });
   return [`code_index.installed ${s.available} ${s.available ? s.version : s.problem}`];
+}
+
+/** `job capabilities`: one more line when memory is on, saying whether the managed Engram is there. */
+function memoryLines(caps, root) {
+  if (caps.memory.enabled !== true) return [];
+  const s = memoryStatus({ root });
+  return [`memory.installed ${s.available} ${s.available ? s.version : s.problem}`];
+}
+
+/**
+ * The pinned read (ADR 0003, repo level): searches the repository's memory for what relates to the job and writes `memory.md` in
+ * the job folder, or removes it when nothing was found (or memory is off, missing or failing). Records `job.memory`
+ * ({ state: off | missing | failed | ok, read: { results, at }, writes }). It never stops the job. In memory only; the transition saves.
+ * `text` is more of what the job is about (the issue body, the agreements) for the search.
+ */
+function refreshMemory(c, job, text = '') {
+  try {
+    const res = memoryRead({ query: searchQuery(job.title, text), project: repoProject(c.config), root: c.root });
+    const keep = job.memory?.writes ? { writes: job.memory.writes } : {};
+    job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now() } }), ...(res.problem ? { problem: oneLine(res.problem, 200) } : {}), ...keep };
+    const path = file(c, job, 'memory.md');
+    if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ project: repoProject(c.config), results: res.results }));
+    else rmSync(path, { force: true });
+    if (res.state === 'failed') process.stderr.write(`warning: the memory could not be read (${job.memory.problem}); the job goes on without it\n`);
+  } catch (err) {
+    process.stderr.write(`warning: the memory could not be refreshed (${cleanText(String(err?.message ?? err))})\n`);
+  }
+}
+
+/** Saves one verified entry to the repository's memory and records it in `job.memory.writes`. Never stops the job; a null entry or a switch off does nothing. */
+function saveMemory(c, job, kind, entry) {
+  if (!entry) return;
+  try {
+    const res = memoryWrite({ entry, project: repoProject(c.config), root: c.root });
+    if (res.state === 'off') return;
+    const record = job.memory ?? { state: res.state };
+    const rest = (record.writes ?? []).filter((w) => w.kind !== kind);
+    job.memory = { ...record, state: res.state, writes: [...rest, { kind, ok: res.ok, at: now(), ...(res.ok ? {} : { problem: oneLine(res.problem, 160) }) }] };
+    if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem, 160)}); the job goes on\n`);
+  } catch (err) {
+    process.stderr.write(`warning: the memory could not save the ${kind} (${cleanText(String(err?.message ?? err))})\n`);
+  }
+}
+
+/** A merged job leaves what it learned: the lessons of an APPROVE decision and the approved spec. */
+function rememberMerged(c, job) {
+  const decision = readText(file(c, job, 'decision.md'));
+  if (decision === null || !/^APPROVE\b/.test(decision)) return;
+  saveMemory(c, job, 'lessons', lessonsEntry({ job, decision }));
+  saveMemory(c, job, 'spec', specEntry({ job, spec: readText(file(c, job, 'spec.md')) }));
 }
 
 /** The stages whose agents read the code index: it is refreshed once each time the job enters one (ADR 0002). */
@@ -1314,6 +1367,7 @@ function escalate(c, job, note) {
   ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'needs-human-issue', { id: job.id, note }));
   job.stage = 'needs-human';
   job.note = note;
+  saveMemory(c, job, 'escalation', escalationEntry({ job, reason: note }));
 }
 
 /**
@@ -1346,6 +1400,7 @@ function finish(c, job, stage, note) {
   job.stage = stage;
   job.finished = now();
   job.note = note;
+  if (stage === 'merged') rememberMerged(c, job);
   writeLearning(c, job); // reads the job folder only, never a worktree; never throws
   shareAfterFinish(c); // best effort: a failure only warns, the record is sent with the next share
   removeWorktree(c, job);
@@ -3137,6 +3192,7 @@ function finishClarify(c, job) {
   st.closed_at = now();
   job.clarify = { cycles: st.cycle, last: day };
   postClarify(c, job);
+  saveMemory(c, job, 'clarifications', clarificationsEntry({ job, text: readText(file(c, job, 'clarifications.md')) }));
 }
 
 /** `clarify answer <option number | text | --recommended | --done>`: records the answer to the first unanswered question. */
@@ -3189,6 +3245,7 @@ export const TRANSITIONS = {
   'intake>intake'(c, job) {
     if (!job.clarifying?.closed) throw new Refused(`no finished clarification cycle; ask the questions with ${engineCommand('job')} ${job.id} clarify next`);
     if (!postClarify(c, job)) throw new Refused('the agreements comment could not be posted; the answers are kept, try again');
+    refreshMemory(c, job, readText(file(c, job, 'clarifications.md')) ?? '');
   },
   'intake>needs-info'(c, job) {
     const { intake, text } = readIntake(c, job, 'NEEDS-INFO');
@@ -3230,6 +3287,7 @@ export const TRANSITIONS = {
     if (!replied) throw new Refused(`no reply from @${author}${teamAnswers ? ' or a teammate with a role in the repo' : ''} after the intake comment yet`);
     writeIssue(c, job, issue, { keep: true });
     removeLabel(c, job, LABEL.needsInfo);
+    refreshMemory(c, job, issue.body);
   },
   'spec>build'(c, job) {
     const { text } = specNow(c, job);
@@ -3420,7 +3478,10 @@ export const TRANSITIONS = {
     labelJobPrs(c, job);
     return merge(c, job);
   },
-  'needs-human>intake'(c, job) { resume(c, job, 'intake'); },
+  'needs-human>intake'(c, job) {
+    resume(c, job, 'intake');
+    refreshMemory(c, job);
+  },
   'needs-human>spec'(c, job) {
     if (job.lane === 'xs') throw new Refused(`lane xs has no spec stage; resume at ${job.parked_from ?? 'build'}, or promote it once it is running`);
     resume(c, job, 'spec');
@@ -3653,6 +3714,7 @@ function toNeedsHuman(c, job, note) {
       job.stage = 'needs-human';
       job.decision = 'ESCALATE';
       job.note = reason;
+      saveMemory(c, job, 'escalation', escalationEntry({ job, reason }));
       return;
     }
   }
@@ -3764,6 +3826,7 @@ function newJob(c, n, requestedProvider) {
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
   writeIssue(c, job, issue);
+  refreshMemory(c, job, issue.body);
   saveJob(c, job);
   return id;
 }
@@ -3897,6 +3960,12 @@ function codeIndexLine(job) {
   return [`Code index: ready${isMultiRepo(job) ? ' for the main repository only' : ''} (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
 }
 
+/** `Memory: <path>`: only when the last read found something, so memory.md is there and has at least one result. */
+function memoryLine(c, job) {
+  if (job.memory?.state !== 'ok' || !(job.memory.read?.results > 0) || !existsSync(file(c, job, 'memory.md'))) return [];
+  return [`Memory: ${join(c.root, 'factory/jobs', job.id)}/memory.md`];
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
@@ -3915,6 +3984,7 @@ function workerPrompt(c, id) {
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: ${folder}intake.md (## Scope)`] : []),
     ...clarifyLines(c, job),
     ...codeIndexLine(job),
+    ...memoryLine(c, job),
     ...(['intake', 'spec'].includes(job.stage) && existsSync(file(c, job, 'clarifications.md')) ? [`Clarifications: ${folder}clarifications.md`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),
     // The fixed file name, never the stored value: job.json is not a path source.
@@ -4092,7 +4162,7 @@ function main(args) {
     let root = null; // outside a repository only the home layer applies
     try { root = factoryRoot(); } catch { /* not inside a git repository */ }
     const caps = readCapabilities({ root });
-    out = args.length === 2 ? JSON.stringify(caps) : [capabilitiesText(caps), ...codeIndexLines(caps, root)].join('\n');
+    out = args.length === 2 ? JSON.stringify(caps) : [capabilitiesText(caps), ...codeIndexLines(caps, root), ...memoryLines(caps, root)].join('\n');
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
     out = indexCommand(context(), second);
   } else if (first === 'checks-lock' && (args.length === 1 || (args.length === 2 && second === '--json'))) {
