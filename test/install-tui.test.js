@@ -873,7 +873,7 @@ test('the loop writes the PATH block when checked and tells the person to open a
   await send(t, ...INSTALL_BASE);
   await settle();
   assert.deepEqual(deps.log, ['base', 'path add']);
-  assert.match(strip(t.text()), /new terminal/i);
+  assert.match(strip(t.text()), /Open a new terminal \(or run: exec zsh\)/);
   t.stdin.write('x');
   assert.equal(await done, 0);
 });
@@ -916,4 +916,18 @@ test('--path through the TUI checks the offer even when the folder is on the PAT
   assert.deepEqual(skipDeps.log, ['base']);
   skip.stdin.write('x');
   await done2;
+});
+
+test('Done: the open-a-new-terminal hint is brand-colored, names exec <shell>, and is in the closing text', () => {
+  let s = press(toReview(withPath()), 'return');
+  s = update(update(update(update(s, { type: 'step', id: 'base', status: 'done', note: 'ok' }), { type: 'step', id: 'codegraph', status: 'done', note: 'ok' }), { type: 'step', id: 'engram', status: 'done', note: 'ok' }), { type: 'step', id: 'path', status: 'done', note: 'ok' });
+  s = update(s, { type: 'finished' });
+  const colored = frameAt(s, 120, 40, true);
+  const hint = /Open a new terminal \(or run: exec zsh\) so `eminzo` resolves to ~\/\.eminzo\/bin/;
+  assert.match(strip(colored), /Open a new terminal \(or run: exec zsh\) so `eminzo`/);
+  assert.match(strip(colored), /resolves to ~\/\.eminzo\/bin/);
+  const line = colored.split('\n').find((l) => /Open a new terminal/.test(strip(l)));
+  assert.match(line, /\u001b\[[0-9;]*(38;5;(46|82|83)|38;2;57;255;20)m[^\u001b]*Open a new terminal/, 'brand color, not muted');
+  assert.doesNotMatch(line, /\u001b\[[0-9;]*38;5;24[0-9]m[^\u001b]*Open a new terminal/);
+  assert.match(closingText(s), /Open a new terminal \(or run: exec zsh\) so `eminzo` resolves to ~\/\.eminzo\/bin/);
 });

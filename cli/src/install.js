@@ -147,6 +147,8 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
 
 const tildeAt = (file, home) => (file.startsWith(`${home}/`) ? `~/${file.slice(home.length + 1)}` : file);
 
+export const newTerminalHint = (shell) => `Open a new terminal${shell ? ` (or run: exec ${shell})` : ''} so \`eminzo\` resolves to ~/.eminzo/bin`;
+
 /**
  * ~/.eminzo/bin on the PATH. `add` writes the marked block in the rc file of the person's shell; `print` (no terminal, --yes)
  * writes nothing and prints the exact line when the folder is not on the PATH; `skip` (--no-path) does neither.
@@ -166,7 +168,7 @@ export function pathStep({ home, env, mode, dryRun, out }) {
       if (res.action === 'refuse') { out.write(`warning: ${tildeAt(file, home)} was left as it is: ${res.reason}\n`); continue; }
       out.write(`${res.action === 'same' ? 'keep' : 'add'} ${tildeAt(file, home)} (PATH block for ${tilde('.eminzo/bin')}${res.action === 'same' ? ', already there' : ''})\n`);
     }
-    if (!dryRun) out.write('Open a new terminal for the PATH to take effect.\n');
+    if (!dryRun) out.write(`${newTerminalHint(shell)}\n`);
     return;
   }
   if (binOnPath(home, env)) return;

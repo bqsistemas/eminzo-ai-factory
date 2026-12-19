@@ -54,7 +54,7 @@ test('--path adds the block to the shell\'s rc once, and says to open a new term
   assert.equal(first.status, 0, first.stderr);
   assert.equal(block(join(t.home, '.zshrc')), true);
   assert.match(first.stdout, /add ~\/\.zshrc/);
-  assert.match(first.stdout, /open a new terminal/i);
+  assert.match(first.stdout, /Open a new terminal \(or run: exec zsh\) so `eminzo` resolves to ~\/\.eminzo\/bin/);
   const text = readFileSync(join(t.home, '.zshrc'), 'utf8');
   t.run('install', '--yes', '--no-tools', '--path');
   assert.equal(readFileSync(join(t.home, '.zshrc'), 'utf8'), text, 'a second run changes nothing');

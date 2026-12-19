@@ -103,6 +103,27 @@ export function addBlock(file, block) {
   return { action: 'add', target: real };
 }
 
+/** The rc files a block could be in for each shell (zsh with ZDOTDIR, bash, fish), the person's own shell first. */
+function candidates({ home, env, platform }) {
+  const mine = detectShell(env);
+  const order = [mine, ...['zsh', 'bash', 'fish'].filter((s) => s !== mine)].filter(Boolean);
+  return order.flatMap((shell) => rcTargets({ shell, home, env, platform }).map((file) => ({ shell, file })));
+}
+
+/**
+ * The first rc file that holds our complete marked block, as `{ shell, file }`, or null. Used to tell "never added to the PATH"
+ * from "added, but this terminal started before it".
+ */
+export function blockInRc({ home, env = process.env, platform = process.platform }) {
+  for (const { shell, file } of candidates({ home, env, platform })) {
+    const text = read(target(file));
+    if (text === null) continue;
+    const { blocks, refuse } = locate(text, file);
+    if (!refuse && blocks.length) return { shell, file };
+  }
+  return null;
+}
+
 /** Removes the block(s). The file is never deleted: one that held only our block is left empty. @returns {{ action: 'remove'|'none'|'refuse', target: string, reason?: string }} */
 export function removeBlock(file) {
   const real = target(file);

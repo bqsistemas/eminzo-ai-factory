@@ -100,8 +100,10 @@ function wrap(text, n) {
   return lines;
 }
 
-const NEXT_STEPS = (failedTools, newTerminal = false) => [
-  ...(newTerminal ? ['Open a new terminal: eminzo is now on your PATH.', ''] : []),
+const newTerminalHint = (shell) => `Open a new terminal${shell ? ` (or run: exec ${shell})` : ''} so \`eminzo\` resolves to ~/.eminzo/bin`;
+
+const NEXT_STEPS = (failedTools, newTerminal = null, th = null, width = 40) => [
+  ...(newTerminal ? [...(th ? wrap(newTerminal, width) : [newTerminal]).map((l) => (th ? th.brand(l) : l)), ''] : []),
   ...(failedTools.length ? [`Retry what failed:  eminzo install --with ${failedTools.join(',')}`, ''] : []),
   '1. eminzo doctor      check this machine',
   '2. In a repository:   eminzo enable',
@@ -301,7 +303,7 @@ function summaryScreen(state, { th, width, wide }) {
   return {
     title: failed.length || warned ? 'Done, with problems' : 'Done',
     subtitle: failed.length || warned ? 'Some steps need your attention.' : 'Eminzo is installed on this machine.',
-    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools, state.rows.some((r) => r.id === 'path' && r.state === 'done')) }],
+    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools, state.rows.some((r) => r.id === 'path' && r.state === 'done') ? newTerminalHint(state.path?.shell) : null, th, inner) }],
     note: null,
   };
 }
@@ -399,7 +401,7 @@ export function closingText(raw) {
   const failedTools = state.rows.filter((r) => r.state === 'failed' && r.id !== 'base').map((r) => r.id);
   const lines = state.rows.map((r) => `${MARK[r.state] ?? MARK.done} ${r.label}: ${r.note}`);
   if (failedTools.length) lines.push(`Retry: eminzo install --with ${failedTools.join(',')}`);
-  if (state.rows.some((r) => r.id === 'path' && r.state === 'done')) lines.push('Open a new terminal for the PATH to take effect.');
+  if (state.rows.some((r) => r.id === 'path' && r.state === 'done')) lines.push(newTerminalHint(state.path?.shell));
   lines.push('Next: eminzo doctor');
   return `${lines.join('\n')}\n`;
 }
