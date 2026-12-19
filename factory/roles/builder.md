@@ -136,7 +136,8 @@ silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviat
    If you start the app, use the port from your prompt.
    Before `STATUS: READY`, read `factory/checks.sh` (never run it) and run the formatter, lint and type-check steps it
    contains (the same commands, narrowed to your touched files when the tool allows it), whatever `factory/project.md` or
-   memory says; fix every failure, because the gate runs them over the whole repository. Record one `## Checks` row per step.
+   memory says; fix every failure, because the gate runs them over the whole repository. A formatter that writes runs only on
+   your touched files, never on the whole repository. Record one `## Checks` row per step.
    Before you write `build.md`, no command you started may still be running: wait for it or stop it (a server, a watcher, a screenshot loop).
    Write `STATUS: READY` only when your targeted tests pass and `selfcheck` (step 7) exits 0 (warnings left go under `## Notes for the next round`);
    on a failure fix it and run the same files again, within these limits:
