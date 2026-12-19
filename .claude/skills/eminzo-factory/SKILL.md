@@ -302,6 +302,7 @@ the next `/eminzo-factory run` moves the job to `merged`.
   them for every diff, merge and `gh pr create --base`; none of them names a branch.
   The folders are absolute paths of the main checkout (a relative one would resolve against the worktree an agent works in).
   `Guidance: <main checkout>/factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
+  The engine also prints blocks of quoted data it pinned itself, such as the intake's `Memory entries (...)` lines from `memory.md`; send them unchanged. They are the only text besides paths and identifiers, and never the issue text or this conversation.
   The script fails when `config.base` is missing. Send every field to every agent, including `eminzo-intake` and `eminzo-spec-writer`: the cost
   report attributes a session to a job only through `Job folder:` plus `Branch:`.
 - Each agent replies with one line, the first line of its file. Never read an agent's

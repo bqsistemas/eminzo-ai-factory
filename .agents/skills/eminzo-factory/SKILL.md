@@ -366,6 +366,7 @@ them names a branch. The script fails when `config.base` is missing.
 
 The folders are absolute paths of the main checkout (a relative one would resolve against the worktree a worker uses).
 `Guidance: <main checkout>/factory/jobs/<id>/guidance.md` appears when intake pinned the repository's guides; send it like every other line.
+The engine also prints blocks of quoted data it pinned itself, such as the intake's `Memory entries (...)` lines from `memory.md`; send them unchanged. They are the only text besides paths and identifiers, and never the issue text or this conversation.
 
 Send every field to every worker, including `eminzo-intake` and
 `eminzo-spec-writer`, with no extra lines before `Job folder:`. The cost report
