@@ -239,7 +239,16 @@ through to the one below, per value:
 4. `factory/config.local.json`: you, in one repository.
 
 A wrong type or value is refused, naming the file and the key. `eminzo job capabilities [--json]` prints each value and
-the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing.
+the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing. With `code_index.enabled` on, it adds one line, `code_index.installed true <version>` or `code_index.installed false <why>`.
+
+### The code index (optional)
+
+`code_index.enabled: true` makes the engine keep a [CodeGraph](https://github.com/colbymchenry/codegraph) symbol index of each job's worktree (ADR 0002). To turn it on:
+
+1. `eminzo install --with codegraph` (once per machine; it lives in `~/.eminzo/tools/codegraph/<version>/`, a `current.json` next to it names the pinned version the engine runs, and it runs by absolute path, never from your `PATH`);
+2. set `"code_index": { "enabled": true }` in one of the layers above (`~/.eminzo/config.json` for this machine, `factory/config.local.json` for you in one repository).
+
+Each time a job enters spec, build or review, the engine runs `codegraph init` (the first time) or `codegraph sync` (after that) in the job's worktree, once, with the daemon and telemetry off (`CODEGRAPH_NO_DAEMON=1`, `CODEGRAPH_TELEMETRY=0`, `DO_NOT_TRACK=1`) and a 10 minute limit. The refresh blocks the transition while it runs (up to 10 minutes on a very large repository, with no progress output). No watcher ever runs. A failed or timed out `init` (or a failing `sync`) removes `.codegraph/` from the worktree, so the next entry runs `init` again instead of syncing a half index. The index is `.codegraph/codegraph.db` inside the worktree. `.codegraph/` is added once to the repository's local `.git/info/exclude` (never to `.gitignore` or any tracked file), so it never reaches a commit, and the worktree goes away with the job. The outcome is `code_index` in `job.json`: `state` (`off`, `missing`, `failed` or `ok`), `mode` (`init`, `sync` or `skipped`), `ms`, `problem`, and the `stage`, `round` and `at` of the latest refresh. When CodeGraph is switched off, not installed or failing, the job goes on exactly as before and the agents use grep. Agents do not query the index yet: the `eminzo mcp` code tools come with the next step.
 
 ### Other developers of the same repository
 

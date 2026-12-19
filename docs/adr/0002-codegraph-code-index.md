@@ -21,7 +21,7 @@ Eminzo uses CodeGraph as its code index, behind an interface of its own (`code-i
 
 - Agents reach the index only through the existing `eminzo mcp` server, with read-only tools such as `code_explore`, `code_callers` and `code_impact`, backed by CodeGraph's command line. Eminzo never registers a second MCP server and never runs `codegraph install`.
 - The spec writer, the builder and the code reviewer query the graph first and open files only where they need the detail.
-- The engine owns the index: it runs `codegraph init` when it creates a job's worktree, starting from a copy of the base checkout's index, and `codegraph sync` before every round.
+- The engine owns the index: it runs a cold `codegraph init` on the job's first spec or build entry, then `codegraph sync` on every entry to spec, build and review; reusing a base checkout's index is decided after the step 11 benchmark measures init time.
 
 ## Rules
 
