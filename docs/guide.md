@@ -49,12 +49,17 @@ eminzo install --dry-run   # optional: lists what it would write and register
 eminzo install
 ```
 
-On a terminal, a plain `eminzo install` opens a full-screen installer: welcome, the components to pick (CodeGraph and
-Engram are pre-checked; installing never switches a capability on), progress per item and a summary with the next steps, with
-the Eminzo logo on the right. Keys: arrows or `j`/`k` move, `Space` toggles, `Enter` continues, `q` or `Esc` cancels without
-writing anything, `Ctrl-C` stops. Without a terminal, in CI (`CI` set), with `TERM=dumb`, or with `--with`, `--no-tools`,
-`--dry-run` or `--yes`, the text install runs as before (`--yes` accepts the installer's defaults, both managed tools, and prints their sizes first; `--with` and `--no-tools` override it). `NO_COLOR` turns the
-colors off. The CLI README says how to regenerate the logo.
+On a terminal, a plain `eminzo install` opens a full-screen installer in four steps: Welcome (what will be installed and a check of
+this machine: Claude Code, Codex, `gh`, git, Node), Runtimes (Claude Code and Codex; the detected ones are pre-checked and at
+least one is required), Tools (CodeGraph and Engram, both unchecked; installing never switches a capability on) and Review (what
+will be written and downloaded). Then progress per item and a summary with the next steps. Keys: arrows or `j`/`k` move, `Space`
+toggles, `Enter` continues, `b` goes back, `q` or `Esc` cancels without writing anything, `Ctrl-C` stops. The logo is an image on
+iTerm2, WezTerm, Kitty and Ghostty (not inside tmux; `EMINZO_NO_IMAGES=1` turns it off) and text elsewhere. Without a terminal,
+in CI (`CI` set), with `TERM=dumb`, or with `--runtimes`, `--with`, `--no-tools`, `--dry-run` or `--yes`, the text install runs
+as before. `--runtimes claude,codex` installs for only those runtimes (default: both). `--yes` asks nothing: every runtime found on
+this machine and no tools (`--with` adds them). `NO_COLOR` turns the colors off. The CLI README says how to regenerate the logo.
+
+**Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
 
 Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into
 `~/.eminzo/tools/<name>/<version>/`, outside your repositories, at the version pinned in the manifest the CLI ships
@@ -503,7 +508,7 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--with <tools>] [--no-tools]` | installs the skill and agents for Claude Code and Codex in your home folder; `--with codegraph,engram` also installs those managed tools (pinned versions, sha256 or lockfile verified) in `~/.eminzo/tools`, outside your repositories |
+| `eminzo install [--dry-run] [--force] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes]` | installs the skill and agents for Claude Code and Codex in your home folder; `--with codegraph,engram` also installs those managed tools (pinned versions, sha256 or lockfile verified) in `~/.eminzo/tools`, outside your repositories |
 | `eminzo uninstall [--dry-run]` | removes what `install` wrote, managed tools included (files you changed are kept) |
 | `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |

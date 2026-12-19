@@ -10,7 +10,8 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
-import { TOOL_SIZES, removeTools } from './tools.js';
+import { RUNTIME_IDS, runtimeOf } from './runtimes.js';
+import { removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -38,10 +39,10 @@ const readOrNull = (file) => {
   }
 };
 
-/** What install would do with each file, without touching the disk. */
-export function planInstall({ dist, home, force = false }) {
+/** What install would do with each file, without touching the disk. `runtimes` limits it to Claude Code and/or Codex. */
+export function planInstall({ dist, home, force = false, runtimes = RUNTIME_IDS }) {
   const recorded = new Map((readInstallManifest(home)?.files ?? []).map((f) => [f.path, f.sha256]));
-  const files = adapterFiles(dist);
+  const files = adapterFiles(dist).filter(([path]) => runtimes.includes(runtimeOf(path)));
   const plan = files.map(([path, content]) => {
     const current = readOrNull(join(home, path));
     if (current === null) return { path, content, action: 'create' };
@@ -54,6 +55,7 @@ export function planInstall({ dist, home, force = false }) {
   const wanted = new Set(files.map(([path]) => path));
   for (const [path, hash] of recorded) {
     if (wanted.has(path)) continue;
+    if (!runtimes.includes(runtimeOf(path))) continue; // another runtime's file: not part of this run, kept as it is
     const current = readOrNull(join(home, path));
     if (current === null) continue;
     plan.push(sha256(current) === hash ? { path, action: 'remove' } : { path, action: 'keep', reason: 'changed since eminzo installed it' });
@@ -62,17 +64,18 @@ export function planInstall({ dist, home, force = false }) {
 }
 
 /** What install puts on this machine, shown before it does anything. */
-export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false, yes = false }) {
+export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS }) {
+  const claude = runtimes.includes('claude');
+  const codex = runtimes.includes('codex');
+  const names = [claude && 'Claude Code', codex && 'Codex'].filter(Boolean).join(' and ');
   return [
     `eminzo ${version} ${dryRun ? 'would install' : 'installs'} in your home folder:`,
-    '  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)',
-    '  - the eminzo-factory and eminzo-product skills and the factory agents for Codex (~/.agents/skills, ~/.codex/agents)',
+    ...(claude ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)'] : ['  - not Claude Code (--runtimes)']),
+    ...(codex ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Codex (~/.agents/skills, ~/.codex/agents)'] : ['  - not Codex (--runtimes)']),
     mcp
-      ? '  - the "eminzo" MCP server (read-only factory tools) in Claude Code and Codex'
+      ? `  - the "eminzo" MCP server (read-only factory tools) in ${names}`
       : '  - not the "eminzo" MCP server (--no-mcp)',
-    ...(tools.length && yes
-      ? [`  - the managed tools ${tools.map((t) => (TOOL_SIZES[t] ? `${t} (${TOOL_SIZES[t]})` : t)).join(', ')} (~/.eminzo/tools; --yes takes the installer's defaults, --no-tools skips them), pinned and checked against the checksums eminzo ships`]
-      : tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
+    ...(tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
     ...(noTools ? ['  - not the managed tools (--no-tools)'] : []),
     'Only eminzo\'s own files and its "eminzo" MCP entry are added or updated; nothing else is changed.',
     '',
@@ -80,9 +83,9 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, yes = false, env = process.env, out = process.stdout }) {
-  out.write(installHeader({ version, dryRun, mcp, tools, noTools, yes }));
-  const plan = planInstall({ dist, home, force });
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout }) {
+  out.write(installHeader({ version, dryRun, mcp, tools, noTools, runtimes }));
+  const plan = planInstall({ dist, home, force, runtimes });
   for (const step of plan) {
     if (step.action === 'same') continue;
     out.write(`${step.action} ${tilde(step.path)}${step.reason ? ` (${step.reason})` : ''}\n`);
@@ -90,7 +93,7 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   const skipped = plan.filter((s) => s.action === 'skip');
   const changed = plan.filter((s) => ['create', 'update', 'overwrite', 'remove'].includes(s.action));
   const previous = readInstallManifest(home)?.mcp ?? {};
-  const mcpPlan = mcp ? planMcp({ home, env }) : [];
+  const mcpPlan = mcp ? planMcp({ home, env }).filter((s) => runtimes.includes(s.tool)) : [];
   if (dryRun) {
     registerMcp(mcpPlan, { env, dryRun: true, previous, out });
     out.write(`dry run: ${changed.length} file(s) would change; nothing was written\n`);
@@ -111,10 +114,16 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   const recorded = new Map((readInstallManifest(home)?.files ?? []).map((f) => [f.path, f.sha256]));
   const written = plan.filter((s) => ['create', 'update', 'overwrite', 'same'].includes(s.action));
   const held = plan.filter((s) => ['skip', 'keep'].includes(s.action) && recorded.has(s.path));
-  const owned = mcp ? registerMcp(mcpPlan, { env, previous, out }) : previous;
+  // What an earlier run recorded for a runtime this run did not touch stays recorded (and its MCP entry stays owned).
+  const other = [...recorded].filter(([path]) => !runtimes.includes(runtimeOf(path))).map(([path, hash]) => ({ path, sha256: hash }));
+  // A run for some runtimes cannot vouch for the others: if files of a runtime it did not cover were left partial or by an older eminzo, the install stays partial.
+  const before = readInstallManifest(home);
+  const leftBehind = other.length > 0 && Boolean(before) && (before.version === PARTIAL || before.version !== version);
+  const registered = mcp ? registerMcp(mcpPlan, { env, previous, out }) : previous;
+  const owned = Object.fromEntries(RUNTIME_IDS.map((id) => [id, runtimes.includes(id) ? registered[id] : previous[id]]));
   const manifest = {
-    version: skipped.length ? PARTIAL : version,
-    files: [...written.map((s) => ({ path: s.path, sha256: sha256(s.content) })), ...held.map((s) => ({ path: s.path, sha256: recorded.get(s.path) }))],
+    version: skipped.length || leftBehind ? PARTIAL : version,
+    files: [...written.map((s) => ({ path: s.path, sha256: sha256(s.content) })), ...held.map((s) => ({ path: s.path, sha256: recorded.get(s.path) })), ...other],
     mcp: { claude: owned.claude === true, codex: owned.codex === true },
   };
   mkdirSync(dirname(installManifestPath(home)), { recursive: true });
