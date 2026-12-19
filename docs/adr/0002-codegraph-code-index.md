@@ -11,7 +11,7 @@ Enforced by: `test/code-index.test.js`
 ## Context
 
 - The spec writer, the builder and the code reviewer read whole files to find their way, and read them again in every agent and every round: the second largest cost leak of a job, after the rounds caused by a wrong spec.
-- [CodeGraph](https://github.com/colbymchenry/codegraph) (MIT) indexes a repository into a graph of symbols (functions, classes, calls, imports) with tree-sitter, stored locally in SQLite (`.codegraph/codegraph.db`). It ships on npm as `@colbymchenry/codegraph`, in JavaScript and WASM, with no native build. Its own benchmark reports about 62 % fewer tokens and 88 % fewer tool calls; those numbers are theirs until Eminzo measures its own.
+- [CodeGraph](https://github.com/colbymchenry/codegraph) (MIT) indexes a repository into a graph of symbols (functions, classes, calls, imports) with tree-sitter, stored locally in SQLite (`.codegraph/codegraph.db`). It ships on npm as `@colbymchenry/codegraph`, as a small launcher plus prebuilt native binaries, one package per platform (`@colbymchenry/codegraph-{darwin,linux,win32}-{arm64,x64}`, installed as optional dependencies and pinned by sha512 in the lockfile); `npm ci` fetches only the current platform's and nothing is compiled. Its own benchmark reports about 62 % fewer tokens and 88 % fewer tool calls; those numbers are theirs until Eminzo measures its own.
 - Some of its defaults do not fit a factory: anonymous telemetry is on by default, a background watcher re-indexes on every file change, and its installer registers its own MCP server and instructions in each agent.
 - The engine and the CLI have no runtime dependencies (`factory/project.md`).
 

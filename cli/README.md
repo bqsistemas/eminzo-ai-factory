@@ -69,6 +69,32 @@ entry it adds is printed.
 
 Then close and reopen Claude Code (or Codex): a session loads its skills when it starts.
 
+#### Managed tools (optional)
+
+```sh
+eminzo install --with codegraph,engram   # also install these tools
+eminzo install --no-tools                # no tools (what a plain `eminzo install` does today)
+```
+
+CodeGraph (an npm package) and Engram (a binary from its GitHub release) are installed by eminzo itself, outside your
+repositories, into `~/.eminzo/tools/<name>/<version>/`, and run by absolute path, never from your `PATH`: a copy you
+installed yourself is neither used nor touched. Each version is pinned in the manifest the CLI ships
+(`cli/tools/manifest.json`): CodeGraph installs with `npm ci --ignore-scripts` from the lockfile shipped beside it (it ships prebuilt native
+binaries as per-platform optional packages; `npm ci` fetches only yours and nothing is compiled), and Engram
+downloads its platform's archive (https only, 120 s timeout, 200 MB cap) and checks its sha256 against the manifest before unpacking.
+Unpacking uses the system `tar` by absolute path (`/usr/bin/tar`, or `System32\tar.exe` on Windows), and npm runs through the
+npm next to the `node` that runs eminzo, without a shell (on macOS and Linux it falls back to `npm` on the `PATH` when that
+one is not found; Windows refuses instead).
+
+What is verified: for Engram, the archive's sha256 before unpacking, and the sha256 of the installed binary, which `eminzo doctor`
+rechecks. For CodeGraph, npm checks the sha512 of every package against the lockfile while installing, and eminzo records the
+sha256 of the file the entry resolves to (the launcher behind `node_modules/.bin/codegraph`) and `doctor` rechecks it; the other
+files under `node_modules` are not hashed again after install. The network is used only by `eminzo install`, never during a job. A tool that fails
+to install never undoes the skill and agents: it is reported, the others still install, and `install` exits 1 (run it again
+to retry). `eminzo doctor` lists each tool as `not installed` (fine, they are optional), `installed vX` or `broken` (a
+warning; the binary is missing or changed), and `eminzo uninstall` removes `~/.eminzo/tools` and nothing outside it.
+To bump a version, open a pull request that changes the manifest and its lockfile (for Engram, the new `checksums.txt` values).
+
 ### 4. Check the machine
 
 ```sh
@@ -233,7 +259,7 @@ which side is behind:
 
 ### Removing it
 
-`eminzo uninstall` removes only the files `eminzo install` wrote (files you changed are kept) and the `eminzo` MCP entries it registered (one you added yourself is kept), and
+`eminzo uninstall` removes only the files `eminzo install` wrote (files you changed are kept), the `eminzo` MCP entries it registered (one you added yourself is kept) and the managed tools in `~/.eminzo/tools`, and
 `npm rm -g @eminzo/factory` removes the command. To remove the factory from a repository, delete
 `factory/config.json`, `factory/checks.sh` and `factory/project.md`, the factory lines in
 `.gitignore` and `Bash(eminzo:*)` in `.claude/settings.json`.
@@ -303,8 +329,8 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--no-mcp]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds |
-| `eminzo uninstall [--dry-run]` | removes what `install` added (files you changed and MCP entries you added yourself are kept) |
+| `eminzo install [--dry-run] [--force] [--no-mcp] [--with <tools>] [--no-tools]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds. `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
+| `eminzo uninstall [--dry-run]` | removes what `install` added, `~/.eminzo/tools` included (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer), that `node:sqlite` loads, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]` | the same as `/eminzo-factory enable`, from a terminal. `--base origin/<branch>` starts from that branch instead of the default one (only `origin`; the branch must exist there), writes it as `base` in `factory/config.json` and opens the pull request into it; a missing value, a value starting with `-`, another remote or a branch that is not safe is refused (exit 2) and a branch that does not exist on origin is refused, with nothing written |
 | `eminzo pin [range] [--json]` | opens a pull request that changes `"engine"` in `factory/config.json` to `range` (default: the installed minor, e.g. `0.3.x`) on the branch of `base` in this checkout's `factory/config.json` (the default branch of origin when the checkout has no such file; a `base` that is not `origin/<branch>` is refused); refuses an invalid range, one the installed eminzo does not satisfy, the current value, a missing `factory/config.json` or gh not signed in; your checkout and branch are not touched and it never merges |
