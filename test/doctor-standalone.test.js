@@ -12,6 +12,7 @@ import { checks, doctor } from '../cli/src/doctor.js';
 import { renderDoctor } from '../cli/src/doctor-render.js';
 import { install } from '../cli/src/install.js';
 import { addBlock, pathBlock } from '../cli/src/path-setup.js';
+import { runProbe } from '../cli/src/probe.js';
 import { launcherPath } from '../cli/src/launcher.js';
 import { readCurrent } from '../cli/src/self-install.js';
 import { fakeAgentClis } from './helpers/fake-agent-clis.js';
@@ -61,7 +62,14 @@ function machine(opts = {}) {
   const env = { HOME: home, PATH: [join(home, '.eminzo/bin'), fakeAgentClis(dir), tools, nodeDir, '/usr/bin', '/bin'].join(delimiter), FACTORY_GH: gh, SHELL: '/bin/zsh', FAKE_CLI_LOG: join(dir, 'calls.log') };
   const out = { text: '', write(s) { this.text += s; } };
   install({ dist, version, home, env, out, self: { root: tiny.root, dist: tiny.dist } });
-  const run = (extra = {}) => checks({ version, home, env: { ...env, ...extra.env }, cwd: dir, ...extra });
+  // The probes that start a real program of this machine (git, which can be an Xcode shim, and the launcher, which starts a real Node)
+  // are answered here, so a loaded suite cannot time them out. The fake gh, Claude Code and Codex are cheap scripts and stay real.
+  const probes = (realLauncher) => (file, args, o) => {
+    if (file === 'git') return { ok: true, status: 0, stdout: 'git version 2.45.0\n', stderr: '', missing: false, timedOut: false };
+    if (!realLauncher && file === launcherPath(home)) return { ok: true, status: 0, stdout: `${version}\n`, stderr: '', missing: false, timedOut: false };
+    return runProbe(file, args, o);
+  };
+  const run = ({ realLauncher = false, ...extra } = {}) => checks({ version, home, env: { ...env, ...extra.env }, cwd: dir, runProbe: probes(realLauncher), ...extra });
   const byId = (r, id) => r.results.find((c) => c.id === id);
   const report = (r, id) => r.report.find((c) => c.id === id);
   return { dir, home, env, tools, gh, run, byId, report };
@@ -202,7 +210,7 @@ test('the launcher: missing or not executable is an error once the copy exists; 
   const n = machine();
   const current = readCurrent(n.home);
   writeFileSync(join(n.home, '.eminzo/cli/current.json'), `${JSON.stringify({ ...current, node: '/gone/node' }, null, 2)}\n`);
-  const noNode = n.run({ env: { PATH: `${join(n.home, '.eminzo/bin')}${delimiter}/usr/bin${delimiter}/bin` } });
+  const noNode = n.run({ realLauncher: true, env: { PATH: `${join(n.home, '.eminzo/bin')}${delimiter}/usr/bin${delimiter}/bin` } });
   assert.equal(n.report(noNode, 'launcher').status, 'error');
   assert.match(n.byId(noNode, 'launcher').detail, /needs Node 22\.13 or newer/);
 });

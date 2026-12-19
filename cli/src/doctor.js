@@ -111,7 +111,7 @@ const hasScope = (scopes, need) => (SATISFIED_BY[need] ?? [need]).some((x) => sc
  *   report: { id: string, status: 'ok'|'warn'|'error'|'info', group: string, label: string, fix: string | null }[],
  *   repository: { root: string, enabled: boolean, committedEngine: boolean, engine: string | null, engineOk: boolean | null, setup: boolean } | null }}
  */
-export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite, nodeVersion = process.versions.node, platform = process.platform, ghTimeout = 10_000 }) {
+export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite, runProbe: run = runProbe, nodeVersion = process.versions.node, platform = process.platform, ghTimeout = 10_000 }) {
   const out = [];
   const report = [];
   const add = (id, status, name, detail, { fix, label, ...extra } = {}) => {
@@ -145,16 +145,16 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   add('sqlite', sqlite.ok ? 'ok' : 'fail', 'node:sqlite', sqlite.ok ? 'loads (the local job index)'
     : `does not load (${sqlite.error}); install Node.js 22.13 or newer and run eminzo again`);
 
-  const git = runProbe('git', ['--version'], { env: probeEnv, timeout: 5000 });
+  const git = run('git', ['--version'], { env: probeEnv, timeout: 5000 });
   add('git', git.ok ? 'ok' : 'fail', 'git', git.ok ? clean(git.stdout) : 'not found; install git');
 
   const gh = env.FACTORY_GH || 'gh';
   const via = env.FACTORY_GH ? ' (FACTORY_GH)' : '';
-  const auth = runProbe(gh, ['auth', 'status'], { env: probeEnv, timeout: ghTimeout });
+  const auth = run(gh, ['auth', 'status'], { env: probeEnv, timeout: ghTimeout });
   if (auth.timedOut) add('gh', 'fail', 'gh', `timed out after ${Math.round(ghTimeout / 1000) || '<1'} s; gh did not answer`, { fix: 'gh auth status' });
   else if (auth.missing || (!auth.ok && auth.status === null)) add('gh', 'fail', 'gh', 'not found; install the GitHub CLI (https://cli.github.com)', { fix: 'install the GitHub CLI: https://cli.github.com' });
   else {
-    const ghVersion = versionOf(runProbe(gh, ['--version'], { env: probeEnv, timeout: 5000 }).stdout);
+    const ghVersion = versionOf(run(gh, ['--version'], { env: probeEnv, timeout: 5000 }).stdout);
     const who = auth.stdout.concat(auth.stderr).match(/account (\S+)/)?.[1];
     const label = `${ghVersion ? `gh ${ghVersion}` : 'gh'}${via}`;
     if (auth.ok) {
@@ -172,7 +172,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   for (const id of RUNTIME_IDS) {
     const path = findOnPath(MCP_TOOLS[id].bin, env);
     const found = here[id];
-    const v = path ? versionOf(runProbe(path, ['--version'], { env: probeEnv, timeout: 5000 }).stdout) : null;
+    const v = path ? versionOf(run(path, ['--version'], { env: probeEnv, timeout: 5000 }).stdout) : null;
     add(`runtime_${id}`, found ? 'ok' : 'info', RUNTIME_LABELS[id], found ? `${v ?? 'found'}${path ? '' : ' (config folder only; the command is not on the PATH)'}` : 'not found');
   }
   if (!RUNTIME_IDS.some((id) => here[id])) add('runtimes', 'warn', 'runtimes', 'neither Claude Code nor Codex was found; the factory runs inside one of them', { fix: 'install Claude Code or Codex, then run: eminzo install' });
@@ -192,7 +192,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   else if (platform !== 'win32' && !executable(launcher)) add('launcher', 'error', 'launcher', `${tilde('.eminzo/bin/eminzo')} is not executable; run: eminzo install`);
   else if (platform === 'win32') add('launcher', 'ok', 'launcher', tilde('.eminzo/bin/eminzo.cmd'));
   else {
-    const res = runProbe(launcher, ['--version'], { env: probeEnv, timeout: 8000 });
+    const res = run(launcher, ['--version'], { env: probeEnv, timeout: 8000 });
     if (res.ok && versionOf(res.stdout)) add('launcher', 'ok', 'launcher', `runs eminzo ${versionOf(res.stdout)} (${tilde('.eminzo/bin/eminzo')})`);
     else add('launcher', 'error', 'launcher', `does not start: ${firstLine(res.stderr || res.stdout) || (res.timedOut ? 'timed out' : `exit ${res.status}`)}`, { fix: res.stderr.includes('needs Node') ? 'install Node.js 22.13 or newer (https://nodejs.org), then run: eminzo install' : 'eminzo install' });
   }
