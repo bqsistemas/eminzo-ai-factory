@@ -12,7 +12,7 @@ import { ago, formatDuration } from '../activity.js';
 // --- palette (same values as cli/src/tui/theme.js) -------------------------------------
 
 export const COLORS = Object.freeze({ bg: '#0B1117', brand: '#39FF14', text: '#E6EDF3', muted: '#8B949E', border: '#303B45' });
-const STATUS = Object.freeze({ warn: '#D29922', bad: '#F85149' });
+export const STATUS = Object.freeze({ warn: '#D29922', bad: '#F85149' });
 
 const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
@@ -153,9 +153,11 @@ export function renderStatus(view, { color = false, truecolor = false, columns =
   const tilde = (text) => (home ? text.split(`${home}/`).join('~/') : text);
 
   const head = `${th.brand(th.bold('eminzo'))} ${th.muted('/')} status`;
-  const ver = version ? th.muted(`v${safe(version, 30)}`) : '';
   const headWidth = displayWidth(stripAnsi(head));
-  const verWidth = displayWidth(stripAnsi(ver));
+  // The version gets what the title leaves, with one space between them: it is cut before the header can pass the width.
+  const verText = version ? fit(`v${safe(version, 60)}`, Math.max(1, width - headWidth - 1)) : '';
+  const ver = verText ? th.muted(verText) : '';
+  const verWidth = displayWidth(verText);
   const lines = [head + ' '.repeat(Math.max(1, width - headWidth - verWidth)) + ver, th.border('─'.repeat(width))];
 
   if (!view?.index?.available) {

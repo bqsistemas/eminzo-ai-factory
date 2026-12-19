@@ -257,7 +257,7 @@ function renderContext(env, options = {}) {
  * `--watch`: redraws the view from the top of the screen every two seconds until `q`, Ctrl+C, SIGINT, SIGTERM or SIGHUP, then restores
  * the terminal (cursor, alternate screen, raw mode) and resolves 0. Each line is cleared to its end and the rest of the screen below
  * the frame is cleared, so nothing flickers. An index that cannot be read shows as a box in that frame; the next refresh tries again.
- * `io` injects `stdout`, `stdin`, `setInterval`, `clearInterval`, `onSignal(signal, handler) -> off`, `read(options)`, `render` (the
+ * `io` injects `stdout`, `stdin`, `setInterval`, `clearInterval`, `onSignal(signal, handler) -> off`, `onExit(handler) -> off`, `read(options)`, `render` (the
  * renderer's context) and `env`.
  */
 export function watch(options, io = {}) {
@@ -267,6 +267,7 @@ export function watch(options, io = {}) {
   const every = io.setInterval ?? setInterval;
   const stop = io.clearInterval ?? clearInterval;
   const onSignal = io.onSignal ?? ((signal, handler) => { process.on(signal, handler); return () => process.off(signal, handler); });
+  const onExit = io.onExit ?? ((handler) => { process.once('exit', handler); return () => process.off('exit', handler); });
   const read = io.read ?? ((o) => readStatus({ env, ...o }));
   const color = Boolean(stdout.isTTY) && !env.NO_COLOR;
   const truecolor = truecolorOf(env);
@@ -298,9 +299,16 @@ export function watch(options, io = {}) {
     let done = false;
     const offs = [];
     let timer = null;
+    // A process.exit() (a closed pipe, say) skips the signals: this restores the terminal synchronously, once.
+    const restore = () => {
+      write(ALT_OFF);
+      if (stdin && stdin.isTTY && typeof stdin.setRawMode === 'function') { try { stdin.setRawMode(false); } catch { /* already gone */ } }
+    };
+    const offExit = onExit(() => { if (!done) { done = true; restore(); } });
     const finishWatch = () => {
       if (done) return;
       done = true;
+      if (typeof offExit === 'function') offExit();
       if (timer !== null) stop(timer);
       for (const off of offs) { try { if (typeof off === 'function') off(); } catch { /* already gone */ } }
       write(ALT_OFF);

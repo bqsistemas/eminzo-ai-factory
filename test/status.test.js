@@ -272,6 +272,10 @@ test('AC-4: with a terminal, lines fit at 40, 80 and 120 columns with wide chara
   const v = view(f);
   // an independent measure: every emoji and CJK character of these fixtures takes 2 columns, everything else 1
   const measure = (line) => [...line].reduce((n, ch) => n + (/[⭐⌚⏩🚀中文]/u.test(ch) ? 2 : 1), 0);
+  // 40 columns: the box leaves 36; "  note: " takes 8, so 28 remain: 13 stars (26 columns) and the mark (1) are 27, and one space pads the row
+  const narrow = renderText(v, { tty: true, columns: 40 }).split('\n');
+  assert.ok(narrow.includes(`│   note: ${'⭐'.repeat(13)}…  │`), narrow.join('\n'));
+  assert.ok(narrow.includes(`│   note: ⌚⏩🚀中文${' '.repeat(19)}│`), narrow.join('\n')); // 8 + 10 = 18 columns: it fits whole
   for (const columns of [40, 80, 120]) {
     const text = renderText(v, { tty: true, columns });
     for (const line of text.split('\n')) assert.ok(measure(line) <= columns, `${columns}: ${line}`);

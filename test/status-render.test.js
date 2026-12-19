@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { COLORS } from '../cli/src/tui/theme.js';
-import { COLORS as FACTORY_COLORS } from '../factory/lib/status-render.js';
+import { COLORS, STATUS } from '../cli/src/tui/theme.js';
+import { COLORS as FACTORY_COLORS, STATUS as FACTORY_STATUS } from '../factory/lib/status-render.js';
 import { displayWidth, main, readStatus, renderText, watch } from '../factory/lib/status.js';
 import { NOW, ago, fixture, full, job } from './helpers/status-fixture.js';
 
@@ -22,6 +22,7 @@ const opts = (f, extra = {}) => ({ version: '0.5.0', home: f.dir, indexFile: f.p
 
 test('the factory palette is the installer palette (the engine cannot import from cli/)', () => {
   assert.deepEqual(FACTORY_COLORS, COLORS);
+  assert.deepEqual(FACTORY_STATUS, STATUS, 'warn and bad too');
 });
 
 test('header with the version, a rule, titled boxes and a closing summary, at 80 and 120 columns', () => {
@@ -252,4 +253,61 @@ test('--watch keeps the footer when the frame is taller than the terminal', asyn
   assert.match(frame, /refresh every 2s/);
   handlers.SIGTERM();
   assert.equal(await done, 0);
+});
+
+test('the header never exceeds the width: a long version is cut, at 40 columns too', () => {
+  const f = full();
+  for (const columns of [24, 40, 80]) {
+    const text = renderText(view(f), { ...opts(f), version: 'v'.repeat(60), columns });
+    const [head, rule] = text.split('\n');
+    assert.ok(displayWidth(head) <= columns, `${columns}: ${head}`);
+    assert.equal(displayWidth(rule), columns);
+    assert.match(head, /^eminzo \/ status /);
+  }
+  const head = renderText(view(f), { ...opts(f), version: '1'.repeat(60), columns: 40 }).split('\n')[0];
+  assert.equal(displayWidth(head), 40);
+  assert.ok(head.endsWith('…'));
+});
+
+const watchRig = (f, extra = {}) => {
+  const writes = [];
+  const stdout = { isTTY: true, columns: 80, rows: 40, write: (t) => { writes.push(t); } };
+  const raw = [];
+  const stdin = { isTTY: true, setRawMode: (on) => raw.push(on), resume() {}, pause() {}, on() {}, off() {} };
+  const handlers = {};
+  const exits = [];
+  const ok = view(f);
+  const done = watch({ all: false, repo: null, staleMinutes: 30 }, {
+    stdout, stdin, env: { NO_COLOR: '1' }, read: () => ok, render: opts(f),
+    setInterval: () => 7, clearInterval: () => {},
+    onSignal: (s, h) => { handlers[s] = h; return () => {}; },
+    onExit: (h) => { exits.push(h); return () => { exits.length = 0; }; },
+    ...extra,
+  });
+  return { writes, raw, handlers, exits, done };
+};
+
+test('--watch: SIGINT, SIGTERM and SIGHUP restore the screen, the cursor and raw mode', async () => {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const r = watchRig(full());
+    assert.equal(r.exits.length, 1, 'an exit hook is registered');
+    r.handlers[signal]();
+    assert.equal(await r.done, 0);
+    assert.equal(r.writes.at(-1), '\u001b[?25h\u001b[?1049l', signal);
+    assert.equal(r.raw.at(-1), false, signal);
+    assert.equal(r.exits.length, 0, 'the exit hook is removed on a normal stop');
+  }
+});
+
+test('--watch: a process exit while watching (EPIPE, process.exit) restores the terminal synchronously', () => {
+  const r = watchRig(full());
+  assert.equal(r.exits.length, 1);
+  const before = r.writes.length;
+  r.exits[0]();
+  assert.equal(r.writes.length, before + 1);
+  assert.equal(r.writes.at(-1), '\u001b[?25h\u001b[?1049l');
+  assert.equal(r.raw.at(-1), false);
+  r.exits[0]();
+  assert.equal(r.writes.length, before + 1, 'once');
+  r.handlers.SIGINT();
 });
