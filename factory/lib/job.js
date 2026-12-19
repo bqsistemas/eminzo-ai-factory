@@ -601,7 +601,7 @@ function saveMemory(c, job, kind, entry) {
     const res = memoryWrite({ entry, project: repoProject(c.config), root: c.root });
     if (res.state === 'off') return;
     job.memory = memoryAfterWrite(job.memory, kind, res, now());
-    if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem, 160)}); the job goes on\n`);
+    if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem || 'unknown write failure', 160)}); the job goes on\n`);
     else raiseMemory(c, job, kind, entry);
   } catch (err) {
     process.stderr.write(`warning: the memory could not save the ${kind} (${cleanText(String(err?.message ?? err))})\n`);
