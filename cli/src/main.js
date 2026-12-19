@@ -9,11 +9,14 @@ import { CliError, VERSION, distDir, engineFolder, homeDir } from './paths.js';
 const HELP = `eminzo ${VERSION}: the Eminzo software factory engine
 
 Once per machine:
-  eminzo install [--dry-run] [--force] [--no-mcp] [--with <tools>] [--no-tools] [--yes]
+  eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes]
                                          install the Claude Code and Codex skill and agents in your home folder,
                                          and register the "eminzo" MCP server in both (shows everything it does);
-                                         --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools;
-                                         --yes takes the installer's defaults without asking (both tools; --with or --no-tools override it);
+                                         --runtimes claude,codex limits it to those runtimes (default: both);
+                                         --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools
+                                         (no tool is installed unless asked);
+                                         --yes asks nothing: every runtime found on this machine (both when none is) and no tools
+                                         (--runtimes and --with choose others);
                                          on a terminal, with none of those flags, a full-screen installer asks (set CI=1 for plain text)
   eminzo uninstall [--dry-run]           remove what eminzo install added, tools included (changed files and others' entries are kept)
   eminzo doctor [--json]                 check node, git, gh, the installed adapters and this repository
@@ -65,13 +68,20 @@ function flags(args, allowed) {
   return Object.fromEntries(allowed.map((f) => [f, args.includes(f)]));
 }
 
-/** `--with <tools>` or `--with=<tools>` out of the install arguments. */
+/** `--name <value>` or `--name=<value>` out of the install arguments: `{ rest, value }` (value undefined when absent). */
+function takeValue(args, name) {
+  const at = args.findIndex((a) => a === name || a.startsWith(`${name}=`));
+  if (at < 0) return { rest: args, value: undefined };
+  if (args[at] === name) return { rest: [...args.slice(0, at), ...args.slice(at + 2)], value: args[at + 1] ?? '' };
+  return { rest: [...args.slice(0, at), ...args.slice(at + 1)], value: args[at].slice(name.length + 1) };
+}
+
+/** `--with <tools>` out of the install arguments. */
 async function takeWith(args) {
-  const at = args.findIndex((a) => a === '--with' || a.startsWith('--with='));
-  if (at < 0) return { rest: args, tools: [] };
+  const { rest, value } = takeValue(args, '--with');
+  if (value === undefined) return { rest, tools: [] };
   const { parseWith } = await import('./tools.js');
-  if (args[at] === '--with') return { rest: [...args.slice(0, at), ...args.slice(at + 2)], tools: parseWith(args[at + 1]) };
-  return { rest: [...args.slice(0, at), ...args.slice(at + 1)], tools: parseWith(args[at].slice('--with='.length)) };
+  return { rest, tools: parseWith(value) };
 }
 
 function show(args, dist) {
@@ -102,12 +112,15 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
     switch (command) {
       case 'install': {
         const taken = await takeWith(args);
-        let tools = taken.tools;
-        const f = flags(taken.rest, ['--dry-run', '--force', '--no-mcp', '--no-tools', '--yes']);
+        const tools = taken.tools;
+        const chosen = takeValue(taken.rest, '--runtimes');
+        const { parseRuntimes, detectRuntimesSync, RUNTIME_IDS } = await import('./runtimes.js');
+        let runtimes = chosen.value === undefined ? null : parseRuntimes(chosen.value);
+        const f = flags(chosen.rest, ['--dry-run', '--force', '--no-mcp', '--no-tools', '--yes']);
         if (tools.length && f['--no-tools']) throw new CliError('--with and --no-tools together: pick one', 2);
         // On a terminal with no choice already made by a flag, the full-screen installer asks; everything else is the text install.
         const { shouldUseTui } = await import('./tui/install-tui.js');
-        const wantsTui = shouldUseTui({ stdin, stdout, env, interactive: !tools.length && !f['--no-tools'] && !f['--dry-run'] && !f['--yes'] });
+        const wantsTui = shouldUseTui({ stdin, stdout, env, interactive: !tools.length && !runtimes && !f['--no-tools'] && !f['--dry-run'] && !f['--yes'] });
         if (wantsTui) {
           const run = tui ?? (await import('./tui/install-tui.js')).runInstallTui;
           const code = await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'] });
@@ -115,10 +128,14 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
           if (code === 130 || code === 143) (exit ?? process.exit)(code);
           return code;
         }
-        // --yes: no questions, the defaults (every managed tool) unless --with or --no-tools already chose.
-        if (f['--yes'] && !tools.length && !f['--no-tools']) tools = Object.keys((await import('./tools.js')).loadManifest());
+        // --yes: no questions, the defaults: every runtime found on this machine (both when none is) and no managed tools (--with adds them).
+        if (f['--yes'] && !runtimes) {
+          const found = detectRuntimesSync({ home, env });
+          runtimes = RUNTIME_IDS.filter((id) => found[id]);
+          if (!runtimes.length) runtimes = [...RUNTIME_IDS];
+        }
         const { install } = await import('./install.js');
-        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], yes: f['--yes'] && tools.length > 0 && !taken.tools.length, out: stdout });
+        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout });
         if (!tools.length) return base;
         // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
         const { installTools } = await import('./tools.js');

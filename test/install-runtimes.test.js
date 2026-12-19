@@ -1,0 +1,145 @@
+// `eminzo install` can target only Claude Code or only Codex (--runtimes), and --yes means "no questions, the defaults":
+// every detected runtime and no managed tools.
+import { before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
+
+import { build } from '../cli/build.mjs';
+import { main } from '../cli/src/main.js';
+import { installHeader, install, planInstall } from '../cli/src/install.js';
+import { parseRuntimes, detectRuntimesSync } from '../cli/src/runtimes.js';
+import { fakeAgentClis } from './helpers/fake-agent-clis.js';
+import { tempDir } from './helpers/tmp.js';
+
+let dist;
+before(() => {
+  dist = join(tempDir('eminzo-rt-dist-'), 'dist');
+  build({ out: dist });
+});
+
+const sink = () => { const chunks = []; return { isTTY: false, chunks, write: (s) => { chunks.push(String(s)); return true; } }; };
+const quiet = { write: () => true };
+
+function machine({ withClaude = true, withCodex = true } = {}) {
+  const dir = tempDir('eminzo-rt-');
+  const home = join(dir, 'home');
+  mkdirSync(home, { recursive: true });
+  const bin = fakeAgentClis(dir);
+  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
+  delete env.CI; delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME;
+  void withClaude; void withCodex;
+  return { dir, home, bin, env };
+}
+
+test('parseRuntimes: claude, codex or both, in any order, once each; anything else is a usage error', () => {
+  assert.deepEqual(parseRuntimes('claude,codex'), ['claude', 'codex']);
+  assert.deepEqual(parseRuntimes('codex'), ['codex']);
+  assert.deepEqual(parseRuntimes('codex,claude'), ['claude', 'codex']);
+  assert.deepEqual(parseRuntimes('claude,claude'), ['claude']);
+  for (const bad of ['', undefined, 'cursor', 'claude,vim', ',']) assert.throws(() => parseRuntimes(bad), /--runtimes/);
+});
+
+test('planInstall with runtimes writes only that runtime: claude is ~/.claude, codex is ~/.agents and ~/.codex', () => {
+  const { home } = machine();
+  const paths = (runtimes) => planInstall({ dist, home, runtimes }).map((s) => s.path);
+  const all = paths(undefined);
+  const claude = paths(['claude']);
+  const codex = paths(['codex']);
+  assert.ok(claude.length > 0 && codex.length > 0);
+  assert.ok(claude.every((p) => p.startsWith('.claude/')));
+  assert.ok(codex.every((p) => p.startsWith('.agents/') || p.startsWith('.codex/')));
+  assert.deepEqual([...claude, ...codex].sort(), [...all].sort(), 'together they are everything');
+});
+
+test('install --runtimes claude writes only Claude files and registers MCP only in Claude Code; codex is left alone', () => {
+  const m = machine();
+  const code = install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
+  assert.equal(code, 0);
+  assert.ok(existsSync(join(m.home, '.claude', 'skills', 'eminzo-factory')));
+  assert.equal(existsSync(join(m.home, '.agents')), false);
+  assert.equal(existsSync(join(m.home, '.codex', 'agents')), false);
+  assert.equal(existsSync(join(m.home, '.codex', 'config.toml')), false, 'no MCP entry in Codex');
+  const manifest = JSON.parse(readFileSync(join(m.home, '.eminzo', 'install.json'), 'utf8'));
+  assert.deepEqual(manifest.mcp, { claude: true, codex: false });
+  assert.ok(manifest.files.every((f) => f.path.startsWith('.claude/')));
+});
+
+test('a later run for the other runtime adds it and keeps what the first run recorded (nothing is removed)', () => {
+  const m = machine();
+  install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
+  const out = [];
+  install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['codex'], out: { write: (s) => out.push(s) } });
+  assert.ok(!out.join('').includes('remove '), 'the Claude files are not removed by a Codex-only run');
+  const manifest = JSON.parse(readFileSync(join(m.home, '.eminzo', 'install.json'), 'utf8'));
+  assert.ok(manifest.files.some((f) => f.path.startsWith('.claude/')));
+  assert.ok(manifest.files.some((f) => f.path.startsWith('.agents/')));
+  assert.deepEqual(manifest.mcp, { claude: true, codex: true });
+  assert.equal(existsSync(join(m.home, '.claude', 'skills', 'eminzo-factory')), true);
+});
+
+test('the header names only the selected runtimes; with both it is the same text as before', () => {
+  const both = installHeader({ version: '1.0.0' });
+  assert.equal(both, installHeader({ version: '1.0.0', runtimes: ['claude', 'codex'] }));
+  const claude = installHeader({ version: '1.0.0', runtimes: ['claude'] });
+  assert.match(claude, /for Claude Code/);
+  assert.doesNotMatch(claude, /for Codex/);
+  assert.match(claude, /in Claude Code\n/);
+  assert.match(installHeader({ version: '1.0.0', runtimes: ['codex'] }), /not Claude Code \(--runtimes\)/);
+});
+
+test('detectRuntimesSync: a binary on PATH or a config folder counts; neither means not detected', () => {
+  const m = machine();
+  assert.deepEqual(detectRuntimesSync({ home: m.home, env: m.env }), { claude: true, codex: true });
+  const none = { ...m.env, PATH: '/usr/bin:/bin' };
+  assert.deepEqual(detectRuntimesSync({ home: m.home, env: none }), { claude: false, codex: false });
+  mkdirSync(join(m.home, '.codex'));
+  assert.deepEqual(detectRuntimesSync({ home: m.home, env: none }), { claude: false, codex: true });
+});
+
+async function cli(args, m, extra = {}) {
+  const stdout = sink();
+  const code = await main(args, { env: { ...m.env, ...extra }, cwd: m.dir, stdin: { isTTY: false }, stdout });
+  return { code, out: stdout.chunks.join('') };
+}
+
+test('--runtimes codex installs only Codex files; a bad value is exit 2; --runtimes works with --dry-run', async () => {
+  const m = machine();
+  const r = await cli(['install', '--runtimes', 'codex'], m);
+  assert.equal(r.code, 0);
+  assert.equal(existsSync(join(m.home, '.claude', 'skills')), false);
+  assert.ok(existsSync(join(m.home, '.agents', 'skills', 'eminzo-factory')));
+  const eq = await cli(['install', '--runtimes=claude', '--dry-run'], machine());
+  assert.equal(eq.code, 0);
+  assert.doesNotMatch(eq.out, /\.codex|\.agents/);
+  const bad = await cli(['install', '--runtimes', 'vim'], machine());
+  assert.equal(bad.code, 2);
+});
+
+test('--yes: no questions, every detected runtime and no tools; --with adds tools; none detected means both', async () => {
+  const m = machine();
+  const y = await cli(['install', '--yes', '--dry-run'], m);
+  assert.equal(y.code, 0);
+  assert.doesNotMatch(y.out, /would install (codegraph|engram)/);
+  assert.match(y.out, /\.claude/);
+  assert.match(y.out, /\.agents/);
+  const withTool = await cli(['install', '--yes', '--with', 'engram', '--dry-run'], m);
+  assert.match(withTool.out, /would install engram/);
+  assert.doesNotMatch(withTool.out, /codegraph/);
+  const bare = machine();
+  const onlyCodex = { ...bare.env, PATH: `${join(bare.dir, 'only')}${delimiter}/usr/bin${delimiter}/bin` };
+  mkdirSync(join(bare.dir, 'only'));
+  mkdirSync(join(bare.home, '.codex'));
+  const stdout = sink();
+  await main(['install', '--yes', '--dry-run'], { env: onlyCodex, cwd: bare.dir, stdin: { isTTY: false }, stdout });
+  const text = stdout.chunks.join('');
+  assert.match(text, /\.agents/);
+  assert.doesNotMatch(text, /\.claude\/skills/);
+  const nothing = machine();
+  const stdout2 = sink();
+  await main(['install', '--yes', '--dry-run'], { env: { ...nothing.env, PATH: '/usr/bin:/bin' }, cwd: nothing.dir, stdin: { isTTY: false }, stdout: stdout2 });
+  assert.match(stdout2.chunks.join(''), /\.claude\/skills/);
+  assert.match(stdout2.chunks.join(''), /\.agents\/skills/);
+  const explicit = await cli(['install', '--yes', '--runtimes', 'claude', '--dry-run'], m);
+  assert.doesNotMatch(explicit.out, /\.agents/);
+});

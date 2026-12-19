@@ -511,12 +511,11 @@ test('skipped files make the TUI exit 1 like the text install, with a warning ro
   assert.match(t.out.at(-1), /! Skills, agents and MCP server: 2 file\(s\) skipped/);
 });
 
-test('--yes accepts the defaults (both tools, sizes printed first); --with and --no-tools override it', async () => {
+test('--yes asks nothing and installs no tools by default; --with adds them; --no-tools still works', async () => {
   const never = async () => { throw new Error('the TUI must not open'); };
   const y = await run(['install', '--yes', '--dry-run'], { tty: true, tui: never });
-  assert.match(y.out, /managed tools codegraph \(~300 MB\), engram \(~8 MB\)/);
-  assert.match(y.out, /would install codegraph/);
-  assert.match(y.out, /would install engram/);
+  assert.doesNotMatch(y.out, /would install (codegraph|engram)/);
+  assert.doesNotMatch(y.out, /~8 MB/);
   const none = await run(['install', '--yes', '--no-tools', '--dry-run'], { tty: true, tui: never });
   assert.doesNotMatch(none.out, /would install (codegraph|engram)/);
   assert.match(none.out, /not the managed tools/);
