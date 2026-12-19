@@ -187,6 +187,9 @@ test('AC-10: the builder runs checks only on what it touched; reviewers and the 
   const builder = role('builder');
   assert.match(builder, /lint and type checks only on the files you touched/);
   assert.match(builder, /Never run `factory\/checks\.sh`, the nudge or the repo's whole test suite/);
+  // AC-11: the builder reads checks.sh (never runs it) and runs its formatter, lint and typecheck steps before STATUS: READY.
+  assert.match(builder, /Before `STATUS: READY`, read `factory\/checks\.sh`[^]*formatter, lint and type-check steps[^]*fix every failure/);
+  assert.match(builder, /one `## Checks` row per step/);
   for (const name of ['review-code', 'review-security', 'review-ui', 'review-ux', 'approver']) {
     const text = role(name);
     assert.match(text, /gate (already )?ran the full checks/i, name);
