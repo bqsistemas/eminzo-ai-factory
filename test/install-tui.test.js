@@ -228,7 +228,6 @@ test('render: the logo with the wordmark and tagline shows when wide and tall en
   assert.ok(!frameAt(press(fresh(), 'return'), 120, 36).includes(logo.mono[3]), 'the logo is on the Welcome step only');
 });
 
-
 test('render: runtimes shows detected and not found, the warning for a not-found one, and the at-least-one message', () => {
   const missing = fresh(true, envWith({ runtimes: { claude: { found: true, version: '2.1.4' }, codex: { found: false, version: null } } }));
   let s = press(missing, 'return');
@@ -738,7 +737,7 @@ test('the environment check fills in after the first frame, and a failing check 
 });
 
 // Nobody should ever see iTerm2's "Allow Terminal-Initiated Display?" prompt: the logo is always the block text.
-test('the logo is the block text in every terminal; no inline image is ever sent (iTerm2, WezTerm, Kitty, Ghostty, tmux, EMINZO_NO_IMAGES)', async () => {
+test('the logo is the block text in every terminal; no inline image is ever sent (iTerm2, WezTerm, Kitty, Ghostty, tmux, a leftover EMINZO_NO_IMAGES has no effect)', async () => {
   const envs = [
     { TERM_PROGRAM: 'iTerm.app' }, { TERM_PROGRAM: 'WezTerm' }, { KITTY_WINDOW_ID: '1' }, { TERM_PROGRAM: 'ghostty' }, { TERM: 'xterm-ghostty' }, { TERM: 'xterm-kitty' },
     { TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/x,1,0' }, { TERM_PROGRAM: 'iTerm.app', EMINZO_NO_IMAGES: '1' }, {},

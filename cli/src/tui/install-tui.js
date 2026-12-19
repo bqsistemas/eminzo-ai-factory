@@ -40,7 +40,7 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, selfInstall = true, deps = {} }) {
   const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, manifest: loadManifest(), writeSwitches, homeChoices, ...deps };
-  if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
+  if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options) });
   // What the install would do per runtime, to show what is new and what is already there.
   const files = {};
   for (const id of RUNTIME_IDS) {
