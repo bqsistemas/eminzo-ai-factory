@@ -24,8 +24,31 @@ const ANSI = /\u001b\[[0-9;]*m/g;
 const visible = (s) => [...s.replace(ANSI, '')].length;
 const padEnd = (s, n) => s + ' '.repeat(Math.max(0, n - visible(s)));
 
-/** Cuts plain text to `n` columns, ending in an ellipsis. */
-const clip = (s, n) => (s.length <= n ? s : `${s.slice(0, Math.max(0, n - 1))}…`);
+const OSC = /\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?/g;
+const CSI = /\u001b\[[0-?]*[ -/]*[@-~]?/g;
+
+/**
+ * Text that came from outside (an error message, a version on disk) made safe to print: whole escape sequences
+ * (CSI, OSC such as a title or a clipboard write) are removed, then any control character becomes a space.
+ */
+export const clean = (text) => String(text ?? '').replace(OSC, '').replace(CSI, '').replace(/\u001b[^]?/g, '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').trim();
+
+/** Cuts plain text to `n` columns (by code point, never inside a surrogate pair), ending in an ellipsis. */
+function clip(s, n) {
+  const chars = Array.from(s);
+  return chars.length <= n ? s : `${chars.slice(0, Math.max(0, n - 1)).join('')}…`;
+}
+
+/** Every string a state carries, cleaned. */
+function safe(state) {
+  return {
+    ...state,
+    version: clean(state.version),
+    welcome: { bullets: state.welcome.bullets.map(clean), plan: clean(state.welcome.plan) },
+    items: state.items.map((i) => ({ ...i, id: clean(i.id), label: clean(i.label), desc: clean(i.desc), size: clean(i.size), status: clean(i.status) })),
+    rows: state.rows.map((r) => ({ ...r, id: clean(r.id), label: clean(r.label), note: clean(r.note) })),
+  };
+}
 
 /** Plain text wrapped to `n` columns. */
 function wrap(text, n) {
@@ -34,7 +57,7 @@ function wrap(text, n) {
   for (const word of text.split(/\s+/).filter(Boolean)) {
     if (line && line.length + 1 + word.length > n) { lines.push(line); line = ''; }
     line = line ? `${line} ${word}` : word;
-    while (line.length > n) { lines.push(line.slice(0, n)); line = line.slice(n); }
+    while (Array.from(line).length > n) { const c = Array.from(line); lines.push(c.slice(0, n).join('')); line = c.slice(n).join(''); }
   }
   if (line) lines.push(line);
   return lines;
@@ -64,10 +87,10 @@ const NEXT_STEPS = (failedTools) => [
   '     (eminzo job capabilities shows what is on)',
 ];
 
-const MARK = { done: '✓', failed: '✗', pending: '·' };
+const MARK = { done: '✓', failed: '✗', warn: '!', pending: '·' };
 
 function rowLine(row, p, tick, noteWidth) {
-  const mark = row.state === 'running' ? p.brand(FRAMES[tick % FRAMES.length]) : row.state === 'done' ? p.ok(MARK.done) : row.state === 'failed' ? p.bad(MARK.failed) : p.dim(MARK.pending);
+  const mark = row.state === 'running' ? p.brand(FRAMES[tick % FRAMES.length]) : row.state === 'done' ? p.ok(MARK.done) : row.state === 'warn' ? p.warn(MARK.warn) : row.state === 'failed' ? p.bad(MARK.failed) : p.dim(MARK.pending);
   const note = clip(row.note, noteWidth);
   return `${mark} ${padEnd(row.label, 32)}${row.state === 'failed' ? p.bad(note) : p.dim(note)}`;
 }
@@ -105,7 +128,8 @@ function bodyOf(state, width, rows, p) {
     }
     case 'summary': {
       const failed = state.rows.filter((r) => r.state === 'failed');
-      lines.push(p.bold(failed.length ? 'Done, with problems' : 'Done'), '');
+      const warned = state.rows.some((r) => r.state === 'warn');
+      lines.push(p.bold(failed.length || warned ? 'Done, with problems' : 'Done'), '');
       for (const row of state.rows) lines.push(rowLine(row, p, 0, Math.max(10, width - 35)));
       for (const row of failed) {
         const full = wrap(`${row.label}: ${row.note}`, width - 2);
@@ -114,6 +138,7 @@ function bodyOf(state, width, rows, p) {
       lines.push('');
       const failedTools = failed.filter((r) => r.id !== 'base').map((r) => r.id);
       lines.push(...(failed.some((r) => r.id === 'base') ? ['Retry the base install:  eminzo install', ''] : []));
+      lines.push(...(warned ? ['Overwrite the skipped files:  eminzo install --force', ''] : []));
       lines.push(...NEXT_STEPS(failedTools));
       break;
     }
@@ -132,7 +157,8 @@ const FOOTER = {
 const STEP = { welcome: 1, components: 2, progress: 3, summary: 4 };
 
 /** @returns {string} the whole screen, one line per row */
-export function render(state, { cols, rows, color = false, truecolor = false, logo = loadLogo() }) {
+export function render(raw, { cols, rows, color = false, truecolor = false, logo = loadLogo() }) {
+  const state = safe(raw);
   const p = palette({ color, truecolor });
   if (cols < MIN_COLS || rows < MIN_ROWS) {
     return [`Terminal too small (${cols}x${rows}).`, `Make it at least ${MIN_COLS}x${MIN_ROWS}, or press q to quit.`].map((l) => clip(l, cols)).slice(0, rows).join('\n');
@@ -158,10 +184,11 @@ export function render(state, { cols, rows, color = false, truecolor = false, lo
 }
 
 /** What stays on the normal screen after the installer closes: plain text, no color. */
-export function closingText(state) {
+export function closingText(raw) {
+  const state = safe(raw);
   if (state.screen !== 'summary') return '';
   const failedTools = state.rows.filter((r) => r.state === 'failed' && r.id !== 'base').map((r) => r.id);
-  const lines = state.rows.map((r) => `${r.state === 'failed' ? MARK.failed : MARK.done} ${r.label}: ${r.note}`);
+  const lines = state.rows.map((r) => `${MARK[r.state] ?? MARK.done} ${r.label}: ${r.note}`);
   if (failedTools.length) lines.push(`Retry: eminzo install --with ${failedTools.join(',')}`);
   lines.push('Next: eminzo doctor');
   return `${lines.join('\n')}\n`;

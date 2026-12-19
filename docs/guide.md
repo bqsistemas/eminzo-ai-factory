@@ -53,7 +53,7 @@ On a terminal, a plain `eminzo install` opens a full-screen installer: welcome, 
 Engram are pre-checked; installing never switches a capability on), progress per item and a summary with the next steps, with
 the Eminzo logo on the right. Keys: arrows or `j`/`k` move, `Space` toggles, `Enter` continues, `q` or `Esc` cancels without
 writing anything, `Ctrl-C` stops. Without a terminal, in CI (`CI` set), with `TERM=dumb`, or with `--with`, `--no-tools`,
-`--dry-run` or `--yes`, the text install runs as before (`--yes` installs the managed tools without asking). `NO_COLOR` turns the
+`--dry-run` or `--yes`, the text install runs as before (`--yes` accepts the installer's defaults, both managed tools, and prints their sizes first; `--with` and `--no-tools` override it). `NO_COLOR` turns the
 colors off. The CLI README says how to regenerate the logo.
 
 Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into

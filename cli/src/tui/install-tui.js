@@ -2,8 +2,8 @@
 // connects keys (state.js), frames (render.js) and the terminal (terminal.js) to the real install. Everything it needs from the
 // outside (the base install, the tools, the plan) comes in as `deps`, so a test drives the whole loop with fake streams.
 import { installHeader, install as installBase, planInstall } from '../install.js';
-import { installTool, loadManifest, toolStatus } from '../tools.js';
-import { closingText, render } from './render.js';
+import { TOOL_SIZES, installTool, loadManifest, toolStatus } from '../tools.js';
+import { closingText, clean, render } from './render.js';
 import { openTerminal } from './terminal.js';
 import { initialState, reduce, selectedTools, update } from './state.js';
 
@@ -16,8 +16,8 @@ export function shouldUseTui({ stdin, stdout, env, interactive }) {
 }
 
 const TOOLS = {
-  codegraph: { label: 'CodeGraph', desc: 'Maps the structure of your code, so agents read less and find more. Off until you enable it.', size: '~300 MB' },
-  engram: { label: 'Engram', desc: 'Persistent memory across agent sessions, kept on this machine. Off until you enable it.', size: '~8 MB' },
+  codegraph: { label: 'CodeGraph', desc: 'Maps the structure of your code, so agents read less and find more. Off until you enable it.', size: TOOL_SIZES.codegraph },
+  engram: { label: 'Engram', desc: 'Persistent memory across agent sessions, kept on this machine. Off until you enable it.', size: TOOL_SIZES.engram },
 };
 
 const PHASES = { download: 'downloading', verify: 'verifying the checksum', unpack: 'unpacking', npm: 'installing packages (npm ci)' };
@@ -43,7 +43,7 @@ function describePlan(plan) {
 
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, deps = {} }) {
-  const d = { planInstall, installBase, toolStatus, installTool, manifest: loadManifest(), ...deps };
+  const d = { planInstall, installBase, toolStatus, installTool, render, manifest: loadManifest(), ...deps };
   const header = installHeader({ version, mcp });
   const bullets = header.split('\n').filter((l) => l.startsWith('  - ')).map((l) => l.slice(4));
   let plan = [];
@@ -63,19 +63,33 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     let ticker = null;
     let finished = false;
     let aborted = false;
-    const term = openTerminal({
+    let term;
+    try {
+      term = openTerminal({
       stdin, stdout, proc,
       onKey: (k) => dispatch(() => reduce(state, k)),
-      onResize: () => draw(),
+      onResize: () => safeDraw(),
       onSignal: (code) => finish(code),
-      onFatal: (err) => { stderr.write(`error: ${err?.message ?? err}\n`); finish(1); },
-    });
+      onFatal: (err) => { stderr.write(`error: ${clean(err?.message ?? err)}\n`); finish(1); },
+      });
+    } catch (err) {
+      stderr.write(`error: ${clean(err?.message ?? err)}\n`);
+      resolve(1);
+      return;
+    }
 
     const draw = () => {
       if (finished) return;
       const { cols, rows } = term.size();
-      term.draw(render(state, { cols, rows, color, truecolor }), rows);
+      term.draw(d.render(state, { cols, rows, color, truecolor }), rows);
     };
+    /** A drawing that throws closes the terminal and ends the run: it never leaves the screen taken over. */
+    function safeDraw() {
+      try { draw(); } catch (err) {
+        stderr.write(`error: ${clean(err?.message ?? err)}\n`);
+        finish(1);
+      }
+    }
 
     function finish(code) {
       if (finished) return;
@@ -95,7 +109,7 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
         state = next();
         draw();
       } catch (err) {
-        stderr.write(`error: ${err?.message ?? err}\n`);
+        stderr.write(`error: ${clean(err?.message ?? err)}\n`);
         finish(1);
         return;
       }
@@ -114,7 +128,8 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
         let log = '';
         const code = d.installBase({ dist, version, home, env, force, mcp, out: { write: (s) => { log += s; } } });
         const skipped = log.split('\n').filter((l) => l.startsWith('skip ')).length;
-        step('base', 'done', code ? `${skipped} file(s) skipped (eminzo install --force overwrites them)` : 'installed');
+        // Same as the text install: a skipped file is exit status 1, shown as a warning.
+        step('base', code ? 'warn' : 'done', code ? `${skipped} file(s) skipped (eminzo install --force overwrites them)` : 'installed');
       } catch (err) {
         step('base', 'failed', err.message);
       }
@@ -134,6 +149,6 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
       dispatch(() => update(state, { type: 'finished' }));
     }
 
-    draw();
+    safeDraw();
   });
 }

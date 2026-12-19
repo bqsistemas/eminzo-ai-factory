@@ -55,7 +55,7 @@ export function reduce(state, key) {
       return ctrlC ? cancel(state, true) : state;
     case 'summary':
       if (ctrlC) return cancel(state, true);
-      return { ...state, exit: { cancelled: false, code: state.rows.some((r) => r.state === 'failed') ? 1 : 0 } };
+      return { ...state, exit: { cancelled: false, code: state.rows.some((r) => r.state === 'failed' || r.state === 'warn') ? 1 : 0 } };
     default:
       return state;
   }

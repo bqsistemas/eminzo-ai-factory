@@ -83,7 +83,7 @@ Ctrl-C, on SIGTERM and on an error. Cancelling exits 1; a failed tool exits 1; C
 
 It opens only when stdin and stdout are both terminals, `CI` is not set, `TERM` is not `dumb`, and no choice was made by a
 flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--with`, `--no-tools`, `--dry-run`, `--yes`) the text install
-runs with the same output as before. `--yes` installs without asking and takes the defaults (both managed tools). `--force` and `--no-mcp` work in
+runs with the same output as before. `--yes` installs without asking and accepts the installer's defaults (both managed tools, with their sizes printed first); `--with` or `--no-tools` override it (`--yes --no-tools` installs none, `--yes --with engram` only Engram). `--force` and `--no-mcp` work in
 both. The logo hides below 100 columns or when the window is short; `NO_COLOR` turns colors off and shows a monochrome logo.
 
 The logo is pre-rendered at development time into `cli/assets/brand/logo.json` (truecolor, 256-color and monochrome text), so

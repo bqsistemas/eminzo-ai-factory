@@ -19,6 +19,9 @@ export function loadManifest(file = join(CLI_ROOT, 'tools', 'manifest.json')) {
   return JSON.parse(readFileSync(file, 'utf8'));
 }
 
+/** Approximate size of each tool, for what is shown before anything is downloaded (CodeGraph is on disk; Engram is the download). */
+export const TOOL_SIZES = { codegraph: '~300 MB', engram: '~8 MB' };
+
 /** `darwin-arm64`, `linux-x64`, `win32-x64`: the keys of the manifest's platforms and assets. */
 export const platformKey = (platform, arch) => `${platform}-${arch}`;
 

@@ -10,7 +10,7 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
-import { removeTools } from './tools.js';
+import { TOOL_SIZES, removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -62,7 +62,7 @@ export function planInstall({ dist, home, force = false }) {
 }
 
 /** What install puts on this machine, shown before it does anything. */
-export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false }) {
+export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false, yes = false }) {
   return [
     `eminzo ${version} ${dryRun ? 'would install' : 'installs'} in your home folder:`,
     '  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)',
@@ -70,7 +70,9 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
     mcp
       ? '  - the "eminzo" MCP server (read-only factory tools) in Claude Code and Codex'
       : '  - not the "eminzo" MCP server (--no-mcp)',
-    ...(tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
+    ...(tools.length && yes
+      ? [`  - the managed tools ${tools.map((t) => (TOOL_SIZES[t] ? `${t} (${TOOL_SIZES[t]})` : t)).join(', ')} (~/.eminzo/tools; --yes takes the installer's defaults, --no-tools skips them), pinned and checked against the checksums eminzo ships`]
+      : tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
     ...(noTools ? ['  - not the managed tools (--no-tools)'] : []),
     'Only eminzo\'s own files and its "eminzo" MCP entry are added or updated; nothing else is changed.',
     '',
@@ -78,8 +80,8 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, env = process.env, out = process.stdout }) {
-  out.write(installHeader({ version, dryRun, mcp, tools, noTools }));
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, yes = false, env = process.env, out = process.stdout }) {
+  out.write(installHeader({ version, dryRun, mcp, tools, noTools, yes }));
   const plan = planInstall({ dist, home, force });
   for (const step of plan) {
     if (step.action === 'same') continue;

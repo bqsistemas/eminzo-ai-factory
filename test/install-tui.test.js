@@ -404,3 +404,125 @@ test('installTool reports each phase as it starts, and a throwing listener never
   assert.equal(res.outcome, 'installed');
   void mkdirSync;
 });
+
+// ---------- review fixes ----------
+
+test('a drawing that throws restores the terminal and exits 1 with the error on stderr, on the first frame and later', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps();
+  deps.render = () => { throw new Error('render exploded'); };
+  assert.equal(await runInstallTui(base(t, deps)), 1);
+  assert.match(t.err.join(''), /render exploded/);
+  assert.ok(t.text().includes(`${ESC}[?1049l`));
+  assert.equal(t.stdin.raw.at(-1), false);
+  assert.equal(t.proc.listenerCount('uncaughtException'), 0);
+
+  const t2 = fakeTerm();
+  const deps2 = fakeDeps();
+  let calls = 0;
+  deps2.render = (...a) => { calls += 1; if (calls > 1) throw new Error('later'); return render(...a); };
+  const done = runInstallTui(base(t2, deps2));
+  await settle();
+  t2.stdin.write('\r');
+  assert.equal(await done, 1);
+  assert.equal(t2.stdin.raw.at(-1), false);
+});
+
+test('a terminal setup that throws half way is undone: raw mode off, listeners removed', async () => {
+  const t = fakeTerm();
+  const write = t.stdout.write;
+  t.stdout.write = (s) => { if (String(s).includes('?1049h')) throw new Error('no tty'); return write(s); };
+  assert.equal(await runInstallTui(base(t, fakeDeps())), 1);
+  assert.match(t.err.join(''), /no tty/);
+  assert.equal(t.stdin.raw.at(-1), false);
+  assert.equal(t.stdin.listenerCount('keypress'), 0);
+  assert.equal(t.stdout.listenerCount('resize'), 0);
+  assert.equal(t.proc.listenerCount('SIGTERM') + t.proc.listenerCount('uncaughtException'), 0);
+});
+
+const EVIL = 'bad \u001b]52;c;SGVsbG8=\u0007 \u001b]0;pwned\u001b\\ \u001b[2J\u001b[31m red \r\nnext\u0007 end';
+const lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+
+test('text from outside (error messages, versions) never reaches the terminal as a control sequence', async () => {
+  let s = press(fresh(), 'return', 'return');
+  s = update(s, { type: 'step', id: 'base', status: 'done', note: 'ok' });
+  s = update(s, { type: 'step', id: 'codegraph', status: 'failed', note: EVIL });
+  s = update(s, { type: 'step', id: 'engram', status: 'failed', note: '😀'.repeat(200) });
+  s = update(s, { type: 'finished' });
+  for (const color of [false, true]) {
+    for (const cols of [60, 120]) {
+      const text = render(s, { cols, rows: 40, color, logo });
+      const own = text.replace(/\u001b\[[0-9;]*m/g, '');
+      assert.ok(!own.includes(ESC), `color ${color} ${cols}: no foreign escape`);
+      assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(own), 'no control characters except the line breaks');
+      assert.ok(!own.includes('52;c'), 'the OSC payload is gone, not just its introducer');
+      assert.ok(!own.includes('pwned'));
+      assert.match(own, /bad\s+red\s+next\s+end/);
+      assert.ok(!lone.test(own), 'no surrogate pair is split');
+    }
+  }
+  const closing = closingText(s);
+  assert.ok(!/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/.test(closing));
+  assert.ok(!closing.includes('52;c'));
+  assert.match(closing, /bad\s+red\s+next\s+end/);
+  const bad = fresh();
+  bad.version = `1.0\u001b]52;c;x\u0007.0`;
+  bad.items[2].status = 'broken (\u001b[2Jx)';
+  assert.ok(!strip(frameAt(press(bad, 'return'), 120, 30)).includes(ESC));
+  assert.ok(!frameAt(bad, 120, 30).includes('52;c'));
+});
+
+test('a failing tool whose message carries control sequences is printed clean in the loop too', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps();
+  deps.installTool = async () => { throw new Error(EVIL); };
+  const done = runInstallTui(base(t, deps));
+  await settle(); t.stdin.write('\r'); await settle(); t.stdin.write('\r'); await settle(); await settle();
+  t.stdin.write('x');
+  await done;
+  const everything = t.text();
+  assert.ok(!everything.includes(']52;c'));
+  assert.ok(!everything.includes('pwned'));
+  assert.ok(!everything.includes('[2J\u001b[31m red'), 'the injected CSI is gone');
+});
+
+test('Ctrl-C and SIGTERM make install leave the process at once (injected exit); a normal end does not', async () => {
+  for (const [code, expected] of [[130, 130], [143, 143], [0, null], [1, null]]) {
+    const m = mainEnv();
+    const exits = [];
+    const got = await main(['install'], { env: { ...m.env, CI: '' }, cwd: m.dir, stdin: tty, stdout: tty, tui: async () => code, exit: (c) => exits.push(c) });
+    assert.equal(got, code);
+    assert.deepEqual(exits, expected === null ? [] : [expected]);
+  }
+});
+
+test('skipped files make the TUI exit 1 like the text install, with a warning row and the --force hint', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps();
+  deps.installBase = ({ out }) => { out.write('skip ~/.claude/a (changed since eminzo installed it)\nskip ~/.claude/b (not written by eminzo)\n'); return 1; };
+  const done = runInstallTui(base(t, deps));
+  await settle(); t.stdin.write('\r'); await settle(); t.stdin.write('\r'); await settle(); await settle();
+  const text = strip(t.text());
+  assert.match(text, /! Skills, agents and MCP server\s+2 file\(s\) skipped/);
+  assert.match(text, /Done, with problems/);
+  assert.match(text, /eminzo install --force/);
+  t.stdin.write('x');
+  assert.equal(await done, 1);
+  assert.match(t.out.at(-1), /! Skills, agents and MCP server: 2 file\(s\) skipped/);
+});
+
+test('--yes accepts the defaults (both tools, sizes printed first); --with and --no-tools override it', async () => {
+  const never = async () => { throw new Error('the TUI must not open'); };
+  const y = await run(['install', '--yes', '--dry-run'], { tty: true, tui: never });
+  assert.match(y.out, /managed tools codegraph \(~300 MB\), engram \(~8 MB\)/);
+  assert.match(y.out, /would install codegraph/);
+  assert.match(y.out, /would install engram/);
+  const none = await run(['install', '--yes', '--no-tools', '--dry-run'], { tty: true, tui: never });
+  assert.doesNotMatch(none.out, /would install (codegraph|engram)/);
+  assert.match(none.out, /not the managed tools/);
+  const one = await run(['install', '--yes', '--with', 'engram', '--dry-run'], { tty: true, tui: never });
+  assert.match(one.out, /would install engram/);
+  assert.doesNotMatch(one.out, /codegraph/);
+  const plain = await run(['install', '--with', 'engram', '--dry-run'], { tty: false, tui: never });
+  assert.doesNotMatch(plain.out, /~8 MB/, 'the header of --with is unchanged');
+});

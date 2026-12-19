@@ -17,14 +17,31 @@ export function openTerminal({ stdin, stdout, proc = process, onKey, onResize, o
   const signalHandlers = Object.entries(SIGNALS).map(([name, code]) => [name, () => onSignal(code)]);
   const fatal = (err) => onFatal(err);
 
-  emitKeypressEvents(stdin);
-  stdin.setRawMode?.(true);
-  stdin.on('keypress', keypress);
-  stdin.resume?.();
-  stdout.on?.('resize', resize);
-  for (const [name, handler] of signalHandlers) proc.on(name, handler);
-  proc.on('uncaughtException', fatal);
-  stdout.write(ENTER);
+  const teardown = () => {
+    if (!open) return;
+    open = false;
+    try { stdout.write(LEAVE); } catch { /* the terminal is already gone */ }
+    stdin.removeListener('keypress', keypress);
+    try { stdin.setRawMode?.(false); } catch { /* not a terminal any more */ }
+    stdin.pause?.();
+    stdout.removeListener?.('resize', resize);
+    for (const [name, handler] of signalHandlers) proc.removeListener(name, handler);
+    proc.removeListener('uncaughtException', fatal);
+  };
+
+  try {
+    emitKeypressEvents(stdin);
+    stdin.setRawMode?.(true);
+    stdin.on('keypress', keypress);
+    stdin.resume?.();
+    stdout.on?.('resize', resize);
+    for (const [name, handler] of signalHandlers) proc.on(name, handler);
+    proc.on('uncaughtException', fatal);
+    stdout.write(ENTER);
+  } catch (err) {
+    teardown();
+    throw err;
+  }
 
   return {
     size: () => ({ cols: stdout.columns || 80, rows: stdout.rows || 24 }),
@@ -35,16 +52,6 @@ export function openTerminal({ stdin, stdout, proc = process, onKey, onResize, o
       stdout.write(`\u001b[H${lines.map((l) => `${l}\u001b[K`).join('\r\n')}\u001b[J`);
     },
     /** Puts the terminal back. Safe to call twice. */
-    close() {
-      if (!open) return;
-      open = false;
-      try { stdout.write(LEAVE); } catch { /* the terminal is already gone */ }
-      stdin.removeListener('keypress', keypress);
-      try { stdin.setRawMode?.(false); } catch { /* not a terminal any more */ }
-      stdin.pause?.();
-      stdout.removeListener?.('resize', resize);
-      for (const [name, handler] of signalHandlers) proc.removeListener(name, handler);
-      proc.removeListener('uncaughtException', fatal);
-    },
+    close: teardown,
   };
 }
