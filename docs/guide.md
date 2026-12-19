@@ -358,6 +358,10 @@ session without the Artifact tool, records each one as "not downloaded", and the
   (the canvas index, the artboards the link names and only the images they reference), and the engine checks that
   folder: it keeps HTML, JSON and text files and PNG, JPEG, GIF, WebP or SVG images (checked by content), at most 20
   artboards, 30 images and 20 MB per artifact and 50 MB per job, and deletes and lists the rest.
+- With `issue_comments.from: "team"`, `issue.md` also has a `## Team comments` section when the job is created: the comments of
+  owners, members and collaborators (user, role, date), quoted as data like the author's text. Bots, the factory's own
+  comments and people without a role are counted, never quoted. If the comments cannot be fetched, the job goes on with the
+  author's comments only and `issue.md` says so. With `"author"` or no key nothing changes.
 - `issue.md` ends with a `## Designs` section that only the script writes: every link, whether it came from the body
   or a comment, and what was downloaded, skipped or not downloaded and why.
 - Intake, the spec writer, the builder and the UI reviewer open the listed files: the HTML as source for layout,
@@ -460,7 +464,7 @@ the approver's reasoning as a comment: merge the PR to approve it, or leave revi
 comments and run `/eminzo-factory rework <issue>`. Only comments from the repo owner, members
 and collaborators reach the builder. A job that stopped before it had a PR (for
 example, a blocked spec) is resumed the same way, from the stage where it stopped. A
-NEEDS-INFO issue waits for its author to reply on the issue (only the author's reply counts); the next
+NEEDS-INFO issue waits for its author to reply on the issue (only the author's reply counts, unless `issue_comments.answers_needs_info` is `"team"`: then the reply of an owner, member or collaborator counts too); the next
 `/eminzo-factory run` picks the reply up. The orchestrator ends each report line for a waiting job with the next step:
 `approve-spec <n>` or `revise-spec <n> <notes>` for a spec review, merging the PR or `rework <n>` for needs-human, a person merging the PR
 for awaiting-merge. A rejected issue should be closed.

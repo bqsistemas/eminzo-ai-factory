@@ -307,11 +307,35 @@ function authorReplies(issue) {
   return (issue.comments ?? []).filter((cm) => login(cm.author) === author && !isFactoryText(cm.body));
 }
 
+const isBot = (who) => who?.is_bot === true || /\[bot\]$/i.test(String(who?.login ?? ''));
+
+/**
+ * Comments of teammates (a role in the repo: the TRUSTED rule of the PR comments) when `issue_comments.from` is "team".
+ * Bots, the factory's own comments and people without a role are only counted. The author's comments are quoted anyway
+ * (authorReplies). Comments are read again on their own: if that fails the issue goes on with the author's comments only,
+ * and issue.md says so. Returns null for "author" (issue.md stays as it always was).
+ */
+function teamComments(c, issue) {
+  if (readCapabilities({ root: c.root }).issue_comments.from !== 'team') return null;
+  let comments;
+  try {
+    comments = JSON.parse(gh(c, ['issue', 'view', String(issue.number), '--json', 'comments'])).comments;
+    if (!Array.isArray(comments)) throw new Error('no comments in the answer');
+  } catch (err) {
+    process.stderr.write(`warning: could not read the team comments of #${issue.number}: ${cleanText(String(err?.message ?? err))}; using the author's comments only\n`);
+    return { failed: true, items: [], excluded: 0 };
+  }
+  const author = login(issue.author);
+  const others = comments.filter((cm) => login(cm.author) !== author);
+  const items = others.filter((cm) => TRUSTED.has(cm.authorAssociation) && !isBot(cm.author) && !isFactoryText(cm.body) && String(cm.body ?? '').trim());
+  return { failed: false, items, excluded: others.length - items.length };
+}
+
 const XS_LABEL = 'factory:xs';
 const xsRequested = (issue) => (issue.labels ?? []).some((l) => l?.name === XS_LABEL);
 const baseFixRequested = (issue) => (issue.labels ?? []).some((l) => l?.name === BASE_FIX_LABEL);
 
-function issueMarkdown(issue) {
+function issueMarkdown(issue, team = null) {
   const title = String(issue.title ?? '').replace(/[\r\n]+/g, ' ').trim();
   const author = login(issue.author);
   const lines = [
@@ -328,6 +352,15 @@ function issueMarkdown(issue) {
   const replies = authorReplies(issue);
   if (!replies.length) lines.push('None.', '');
   for (const cm of replies) lines.push(`### @${author} ${safeDate(cm.createdAt)}`.trimEnd(), '', quote(cm.body), '');
+  if (team) {
+    lines.push('## Team comments', '');
+    if (team.failed) lines.push('Not read: the comments could not be fetched. Only the author\'s comments are quoted above.', '');
+    else {
+      lines.push(`From people with a role in the repo (owner, member or collaborator). ${team.excluded} other comment${team.excluded === 1 ? '' : 's'} (bots, the factory, people without a role) counted, not quoted.`, '');
+      if (!team.items.length) lines.push('None.', '');
+      for (const cm of team.items) lines.push(`### @${login(cm.author)} ${cm.authorAssociation} ${safeDate(cm.createdAt)}`.trimEnd(), '', quote(cm.body), '');
+    }
+  }
   return lines.join('\n');
 }
 
@@ -339,7 +372,7 @@ function issueMarkdown(issue) {
 function writeIssue(c, job, issue, { keep = false } = {}) {
   const sources = [{ source: 'body', text: issue.body }, ...authorReplies(issue).map((cm) => ({ source: 'comment', text: cm.body }))];
   const links = refreshIndex(jobDir(c.root, job.id), sources, { keep });
-  writeAtomic(file(c, job, 'issue.md'), withSection(issueMarkdown(issue), links));
+  writeAtomic(file(c, job, 'issue.md'), withSection(issueMarkdown(issue, teamComments(c, issue)), links));
 }
 
 function addLabel(c, job, label) {
@@ -2941,9 +2974,10 @@ export const TRANSITIONS = {
     // Only the factory's own marker comment counts; anyone can paste the marker text.
     comments.forEach((cm, i) => { if (cm.viewerDidAuthor === true && String(cm.body ?? '').includes(tag)) last = i; });
     const author = login(issue.author);
-    const replied = last >= 0 && comments.slice(last + 1)
-      .some((cm) => login(cm.author) === author && !isFactoryText(cm.body));
-    if (!replied) throw new Refused(`no reply from @${author} after the intake comment yet`);
+    const teamAnswers = readCapabilities({ root: c.root }).issue_comments.answers_needs_info === 'team';
+    const replied = last >= 0 && comments.slice(last + 1).some((cm) => !isFactoryText(cm.body)
+      && (login(cm.author) === author || (teamAnswers && TRUSTED.has(cm.authorAssociation) && !isBot(cm.author))));
+    if (!replied) throw new Refused(`no reply from @${author}${teamAnswers ? ' or a teammate with a role in the repo' : ''} after the intake comment yet`);
     writeIssue(c, job, issue, { keep: true });
     removeLabel(c, job, LABEL.needsInfo);
   },
