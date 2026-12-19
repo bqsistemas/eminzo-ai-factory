@@ -8,9 +8,11 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
+import { binDir, cliDir } from './launcher.js';
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
 import { RUNTIME_IDS, runtimeOf } from './runtimes.js';
+import { selfInstall } from './self-install.js';
 import { removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -72,6 +74,7 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
     `eminzo ${version} ${dryRun ? 'would install' : 'installs'} in your home folder:`,
     ...(claude ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)'] : ['  - not Claude Code (--runtimes)']),
     ...(codex ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Codex (~/.agents/skills, ~/.codex/agents)'] : ['  - not Codex (--runtimes)']),
+    '  - the eminzo command itself, copied to ~/.eminzo/cli with its launcher ~/.eminzo/bin/eminzo, so it works with any Node of 22.13 or newer',
     mcp
       ? `  - the "eminzo" MCP server (read-only factory tools) in ${names}`
       : '  - not the "eminzo" MCP server (--no-mcp)',
@@ -83,8 +86,11 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout }) {
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {} }) {
   out.write(installHeader({ version, dryRun, mcp, tools, noTools, runtimes }));
+  // The CLI copy and its launcher come first: the MCP entries below run the launcher by its absolute path.
+  const cli = selfInstall({ home, dist, version, force, dryRun, ...self });
+  if (cli.action !== 'same') out.write(`${dryRun ? 'would ' : ''}${cli.action} ${tilde(`.eminzo/cli/${version}`)} and ${tilde('.eminzo/bin/eminzo')} (node ${cli.node})\n`);
   const plan = planInstall({ dist, home, force, runtimes });
   for (const step of plan) {
     if (step.action === 'same') continue;
@@ -93,7 +99,7 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   const skipped = plan.filter((s) => s.action === 'skip');
   const changed = plan.filter((s) => ['create', 'update', 'overwrite', 'remove'].includes(s.action));
   const previous = readInstallManifest(home)?.mcp ?? {};
-  const mcpPlan = mcp ? planMcp({ home, env }).filter((s) => runtimes.includes(s.tool)) : [];
+  const mcpPlan = mcp ? planMcp({ home, env, previous }).filter((s) => runtimes.includes(s.tool)) : [];
   if (dryRun) {
     registerMcp(mcpPlan, { env, dryRun: true, previous, out });
     out.write(`dry run: ${changed.length} file(s) would change; nothing was written\n`);
@@ -137,8 +143,9 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
 export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout }) {
   const manifest = readInstallManifest(home);
   const hadTools = removeTools(home, { dryRun, out });
+  const hadCli = removeCli(home, { dryRun, out });
   if (!manifest) {
-    out.write(hadTools ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
+    out.write(hadTools || hadCli ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: the CLI copy and managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
     return 0;
   }
   unregisterMcp({ home, env, owned: manifest.mcp ?? {}, dryRun, out });
@@ -164,4 +171,16 @@ export function uninstall({ home, dryRun = false, env = process.env, out = proce
   }
   out.write('eminzo: skill and agents removed\n');
   return 0;
+}
+
+/** Removes the CLI copy and the launcher (~/.eminzo/cli and ~/.eminzo/bin); the person's data in ~/.eminzo stays. @returns {boolean} whether there was anything */
+function removeCli(home, { dryRun, out }) {
+  let any = false;
+  for (const [dir, label] of [[cliDir(home), '.eminzo/cli'], [binDir(home), '.eminzo/bin']]) {
+    if (!existsSync(dir)) continue;
+    any = true;
+    out.write(`remove ${tilde(label)}\n`);
+    if (!dryRun) rmSync(dir, { recursive: true, force: true });
+  }
+  return any;
 }
