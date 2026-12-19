@@ -143,3 +143,40 @@ test('install sets the folders to 0755 and current.json to 0644', () => {
   assert.equal(statSync(join(h, '.eminzo/cli')).mode & 0o777, 0o755);
   assert.equal(statSync(join(h, '.eminzo/cli/current.json')).mode & 0o777, 0o644);
 });
+
+// ---------- the opt-out used by tests, and the guarantee that production never uses it ----------
+
+import { fileURLToPath } from 'node:url';
+import { build } from '../cli/build.mjs';
+import { install } from '../cli/src/install.js';
+import { main } from '../cli/src/main.js';
+import { fakeAgentClis } from './helpers/fake-agent-clis.js';
+
+const realVersion = JSON.parse(readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), 'cli/package.json'), 'utf8')).version;
+const quiet = { write() {} };
+const builtDist = () => { const d = join(tempDir('eminzo-so-dist-'), 'dist'); build({ out: d }); return d; };
+
+test('install({ selfInstall: false }) installs the skills and registers the MCP by the launcher path without copying the CLI', () => {
+  const h = home();
+  const dist = builtDist();
+  const env = { HOME: h, PATH: `${fakeAgentClis(h)}:/usr/bin:/bin` };
+  assert.equal(install({ dist, version: realVersion, home: h, env, out: quiet, selfInstall: false }), 0);
+  assert.equal(existsSync(join(h, '.eminzo/cli')), false);
+  assert.match(readFileSync(join(h, '.claude.json'), 'utf8'), /\.eminzo\/bin\/eminzo/);
+});
+
+test('eminzo install always self-installs: main passes it on, text path and TUI path, unless the test-only variable says otherwise', async () => {
+  const dist = builtDist();
+  const h = home();
+  const env = { HOME: h, EMINZO_DIST: dist, PATH: `${fakeAgentClis(h)}:/usr/bin:/bin`, SHELL: '/bin/zsh' };
+  assert.equal(await main(['install', '--yes', '--no-path'], { env, stdout: quiet }), 0);
+  assert.ok(existsSync(join(h, '.eminzo/cli/current.json')), 'the text install copied the CLI');
+
+  const seen = [];
+  await main(['install'], { env: { ...env, TERM: 'xterm' }, stdin: { isTTY: true }, stdout: { isTTY: true, write() {} }, tui: async (args) => { seen.push(args); return 0; } });
+  assert.equal(seen[0].selfInstall, true, 'the TUI path installs the CLI too');
+
+  const h2 = home();
+  assert.equal(await main(['install', '--yes', '--no-path'], { env: { ...env, HOME: h2, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1' }, stdout: quiet }), 0);
+  assert.equal(existsSync(join(h2, '.eminzo/cli')), false, 'the test-only variable skips the copy');
+});

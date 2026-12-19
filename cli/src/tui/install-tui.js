@@ -38,7 +38,7 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 }
 
 /** @returns {Promise<number>} the exit status */
-export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, deps = {} }) {
+export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, selfInstall = true, deps = {} }) {
   const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
   if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
   // What the install would do per runtime, to show what is new and what is already there.
@@ -139,7 +139,7 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
       step('base', 'running', 'writing files');
       try {
         let log = '';
-        const code = d.installBase({ dist, version, home, env, force, mcp, runtimes: selectedRuntimes(state), out: { write: (s) => { log += s; } } });
+        const code = d.installBase({ dist, version, home, env, force, mcp, selfInstall, runtimes: selectedRuntimes(state), out: { write: (s) => { log += s; } } });
         const skipped = log.split('\n').filter((l) => l.startsWith('skip ')).length;
         // Same as the text install: a skipped file is exit status 1, shown as a warning.
         step('base', code ? 'warn' : 'done', code ? `${skipped} file(s) skipped (eminzo install --force overwrites them)` : 'installed');

@@ -87,10 +87,11 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {}, path = 'print' }) {
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {}, path = 'print', selfInstall: copyCli = true }) {
   out.write(installHeader({ version, dryRun, mcp, tools, noTools, runtimes }));
   // The CLI copy and its launcher come first: the MCP entries below run the launcher by its absolute path.
-  const cli = selfInstall({ home, dist, version, force, dryRun, ...self });
+  // `selfInstall: false` is for tests that do not cover the copy; the CLI never passes it (main.js), so `eminzo install` always copies.
+  const cli = copyCli ? selfInstall({ home, dist, version, force, dryRun, ...self }) : { action: 'same' };
   if (cli.action !== 'same') out.write(`${dryRun ? 'would ' : ''}${cli.action} ${tilde(`.eminzo/cli/${version}`)} and ${tilde('.eminzo/bin/eminzo')} (node ${cli.node})\n`);
   const plan = planInstall({ dist, home, force, runtimes });
   for (const step of plan) {

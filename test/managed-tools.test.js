@@ -316,7 +316,7 @@ function sandbox() {
   const dir = tempDir('eminzo-tools-cmd-');
   const home = join(dir, 'home');
   mkdirSync(home);
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME; delete env.EMINZO_ENGINE; delete env.FACTORY_ROOT;
   const run = (args, extra = {}) => spawnSync(process.execPath, [bin, ...args], { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8' });
   return { dir, home, env, run };

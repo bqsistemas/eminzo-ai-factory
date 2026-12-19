@@ -120,6 +120,8 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
     const home = homeDir(env);
     switch (command) {
       case 'install': {
+        // Test-only: lets the suite skip copying the CLI into a temp HOME. Never document it for people; only this exact value counts.
+        const selfInstall = env.EMINZO_TEST_ONLY_SKIP_SELF_INSTALL !== '1';
         const taken = await takeWith(args);
         const tools = taken.tools;
         const chosen = takeValue(taken.rest, '--runtimes');
@@ -133,7 +135,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
         const wantsTui = shouldUseTui({ stdin, stdout, env, interactive: !tools.length && !runtimes && !f['--no-tools'] && !f['--dry-run'] && !f['--yes'] });
         if (wantsTui) {
           const run = tui ?? (await import('./tui/install-tui.js')).runInstallTui;
-          const code = await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'], path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : null });
+          const code = await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'], selfInstall, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : null });
           // Stopped by Ctrl-C or SIGTERM: leave now, without waiting for a download or npm that is still running (its stage folder is temporary and pruned later).
           if (code === 130 || code === 143) (exit ?? process.exit)(code);
           return code;
@@ -145,7 +147,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
           if (!runtimes.length) runtimes = [...RUNTIME_IDS];
         }
         const { install } = await import('./install.js');
-        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
+        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, selfInstall, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
         if (!tools.length) return base;
         // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
         const { installTools } = await import('./tools.js');

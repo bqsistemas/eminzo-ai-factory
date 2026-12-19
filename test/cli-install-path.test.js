@@ -17,11 +17,12 @@ const bin = join(repo, 'cli/bin/eminzo.js');
 let dist;
 before(() => { dist = join(tempDir('eminzo-path-dist-'), 'dist'); build({ out: dist }); });
 
-function sandbox(shell = '/bin/zsh') {
+/** `real` keeps the copy of the CLI (the tests of uninstall and of the launcher); the others only look at the rc files. */
+function sandbox(shell = '/bin/zsh', { real = false } = {}) {
   const dir = tempDir('eminzo-pathbox-');
   const home = join(dir, 'home');
   mkdirSync(home);
-  const env = { ...process.env, HOME: home, SHELL: shell, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null' };
+  const env = { ...process.env, HOME: home, SHELL: shell, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', ...(real ? {} : { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1' }) };
   for (const k of ['ZDOTDIR', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CI']) delete env[k];
   const run = (...args) => spawnSync(process.execPath, [bin, ...args], { env, encoding: 'utf8', stdin: 'ignore' });
   return { dir, home, env, run };
@@ -85,7 +86,7 @@ test('when ~/.eminzo/bin is already on the PATH nothing is printed about it', ()
 });
 
 test('uninstall removes the block, the launcher and the CLI copy, and keeps the person\'s data', () => {
-  const t = sandbox();
+  const t = sandbox('/bin/zsh', { real: true });
   writeFileSync(join(t.home, '.zshrc'), 'export A=1\n');
   assert.equal(t.run('install', '--yes', '--path').status, 0);
   for (const f of ['config.json', 'sync.json', 'index.sqlite']) writeFileSync(join(t.home, '.eminzo', f), 'data');
@@ -100,7 +101,7 @@ test('uninstall removes the block, the launcher and the CLI copy, and keeps the 
 });
 
 test('the installed launcher runs the copied CLI: eminzo --version through ~/.eminzo/bin/eminzo', () => {
-  const t = sandbox();
+  const t = sandbox('/bin/zsh', { real: true });
   assert.equal(t.run('install', '--yes').status, 0);
   const res = spawnSync(join(t.home, '.eminzo/bin/eminzo'), ['--version'], { env: { ...t.env, EMINZO_DIST: undefined }, encoding: 'utf8' });
   assert.equal(res.status, 0, res.stderr);

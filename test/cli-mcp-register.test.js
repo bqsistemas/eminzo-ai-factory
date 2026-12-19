@@ -37,7 +37,7 @@ function machine({ claude = true, codex = true, claudeJson, codexToml } = {}) {
   return { dir, home, env, out, calls, claudeConfig, codexConfig, codexEntryState, userClaude, userCodex };
 }
 
-const run = (m, opts = {}) => install({ dist, version, home: m.home, env: m.env, out: m.out, ...opts });
+const run = (m, opts = {}) => install({ selfInstall: false, dist, version, home: m.home, env: m.env, out: m.out, ...opts });
 
 test('the header says everything install puts on the machine before it does anything', () => {
   const m = machine();
@@ -215,7 +215,7 @@ test('a failed migration says "restored" only when the old entry really went bac
 
 test('uninstall goes on to unregister the MCP servers when removing the CLI folders fails', () => {
   const m = machine();
-  run(m);
+  run(m, { selfInstall: true }); // this test needs the real ~/.eminzo/cli to fail removing
   m.out.text = '';
   const failing = (p, o) => { if (String(p).endsWith('.eminzo/cli')) throw new Error('EBUSY'); return rmSync(p, o); };
   assert.equal(uninstall({ home: m.home, env: m.env, out: m.out, rm: failing }), 0);

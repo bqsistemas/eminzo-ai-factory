@@ -26,7 +26,7 @@ function machine({ withClaude = true, withCodex = true } = {}) {
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
   const bin = fakeAgentClis(dir);
-  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
+  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${bin}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
   delete env.CI; delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME;
   void withClaude; void withCodex;
   return { dir, home, bin, env };
@@ -54,7 +54,7 @@ test('planInstall with runtimes writes only that runtime: claude is ~/.claude, c
 
 test('install --runtimes claude writes only Claude files and registers MCP only in Claude Code; codex is left alone', () => {
   const m = machine();
-  const code = install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
+  const code = install({ selfInstall: false, dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
   assert.equal(code, 0);
   assert.ok(existsSync(join(m.home, '.claude', 'skills', 'eminzo-factory')));
   assert.equal(existsSync(join(m.home, '.agents')), false);
@@ -67,9 +67,9 @@ test('install --runtimes claude writes only Claude files and registers MCP only 
 
 test('a later run for the other runtime adds it and keeps what the first run recorded (nothing is removed)', () => {
   const m = machine();
-  install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
+  install({ selfInstall: false, dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['claude'], out: quiet });
   const out = [];
-  install({ dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['codex'], out: { write: (s) => out.push(s) } });
+  install({ selfInstall: false, dist, version: '9.9.9', home: m.home, env: m.env, runtimes: ['codex'], out: { write: (s) => out.push(s) } });
   assert.ok(!out.join('').includes('remove '), 'the Claude files are not removed by a Codex-only run');
   const manifest = JSON.parse(readFileSync(join(m.home, '.eminzo', 'install.json'), 'utf8'));
   assert.ok(manifest.files.some((f) => f.path.startsWith('.claude/')));
@@ -165,19 +165,19 @@ test('ADR 0004 and the docs describe the new defaults: --yes is detected runtime
 test('a run limited to some runtimes keeps the install partial when another runtime was left partial or older', () => {
   const manifestOf = (home) => JSON.parse(readFileSync(join(home, '.eminzo', 'install.json'), 'utf8'));
   const a = machine();
-  install({ dist, version: '1.0.0', home: a.home, env: a.env, out: quiet });
-  install({ dist, version: '2.0.0', home: a.home, env: a.env, runtimes: ['codex'], out: quiet });
+  install({ selfInstall: false, dist, version: '1.0.0', home: a.home, env: a.env, out: quiet });
+  install({ selfInstall: false, dist, version: '2.0.0', home: a.home, env: a.env, runtimes: ['codex'], out: quiet });
   assert.equal(manifestOf(a.home).version, 'partial', 'older files of the uncovered runtime');
   const b = machine();
-  install({ dist, version: '1.0.0', home: b.home, env: b.env, out: quiet });
+  install({ selfInstall: false, dist, version: '1.0.0', home: b.home, env: b.env, out: quiet });
   writeFileSync(join(b.home, '.eminzo', 'install.json'), JSON.stringify({ ...manifestOf(b.home), version: 'partial' }));
-  install({ dist, version: '1.0.0', home: b.home, env: b.env, runtimes: ['codex'], out: quiet });
+  install({ selfInstall: false, dist, version: '1.0.0', home: b.home, env: b.env, runtimes: ['codex'], out: quiet });
   assert.equal(manifestOf(b.home).version, 'partial', 'a partial install stays partial');
   const c = machine();
-  install({ dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['claude'], out: quiet });
-  install({ dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['codex'], out: quiet });
+  install({ selfInstall: false, dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['claude'], out: quiet });
+  install({ selfInstall: false, dist, version: '1.0.0', home: c.home, env: c.env, runtimes: ['codex'], out: quiet });
   assert.equal(manifestOf(c.home).version, '1.0.0', 'same version on both sides is current');
-  install({ dist, version: '2.0.0', home: a.home, env: a.env, out: quiet });
+  install({ selfInstall: false, dist, version: '2.0.0', home: a.home, env: a.env, out: quiet });
   assert.equal(manifestOf(a.home).version, '2.0.0', 'a full run clears it');
 });
 

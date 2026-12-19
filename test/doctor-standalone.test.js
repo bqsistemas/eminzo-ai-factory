@@ -21,6 +21,18 @@ const version = JSON.parse(readFileSync(join(repo, 'cli/package.json'), 'utf8'))
 let dist;
 before(() => { dist = join(tempDir('eminzo-doc-dist-'), 'dist'); build({ out: dist }); });
 
+/** A tiny stand-in for the CLI package: the real self-install copies it, so the doctor sees a real copy and launcher in milliseconds. */
+function tinyPackage() {
+  const root = tempDir('eminzo-doc-pkg-');
+  mkdirSync(join(root, 'bin'));
+  mkdirSync(join(root, 'dist'));
+  writeFileSync(join(root, 'bin/eminzo.js'), `if (process.argv[2] === '--version') console.log('${version}');\n`);
+  writeFileSync(join(root, 'dist/build.json'), '{}');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ version }));
+  return { root, dist: join(root, 'dist') };
+}
+const tiny = tinyPackage();
+
 const AUTH = (scopes) => `github.com\n  ✓ Logged in to github.com account octo (keyring)\n  - Active account: true\n  - Token scopes: ${scopes}\n`;
 
 /** A fake `gh`: `--version` prints a version, `auth status` prints `auth` and exits with `code`. */
@@ -47,7 +59,7 @@ function machine(opts = {}) {
   chmodSync(join(nodeDir, 'node'), 0o755);
   const env = { HOME: home, PATH: [join(home, '.eminzo/bin'), fakeAgentClis(dir), tools, nodeDir, '/usr/bin', '/bin'].join(delimiter), FACTORY_GH: gh, SHELL: '/bin/zsh', FAKE_CLI_LOG: join(dir, 'calls.log') };
   const out = { text: '', write(s) { this.text += s; } };
-  install({ dist, version, home, env, out });
+  install({ dist, version, home, env, out, self: { root: tiny.root, dist: tiny.dist } });
   const run = (extra = {}) => checks({ version, home, env: { ...env, ...extra.env }, cwd: dir, ...extra });
   const byId = (r, id) => r.results.find((c) => c.id === id);
   const report = (r, id) => r.report.find((c) => c.id === id);
