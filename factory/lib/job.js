@@ -111,6 +111,7 @@ import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } 
 import { runMode } from './run-mode.js';
 import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questionText, sessionLines, startsWithClarify, withSession } from './clarify.js';
 import { capabilitiesText, readCapabilities } from './capabilities.js';
+import { codeIndexStatus, ensureIndex } from './code-index.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
@@ -537,6 +538,29 @@ function prepareForBuild(c, job) {
   if (job.prepared.status === 'failed') {
     process.stderr.write(`warning: could not install the dependencies in ${job.worktree}: ${job.prepared.command} failed (${job.prepared.reason}); the builder installs them\n`);
   }
+}
+
+/** `job capabilities`: one more line when the code index is on, saying whether the managed CodeGraph is there. */
+function codeIndexLines(caps, root) {
+  if (caps.code_index.enabled !== true) return [];
+  const s = codeIndexStatus({ root });
+  return [`code_index.installed ${s.available} ${s.available ? s.version : s.problem}`];
+}
+
+/** The stages whose agents read the code index: it is refreshed once each time the job enters one (ADR 0002). */
+const INDEXED_STAGES = ['spec', 'build', 'review'];
+
+/**
+ * Builds or syncs the code index of the job's main worktree before the agents of the stage run, and records the outcome in
+ * `job.code_index` (the latest: state off | missing | failed | ok, mode, ms, problem, stage, round, at). It never stops the
+ * job: a switch off, a missing tool or a failure only records itself, and the agents go on with grep. In memory only; the
+ * transition saves. Only the main repository's worktree is indexed.
+ */
+function refreshCodeIndex(c, job) {
+  if (!job.worktree || !existsSync(job.worktree)) return;
+  const res = ensureIndex({ worktree: job.worktree, root: c.root });
+  job.code_index = { state: res.state, mode: res.mode, ms: res.ms, problem: res.problem, stage: job.stage, round: job.round, at: now() };
+  if (res.state === 'failed') process.stderr.write(`warning: the code index could not be refreshed (${res.problem}); the agents use grep\n`);
 }
 
 /** Sets `job.prepared` in memory and in the saved job.json, changing nothing else there (the transition saves the rest). */
@@ -3681,6 +3705,7 @@ function transition(c, id, to, note) {
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
     if (note && job.stage !== 'needs-human') job.note = note;
   }
+  if (INDEXED_STAGES.includes(job.stage) && from !== job.stage) refreshCodeIndex(c, job);
   if (job.stage === 'build' && from !== 'build') {
     refreshContext(c, job);
     prepareForBuild(c, job);
@@ -4055,7 +4080,7 @@ function main(args) {
     let root = null; // outside a repository only the home layer applies
     try { root = factoryRoot(); } catch { /* not inside a git repository */ }
     const caps = readCapabilities({ root });
-    out = args.length === 2 ? JSON.stringify(caps) : capabilitiesText(caps);
+    out = args.length === 2 ? JSON.stringify(caps) : [capabilitiesText(caps), ...codeIndexLines(caps, root)].join('\n');
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
     out = indexCommand(context(), second);
   } else if (first === 'checks-lock' && (args.length === 1 || (args.length === 2 && second === '--json'))) {

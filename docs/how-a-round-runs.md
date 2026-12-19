@@ -6,6 +6,10 @@ What a builder, its reviewers and the approver do in one round, and what each le
 
 With `clarify.enabled: true`, intake may start `intake.md` with `CLARIFY` and up to 5 questions instead of deciding. The orchestrator asks them with `job <id> clarify next` and `job <id> clarify answer`; the engine writes `clarifications.md`, posts one agreements comment (`<!-- factory:clarify <id> -->`), keeps the job in `intake` (the graph edge `intake -> intake`, "clarify") and counts the cycle. Intake then runs again and decides, now with a `Clarifications: <path>` line in its prompt, which the spec writer also gets. At most 2 cycles per job; never in the xs lane. Details in the guide's "Clarifying with you".
 
+### The code index is refreshed first (optional)
+
+With `code_index.enabled: true` and CodeGraph installed, the engine refreshes the job worktree's index (`codegraph init` the first time, `codegraph sync` after) as the job enters spec, build or review, before those agents run: once per entry, never a watcher. The result is `job.code_index` (`state` `off | missing | failed | ok`, `mode`, `ms`, `problem`, `stage`, `round`, `at`). A missing or failing tool never stops the round; the agents read with grep, and `code_index.state` says the round ran without the index. The worker prompt has no index line yet, because the tools that use it arrive with the next step. Details in the guide's "The code index".
+
 ### Checks: focused and full
 
 The full checks run only in the gate, once per gate attempt (a failed gate is retried within the job's total budget, see below). The builder runs only the test files it wrote or changed and never `factory/checks.sh`, the nudge or the whole suite; when the gate fails, the builder is resumed with its log. `nudge` stays as a manual command a person can run.
