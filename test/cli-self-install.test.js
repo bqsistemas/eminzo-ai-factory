@@ -1,0 +1,109 @@
+// `eminzo install` also copies the CLI to ~/.eminzo/cli/<version>/ (staged, swapped atomically, recorded in current.json with the
+// entry file's sha256, the current and the previous version kept) and writes the launcher ~/.eminzo/bin/eminzo (ADR 0005).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { selfInstall, readCurrent } from '../cli/src/self-install.js';
+import { launcherPath } from '../cli/src/launcher.js';
+import { tempDir } from './helpers/tmp.js';
+
+/** A fake package folder: bin/eminzo.js, src, dist, tools, assets, package.json. */
+function pkg(version, body = 'console.log("hi");') {
+  const root = tempDir('eminzo-pkg-');
+  mkdirSync(join(root, 'bin'), { recursive: true });
+  mkdirSync(join(root, 'src'));
+  mkdirSync(join(root, 'dist'));
+  mkdirSync(join(root, 'tools'));
+  mkdirSync(join(root, 'assets'));
+  writeFileSync(join(root, 'bin/eminzo.js'), body);
+  writeFileSync(join(root, 'src/main.js'), '// main\n');
+  writeFileSync(join(root, 'dist/build.json'), JSON.stringify({ version }));
+  writeFileSync(join(root, 'tools/manifest.json'), '{}');
+  writeFileSync(join(root, 'assets/x.txt'), 'x');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'x', version }));
+  return root;
+}
+const sha = (text) => createHash('sha256').update(text).digest('hex');
+const home = () => tempDir('eminzo-home-');
+const run = (h, root, version, extra = {}) => selfInstall({ home: h, root, dist: join(root, 'dist'), version, nodeVersion: '22.14.0', ...extra });
+
+test('the first install copies the package, records current.json with the entry hash and writes an executable launcher', () => {
+  const h = home();
+  const root = pkg('1.0.0');
+  const res = run(h, root, '1.0.0');
+  assert.equal(res.action, 'install');
+  for (const f of ['bin/eminzo.js', 'src/main.js', 'dist/build.json', 'tools/manifest.json', 'assets/x.txt', 'package.json']) assert.ok(existsSync(join(h, '.eminzo/cli/1.0.0', f)), f);
+  const cur = readCurrent(h);
+  assert.equal(cur.version, '1.0.0');
+  assert.equal(cur.entry, '1.0.0/bin/eminzo.js');
+  assert.equal(cur.entrySha256, sha('console.log("hi");'));
+  assert.equal(cur.node, process.execPath);
+  assert.equal(cur.previous, null);
+  const launcher = launcherPath(h);
+  assert.equal(statSync(launcher).mode & 0o777, 0o755);
+  assert.match(readFileSync(launcher, 'utf8'), /^#!\/bin\/sh\n/);
+  assert.deepEqual(readdirSync(join(h, '.eminzo/cli')).sort(), ['1.0.0', 'current.json'], 'no stage folder is left behind');
+});
+
+test('running the same version again is a no-op; --force copies it again', () => {
+  const h = home();
+  const root = pkg('1.0.0');
+  run(h, root, '1.0.0');
+  const before = readFileSync(join(h, '.eminzo/cli/current.json'), 'utf8');
+  assert.equal(run(h, root, '1.0.0').action, 'same');
+  assert.equal(readFileSync(join(h, '.eminzo/cli/current.json'), 'utf8'), before);
+  writeFileSync(join(root, 'bin/eminzo.js'), 'console.log("changed");');
+  assert.equal(run(h, root, '1.0.0').action, 'same', 'without --force the installed copy is kept');
+  assert.equal(run(h, root, '1.0.0', { force: true }).action, 'update');
+  assert.equal(readCurrent(h).entrySha256, sha('console.log("changed");'));
+});
+
+test('a new version is swapped in, the previous one is kept and older ones are pruned', () => {
+  const h = home();
+  run(h, pkg('1.0.0'), '1.0.0');
+  run(h, pkg('1.1.0'), '1.1.0');
+  assert.deepEqual(readdirSync(join(h, '.eminzo/cli')).sort(), ['1.0.0', '1.1.0', 'current.json']);
+  assert.equal(readCurrent(h).previous, '1.0.0');
+  run(h, pkg('1.2.0'), '1.2.0');
+  assert.deepEqual(readdirSync(join(h, '.eminzo/cli')).sort(), ['1.1.0', '1.2.0', 'current.json']);
+  const cur = readCurrent(h);
+  assert.equal(cur.version, '1.2.0');
+  assert.equal(cur.previous, '1.1.0');
+});
+
+test('a failing swap leaves the installed version and its record untouched and removes the stage', () => {
+  const h = home();
+  run(h, pkg('1.0.0'), '1.0.0');
+  const before = readFileSync(join(h, '.eminzo/cli/current.json'), 'utf8');
+  assert.throws(() => run(h, pkg('1.1.0'), '1.1.0', { rename: () => { throw new Error('disk full'); } }), /disk full/);
+  assert.equal(readFileSync(join(h, '.eminzo/cli/current.json'), 'utf8'), before);
+  assert.deepEqual(readdirSync(join(h, '.eminzo/cli')).sort(), ['1.0.0', 'current.json']);
+});
+
+test('a missing recorded node or a damaged copy is repaired by running install again', () => {
+  const h = home();
+  const root = pkg('1.0.0');
+  run(h, root, '1.0.0');
+  const cur = readCurrent(h);
+  writeFileSync(join(h, '.eminzo/cli/current.json'), `${JSON.stringify({ ...cur, node: '/gone/node' }, null, 2)}\n`);
+  assert.equal(run(h, root, '1.0.0').action, 'repair');
+  assert.equal(readCurrent(h).node, process.execPath);
+  writeFileSync(join(h, '.eminzo/cli/1.0.0/bin/eminzo.js'), 'tampered');
+  assert.equal(run(h, root, '1.0.0').action, 'update', 'the entry no longer matches its hash: copied again');
+  assert.equal(readFileSync(join(h, '.eminzo/cli/1.0.0/bin/eminzo.js'), 'utf8'), 'console.log("hi");');
+});
+
+test('--dry-run says what it would do and writes nothing', () => {
+  const h = home();
+  assert.equal(run(h, pkg('1.0.0'), '1.0.0', { dryRun: true }).action, 'install');
+  assert.equal(existsSync(join(h, '.eminzo')), false);
+});
+
+test('on Windows it also writes eminzo.cmd', () => {
+  const h = home();
+  run(h, pkg('1.0.0'), '1.0.0', { platform: 'win32' });
+  assert.ok(existsSync(join(h, '.eminzo/bin/eminzo.cmd')));
+});
