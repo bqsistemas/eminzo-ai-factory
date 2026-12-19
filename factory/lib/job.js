@@ -580,8 +580,8 @@ function refreshMemory(c, job, text = '') {
       // A read that could not run keeps what the job already had pinned (file, read, prompt line) and records why.
       job.memory = { ...prev, state: res.state, ...problem };
     } else {
-      job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now(), conflicts: res.conflicts, levels: Object.keys(res.projects) } }), ...problem, ...rest };
-      if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ projects: res.projects, results: res.results }));
+      job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now(), conflicts: res.conflicts, levels: Object.keys(res.projects), ...(res.skipped?.length ? { skipped: res.skipped } : {}) } }), ...problem, ...rest };
+      if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ projects: res.projects, results: res.results, skipped: res.skipped }));
       else rmSync(path, { force: true });
     }
     if (res.state === 'failed') process.stderr.write(`warning: the memory could not be read (${job.memory.problem}); the job goes on without it\n`);

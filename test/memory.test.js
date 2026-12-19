@@ -17,7 +17,7 @@ const teamRoot = (enabled) => {
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ memory: { enabled } }));
   return root;
 };
-const envOf = (home, extra = {}) => ({ HOME: home, PATH: process.env.PATH, ...extra });
+const envOf = (home, extra = {}) => ({ HOME: home, USERPROFILE: home, PATH: process.env.PATH, ...extra });
 const PROJECT = 'repo:acme:app';
 const entry = (topic = 'job/001-a/lessons', content = 'Source: lessons of job 001-a\n- one') => ({ title: 'Lessons (job 001-a): Add x', content, type: 'learning', topic });
 

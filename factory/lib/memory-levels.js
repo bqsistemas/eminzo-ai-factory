@@ -125,14 +125,20 @@ export function memoryReadLevels({ query, scope, ...opts } = {}) {
   const projects = { repo: scope?.repo, product: scope?.product?.project, workspace: scope?.workspace?.project };
   if (!projects.repo) return { ok: false, state: 'failed', results: [], conflicts: 0, projects: {}, problem: 'no project to search' };
   const all = [];
+  const skipped = [];
   const deadline = opts.deadline ?? Date.now() + MEMORY_DEADLINE_MS;
   for (const level of LEVELS) {
     if (!projects[level]) { delete projects[level]; continue; }
+    // Past the shared deadline, the levels after the first are skipped, not failed: the job keeps what the earlier levels gave.
+    if (level !== 'repo' && Date.now() >= deadline) { skipped.push({ level, reason: 'the memory read passed its deadline' }); delete projects[level]; continue; }
     const res = memoryRead({ query, project: projects[level], limit: LEVEL_LIMITS[level], full: true, ...opts, deadline });
-    if (!res.ok) return { ok: false, state: res.state, results: [], conflicts: 0, projects, problem: res.problem };
+    if (!res.ok) {
+      if (level !== 'repo' && Date.now() >= deadline) { skipped.push({ level, reason: 'the memory read passed its deadline' }); delete projects[level]; continue; }
+      return { ok: false, state: res.state, results: [], conflicts: 0, projects, problem: res.problem };
+    }
     all.push(...res.results.map((r) => ({ ...r, level })));
   }
-  return { ok: true, state: 'ok', ...settle(all), projects, problem: null };
+  return { ok: true, state: 'ok', ...settle(all), projects, skipped, problem: null };
 }
 
 // --- promotion ---------------------------------------------------------------------------

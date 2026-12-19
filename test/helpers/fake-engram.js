@@ -3,7 +3,8 @@
 // project + topic, search filters by project and word, printing the format Engram 3.8.0 prints) and logs argv, env and cwd of every call.
 // FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|mcp breaks only that command, FAKE_HANG_ON=<command> hangs it. `mcp` speaks the minimal MCP over stdio
 // (initialize, tools/list, tools/call mem_get_observation) like `engram mcp --tools=core`; FAKE_MCP_MISSING=1 answers `not found`,
-// FAKE_MCP_EARLY=1 exits after initialize, FAKE_MCP_PROJECT=<p> answers with another project line. Like Engram, search cuts the text
+// FAKE_MCP_EARLY=1 exits after initialize, FAKE_MCP_PROJECT=<p> answers with another project line,
+// FAKE_MCP_NOISE=<bytes> writes that much to stderr. Like Engram, search cuts the text
 // at 300 characters and ends it with `...`.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -47,6 +48,7 @@ if (cmd === 'save') {
   const input = fs.readFileSync(0, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l));
   const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
   const project = flag('--project');
+  if (process.env.FAKE_MCP_NOISE) process.stderr.write('x'.repeat(Number(process.env.FAKE_MCP_NOISE)));
   for (const m of input) {
     if (m.method === 'initialize') {
       reply(m.id, { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'engram', version: '3.8.0' } });

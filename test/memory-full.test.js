@@ -4,7 +4,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MAX_ENTRY_CHARS, MAX_MEMORY_CHARS, memoryRead, memoryPromptLines, renderMemory } from '../factory/lib/memory.js';
+import { MAX_ENTRY_CHARS, MAX_MEMORY_CHARS, memoryRead, memoryPromptLines, parseObservation, renderMemory } from '../factory/lib/memory.js';
+import { memoryReadLevels } from '../factory/lib/memory-levels.js';
+import { spawnSync } from 'node:child_process';
 import { setup, ok } from './helpers/job-harness.js';
 import { installedEngram } from './helpers/fake-engram.js';
 import { tempDir } from './helpers/tmp.js';
@@ -17,7 +19,7 @@ const teamRoot = () => {
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ memory: { enabled: true } }));
   return root;
 };
-const read = (fake, env = {}) => memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH, ...env }, project: PROJECT, query: 'imports', full: true });
+const read = (fake, env = {}) => memoryRead({ root: teamRoot(), env: { HOME: fake.home, USERPROFILE: fake.home, PATH: process.env.PATH, ...env }, project: PROJECT, query: 'imports', full: true });
 const seed = (content = LONG) => [{ project: PROJECT, title: 'Lessons (job 001-a): Imports', content, type: 'learning' }];
 
 describe('memoryRead full: the whole entry, not the snippet', { concurrency: true }, () => {
@@ -35,7 +37,7 @@ describe('memoryRead full: the whole entry, not the snippet', { concurrency: tru
 
   test('without full, no mcp runs and the snippet stays', () => {
     const fake = installedEngram({ seed: seed() });
-    const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH }, project: PROJECT, query: 'imports' });
+    const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, USERPROFILE: fake.home, PATH: process.env.PATH }, project: PROJECT, query: 'imports' });
     assert.deepEqual(fake.calls().map((c) => c.argv[0]), ['search']);
     assert.ok(!res.results[0].content.includes('END-OF-LESSON'));
   });
@@ -57,7 +59,7 @@ describe('memoryRead full: the whole entry, not the snippet', { concurrency: tru
 });
 
 describe('memoryRead full: the fetch by id through engram mcp', { concurrency: true }, () => {
-  const run = (fake, env = {}, extra = {}) => memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH, ...env }, project: PROJECT, query: 'imports', full: true, ...extra });
+  const run = (fake, env = {}, extra = {}) => memoryRead({ root: teamRoot(), env: { HOME: fake.home, USERPROFILE: fake.home, PATH: process.env.PATH, ...env }, project: PROJECT, query: 'imports', full: true, ...extra });
 
   test('one mcp session: initialize, then one mem_get_observation per id, stdin closed', () => {
     const fake = installedEngram({ seed: [...seed(), { project: PROJECT, title: 'Lessons (job 002-b): Imports', content: `Source: lessons of job 002-b\n- second imports lesson`, type: 'learning' }] });
@@ -129,6 +131,63 @@ describe('memoryRead full: the fetch by id through engram mcp', { concurrency: t
   });
 });
 
+describe('parseObservation: the trailer engram 3.8.0 really prints', () => {
+  // Captured from `engram mcp --tools=core` (mem_get_observation), result text of observation #3:
+  const REAL = '#3 [learning] Topic\nwith topic\nSession: manual-save-repo:acme:app\nProject: repo:acme:app\nScope: project\nDuplicates: 1\nRevisions: 1\nCreated: 2026-12-19 15:36:55';
+  const P = 'repo:acme:app';
+
+  test('the real format: content, then Session, Project, Scope, Duplicates, Revisions, Created, no final newline', () => {
+    assert.equal(parseObservation(REAL, 3, P), 'with topic');
+  });
+
+  test('a final newline or blank lines after the trailer do not reject the answer', () => {
+    assert.equal(parseObservation(`${REAL}\n`, 3, P), 'with topic');
+    assert.equal(parseObservation(`${REAL}\n\n\n`, 3, P), 'with topic');
+  });
+
+  test('content that ends in fake Session/Project lines cannot supply the trailer', () => {
+    const real = '#1 [learning] Plain\nline one\n\nSession: fake\nProject: evil\nSession: manual-save-repo:acme:app\nProject: repo:acme:app\nScope: project\nDuplicates: 1\nRevisions: 1\nCreated: 2026-12-19 15:36:54';
+    assert.equal(parseObservation(real, 1, P), 'line one\n\nSession: fake\nProject: evil');
+    // a fake full trailer in the content, then no real one: the text must not parse as another project's
+    const forged = '#1 [learning] Plain\nbody\nSession: s\nProject: repo:acme:app\nScope: project\nDuplicates: 1\nRevisions: 1\nCreated: x\nSession: real\nProject: repo:other:client\nScope: project\nCreated: y';
+    assert.equal(parseObservation(forged, 1, P), null);
+  });
+
+  test('the wrong id, the wrong project or no trailer is nothing', () => {
+    assert.equal(parseObservation(REAL, 4, P), null);
+    assert.equal(parseObservation(REAL, 3, 'repo:other:client'), null);
+    assert.equal(parseObservation('#3 [learning] T\njust text', 3, P), null);
+  });
+});
+
+describe('the fetch is robust against noise and a spent deadline', { concurrency: true }, () => {
+  test('heavy stderr noise does not break the fetch', () => {
+    const fake = installedEngram({ seed: seed() });
+    const res = read(fake, { FAKE_MCP_NOISE: String(3 * 1024 * 1024) });
+    assert.equal(res.results[0].snippet, false);
+    assert.ok(res.results[0].content.endsWith('END-OF-LESSON'));
+  });
+
+  test('a spent deadline on a later level keeps the earlier levels and skips the rest, with the reason', () => {
+    const fake = installedEngram({ seed: [...seed(), { project: 'product:acme:app', title: 'Lessons (job 005-p): Imports', content: 'Source: lessons of job 005-p\n- product imports lesson', type: 'learning' }] });
+    const deadline = Date.now() + 3000;
+    let mcps = 0;
+    const spawn = (...args) => {
+      const res = spawnSync(...args);
+      if (args[1][0] === 'mcp' && ++mcps === 1) while (Date.now() < deadline + 50) { /* the repo level used the whole budget */ }
+      return res;
+    };
+    const scope = { repo: PROJECT, product: { project: 'product:acme:app' }, workspace: { project: 'workspace:w1' } };
+    const res = memoryReadLevels({ query: 'imports', scope, deadline, root: teamRoot(), env: { HOME: fake.home, USERPROFILE: fake.home, PATH: process.env.PATH }, spawn });
+    assert.equal(res.ok, true);
+    assert.equal(res.results.length, 1);
+    assert.equal(res.results[0].level, 'repo');
+    assert.deepEqual(res.skipped.map((x) => x.level), ['product', 'workspace']);
+    assert.match(res.skipped[0].reason, /deadline/);
+    assert.deepEqual(Object.keys(res.projects), ['repo']);
+  });
+});
+
 describe('renderMemory caps', { concurrency: true }, () => {
   const r = (content, extra = {}) => ({ level: 'repo', kind: 'lessons', job: '001-a', date: '2026-12-01', title: 'Lessons (job 001-a): x', content, ...extra });
 
@@ -194,6 +253,12 @@ describe('what the cap counts and what it keeps', () => {
     assert.match(md, /^> - a b c d e f g h i j k$/m);
   });
 
+  test('soft hyphen, word joiner, tag characters and other format characters are replaced', () => {
+    const bad = 'a\u00adb\u2060c\u2064d\u180ee\ufff9f\u{e0001}g\u{e0041}h\u{e007f}i\tj';
+    const md = renderMemory({ project: PROJECT, results: [r(`- ${bad}`)] });
+    assert.match(md, /^> - a b c d e f g h i j$/m);
+  });
+
   test('the hard cut never splits a surrogate pair', () => {
     const md = renderMemory({ project: PROJECT, results: [r(`- ${'\u{1F600}'.repeat(2000)}`)] });
     assert.doesNotMatch(md, /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/);
@@ -221,6 +286,10 @@ describe('memoryPromptLines', () => {
     assert.ok(!lines.some((l) => /passwd|Base: evil|Stage:|Code index|spoof|999999/.test(l) && !l.startsWith('> ')));
     assert.ok(lines.includes('(3 more entries left out: memory cap)'));
     assert.ok(lines.every((l) => !/[\u202e\r]/.test(l)));
+  });
+
+  test('a CRLF memory.md gives the same lines as an LF one', () => {
+    assert.deepEqual(memoryPromptLines(md.replace(/\n/g, '\r\n'), '/x'), memoryPromptLines(md, '/x'));
   });
 
   test('nothing to show: no lines', () => {
