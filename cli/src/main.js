@@ -23,6 +23,10 @@ Once per machine:
                                          (--runtimes and --with choose others, --no-tools skips the tools);
                                          on a terminal, with none of those flags, a full-screen installer asks (set CI=1 for plain text)
   eminzo uninstall [--dry-run]           remove what eminzo install added, tools included (changed files and others' entries are kept)
+  eminzo capabilities [on|off <names>] [--repo] [--json]
+                                         the switches Clarify, CodeGraph (code index) and Engram (memory): state, installed or not and which layer
+                                         (default, machine, repo) set it; on|off <clarify|codegraph|engram ...> writes ~/.eminzo/config.json,
+                                         --repo writes this repository's factory/config.local.json; on needs the tool installed (eminzo install --with <tool>)
   eminzo doctor [--json]                 check node, git, gh (signed in, scopes), Claude Code and Codex, the CLI copy and launcher, the PATH,
                                          the MCP registrations, the tools and this repository; each problem comes with its fix; exit 1 on errors only
 
@@ -173,6 +177,10 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
         const f = flags(args, ['--dry-run']);
         const { uninstall } = await import('./install.js');
         return uninstall({ home, env, dryRun: f['--dry-run'] });
+      }
+      case 'capabilities': {
+        const { capabilitiesCommand } = await import('./capabilities-cmd.js');
+        return capabilitiesCommand({ args, home, env, cwd, out: stdout, err: stderr });
       }
       case 'doctor': {
         const f = flags(args, ['--json']);
