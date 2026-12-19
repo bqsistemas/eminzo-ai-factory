@@ -1,7 +1,7 @@
 ---
 name: eminzo-approver
 description: Factory final check. Reads a job's whole folder and decides APPROVE (the factory merges the PR, or leaves the merge to a person) or ESCALATE (a human decides). Writes decision.md.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, mcp__eminzo__memory_search, mcp__eminzo__memory_get
 model: opus
 hooks:
   Stop:

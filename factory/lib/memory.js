@@ -100,7 +100,7 @@ function runEngram({ status, args, home, env, spawn, timeoutMs }) {
 }
 
 /** The spawn options of every Engram call: the factory's data directory as cwd and ENGRAM_DATA_DIR, every other ENGRAM_* of the caller dropped, a timeout and an output cap. */
-function engramOptions({ home, env, timeoutMs, input, maxBuffer = MAX_BUFFER }) {
+export function engramOptions({ home, env, timeoutMs, input, maxBuffer = MAX_BUFFER }) {
   const dir = memoryDir(home);
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const clean = Object.fromEntries(Object.entries(env).filter(([k]) => !k.startsWith('ENGRAM_')));
@@ -111,7 +111,7 @@ function engramOptions({ home, env, timeoutMs, input, maxBuffer = MAX_BUFFER }) 
 }
 
 /** The status, or the state to return when memory cannot be used: off, missing (not installed or not trusted) or failed. */
-function usable({ root, home, env, platform, find }) {
+export function usable({ root, home, env, platform, find }) {
   let status;
   try { status = memoryStatus({ root, home, env, platform, ...(find ? { find } : {}) }); } catch (err) { return { state: 'failed', problem: `cannot read the capabilities: ${err.message}` }; }
   if (!status.enabled) return { state: 'off', problem: null };
@@ -134,8 +134,14 @@ export function memoryWrite({ entry, project, root = null, home, env = process.e
 }
 
 const HEAD = /^\[(\d+)\] #(\d+) \(([^)\n]*)\) — (.*)$/;
-const FOOT = /^ {4}(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}:\d{2} \| project: \S+ \| scope: \S+$/;
+const FOOT = /^ {4}(\d{4}-\d{2}-\d{2})[ T]\d{2}:\d{2}:\d{2} \| project: (\S+) \| scope: \S+$/;
 const SOURCE = /^Source: ([a-z]+) of job ([\w.-]+)/;
+
+/** The kind and job an entry names on its `Source:` line, or nulls. */
+export function sourceOf(content) {
+  const m = SOURCE.exec(String(content ?? ''));
+  return { kind: m?.[1] ?? null, job: m?.[2] ?? null };
+}
 
 /** The results `engram search` prints (header, indented text, then a line with the date, project and scope). Anything else is no result. */
 export function parseSearch(stdout) {
@@ -149,7 +155,7 @@ export function parseSearch(stdout) {
     if (foot) {
       const content = open.body.join('\n').replace(/\n+$/, '');
       const source = SOURCE.exec(content);
-      results.push({ id: open.id, type: open.type, title: open.title, content, date: foot[1], kind: source?.[1] ?? null, job: source?.[2] ?? null });
+      results.push({ id: open.id, type: open.type, title: open.title, content, date: foot[1], project: foot[2], kind: source?.[1] ?? null, job: source?.[2] ?? null });
       open = null;
     } else open.body.push(raw.startsWith('    ') ? raw.slice(4) : raw);
   }
@@ -261,14 +267,14 @@ export function memoryRead({ query, project, limit = MAX_RESULTS, full = false, 
 
 // Control (Cc, so C0, DEL, C1 with U+0085 and tab) and format characters (Cf: soft hyphen, zero-width, bidi, word joiner, BOM, the tag
 // block), the line and paragraph separators and the tag block range, as a space.
-const cleanLine = (line) => line
+export const cleanLine = (line) => line
   .replace(/[\p{Cc}\p{Cf}\u00ad\u180e\u2028\u2029\u2060-\u2064\ufff9-\ufffb\u{e0000}-\u{e007f}]/gu, ' ')
   .replace(/<!--/g, '<! --').replace(/-->/g, '-- >');
 
 const LEVEL_ORDER = ['repo', 'product', 'workspace'];
 
 /** `text` cut to `cap` characters at a line or word end, never inside a surrogate pair; `cut` says whether anything was lost. */
-function capText(text, cap) {
+export function capText(text, cap) {
   if (text.length <= cap) return { text, cut: false };
   let head = text.slice(0, Math.max(0, cap));
   if (/[\ud800-\udbff]$/.test(head)) head = head.slice(0, -1);

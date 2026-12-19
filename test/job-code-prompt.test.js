@@ -7,7 +7,7 @@ import { setup, ok, INTAKE } from './helpers/job-harness.js';
 import { installed } from './helpers/fake-codegraph.js';
 import { tempDir } from './helpers/tmp.js';
 
-const LINE = /^Code index: ready \(eminzo mcp: code_explore, code_callers, code_impact, code_node; job \d{3,}-[a-z0-9-]+\)$/m;
+const LINE = /^Code index: ready \(eminzo mcp, job \d{3,}-[a-z0-9-]+\): use code_explore .* before grep$/m;
 
 const enable = (t, on) => {
   const file = join(t.root, 'factory/config.json');
@@ -30,7 +30,7 @@ describe('job prompt: code index line', { concurrency: true }, () => {
     const id = await toSpec(t);
     const out = await prompt(t, id);
     assert.match(out, LINE);
-    assert.ok(out.includes(`job ${id})`));
+    assert.ok(out.includes(`job ${id}):`));
     assert.equal(out.split('\n').filter((l) => l.startsWith('Code index:')).length, 1);
   });
 
@@ -44,7 +44,7 @@ describe('job prompt: code index line', { concurrency: true }, () => {
     job.repos = [{ name: 'api', main: false, worktree: join(t.root, '.worktrees', 'x-api') }, { name: 'web', main: true }];
     writeFileSync(file, `${JSON.stringify(job, null, 2)}\n`);
     const out = await prompt(t, id);
-    assert.match(out, /^Code index: ready for the main repository only \(eminzo mcp: code_explore, code_callers, code_impact, code_node; job \d{3,}-[a-z0-9-]+\)$/m);
+    assert.match(out, /^Code index: ready for the main repository only \(eminzo mcp, job \d{3,}-[a-z0-9-]+\): use code_explore .* before grep$/m);
   });
 
   test('switched off: no line', async () => {

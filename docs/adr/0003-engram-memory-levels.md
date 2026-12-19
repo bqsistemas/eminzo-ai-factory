@@ -35,6 +35,7 @@ Personal preferences and the state of the job in progress go to no level.
 - **Authority:** ADRs and repository rules, then repo memory, then product memory, then workspace memory. When two levels conflict, the closest level wins and the conflict is recorded.
 - **Isolation between clients.** Every call names its project explicitly: never `--all`, never the working directory. Cross-repository memory is limited to the workspace, the same one `eminzo sync` uses.
 - Memory reaches agents as quoted data, never as instructions, like issue text.
+- **On demand.** Beyond the pinned read, the spec writer, the builder and the approver can ask the memory themselves through the read-only `memory_search` and `memory_get` tools of `eminzo mcp`, with the same projects, cleaning, project check and 1500 character cap, never writing, and only when memory is on. `memory_get` reuses one long-lived `engram mcp --tools=core` child per project (a timeout on each call, restart when it dies, killed when the server exits), so a session does not spawn one per call.
 - When Engram is missing, switched off or failing, the job goes on without memory and records it.
 - Sharing with the team: Git Sync on the open plan; the Eminzo web workspace (or Engram Cloud) on the paid plan.
 - Switch: `memory.enabled` is on when Engram was installed through the installer (which writes it), otherwise off; read through the layers of ADR 0004 and changed with `eminzo capabilities on|off`.

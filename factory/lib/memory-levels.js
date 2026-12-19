@@ -94,7 +94,7 @@ export const equivalent = (a, b) => matchingFacts(a, b).length > 0;
  * entry with the same kind and topic as a closer one but facts that one lacks is `overridden` by that level and counted.
  * @returns {{ results: object[], conflicts: number }}
  */
-function settle(all) {
+export function settle(all) {
   const ordered = LEVELS.flatMap((level) => all.filter((r) => r.level === level));
   const keys = (r) => new Set(factsOf(r.content).map(lineKey).filter(Boolean));
   const kept = [];

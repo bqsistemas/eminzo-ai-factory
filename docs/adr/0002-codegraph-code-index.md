@@ -20,7 +20,7 @@ Enforced by: `test/code-index.test.js`
 Eminzo uses CodeGraph as its code index, behind an interface of its own (`code-index`), installed and pinned as a managed tool (ADR 0004).
 
 - Agents reach the index only through the existing `eminzo mcp` server, with read-only tools such as `code_explore`, `code_callers` and `code_impact`, backed by CodeGraph's command line. Eminzo never registers a second MCP server and never runs `codegraph install`.
-- The spec writer, the builder and the code reviewer query the graph first and open files only where they need the detail.
+- The spec writer, the builder and the code reviewer query the graph first and open files only where they need the detail. This is an imperative protocol, not a preference: the prompt line and the roles map each question to a tool (where: `code_explore`, who uses: `code_callers`, what a change reaches: `code_impact`, required before changing a shared symbol, one symbol: `code_node`), and grep is for literal text, strings, configs and non-code files, or the fallback when a tool errors. Evidence stays visible: the spec lists the consumers `code_impact` returned (`Impact:` lines in `## Design`), the builder the shared symbols it checked (`Impact checked:` in `build.md`), and the code reviewer checks both. Real jobs showed 0 calls under the old "prefer them" wording.
 - The engine owns the index: it runs a cold `codegraph init` on the job's first spec or build entry, then `codegraph sync` on every entry to spec, build and review; reusing a base checkout's index is decided after the step 11 benchmark measures init time.
 
 ## Rules
