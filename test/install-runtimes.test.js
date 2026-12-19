@@ -149,7 +149,7 @@ test('ADR 0004 and the docs describe the defaults: --yes is detected runtimes an
   const adr = readFileSync(new URL('../docs/adr/0004-managed-tools-outside-repos.md', import.meta.url), 'utf8');
   assert.match(adr, /`--yes` means no questions and the defaults: every runtime found on this machine and both tools/);
   assert.doesNotMatch(adr, /`--yes` to accept the installer's defaults/);
-  assert.match(adr, /four steps: Welcome .*Runtimes .*Tools .*both checked.*Review/);
+  assert.match(adr, /four steps: Welcome .*Runtimes .*Capabilities .*both checked.*Review/);
   assert.match(adr, /## Status\s+accepted/);
   for (const doc of ['../cli/README.md', '../docs/guide.md']) {
     const text = readFileSync(new URL(doc, import.meta.url), 'utf8');
