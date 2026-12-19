@@ -2,10 +2,7 @@
 // Dev-time only: prepares the Eminzo mark for the installer. Nothing here runs at install time: the CLI ships the
 // generated files, never an image decoder.
 //   node cli/scripts/render-logo.mjs [cli/scripts/brand/eminzo-mark-source.png] [--cols 26] [--rows 11] [--out cli/assets/brand/logo.json]
-//     renders the mark into the colored text the installer shows where no terminal image protocol is available (logo.json);
-//   node cli/scripts/render-logo.mjs <big-mark.png> --make-mark [--width 360]
-//     crops the mark to its visible area, sizes it for the logo box and writes the PNG the installer sends to terminals that show
-//     images (cli/assets/brand/eminzo-logo.png, under 30 KB: only this one ships; the source stays in cli/scripts/brand).
+//     renders the mark into the colored block logo the installer shows in every terminal (logo.json); the source stays in cli/scripts/brand.
 // The text logo is a flat two-tone drawing of the mark made of half blocks (see "The text logo" below); where the mark is
 // transparent no color is painted, so the terminal's own background shows.
 // node cli/scripts/preview-logo.mjs rasterizes logo.json to a PNG so the result can be looked at.
@@ -105,23 +102,6 @@ export function resample(png, w, h) {
   return { width: w, height: h, data };
 }
 
-/** The image cut to the box that holds every pixel with alpha of at least `min`. */
-export function cropToAlpha(png, min = 8) {
-  let x0 = png.width; let y0 = png.height; let x1 = -1; let y1 = -1;
-  for (let y = 0; y < png.height; y += 1) {
-    for (let x = 0; x < png.width; x += 1) {
-      if (png.data[(y * png.width + x) * 4 + 3] < min) continue;
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-    }
-  }
-  if (x1 < 0) throw new Error('the image is fully transparent');
-  const width = x1 - x0 + 1;
-  const height = y1 - y0 + 1;
-  const data = new Uint8Array(width * height * 4);
-  for (let y = 0; y < height; y += 1) data.set(png.data.subarray(((y0 + y) * png.width + x0) * 4, ((y0 + y) * png.width + x0 + width) * 4), y * width * 4);
-  return { width, height, data };
-}
-
 const CRC = Array.from({ length: 256 }, (_, n) => {
   let c = n;
   for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
@@ -148,11 +128,6 @@ export function encodePng({ width, height, data }) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
   return Buffer.concat([SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw, { level: 9 })), pngChunk('IEND', Buffer.alloc(0))]);
-}
-
-/** Every channel (alpha too) rounded to a multiple of `step`: far fewer distinct values, so the PNG deflates to a fraction of its size. */
-export function quantize(png, step = 8) {
-  return { ...png, data: Uint8Array.from(png.data, (v) => Math.min(255, Math.round(v / step) * step)) };
 }
 
 /** The 256-color index closest to an RGB color (6x6x6 cube or the gray ramp). */
@@ -267,27 +242,15 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const brand = join(here, '..', 'assets', 'brand');
   const args = process.argv.slice(2);
   const flag = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const makeMark = args.includes('--make-mark');
-  if (makeMark) args.splice(args.indexOf('--make-mark'), 1);
-  const width = Number(flag('--width') ?? 240);
   const cols = Number(flag('--cols') ?? 26);
   const rows = flag('--rows');
-  const out = resolve(flag('--out') ?? join(brand, makeMark ? 'eminzo-logo.png' : 'logo.json'));
+  const out = resolve(flag('--out') ?? join(brand, 'logo.json'));
   try {
-    if (makeMark) {
-      if (!args[0]) throw new Error('--make-mark needs the source PNG: node cli/scripts/render-logo.mjs <mark.png> --make-mark');
-      const cut = cropToAlpha(decodePng(readFileSync(resolve(args[0]))));
-      const small = resample(cut, width, Math.round((width * cut.height) / cut.width));
-      const file = encodePng(quantize(small, 8));
-      writeFileSync(out, file);
-      process.stdout.write(`wrote ${out} (${small.width}x${small.height}, ${file.length} bytes)\n`);
-    } else {
-      if (!Number.isInteger(cols) || cols < 8 || cols > 120) throw new Error('--cols must be a whole number between 8 and 120');
-      const input = resolve(args[0] ?? join(here, 'brand', 'eminzo-mark-source.png'));
-      const logo = renderLogo(decodePng(readFileSync(input)), { cols, rows: rows ? Number(rows) : undefined });
-      writeFileSync(out, `${JSON.stringify(logo, null, 1)}\n`);
-      process.stdout.write(`${logo.mono.join('\n')}\nwrote ${out} (${logo.width}x${logo.height})\n`);
-    }
+    if (!Number.isInteger(cols) || cols < 8 || cols > 120) throw new Error('--cols must be a whole number between 8 and 120');
+    const input = resolve(args[0] ?? join(here, 'brand', 'eminzo-mark-source.png'));
+    const logo = renderLogo(decodePng(readFileSync(input)), { cols, rows: rows ? Number(rows) : undefined });
+    writeFileSync(out, `${JSON.stringify(logo, null, 1)}\n`);
+    process.stdout.write(`${logo.mono.join('\n')}\nwrote ${out} (${logo.width}x${logo.height})\n`);
   } catch (err) {
     process.stderr.write(`render-logo: ${err.message}\n`);
     process.exitCode = 1;

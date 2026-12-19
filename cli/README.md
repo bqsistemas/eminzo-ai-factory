@@ -113,12 +113,11 @@ your terminal's own, so a light theme or a transparent window still works, and p
 The panels sit side by side from about 100 columns and stack below; the logo shows from 90 columns when the window is tall
 enough (about 34 rows) and only on the first step.
 
-The logo is an inline image where the terminal supports one: iTerm2 and WezTerm (OSC 1337) and Kitty and Ghostty (the Kitty
-graphics protocol), using `cli/assets/brand/eminzo-logo.png` (240 px wide, under 30 KB, sent with the name eminzo-logo.png). It is never sent inside tmux or screen, with `NO_COLOR`, or
-with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 26x11 cells of half
-blocks in two greens, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
-RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs cli/scripts/brand/eminzo-mark-source.png --make-mark` crops, sizes and quantizes the shipped PNG, then
-`node cli/scripts/render-logo.mjs` renders the text from the source mark (`node cli/scripts/preview-logo.mjs out.png --compare cmp.png` draws it to look at).
+The logo is always pre-rendered block text (`cli/assets/brand/logo.json`, 26x11 cells of half blocks in two greens, in
+truecolor, 256 colors or monochrome), in every terminal. The installer never sends inline images (no OSC 1337, no Kitty
+graphics), so iTerm2 never asks "Allow Terminal-Initiated Display?". Nothing decodes an image at runtime. To regenerate the
+text (dev time only, 8-bit RGBA non-interlaced PNG source): `node cli/scripts/render-logo.mjs` renders it from
+`cli/scripts/brand/eminzo-mark-source.png` (`node cli/scripts/preview-logo.mjs out.png --compare cmp.png` draws it to look at).
 
 #### Managed tools (optional)
 

@@ -54,8 +54,8 @@ On a terminal, a plain `eminzo install` opens a full-screen installer in four st
 this machine: Claude Code, Codex, `gh`, git, Node), Runtimes (Claude Code and Codex; the detected ones are pre-checked and at
 least one is required), Capabilities (CodeGraph and Engram, both checked, so you uncheck what you do not want; each one is installed if needed and turned on, and Clarify is always on and not offered) and Review (what
 will be written and downloaded). Then progress per item and a summary with the next steps. Keys: arrows or `j`/`k` move, `Space`
-toggles, `Enter` continues, `b` goes back, `q` or `Esc` cancels without writing anything, `Ctrl-C` stops. The logo is an image on
-iTerm2, WezTerm, Kitty and Ghostty (not inside tmux; `EMINZO_NO_IMAGES=1` turns it off) and text elsewhere. Without a terminal,
+toggles, `Enter` continues, `b` goes back, `q` or `Esc` cancels without writing anything, `Ctrl-C` stops. The logo is always
+block text, in every terminal (the installer never sends inline images). Without a terminal,
 in CI (`CI` set), with `TERM=dumb`, or with `--runtimes`, `--with`, `--no-tools`, `--dry-run` or `--yes`, the text install runs
 as before. `--runtimes claude,codex` installs for only those runtimes (default: both). `--yes` asks nothing: every runtime found on
 this machine and both tools: `--yes` installs both tools, `--no-tools` skips them and `--with` picks a subset. `NO_COLOR` turns the colors off. The CLI README says how to regenerate the logo.

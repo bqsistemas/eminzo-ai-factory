@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-import { BRAND, SHADE, cropToAlpha, decodePng, encodePng, quantize, renderLogo, resample } from '../cli/scripts/render-logo.mjs';
+import { BRAND, SHADE, decodePng, encodePng, renderLogo, resample } from '../cli/scripts/render-logo.mjs';
 
 const SOURCE = new URL('../cli/scripts/brand/eminzo-mark-source.png', import.meta.url);
 const strip = (s) => s.replace(/\u001b\[[0-9;]*m/g, '');
@@ -100,13 +100,10 @@ test('resample averages every source pixel under a target pixel (area average), 
   assert.ok(odd.data[0] < odd.data[4], 'fractional coverage, left to right');
 });
 
-test('cropToAlpha cuts to the visible area and encodePng writes a PNG decodePng reads back', () => {
-  const png = decodePng(makePng([[T, T, T, T], [T, TEAL, DARK, T], [T, T, T, T]]));
-  const cut = cropToAlpha(png);
-  assert.equal(cut.width, 2);
-  assert.equal(cut.height, 1);
-  const back = decodePng(encodePng(cut));
-  assert.deepEqual([...back.data], [...cut.data]);
+test('encodePng writes a PNG decodePng reads back', () => {
+  const png = decodePng(makePng([[TEAL, DARK]]));
+  const back = decodePng(encodePng(png));
+  assert.deepEqual([...back.data], [...png.data]);
   assert.equal(back.width, 2);
 });
 
@@ -150,11 +147,6 @@ test('renderLogo sizes the output in cells: cols by rows, one string per row, al
   assert.ok(logo.mono.every((l) => [...l].length === 6));
 });
 
-test('quantize rounds every channel to a multiple of the step, so the shipped PNG compresses', () => {
-  const q = quantize({ width: 1, height: 1, data: Uint8Array.from([3, 13, 250, 255]) }, 8);
-  assert.deepEqual([...q.data], [0, 16, 248, 255]);
-});
-
 const shipped = () => JSON.parse(readFileSync(fileURLToPath(new URL('../cli/assets/brand/logo.json', import.meta.url)), 'utf8'));
 
 test('the shipped logo.json is the rendered mark: 26x11 cells, same shape in every variant, and not stale', () => {
@@ -180,11 +172,4 @@ test('the shipped logo has at most three tones, every one a green, and no cell s
     assert.ok(cell(x - 1, y) || cell(x + 1, y) || cell(x, y - 1) || cell(x, y + 1), `cell ${x},${y} is alone`);
   }));
   assert.ok(logo.mono.some((l) => l.includes('█')) && logo.mono.some((l) => l.includes('▀')));
-});
-
-test('the PNG sent to image terminals is small: sized for the logo box and under 30 KB', () => {
-  const file = readFileSync(fileURLToPath(new URL('../cli/assets/brand/eminzo-logo.png', import.meta.url)));
-  const png = decodePng(file);
-  assert.ok(png.width >= 160 && png.width <= 300, `width ${png.width}`);
-  assert.ok(file.length < 30 * 1024, `${file.length} bytes`);
 });
