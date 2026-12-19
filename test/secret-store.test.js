@@ -140,3 +140,68 @@ test('AC-2: which() never takes a command from a relative PATH entry', () => {
     assert.equal(which('security', { PATH: `.${delimiter}fake-bin${delimiter}${fake.bindir}` }), join(fake.bindir, 'security'));
   } finally { process.chdir(here); }
 });
+
+/** A `run` that plays the platform's command for put, get and delete, keeping the items in `kept`. */
+function storeRun(platform) {
+  const calls = [];
+  const kept = new Map();
+  const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
+  const run = (cmd, args, opts = {}) => {
+    calls.push({ cmd, args: [...args], input: opts.input ?? '' });
+    if (platform === 'darwin') {
+      if (args[0] === '-i') { kept.set(/-a "([^"]*)"/.exec(opts.input)[1], /-w "([^"]*)"/.exec(opts.input)[1]); return ok(); }
+      const account = args[args.indexOf('-a') + 1];
+      if (args[0] === 'delete-generic-password') return kept.delete(account) ? ok() : { status: 44, stdout: '', stderr: '' };
+      return kept.has(account) ? ok(`${kept.get(account)}\n`) : { status: 44, stdout: '', stderr: '' };
+    }
+    if (platform === 'linux') {
+      const account = args[args.indexOf('account') + 1];
+      if (args[0] === 'store') { kept.set(account, opts.input); return ok(); }
+      if (args[0] === 'clear') { kept.delete(account); return ok(); }
+      return kept.has(account) ? ok(kept.get(account)) : { status: 1, stdout: '', stderr: '' };
+    }
+    const script = Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le');
+    const target = /\$target = '([^']*)'/.exec(script)[1];
+    if (/::Write\(/.test(script)) { kept.set(target, opts.input); return ok(); }
+    if (/::Delete\(/.test(script)) { kept.delete(target); return ok(); }
+    return kept.has(target) ? ok(kept.get(target)) : { status: 3, stdout: '', stderr: '' };
+  };
+  return { run, calls, kept };
+}
+
+for (const [platform, command] of [['darwin', 'security'], ['linux', 'secret-tool'], ['win32', 'powershell.exe']]) {
+  test(`delete (${platform}): removes the credential, a missing key is success, the secret is not in argv`, () => {
+    const { run, calls, kept } = storeRun(platform);
+    const store = secretStore({ platform, run, which: (cmd) => (cmd === command ? `/fake/${cmd}` : null) });
+    store.put(KEY, SECRET);
+    assert.equal(kept.size, 1);
+    const before = calls.length;
+    assert.equal(store.delete(KEY), true);
+    assert.equal(kept.size, 0, 'gone from the store');
+    assert.equal(store.get(KEY), null);
+    const del = calls[before];
+    assert.equal(del.cmd, `/fake/${command}`);
+    assert.ok(!del.args.some((a) => a.includes(SECRET.split('.')[1])));
+    if (platform === 'darwin') assert.deepEqual(del.args, ['delete-generic-password', '-s', 'eminzo-sync', '-a', KEY]);
+    if (platform === 'linux') assert.deepEqual(del.args, ['clear', 'service', 'eminzo-sync', 'account', KEY]);
+    assert.equal(store.delete(KEY), true, 'a key that is not there is success');
+  });
+}
+
+test('delete: a store that does not answer throws a fixed message; bad keys and an unavailable store throw too', () => {
+  const run = () => ({ status: 7, stdout: '', stderr: 'SECRET-STDERR' });
+  const store = secretStore({ platform: 'linux', run, which: () => '/fake/secret-tool' });
+  assert.throws(() => store.delete(KEY), (e) => /secure store did not respond/.test(e.message) && !e.message.includes('SECRET-STDERR'));
+  assert.throws(() => store.delete('bad key'), /key has a character/);
+  const none = secretStore({ platform: 'linux', run: () => assert.fail('nothing runs'), which: () => null });
+  assert.throws(() => none.delete(KEY), /did not respond/);
+});
+
+test('delete: the script of Windows deletes with CredDelete and treats not-found as success', () => {
+  const seen = [];
+  const run = (cmd, args) => { seen.push(Buffer.from(args[args.indexOf('-EncodedCommand') + 1], 'base64').toString('utf16le')); return { status: 0, stdout: '', stderr: '' }; };
+  const store = secretStore({ platform: 'win32', run, which: () => 'C:/ps.exe' });
+  // After the delete the store reads back: our fake answers 0 with empty stdout, which reads as no credential.
+  assert.equal(store.delete(KEY), true);
+  assert.ok(seen.some((s) => /CredDeleteW/.test(s) && /1168/.test(s) && /::Delete\(\$target\)/.test(s)));
+});
