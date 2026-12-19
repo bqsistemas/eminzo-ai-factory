@@ -35,7 +35,7 @@ export function loadLogo() {
 let shippedMark;
 /** The PNG the image protocols send (read once). */
 export function loadMark() {
-  shippedMark ??= readFileSync(join(CLI_ROOT, 'assets', 'brand', 'eminzo-mark.png'));
+  shippedMark ??= readFileSync(join(CLI_ROOT, 'assets', 'brand', 'eminzo-logo.png'));
   return shippedMark;
 }
 

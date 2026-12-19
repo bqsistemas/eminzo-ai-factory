@@ -329,7 +329,7 @@ test('render: a terminal that is too small says so instead of drawing a broken s
 
 // ---------- terminal and loop with fake streams ----------
 
-function fakeTerm({ cols = 120, rows = 30 } = {}) {
+function fakeTerm({ cols = 120, rows = 40 } = {}) {
   const stdin = new PassThrough();
   stdin.isTTY = true;
   stdin.raw = [];
@@ -758,7 +758,7 @@ test('on iTerm2 and WezTerm the logo is one inline image in the logo box; inside
   const b64 = TINY_PNG.toString('base64');
   for (const program of ['iTerm.app', 'WezTerm']) {
     const { first } = await framesFor({ TERM_PROGRAM: program });
-    assert.match(first, new RegExp(`${ESC}\\]1337;File=inline=1;size=${TINY_PNG.length};width=${logo.width};height=${logo.height};preserveAspectRatio=1:${b64}\u0007`), program);
+    assert.match(first, new RegExp(`${ESC}\\]1337;File=name=ZW1pbnpvLWxvZ28ucG5n;inline=1;size=${TINY_PNG.length};width=${logo.width};height=${logo.height};preserveAspectRatio=1:${b64}\u0007`), program);
     assert.ok(!first.includes(logo.mono[3]) && !first.includes(logo.truecolor[3]), 'the text logo is not drawn too');
   }
   for (const env of [{ TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/x,1,0' }, { TERM_PROGRAM: 'iTerm.app', EMINZO_NO_IMAGES: '1' }, {}]) {

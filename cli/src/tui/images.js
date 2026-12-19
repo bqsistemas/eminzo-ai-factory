@@ -5,6 +5,8 @@
 // person opts out with EMINZO_NO_IMAGES=1), gets the pre-rendered text logo instead.
 const ESC = '\u001b';
 const CHUNK = 4096;
+// The file name iTerm2 shows if it asks about the download, so the prompt reads "eminzo-logo.png", not a nameless blob.
+const NAME = Buffer.from('eminzo-logo.png').toString('base64');
 
 /** @returns {'iterm2' | 'kitty' | null} */
 export function imageProtocol(env = process.env) {
@@ -23,7 +25,7 @@ export function imageProtocol(env = process.env) {
 export function placeImage(protocol, png, { row, col, cols, rows }) {
   const data = Buffer.from(png).toString('base64');
   const at = `${ESC}7${ESC}[${row};${col}H`;
-  if (protocol === 'iterm2') return `${at}${ESC}]1337;File=inline=1;size=${png.length};width=${cols};height=${rows};preserveAspectRatio=1:${data}\u0007${ESC}8`;
+  if (protocol === 'iterm2') return `${at}${ESC}]1337;File=name=${NAME};inline=1;size=${png.length};width=${cols};height=${rows};preserveAspectRatio=1:${data}\u0007${ESC}8`;
   if (protocol !== 'kitty') return '';
   let out = at;
   for (let i = 0; i < data.length || i === 0; i += CHUNK) {

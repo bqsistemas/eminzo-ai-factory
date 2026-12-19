@@ -64,7 +64,8 @@ const B64 = PNG.toString('base64');
 
 test('iTerm2 and WezTerm: one OSC 1337 File=inline with the size in cells, placed with the cursor saved and restored', () => {
   const out = placeImage('iterm2', PNG, { row: 4, col: 10, cols: 18, rows: 7 });
-  assert.equal(out, `${ESC}7${ESC}[4;10H${ESC}]1337;File=inline=1;size=${PNG.length};width=18;height=7;preserveAspectRatio=1:${B64}\u0007${ESC}8`);
+  const NAME = Buffer.from('eminzo-logo.png').toString('base64');
+  assert.equal(out, `${ESC}7${ESC}[4;10H${ESC}]1337;File=name=${NAME};inline=1;size=${PNG.length};width=18;height=7;preserveAspectRatio=1:${B64}\u0007${ESC}8`);
 });
 
 test('Kitty and Ghostty: the graphics protocol, a chunked base64 PNG that does not move the cursor', () => {

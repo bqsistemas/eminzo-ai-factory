@@ -111,14 +111,14 @@ The look follows one palette (`#0B1117` background, `#39FF14` brand (Eminzo gree
 truecolor, with a 256-color fallback; `NO_COLOR` removes every color. The installer does not paint the background: it keeps
 your terminal's own, so a light theme or a transparent window still works, and plain text uses your default foreground.
 The panels sit side by side from about 100 columns and stack below; the logo shows from 90 columns when the window is tall
-enough (about 30 rows) and only on the first step.
+enough (about 34 rows) and only on the first step.
 
 The logo is an inline image where the terminal supports one: iTerm2 and WezTerm (OSC 1337) and Kitty and Ghostty (the Kitty
-graphics protocol), using `cli/assets/brand/eminzo-mark.png`. It is never sent inside tmux or screen, with `NO_COLOR`, or
-with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 18x7 cells of quadrant
-blocks, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
-RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs <big-mark.png> --make-mark` crops and sizes the PNG, then
-`node cli/scripts/render-logo.mjs [--cols 18] [--rows 7]` renders the text.
+graphics protocol), using `cli/assets/brand/eminzo-logo.png` (240 px wide, under 30 KB, sent with the name eminzo-logo.png). It is never sent inside tmux or screen, with `NO_COLOR`, or
+with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 26x11 cells of half
+blocks in two greens, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
+RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs cli/scripts/brand/eminzo-mark-source.png --make-mark` crops, sizes and quantizes the shipped PNG, then
+`node cli/scripts/render-logo.mjs` renders the text from the source mark (`node cli/scripts/preview-logo.mjs out.png --compare cmp.png` draws it to look at).
 
 #### Managed tools (optional)
 
