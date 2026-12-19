@@ -85,7 +85,10 @@ function setup(spec, { team = {}, risk = 'high' } = {}) {
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!${process.execPath}\nprocess.exit(0);\n`);
   chmodSync(gh, 0o755);
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
+  // A temp HOME: the engine reads ~/.eminzo/config.json (code_index, memory), which must never be this machine's.
+  const home = join(dir, 'home');
+  mkdirSync(home);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   return {
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),
     stage: () => JSON.parse(readFileSync(join(jobDir, 'job.json'), 'utf8')).stage,
