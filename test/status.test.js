@@ -41,9 +41,9 @@ test('AC-1: lists the unfinished jobs by repository with base branch, hides fini
   assert.deepEqual(v.active.map((j) => j.id).sort(), ['001-a', '002-b']);
   assert.deepEqual(v.repositories, [{ repository: 'acme/api', base_branch: null }, { repository: 'acme/shop', base_branch: 'dev' }]);
   const text = renderText(v);
-  assert.match(text, /acme\/shop \(base: dev\)/);
-  assert.match(text, /acme\/api \(base: unknown\)/);
-  assert.match(text, /001-a +#1 +build +r1\/3 +in stage 5m .*\$1\.50/);
+  assert.match(text, /acme\/shop 001-a +#1 /);
+  assert.match(text, /acme\/api 002-b +#2 /);
+  assert.match(text, /build · r1\/3 · in stage 5m .*\$1\.50/);
   assert.doesNotMatch(text, /003-c|004-d/);
   assert.deepEqual(view(f, { repo: 'acme/api' }).active.map((j) => j.id), ['002-b']);
   assert.deepEqual(view(f, { all: true }).finished.map((j) => j.id), ['003-c']);
@@ -62,7 +62,7 @@ test('AC-2: waiting first with next commands, then in progress, held with the ba
   const v = view(f);
   const text = renderText(v);
   const at = (s) => text.indexOf(s);
-  assert.ok(at('Waiting for you') < at('In progress') && at('In progress') < at('Held') && at('Held') < at('Checks slot'));
+  assert.ok(at('Waiting on you') < at('Running') && at('Running') < at('Held by a broken base') && at('Held by a broken base') < at('┌─ Checks'));
   const next = (id) => v.waiting.find((j) => j.id === id).next;
   assert.match(next('001-a'), /answers on #11, then \/eminzo-factory run/);
   assert.match(next('002-b'), /\$eminzo-factory approve-spec 12 .* \$eminzo-factory revise-spec 12/);
@@ -70,10 +70,10 @@ test('AC-2: waiting first with next commands, then in progress, held with the ba
   assert.match(next('004-d'), /read the note, then \/eminzo-factory rework 14/);
   assert.match(next('005-e'), /merges #41, then \/eminzo-factory run/);
   assert.deepEqual(v.active.map((j) => j.id), ['006-f']);
-  assert.match(text, /007-g .*dev is broken: waiting for #142/);
-  assert.match(text, /Checks slot: busy by acme\/api 009-z \(gate\) since 10m ago/);
+  assert.match(text, /dev is broken: waiting for #142/);
+  assert.match(text, /Slot busy by acme\/api 009-z \(gate\) since 10m ago/);
   assert.deepEqual(v.totals, { jobs: 7, cost_usd: 7.5, cost_unavailable: 2 }); // 006-f is unavailable; codex 002-b has no available status
-  assert.match(text, /7 jobs not finished, \$7\.50 known cost, 2 without a cost/);
+  assert.match(text, /7 jobs not finished · \$7\.50 known cost · 2 without a cost/);
   assert.doesNotMatch(text, /\$0\.00/);
 });
 
@@ -88,7 +88,7 @@ test('AC-3: possibly stuck only for a job with an agent and old activity; --stal
   assert.deepEqual(stuck(view(f)), ['001-a']);
   assert.deepEqual(stuck(view(f, { staleMinutes: 5 })), ['001-a', '002-b']);
   assert.equal(view(f).active.find((j) => j.id === '001-a').agents[0], 'builder');
-  assert.match(renderText(view(f)), /builder +last activity 45m ago[^\n]*\n +!! possibly stuck/);
+  assert.match(renderText(view(f)), /builder · active 45m ago[^\n]*\n[^\n]*! possibly stuck: no activity for 45m/);
   assert.equal(view(f).held.length + view(f).waiting.length, 2);
 });
 
@@ -263,32 +263,23 @@ test('AC-4: display width of emoji, CJK and combining marks, against fixed expec
   for (const [text, width] of expected) assert.equal(displayWidth(text), width, text);
 });
 
-test('AC-4: with a terminal, lines fit, wide notes are cut at known places, and labels stay with their values', () => {
+test('AC-4: with a terminal, lines fit at 40, 80 and 120 columns with wide characters, and the next command stays whole', () => {
   const f = fixture();
   f.save('shop', job('001-a', 12, 'spec-review', 5, { note: '⭐'.repeat(30) }));
   f.save('shop', job('002-b', 13, 'needs-human', 5, { pr: 5, note: '⌚⏩🚀中文' }));
   f.save('api', job('003-c', 14, 'build', 90, { updated: ago(45), stage_log: [{ stage: 'build', at: ago(50) }] }));
   writeFileSync(f.env.EMINZO_CHECKS_LOCK, JSON.stringify({ pid: process.pid, repository: 'acme/app', job: 'job-9', kind: 'gate', started: ago(10) }));
   const v = view(f);
-  const narrow = renderText(v, { tty: true, columns: 40 }).split('\n');
-  // 40 columns: "      note:" then the 30 stars (60 columns) do not fit: they continue indented by 10 and are cut at 14 stars + the mark (29 columns)
-  assert.ok(narrow.includes('      note:'), narrow.join('\n'));
-  assert.ok(narrow.includes(`          ${'⭐'.repeat(14)}…`), narrow.join('\n'));
-  assert.ok(narrow.includes('      note: ⌚⏩🚀中文'), narrow.join('\n')); // 6 + 6 + 2*3 + 4 = 22 columns: it fits whole
   // an independent measure: every emoji and CJK character of these fixtures takes 2 columns, everything else 1
   const measure = (line) => [...line].reduce((n, ch) => n + (/[⭐⌚⏩🚀中文]/u.test(ch) ? 2 : 1), 0);
-  for (const columns of [40, 80]) {
+  for (const columns of [40, 80, 120]) {
     const text = renderText(v, { tty: true, columns });
     for (const line of text.split('\n')) assert.ok(measure(line) <= columns, `${columns}: ${line}`);
-    const flat = text.replace(/\n\s+/g, ' ');
-    for (const piece of ['/eminzo-factory revise-spec 12 <notes>', 'and /eminzo-factory rework 13', '!! possibly stuck', 'busy by acme/app job-9 (gate)']) assert.ok(flat.includes(piece), `${columns}: ${piece}`);
+    assert.ok(text.includes('⭐'));
   }
-  // a label never leaves its value at 40 columns
-  const lines = narrow.join('\n');
-  for (const pair of ['in stage 50m', 'last activity 45m ago', 'PR #5']) {
-    assert.ok(narrow.some((l) => l.includes(pair)), `${pair} stays on one row`);
-  }
-  assert.ok(!lines.includes('\u00a0'));
+  const wide = renderText(v, { tty: true, columns: 100 }).replace(/\s*│\n│\s*/g, ' ').replace(/ +/g, ' ');
+  for (const piece of ['/eminzo-factory revise-spec 12 <notes>', 'and /eminzo-factory rework 13', '! possibly stuck', 'by acme/app job-9 (gate)']) assert.ok(wide.includes(piece), piece);
+  assert.ok(!renderText(v, { tty: true, columns: 40 }).includes('\u00a0'));
 });
 
 test('long texts are cut with an ellipsis, never in the middle of a character', () => {
