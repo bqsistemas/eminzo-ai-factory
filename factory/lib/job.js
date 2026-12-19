@@ -19,6 +19,7 @@
 //   job <id> prompt                    the worker prompt contract, with Base, Base branch and Language
 //   job <id> clarify next [--json]     at intake, when intake.md starts with CLARIFY: the next unanswered question (text, options, the recommended
 //                                      one) or "done"; opens the cycle after checking clarify.enabled, the lane and the 2-cycle limit
+//   job <id> clarify skip              nobody can answer: closes the cycle uncounted, no file or comment, and intake may not ask again for this job
 //   job <id> clarify answer <option number | text | --recommended | --done>
 //                                      records the gh user's answer; the last one (or --done) writes clarifications.md and posts the agreements
 //                                      comment. The job stays in intake: run intake again
@@ -2999,6 +3000,7 @@ function clarifyGate(c, job) {
   } catch (err) {
     process.stderr.write(`warning: could not read the capability switches (${cleanText(String(err?.message ?? err))}); clarify is off\n`);
   }
+  if (job.clarify?.skipped === true) return { ok: false, reason: 'the person skipped the questions for this job: intake must decide' };
   if (!enabled) return { ok: false, reason: 'clarify.enabled is off, so intake cannot ask questions: intake must decide' };
   const cycles = job.clarify?.cycles ?? 0;
   if (cycles >= MAX_CYCLES) return { ok: false, reason: `this job already had ${MAX_CYCLES} clarification cycles: intake must decide` };
@@ -3049,6 +3051,20 @@ function clarifyNext(c, id, json) {
   return json
     ? JSON.stringify({ done: false, n: q.n, of: st.questions.length, question: q.text, options: q.options, recommended: q.recommended, why: q.why })
     : questionText(q, st.questions.length);
+}
+
+/** `clarify skip`: nobody can answer. Closes the open (or unstarted) cycle without counting it; no file, no comment; the gate stays closed for the job. */
+function clarifySkip(c, id) {
+  const { job } = loadJob(c, id);
+  assertClarifiable(job);
+  const text = readText(file(c, job, 'intake.md'));
+  if (text === null) throw new Refused('intake.md is missing');
+  if (!startsWithClarify(text)) throw new Refused('intake.md does not start with CLARIFY, so there is nothing to skip');
+  if (job.clarifying?.source === sha256Of(text) && job.clarifying.closed) throw new Refused('this clarification cycle is already done; run intake again so it decides');
+  delete job.clarifying;
+  job.clarify = { ...job.clarify, skipped: true };
+  saveJob(c, job);
+  return `${id} clarify: skipped; run intake again so it decides (it gets no Clarify line now)`;
 }
 
 /** A cycle with nothing left to ask that never got closed (the process died after the last answer was saved): close it now. */
@@ -3972,7 +3988,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> clarify next [--json] | job <id> clarify answer <option number | text | --recommended | --done> | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> clarify next [--json] | job <id> clarify answer <option number | text | --recommended | --done> | job <id> clarify skip | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -4078,6 +4094,8 @@ function main(args) {
     out = workerPrompt(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'clarify' && third === 'next' && (args.length === 3 || (args.length === 4 && rest[0] === '--json'))) {
     out = clarifyNext(context(), first, args.length === 4);
+  } else if (JOB_ID.test(first ?? '') && second === 'clarify' && third === 'skip' && args.length === 3) {
+    out = clarifySkip(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'clarify' && third === 'answer' && args.length >= 4) {
     out = clarifyAnswer(context(), first, rest);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {

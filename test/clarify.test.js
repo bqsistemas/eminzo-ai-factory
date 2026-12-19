@@ -366,4 +366,36 @@ describe('clarify cycle', { concurrency: true }, () => {
     const graph = JSON.parse((await t.job('graph')).stdout);
     assert.ok(graph.transitions.some((e) => e.from === 'intake' && e.to === 'intake' && e.label === 'clarify'));
   });
+
+  test('clarify skip: closes an open or unstarted cycle without counting it, writes and posts nothing, and closes the gate for the job', async () => {
+    for (const started of [false, true]) {
+      const t = fixture();
+      const id = await newJob(t);
+      assert.match(await prompt(t, id), /^Clarify: allowed/m);
+      t.write(id, 'intake.md', CLARIFY(2));
+      if (started) { ok(t, await t.job(id, 'clarify', 'next')); ok(t, await t.job(id, 'clarify', 'answer', '1')); }
+      ok(t, await t.job(id, 'clarify', 'skip'));
+      const job = t.json(id);
+      assert.equal(job.clarify.skipped, true);
+      assert.equal(job.clarify.cycles ?? 0, 0, 'a skipped cycle is not counted');
+      assert.equal(job.stage, 'intake');
+      assert.equal(existsSync(join(t.root, 'factory/jobs', id, 'clarifications.md')), false);
+      assert.equal(t.clarifyComments().length, 0);
+      assert.doesNotMatch(await prompt(t, id), /^Clarify/m);
+      assert.doesNotMatch(await prompt(t, id), /^Clarifications:/m);
+      await fails(t, id, /refused: .*intake must decide/s, 'clarify', 'next');
+      await fails(t, id, /refused: .*clarify next/, 'clarify', 'answer', '1');
+    }
+  });
+
+  test('clarify skip is refused unless intake.md starts with CLARIFY, and after a finished cycle', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', INTAKE('ACCEPT'));
+    await fails(t, id, /refused: .*CLARIFY/, 'clarify', 'skip');
+    t.write(id, 'intake.md', CLARIFY(1));
+    ok(t, await t.job(id, 'clarify', 'next'));
+    ok(t, await t.job(id, 'clarify', 'answer', '--recommended'));
+    await fails(t, id, /refused: .*done/, 'clarify', 'skip');
+  });
 });

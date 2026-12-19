@@ -116,7 +116,10 @@ Use the scripts for every transition. The stage contract is:
    A `spec-review` job whose spec is approved (`spec_approval` in its `job.json`) gets `job <id> to build` tried on every
    `run`: a refusal (a repository without a checkout on this machine) is reported to the person, naming the repository, and
    the job stays parked; when it works, continue the job at **build**.
-2. **intake**: spawn one `eminzo-intake` per job using `job.models.intake`. On `ACCEPT`, run
+2. **intake**: spawn one `eminzo-intake` per job using `job.models.intake`.
+   <!-- rule: clarify -->
+   If `intake.md` starts with `CLARIFY` and the person launched this job in this session (never from `run`),
+   follow `factory/skill/clarify.md`; otherwise intake must decide. On `ACCEPT`, run
    `factory/bin/job <id> lane`: it prints `xs` or `normal: <reason>` (the script decides, see
    **lane-xs**). Then run `factory/bin/job <id> to build` for `xs` or `factory/bin/job <id> to spec`
    for `normal` (the wrong one is refused with the right command in the reason); on

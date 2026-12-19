@@ -10,7 +10,7 @@
 // per-role data in factory/templates/agents.json (`npm run sync-agents`; `--check` fails on drift).
 
 /** An engine path in a prompt: what must never reach a generated adapter. */
-export const ENGINE_PATH = /factory\/(bin|lib|roles|templates)\//;
+export const ENGINE_PATH = /factory\/(bin|lib|roles|skill|templates)\//;
 
 /** `factory/bin/<command>` -> `eminzo <command>`. */
 export const engineCommands = (text) => text.replace(/factory\/bin\/([a-z][a-z-]*)/g, 'eminzo $1');
@@ -43,6 +43,7 @@ function rewriteSkillPaths(text) {
   return engineCommands(text
     .split('Roles live in `factory/roles/<role>.md`:').join('Roles ship with the engine (`eminzo show roles/<role>.md` prints one):')
     .split('`factory/roles/<role>.md` body').join('role body (`eminzo show roles/<role>.md` prints it)')
+    .split('`factory/skill/clarify.md`').join('`eminzo show skill/clarify.md`')
     .split('`factory/templates/project.md`').join('the template that `eminzo show templates/project.md` prints')
     .split('`factory/templates/review.md`').join('the template that `eminzo show templates/review.md` prints')
     .split('and point to the role body.').join('and carry the role body.')

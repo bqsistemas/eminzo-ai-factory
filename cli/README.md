@@ -370,7 +370,7 @@ engine's source repository) keeps running that engine; `eminzo` hands the comman
 ## Other commands
 
 ```
-eminzo show roles/<role>.md | templates/<file>   print a role or template of the engine
+eminzo show roles/<role>.md | skill/<file>.md | templates/<file>   print a role, skill reference or template of the engine
 eminzo dashboard [port]                          the dashboard for the current repository
 eminzo mcp [--help]                              read-only factory tools for agents (MCP on stdin/stdout)
 eminzo --version | help

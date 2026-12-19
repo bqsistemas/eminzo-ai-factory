@@ -141,6 +141,8 @@ Todos los agentes comparten unas reglas:
     cuenta la de un compañero con rol en el repo).
   - `REJECT`: no corresponde (está fuera del propósito del repo, es inseguro o no
     es un cambio de código).
+  - Con `clarify.enabled: true`, antes de decidir puede devolver `CLARIFY`: hasta 5 preguntas con opciones que la
+    sesión te hace una por una (ADR 0001). Con tus respuestas intake corre de nuevo y decide una de las tres.
 - **Clasifica el riesgo:**
   - bajo: chico y fácil de deshacer,
   - medio: varias partes o algo que el usuario va a notar,
