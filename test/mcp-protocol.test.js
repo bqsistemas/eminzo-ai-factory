@@ -106,7 +106,7 @@ test('JSON-RPC edges: notifications and responses get no answer; bad messages an
   assert.deepEqual(await s.handle(req(4, 'ping', modern())), { jsonrpc: '2.0', id: 4, result: { resultType: 'complete' } });
 });
 
-test('serveStdio: one response line per request, in order; bad JSON is a parse error; ends when input closes', async () => {
+test('serveStdio: one response line per request; bad JSON is a parse error; ends when input closes', async () => {
   const { s } = server();
   const input = new PassThrough();
   const output = new PassThrough();
@@ -121,7 +121,11 @@ test('serveStdio: one response line per request, in order; bad JSON is a parse e
   await done;
   const lines = written.trimEnd().split('\n');
   assert.equal(lines.length, 3, 'the notification and the blank line get nothing');
-  const [init, parse, call] = lines.map((l) => JSON.parse(l));
+  // Requests run concurrently (a slow tool does not hold the others back), so match the responses by id, not by position.
+  const all = lines.map((l) => JSON.parse(l));
+  const init = all.find((m) => m.id === 1);
+  const parse = all.find((m) => m.id === null);
+  const call = all.find((m) => m.id === 2);
   assert.equal(init.result.protocolVersion, '2025-11-25');
   assert.deepEqual(parse, { jsonrpc: '2.0', id: null, error: { code: ERROR_CODES.parse, message: 'parse error: not valid JSON' } });
   assert.equal(call.result.structuredContent.said, 'a\nb');

@@ -1,7 +1,7 @@
 ---
 name: eminzo-review-code
 description: Factory reviewer, code lens. Checks correctness against the spec, test quality, and project conventions, and writes review-code.md in the round folder.
-tools: Read, Grep, Glob, Bash, Write
+tools: Read, Grep, Glob, Bash, Write, mcp__eminzo__code_explore, mcp__eminzo__code_callers, mcp__eminzo__code_impact, mcp__eminzo__code_node
 model: sonnet
 hooks:
   Stop:

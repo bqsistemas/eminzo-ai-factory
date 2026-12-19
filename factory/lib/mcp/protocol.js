@@ -153,17 +153,19 @@ export function createMcpServer({ name, version, instructions, tools, log = () =
 
 /**
  * Serves `server` over newline-delimited JSON-RPC: one message per line in, one response per line out.
- * Messages are answered in arrival order. Resolves when the input closes (the client's way to stop the server).
+ * Messages are started in arrival order and run concurrently: a tool that waits (a code query) does not hold the others
+ * back, so its response can come after a later one (JSON-RPC matches them by id). Resolves when the input closes (the
+ * client's way to stop the server) and every started message has been answered.
  * @param {{ handle(message: unknown): Promise<object | null> }} server
  */
-export function serveStdio(server, { input = process.stdin, output = process.stdout } = {}) {
+export function serveStdio(server, { input = process.stdin, output = process.stdout, log = (text) => process.stderr.write(`eminzo mcp: ${text}\n`) } = {}) {
   const lines = createInterface({ input, crlfDelay: Infinity, terminal: false });
-  let queue = Promise.resolve();
+  const running = new Set();
   const send = (response) => {
     if (response) output.write(`${JSON.stringify(response)}\n`);
   };
   lines.on('line', (line) => {
-    queue = queue.then(async () => {
+    const task = (async () => {
       if (!line.trim()) return;
       if (line.length > MAX_LINE) return send(failure(null, ERROR_CODES.invalidRequest, `message longer than ${MAX_LINE} characters`));
       let message;
@@ -173,9 +175,12 @@ export function serveStdio(server, { input = process.stdin, output = process.std
         return send(failure(null, ERROR_CODES.parse, 'parse error: not valid JSON'));
       }
       send(await server.handle(message));
-    });
+    })();
+    running.add(task);
+    // A request whose response cannot be serialized or written is logged and dropped: it never takes the server down.
+    task.catch((err) => log(`request failed: ${err?.stack ?? err}`)).finally(() => running.delete(task));
   });
   return new Promise((resolve) => {
-    lines.on('close', () => { queue.then(resolve); });
+    lines.on('close', () => { Promise.allSettled([...running]).then(() => resolve()); });
   });
 }
