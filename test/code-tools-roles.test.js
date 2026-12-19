@@ -20,9 +20,11 @@ test('the three roles get a short Code index section that depends on the prompt 
   for (const role of WITH_TOOLS) {
     const text = section(role);
     assert.ok(text, `${role} has the section`);
-    assert.ok(text.split('\n').length <= 8, `${role}: at most 8 lines`);
+    assert.ok(text.split('\n').length <= 7, `${role}: at most 7 lines`);
     assert.match(text, /only when your prompt has a `Code index: ready` line/i, role);
     for (const name of TOOLS) assert.ok(text.includes(name), `${role} names ${name}`);
+    assert.match(text, /main repository only/, `${role}: says what a main-repository-only line means`);
+    assert.match(text, /use grep in the others/, role);
     assert.match(text, /callers/i);
     assert.match(text, /impact/i);
     assert.match(text, /only the files/i, `${role}: read only what the answer points to`);

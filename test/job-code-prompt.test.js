@@ -34,6 +34,19 @@ describe('job prompt: code index line', { concurrency: true }, () => {
     assert.equal(out.split('\n').filter((l) => l.startsWith('Code index:')).length, 1);
   });
 
+  test('a job with related repositories says the tools cover the main repository only', async () => {
+    const t = setup();
+    t.env.HOME = installed().home;
+    enable(t, true);
+    const id = await toSpec(t);
+    const file = join(t.root, 'factory/jobs', id, 'job.json');
+    const job = JSON.parse(readFileSync(file, 'utf8'));
+    job.repos = [{ name: 'api', main: false, worktree: join(t.root, '.worktrees', 'x-api') }, { name: 'web', main: true }];
+    writeFileSync(file, `${JSON.stringify(job, null, 2)}\n`);
+    const out = await prompt(t, id);
+    assert.match(out, /^Code index: ready for the main repository only \(eminzo mcp: code_explore, code_callers, code_impact, code_node; job \d{3,}-[a-z0-9-]+\)$/m);
+  });
+
   test('switched off: no line', async () => {
     const t = setup();
     t.env.HOME = installed().home;

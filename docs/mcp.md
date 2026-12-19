@@ -71,6 +71,8 @@ runs it as `factory/bin/mcp`.
 | `code_impact` | what changing a symbol or a file path reaches, two hops out (affected symbols and files, as compact JSON). Same limits and errors | `job`, `symbol` (a name or a path) |
 | `code_node` | one symbol: location, signature, source, and what calls it or what it calls, as text. A name, never a path. Same limits and errors | `job`, `symbol` |
 
+The code tools reach the agents differently per provider: Claude agents get them through the `tools:` allowlist of their adapter (`mcp__eminzo__code_*`), and Codex agents are expected to inherit the user-level `eminzo` MCP server that `eminzo install` registers. A server registered under another name hides the tools from both, and the agents then use grep and read. The `job` argument is the exact job id from the `Code index: ready` line (an issue number is refused), the answers cover the main repository's worktree only (the prompt line says so for a job with related repositories), `code_node` takes a symbol name and `code_impact` a symbol or a path relative to the repository (absolute paths and `..` are refused), and a query runs without blocking the other tools.
+
 Every result has the same envelope, so an answer can say where its data came from and when:
 
 ```json

@@ -32,15 +32,15 @@ const CALLERS = JSON.stringify({
 });
 
 describe('runQuery', { concurrency: true }, () => {
-  const run = (over = {}) => {
+  const run = async (over = {}) => {
     const fake = installed();
     const { root, wt } = factory();
-    const res = runQuery({ kind: 'callers', input: 'greet', worktree: wt, root, env: envOf(fake.home, over.env), ...over.opts });
+    const res = await runQuery({ kind: 'callers', input: 'greet', worktree: wt, root, env: envOf(fake.home, over.env), ...over.opts });
     return { res, fake, wt, root };
   };
 
-  test('runs the resolved script with node, the subcommand, the worktree and the env flags; never a shell', () => {
-    const { res, fake, wt } = run({ env: { FAKE_STDOUT: CALLERS } });
+  test('runs the resolved script with node, the subcommand, the worktree and the env flags; never a shell', async () => {
+    const { res, fake, wt } = await run({ env: { FAKE_STDOUT: CALLERS } });
     assert.equal(res.ok, true);
     const [call] = fake.calls();
     assert.equal(call.script, realpathSync(fake.real));
@@ -52,104 +52,164 @@ describe('runQuery', { concurrency: true }, () => {
     assert.equal(call.env.DO_NOT_TRACK, '1');
   });
 
-  test('callers and impact ask for JSON and keep only the compact part; explore is plain text', () => {
-    const callers = run({ env: { FAKE_STDOUT: CALLERS } }).res;
+  test('callers and impact ask for JSON and keep only the compact part; explore is plain text', async () => {
+    const callers = (await run({ env: { FAKE_STDOUT: CALLERS } })).res;
     const parsed = JSON.parse(callers.text);
     assert.deepEqual(Object.keys(parsed).sort(), ['ambiguous', 'callers', 'symbol', 'targets', 'total', 'truncated']);
     const fake = installed();
     const { root, wt } = factory();
-    const explore = runQuery({ kind: 'explore', input: 'greet helper', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: 'Found 2 symbols' }) });
+    const explore = await runQuery({ kind: 'explore', input: 'greet helper', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: 'Found 2 symbols' }) });
     assert.equal(explore.text, 'Found 2 symbols');
     assert.deepEqual(fake.calls()[0].argv, ['explore', 'greet helper', '-p', wt]);
-    const impact = runQuery({ kind: 'impact', input: 'a.js', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: JSON.stringify({ symbol: 'a.js', depth: 2, nodeCount: 2, affected: [{ name: 'b.js' }], definitions: ['x'] }) }) });
+    const impact = await runQuery({ kind: 'impact', input: 'a.js', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: JSON.stringify({ symbol: 'a.js', depth: 2, nodeCount: 2, affected: [{ name: 'b.js' }], definitions: ['x'] }) }) });
     assert.deepEqual(Object.keys(JSON.parse(impact.text)).sort(), ['affected', 'depth', 'nodeCount', 'symbol']);
     assert.deepEqual(fake.calls()[1].argv, ['impact', 'a.js', '-p', wt, '-j']);
   });
 
-  test('node reads one symbol as plain text, by name only', () => {
+  test('node reads one symbol as plain text, by name only', async () => {
     const fake = installed();
     const { root, wt } = factory();
-    const res = runQuery({ kind: 'node', input: 'greet', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: '**greet** (function)' }) });
+    const res = await runQuery({ kind: 'node', input: 'greet', worktree: wt, root, env: envOf(fake.home, { FAKE_STDOUT: '**greet** (function)' }) });
     assert.deepEqual([res.ok, res.text], [true, '**greet** (function)']);
     assert.deepEqual(fake.calls()[0].argv, ['node', 'greet', '-p', wt]);
     for (const input of ['src/a.js', '../../etc/hosts', 'a\\b', '..']) {
-      const bad = runQuery({ kind: 'node', input, worktree: wt, root, env: envOf(fake.home) });
+      const bad = await runQuery({ kind: 'node', input, worktree: wt, root, env: envOf(fake.home) });
       assert.deepEqual([bad.ok, bad.state], [false, 'invalid'], input);
     }
     assert.equal(fake.calls().length, 1);
   });
 
-  test('output that is not JSON (symbol not found) is returned as text', () => {
-    const { res } = run({ env: { FAKE_STDOUT: 'Symbol "nope" not found' } });
+  test('output that is not JSON (symbol not found) is returned as text', async () => {
+    const { res } = await run({ env: { FAKE_STDOUT: 'Symbol "nope" not found' } });
     assert.equal(res.ok, true);
     assert.equal(res.text, 'Symbol "nope" not found');
   });
 
-  test('output over the cap is cut with a note', () => {
-    const { res } = run({ env: { FAKE_BYTES: String(QUERY_MAX_BYTES * 3) } });
+  test('output over the cap is cut with a note', async () => {
+    const { res } = await run({ env: { FAKE_BYTES: String(QUERY_MAX_BYTES * 3) } });
     assert.equal(res.ok, true);
     assert.equal(res.truncated, true);
     assert.ok(Buffer.byteLength(res.text) <= QUERY_MAX_BYTES + 200);
     assert.match(res.text, /truncated/);
   });
 
-  test('arguments that could reach another subcommand or flag are refused before anything runs', () => {
+  test('arguments that could reach another subcommand or flag are refused before anything runs', async () => {
     const fake = installed();
     const { root, wt } = factory();
     for (const input of ['-h', '--json', '--path', '-p', '', '   ', 'a\0b', 'x'.repeat(600), 42, null]) {
-      const res = runQuery({ kind: 'callers', input, worktree: wt, root, env: envOf(fake.home) });
+      const res = await runQuery({ kind: 'callers', input, worktree: wt, root, env: envOf(fake.home) });
       assert.equal(res.ok, false, String(input));
       assert.equal(res.state, 'invalid');
     }
-    assert.equal(runQuery({ kind: 'init', input: 'x', worktree: wt, root, env: envOf(fake.home) }).state, 'invalid');
-    assert.equal(runQuery({ kind: 'uninit', input: 'x', worktree: wt, root, env: envOf(fake.home) }).state, 'invalid');
+    assert.equal((await runQuery({ kind: 'init', input: 'x', worktree: wt, root, env: envOf(fake.home) })).state, 'invalid');
+    assert.equal((await runQuery({ kind: 'uninit', input: 'x', worktree: wt, root, env: envOf(fake.home) })).state, 'invalid');
     assert.deepEqual(fake.calls(), []);
   });
 
-  test('switched off: nothing runs and the tools folder is never read', () => {
+  test('switched off: nothing runs and the tools folder is never read', async () => {
     const fake = installed();
     const { root, wt } = factory({ enabled: false });
     const find = () => { throw new Error('read the tools folder'); };
-    const res = runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home), find });
+    const res = await runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home), find });
     assert.deepEqual([res.ok, res.state], [false, 'off']);
     assert.match(res.problem, /grep/);
     assert.deepEqual(fake.calls(), []);
   });
 
-  test('not installed: missing, and the problem says to use grep', () => {
+  test('not installed: missing, and the problem says to use grep', async () => {
     const { root, wt } = factory();
-    const res = runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(tempDir('ct-empty-')) });
+    const res = await runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(tempDir('ct-empty-')) });
     assert.deepEqual([res.ok, res.state], [false, 'missing']);
     assert.match(res.problem, /grep/);
   });
 
-  test('no index in that worktree: noindex, and nothing runs', () => {
+  test('no index in that worktree: noindex, and nothing runs', async () => {
     const fake = installed();
     const { root, wt } = factory({ index: false });
-    const res = runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home) });
+    const res = await runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home) });
     assert.deepEqual([res.ok, res.state], [false, 'noindex']);
     assert.match(res.problem, /grep/);
     assert.deepEqual(fake.calls(), []);
   });
 
-  test('a non-zero exit is a failure with the message', () => {
-    const { res } = run({ env: { FAKE_EXIT: '1', FAKE_STDOUT: 'CodeGraph not initialized' } });
+  test('a non-zero exit is a failure with the message', async () => {
+    const { res } = await run({ env: { FAKE_EXIT: '1', FAKE_STDOUT: 'CodeGraph not initialized' } });
     assert.deepEqual([res.ok, res.state], [false, 'failed']);
     assert.match(res.problem, /exit 1/);
     assert.match(res.problem, /not initialized/);
     assert.match(res.problem, /grep/);
   });
 
-  test('a hang is killed at the timeout', () => {
-    const { res } = run({ env: { FAKE_MODE: 'hang' }, opts: { timeoutMs: 300 } });
+  test('a hang is killed at the timeout', async () => {
+    const { res } = await run({ env: { FAKE_MODE: 'hang' }, opts: { timeoutMs: 300 } });
     assert.deepEqual([res.ok, res.state], [false, 'failed']);
     assert.match(res.problem, /timed out/);
+  });
+
+  test('it is async: the event loop keeps turning while the query runs, and the hang is killed at the timeout', async () => {
+    const fake = installed();
+    const { root, wt } = factory();
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 20);
+    const pending = runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home, { FAKE_MODE: 'hang' }), timeoutMs: 500 });
+    assert.ok(pending instanceof Promise);
+    const res = await pending;
+    clearInterval(timer);
+    assert.ok(ticks >= 5, `timers fired while the query ran (${ticks})`);
+    assert.deepEqual([res.ok, res.state], [false, 'failed']);
+    assert.match(res.problem, /timed out/);
+  });
+
+  test('a huge output is cut while it streams, without waiting for the process to end', async () => {
+    const fake = installed();
+    const { root, wt } = factory();
+    const res = await runQuery({ kind: 'explore', input: 'x', worktree: wt, root, env: envOf(fake.home, { FAKE_BYTES: String(40 * 1024 * 1024) }) });
+    assert.equal(res.ok, true);
+    assert.equal(res.truncated, true);
+    assert.ok(Buffer.byteLength(res.text) <= QUERY_MAX_BYTES + 200);
+  });
+
+  test('impact takes a symbol or a repo-relative path only: absolute paths, drive letters, backslashes and .. segments are refused', async () => {
+    const fake = installed();
+    const { root, wt } = factory();
+    for (const input of ['/etc/hosts', '/tmp/x.js', 'C:\\x\\a.js', 'c:/x/a.js', 'src\\a.js', '../x/a.js', 'src/../../a.js', '..']) {
+      const res = await runQuery({ kind: 'impact', input, worktree: wt, root, env: envOf(fake.home) });
+      assert.deepEqual([res.ok, res.state], [false, 'invalid'], input);
+    }
+    assert.deepEqual(fake.calls(), []);
+    for (const input of ['greet', 'src/a.js', 'Foo.bar', 'a..b.js']) {
+      assert.equal((await runQuery({ kind: 'impact', input, worktree: wt, root, env: envOf(fake.home) })).ok, true, input);
+    }
   });
 });
 
 describe('code tools in the MCP server', { concurrency: true }, () => {
   const server = (f, fake, extra = {}) => createMcpServer({ name: 't', version: '0', tools: factoryTools({ root: f.root, home: fake.home, env: envOf(fake.home, extra) }) });
   const call = async (srv, name, args) => (await srv.handle({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).result;
+
+  test('the server answers another request while a code query is still running', async () => {
+    const { PassThrough } = await import('node:stream');
+    const { serveStdio } = await import('../factory/lib/mcp/protocol.js');
+    let release;
+    const slow = new Promise((resolve) => { release = resolve; });
+    const srv = createMcpServer({ name: 't', version: '0', tools: [
+      { name: 'slow', description: 'd', inputSchema: { type: 'object', properties: {} }, annotations: {}, validate: () => [], run: async () => { await slow; return { done: true }; } },
+      { name: 'fast', description: 'd', inputSchema: { type: 'object', properties: {} }, annotations: {}, validate: () => [], run: () => ({ fast: true }) },
+    ] });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const seen = [];
+    output.on('data', (d) => seen.push(...String(d).trim().split('\n').map((l) => JSON.parse(l).id)));
+    const served = serveStdio(srv, { input, output });
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'slow', arguments: {} } })}\n`);
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'fast', arguments: {} } })}\n`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(seen, [2], 'the fast call is answered while the slow one waits');
+    release();
+    input.end();
+    await served;
+    assert.deepEqual(seen, [2, 1]);
+  });
 
   test('tools/list offers the four, read-only, each with a job and one text argument', async () => {
     const srv = server(factory(), installed());
@@ -161,6 +221,7 @@ describe('code tools in the MCP server', { concurrency: true }, () => {
       assert.equal(t.annotations.readOnlyHint, true);
       assert.equal(t.annotations.destructiveHint, false);
       assert.deepEqual(t.inputSchema.required, ['job', arg]);
+      assert.match(t.inputSchema.properties.job.description, /Code index: ready/);
       assert.deepEqual(Object.keys(t.inputSchema.properties).sort(), ['job', arg].sort());
       assert.equal(t.inputSchema.additionalProperties, false);
       assert.match(t.description, /start of the round/);
@@ -178,10 +239,16 @@ describe('code tools in the MCP server', { concurrency: true }, () => {
     assert.equal(fake.calls()[0].argv[3], f.wt);
   });
 
-  test('an issue number finds the job too', async () => {
+  test('only the exact job id is accepted: an issue number, with or without #, is refused and says where to find the id', async () => {
     const fake = installed();
-    const res = await call(server(factory(), fake, { FAKE_STDOUT: 'ok' }), 'code_explore', { job: '7', query: 'greet' });
-    assert.equal(res.isError, false);
+    const srv = server(factory(), fake, { FAKE_STDOUT: 'ok' });
+    for (const job of ['7', '#7']) {
+      const res = await call(srv, 'code_explore', { job, query: 'greet' });
+      assert.equal(res.isError, true, job);
+      assert.match(res.content[0].text, /Code index: ready/);
+    }
+    assert.deepEqual(fake.calls(), []);
+    assert.equal((await call(srv, 'code_explore', { job: ID, query: 'greet' })).isError, false);
   });
 
   test('off, missing, no index, unknown job, bad argument, failing and hanging: a tool error each, server alive', async () => {
@@ -203,7 +270,7 @@ describe('code tools in the MCP server', { concurrency: true }, () => {
     assert.equal(msgs.length, 6);
   });
 
-  test('a job id that is not a job id is refused by the schema', async () => {
+  test('a job that is not an exact job id is refused', async () => {
     const srv = server(factory(), installed());
     const res = await call(srv, 'code_explore', { job: '../../etc', query: 'x' });
     assert.equal(res.isError, true);

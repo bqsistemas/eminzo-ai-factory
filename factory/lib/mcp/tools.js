@@ -15,7 +15,7 @@ import { MAP_PATH, mapStatus, parseProductMap } from '../product-map.js';
 import { knownRepoNames } from '../related-repos.js';
 import { machineActivity, productJobs } from '../product-view.js';
 import { setupStatus } from '../setup-status.js';
-import { configLanguage, effectiveConfig } from '../util.js';
+import { JOB_ID, configLanguage, effectiveConfig } from '../util.js';
 import { deliveryMetrics } from '../state/delivery.js';
 import { diagnosis } from '../state/diagnosis.js';
 import { initiativeReport } from '../client-report.js';
@@ -23,7 +23,7 @@ import { initiative } from '../state/initiative.js';
 import { estimateWork } from '../state/estimate.js';
 import { factoryQueue } from '../state/github.js';
 import { historyRecords } from '../state/history.js';
-import { GROUPS, STAGE_NAMES, findJob, readJobs } from '../state/jobs.js';
+import { GROUPS, STAGE_NAMES, readJobs } from '../state/jobs.js';
 import { changesSince, configView, jobByRef, listJobs, overview, periodSummary, waitingOnPeople } from '../state/queries.js';
 import { ToolError } from './protocol.js';
 import { checkSchema, validateArgs } from './schema.js';
@@ -99,15 +99,16 @@ function repoOf(root) {
   }
 }
 
-const JOB_REF = { type: 'string', pattern: '^(#?\\d+|\\d{3,}-[a-z0-9]+(-[a-z0-9]+)*)$', description: 'Your job: the id from the prompt (161-fix-login) or its issue number.' };
+const JOB_REF = { type: 'string', maxLength: 100, description: 'Your job: the exact job id on the `Code index: ready` line of your prompt (for example 161-fix-login), never an issue number.' };
 
 /**
- * The worktree of a local job, derived from its id (never read from job.json) and checked to be the real folder inside
- * `<root>/.worktrees`: a link that leads elsewhere is not queried.
+ * The worktree of a local job, derived from its exact id (never an issue number, which can name another job of the same issue,
+ * and never read from job.json) and checked to be the real folder inside `<root>/.worktrees`: a link that leads elsewhere is not queried.
  */
 function jobWorktree(root, ref) {
-  const job = findJob(readJobs(root), ref);
-  if (!job) throw new ToolError(`no job on this machine matches ${ref}; ${CODE_FALLBACK}`);
+  if (typeof ref !== 'string' || !JOB_ID.test(ref)) throw new ToolError(`pass the exact job id from the \`Code index: ready\` line of your prompt, not an issue number; ${CODE_FALLBACK}`);
+  const job = readJobs(root).find((j) => j.id === ref);
+  if (!job) throw new ToolError(`no job on this machine has the id ${ref}; ${CODE_FALLBACK}`);
   const wt = join(root, '.worktrees', job.id);
   let real;
   try { real = realpathSync(wt); } catch { throw new ToolError(`job ${job.id} has no worktree on this machine; ${CODE_FALLBACK}`); }
@@ -130,9 +131,9 @@ function codeTool({ name, title, kind, argument, argumentDescription, descriptio
       required: ['job', argument],
       properties: { job: JOB_REF, [argument]: { type: 'string', maxLength: 500, description: argumentDescription } },
     },
-    answer: (args, c) => {
+    answer: async (args, c) => {
       const worktree = jobWorktree(c.root, args.job);
-      const res = runQuery({ kind, input: args[argument], worktree, root: c.root, home: c.home, env: c.env });
+      const res = await runQuery({ kind, input: args[argument], worktree, root: c.root, home: c.home, env: c.env });
       if (!res.ok) throw new ToolError(res.problem);
       return { summary: `${title} for ${args[argument].trim().slice(0, 80)}${res.truncated ? ' (output truncated)' : ''}.`, job: args.job, [argument]: args[argument].trim(), truncated: res.truncated, output: res.text };
     },
@@ -154,13 +155,16 @@ function tool({ name, title, description, inputSchema = NO_ARGS, source = 'local
     validate: (args) => validateArgs(inputSchema, args),
     run(args) {
       const now = ctx.now();
+      const toError = (err) => (err instanceof ToolError ? err : new ToolError(err?.message ?? String(err)));
+      const wrap = (data) => ({ source, read_at: new Date(now).toISOString(), repo: repoOf(ctx.root), ...data });
       let data;
       try {
         data = answer(args, { ...ctx, now });
       } catch (err) {
-        throw err instanceof ToolError ? err : new ToolError(err?.message ?? String(err));
+        throw toError(err);
       }
-      return { source, read_at: new Date(now).toISOString(), repo: repoOf(ctx.root), ...data };
+      // A tool that waits for a process (the code tools) answers with a promise, so the server serves other requests meanwhile.
+      return data instanceof Promise ? data.then(wrap, (err) => { throw toError(err); }) : wrap(data);
     },
   };
 }

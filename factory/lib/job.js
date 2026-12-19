@@ -3893,7 +3893,8 @@ function budgetLine(c, job) {
 function codeIndexLine(job) {
   const rec = job.code_index;
   if (rec?.state !== 'ok' || rec.stage !== job.stage || rec.round !== job.round) return [];
-  return [`Code index: ready (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
+  // The index is the main repository's worktree only: a job that also builds in related repositories says so.
+  return [`Code index: ready${isMultiRepo(job) ? ' for the main repository only' : ''} (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
 }
 
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
