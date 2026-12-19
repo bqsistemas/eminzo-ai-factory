@@ -359,8 +359,9 @@ session without the Artifact tool, records each one as "not downloaded", and the
   folder: it keeps HTML, JSON and text files and PNG, JPEG, GIF, WebP or SVG images (checked by content), at most 20
   artboards, 30 images and 20 MB per artifact and 50 MB per job, and deletes and lists the rest.
 - With `issue_comments.from: "team"`, `issue.md` also has a `## Team comments` section when the job is created: the comments of
-  owners, members and collaborators (user, role, date), quoted as data like the author's text. Bots, the factory's own
-  comments and people without a role are counted, never quoted. If the comments cannot be fetched, the job goes on with the
+  owners, members and collaborators (user, role, date), quoted as data like the author's text. Bots (any account that is not a
+  user), minimized comments, the factory's own comments and people without a role are counted, never quoted. If the capability
+  files cannot be read, the job goes on in author mode with a warning. If the comments cannot be fetched, the job goes on with the
   author's comments only and `issue.md` says so. With `"author"` or no key nothing changes.
 - `issue.md` ends with a `## Designs` section that only the script writes: every link, whether it came from the body
   or a comment, and what was downloaded, skipped or not downloaded and why.

@@ -3,7 +3,7 @@
 // With answers_needs_info "team", a teammate's reply after intake's comment resumes a needs-info job.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, ok, refused, INTAKE } from './helpers/job-harness.js';
 import { tempDir } from './helpers/tmp.js';
@@ -11,9 +11,36 @@ import { tempDir } from './helpers/tmp.js';
 const at = '2026-05-01T10:00:00Z';
 const cm = (login, body, authorAssociation, extra = {}) => ({ author: { login }, body, authorAssociation, createdAt: at, ...extra });
 
-function fixture(issueComments, comments = []) {
+// `gh api graphql` over the fake's state, two comments a page. Comments may carry `type` (the GraphQL author type, default User)
+// and `isMinimized`. FAIL_GRAPHQL in the state makes it fail. Everything else goes to the harness's fake gh.
+const gqlGh = (real, stateFile) => `#!${process.execPath}
+const fs = require('node:fs');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+if (args[0] === 'api' && args[1] === 'graphql') {
+  fs.appendFileSync(${JSON.stringify(stateFile + '.gql')}, JSON.stringify(args) + '\\n');
+  const state = JSON.parse(fs.readFileSync(${JSON.stringify(stateFile)}, 'utf8'));
+  if (state.FAIL_GRAPHQL) { process.stderr.write('HTTP 502\\n'); process.exit(1); }
+  const val = (k) => { const a = args.find((x) => x.startsWith(k + '=')); return a && a.slice(k.length + 1); };
+  const all = state.issues[val('number')].comments;
+  const from = Number(val('cursor') ?? 0);
+  const nodes = all.slice(from, from + 2).map((c) => ({ ...c, author: { __typename: c.type ?? 'User', login: c.author.login } }));
+  const next = from + 2;
+  process.stdout.write(JSON.stringify({ data: { repository: { issue: { comments: { pageInfo: { hasNextPage: next < all.length, endCursor: String(next) }, nodes } } } } }));
+  process.exit(0);
+}
+const r = spawnSync(${JSON.stringify(real)}, args, { stdio: 'inherit' });
+process.exit(r.status ?? 1);
+`;
+
+function fixture(issueComments, comments = [], { home = tempDir('team-home-') } = {}) {
   const t = setup();
-  t.env.HOME = tempDir('team-home-'); // no machine layer
+  t.env.HOME = home; // no machine layer unless a test says so
+  const wrapper = join(t.dir, 'gh-gql');
+  writeFileSync(wrapper, gqlGh(t.env.FACTORY_GH, join(t.dir, 'gh-state.json')));
+  chmodSync(wrapper, 0o755);
+  t.env.FACTORY_GH = wrapper;
+  t.setFlag = (k, v) => { const f = join(t.dir, 'gh-state.json'); const st = JSON.parse(readFileSync(f, 'utf8')); st[k] = v; writeFileSync(f, JSON.stringify(st)); };
   if (issueComments) {
     const file = join(t.root, 'factory/config.json');
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), issue_comments: issueComments }));
@@ -34,7 +61,9 @@ describe('team comments in issue.md', { concurrency: true }, () => {
       cm('eve', 'stranger words', 'NONE'),
       cm('frank', 'contributor words', 'CONTRIBUTOR'),
       cm('grace', 'factory words <!-- factory:intake x -->', 'OWNER'),
-      cm('heidi', 'botflag words', 'MEMBER', { author: { login: 'heidi', is_bot: true } }),
+      cm('heidi', 'plain bot words', 'MEMBER', { type: 'Bot' }),
+      cm('ivan', 'minimized words', 'OWNER', { isMinimized: true }),
+      cm('judy', 'mannequin words', 'MEMBER', { type: 'Mannequin' }),
     ]);
     const id = await newJob(t);
     const md = t.read(id, 'issue.md');
@@ -42,8 +71,8 @@ describe('team comments in issue.md', { concurrency: true }, () => {
     assert.match(md, /### @bob MEMBER 2026-05-01T10:00:00.000Z\n\n> member words/);
     assert.match(md, /### @carol COLLABORATOR .*\n\n> collab words/);
     assert.match(md, /### @dave OWNER .*\n\n> owner words/);
-    for (const hidden of ['bot words', 'stranger words', 'contributor words', 'factory words', 'botflag words']) assert.ok(!md.includes(hidden), hidden);
-    assert.match(md, /5 other comments .*counted, not quoted/);
+    for (const hidden of ['bot words', 'stranger words', 'contributor words', 'factory words', 'plain bot words', 'minimized words', 'mannequin words']) assert.ok(!md.includes(hidden), hidden);
+    assert.match(md, /7 other comments .*counted, not quoted/);
     assert.match(md, /### @alice 2026/); // the author is still quoted as before
   });
 
@@ -62,11 +91,7 @@ describe('team comments in issue.md', { concurrency: true }, () => {
 
   test('a failure reading the comments falls back to the author only and says so', async () => {
     const t = fixture({ from: 'team' }, [cm('alice', 'author words', 'NONE'), cm('bob', 'member words', 'MEMBER')]);
-    const real = t.env.FACTORY_GH;
-    const wrapper = join(t.dir, 'gh-flaky');
-    writeFileSync(wrapper, `#!/bin/sh\nif [ "$1" = issue ] && [ "$2" = view ] && [ "$5" = comments ]; then echo "HTTP 502" >&2; exit 1; fi\nexec "${real}" "$@"\n`);
-    chmodSync(wrapper, 0o755);
-    t.env.FACTORY_GH = wrapper;
+    t.setFlag('FAIL_GRAPHQL', true);
     const res = await t.job('new', '7');
     assert.equal(res.status, 0, res.stderr);
     assert.match(res.stderr, /could not read the team comments of #7/);
@@ -74,6 +99,41 @@ describe('team comments in issue.md', { concurrency: true }, () => {
     assert.match(md, /Not read: the comments could not be fetched/);
     assert.match(md, /author words/);
     assert.ok(!md.includes('member words'));
+  });
+
+  test('owner, repo and number go as variables, never inside the query', async () => {
+    const t = fixture({ from: 'team' }, [cm('bob', 'a', 'MEMBER'), cm('carol', 'b', 'MEMBER'), cm('dave', 'c', 'OWNER')]);
+    const md = t.read(await newJob(t), 'issue.md');
+    assert.match(md, /@dave OWNER/); // the second page was read
+    const calls = readFileSync(join(t.dir, 'gh-state.json.gql'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(calls.length, 2);
+    for (const a of calls) {
+      const query = a.find((x) => x.startsWith('query='));
+      assert.ok(!/\b7\b|\{owner\}|\{repo\}/.test(query), 'no value in the query');
+      assert.ok(a.includes('owner={owner}') && a.includes('repo={repo}') && a.includes('number=7'));
+    }
+    assert.ok(calls[1].includes('cursor=2'));
+  });
+
+  test('a broken home file leaves job creation as it was, with one warning', async () => {
+    const home = tempDir('team-home-');
+    mkdirSync(join(home, '.eminzo'));
+    writeFileSync(join(home, '.eminzo/config.json'), '{ nope');
+    const t = fixture(null, [cm('alice', 'author words', 'NONE'), cm('bob', 'member words', 'MEMBER')], { home });
+    const res = await t.job('new', '7');
+    assert.equal(res.status, 0, res.stderr);
+    assert.equal((res.stderr.match(/could not read the capability switches/g) ?? []).length, 1);
+    const md = t.read(res.stdout.trim().split('\n').pop().trim(), 'issue.md');
+    assert.ok(!md.includes('Team comments') && !md.includes('member words'));
+    assert.match(md, /author words/);
+  });
+
+  test('an invalid issue_comments value in factory/config.json leaves job creation as it was, with one warning', async () => {
+    const t = fixture({ from: 'everyone' }, [cm('bob', 'member words', 'MEMBER')]);
+    const res = await t.job('new', '7');
+    assert.equal(res.status, 0, res.stderr);
+    assert.match(res.stderr, /could not read the capability switches/);
+    assert.ok(!t.read(res.stdout.trim().split('\n').pop().trim(), 'issue.md').includes('member words'));
   });
 
   test('the switch is read in layers: the local file wins over the team file', async () => {
@@ -93,7 +153,7 @@ describe('team comments in issue.md', { concurrency: true }, () => {
         '### @alice 2026-05-01T10:00:00.000Z', '', '> author words', '',
       ].join('\n');
       assert.equal(md, expected);
-      assert.ok(!t.calls().some(({ args }) => args.join(' ').endsWith('--json comments')), 'no extra fetch');
+      assert.ok(!existsSync(join(t.dir, 'gh-state.json.gql')), 'no extra fetch');
     });
   }
 });
