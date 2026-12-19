@@ -211,7 +211,7 @@ function welcomeScreen(state, { th }) {
     `${th.ok('✓')} Factory skills`,
     `${th.ok('✓')} Specialized agents`,
     ...(state.mcp ? [`${th.ok('✓')} Read-only MCP server`] : []),
-    `${th.muted('·')} Optional developer tools ${th.muted('(you choose)')}`,
+    `${th.muted('·')} Capabilities: CodeGraph, Engram ${th.muted('(you choose)')}`,
   ];
   return {
     title: 'Welcome to Eminzo',
@@ -252,16 +252,17 @@ function toolsScreen(state, { th, inner }) {
   });
   if (!state.items.length) lines.push(th.muted('No optional tools in this build.'));
   return {
-    title: 'Optional developer tools',
-    subtitle: "Both are selected. Uncheck what you don't want downloaded.",
-    panels: [{ title: 'Tools', lines }],
-    note: 'Installing a tool does not switch anything on: capabilities stay off until you enable them in ~/.eminzo/config.json (eminzo job capabilities shows them).',
+    title: 'Capabilities',
+    subtitle: "Each one is installed if needed and turned on. Uncheck what you don't want.",
+    panels: [{ title: 'Capabilities', lines }],
+    note: 'Unchecked means not downloaded and turned off. Change any of them later with eminzo capabilities.',
   };
 }
 
 function reviewScreen(state, { th }) {
   const chosen = selectedRuntimes(state);
   const tools = state.items.filter((i) => i.checked);
+  const off = state.items.filter((i) => !i.checked);
   const where = { claude: '~/.claude/skills, ~/.claude/agents', codex: '~/.agents/skills, ~/.codex/agents' };
   const written = [
     ...chosen.map((id) => `${th.ok('✓')} ${padEnd(RUNTIME_LABELS[id], 12)}${th.muted(where[id])}`),
@@ -269,6 +270,9 @@ function reviewScreen(state, { th }) {
     `${th.ok('✓')} ${padEnd('Command', 12)}${th.muted('~/.eminzo/cli, ~/.eminzo/bin/eminzo')}`,
     `${th.ok('✓')} ${padEnd('Record', 12)}${th.muted('~/.eminzo/install.json')}`,
     ...(state.path ? [state.path.checked ? `${th.ok('✓')} ${padEnd('PATH', 12)}${th.muted(state.path.files.join(', '))}` : `${th.muted('·')} ${padEnd('PATH', 12)}${th.muted(state.path.onPath ? 'already on your PATH' : 'not changed')}`] : []),
+    `${th.ok('✓')} ${padEnd('Config', 12)}${th.muted('~/.eminzo/config.json')}`,
+    ...(tools.length ? [`  ${th.muted(`Turns on: ${tools.map((t) => t.label).join(', ')}`)}`] : []),
+    ...(off.length ? [`  ${th.muted(`Turns off: ${off.map((t) => t.label).join(', ')}`)}`] : []),
     '',
     th.muted(describeFiles(FILES_OF(state, chosen))),
   ];

@@ -2,7 +2,7 @@
 import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { fileURLToPath } from 'node:url';
@@ -124,11 +124,11 @@ test('review: enter installs with the chosen runtimes and tools; b goes back; wi
   assert.equal(s.screen, 'tools');
   s = press(s, 'space', 'return', 'return');
   assert.equal(s.screen, 'progress');
-  assert.deepEqual(s.rows.map((r) => r.id), ['base', 'engram'], 'unchecking CodeGraph leaves only Engram');
+  assert.deepEqual(s.rows.map((r) => r.id), ['base', 'engram', 'config'], 'unchecking CodeGraph leaves only Engram');
   const none = press(toReview(press(fresh(), 'return', 'return', 'space', 'down', 'space', 'return')), 'return');
-  assert.deepEqual(none.rows.map((r) => r.id), ['base']);
+  assert.deepEqual(none.rows.map((r) => r.id), ['base', 'config']);
   assert.equal(press(fresh(false), 'return', 'return', 'return', 'return').rows[0].label, 'Skills and agents');
-  assert.deepEqual(press(toReview(), 'return').rows.map((r) => r.id), ['base', 'codegraph', 'engram'], 'by default both tools install');
+  assert.deepEqual(press(toReview(), 'return').rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'config'], 'by default both tools install');
   assert.equal(none.rows[0].label, 'Skills, agents and MCP server');
   assert.equal(reduce(toReview(), key('q')).exit.cancelled, true);
 });
@@ -136,7 +136,7 @@ test('review: enter installs with the chosen runtimes and tools; b goes back; wi
 test('progress and summary: events update the rows; any key leaves; the exit status is 1 when something failed', () => {
   let s = press(toReview(press(fresh(), 'return', 'return', 'return')), 'return');
   assert.equal(s.screen, 'progress');
-  assert.deepEqual(s.rows.map((r) => r.id), ['base', 'codegraph', 'engram']);
+  assert.deepEqual(s.rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'config']);
   s = update(s, { type: 'step', id: 'base', status: 'running', note: 'writing files' });
   assert.equal(s.rows[0].state, 'running');
   s = update(s, { type: 'step', id: 'base', status: 'done', note: '12 files' });
@@ -190,7 +190,7 @@ test('render: the header, the stepper, the section title, the panels and the foo
   const lines = text.split('\n');
   assert.match(lines[0], /^\s*eminzo \/ installer\s+v9\.9\.9$/, 'the version is right-aligned');
   assert.match(lines[1], /^\s*─{40,}$/);
-  assert.match(text, /\[01\] Welcome\s+─+\s+\(02\) Runtimes\s+─+\s+\(03\) Tools\s+─+\s+\(04\) Review/);
+  assert.match(text, /\[01\] Welcome\s+─+\s+\(02\) Runtimes\s+─+\s+\(03\) Capabilities\s+─+\s+\(04\) Review/);
   assert.match(text, /▎ Welcome to Eminzo/);
   assert.match(text, /Turn GitHub issues into reviewed, gated pull requests\./);
   assert.match(text, /┌─ What will be installed ─+┐/);
@@ -257,11 +257,13 @@ test('render: tools shows both checked by default with value, size and status, t
   let text = frameAt(press(fresh(), 'return', 'return'), 120, 36);
   assert.match(text, /\[x\] CodeGraph\s+~300 MB\s+not installed/);
   assert.match(text, /\[x\] Engram\s+~8 MB\s+installed v3\.8\.0/);
-  assert.match(text, /Both are selected\. Uncheck what you don't want downloaded\./);
-  assert.doesNotMatch(text, /off by default/);
+  assert.match(text, /Each one is installed if needed and turned on\. Uncheck what you don't want\./);
+  assert.match(text, /Capabilities/);
+  assert.doesNotMatch(text, /off by default|Both are selected/);
+  assert.doesNotMatch(text, /Clarify/, 'Clarify is always on and is not offered here');
   assert.match(text, /Maps your code/);
-  assert.match(text, /does not switch anything on/);
-  assert.match(text, /job capabilities/);
+  assert.match(text, /Unchecked means not downloaded and turned off/);
+  assert.match(text, /eminzo capabilities/);
   text = frameAt(press(fresh(), 'return', 'return', 'down', 'space'), 120, 36);
   assert.match(text, /\[ \] Engram/);
   assert.match(text, /^\s*│ >.*Engram/m, 'the cursor marks the focused row');
@@ -358,6 +360,8 @@ function fakeDeps({ failTool = null, log = [] } = {}) {
     },
     manifest: { codegraph: { version: '1.6.7' }, engram: { version: '3.8.0' } },
     detect: async () => ENV,
+    configs: [],
+    writeSwitches(h, sw) { this.configs.push(sw); return { action: 'create', file: '/x' }; },
   };
 }
 
@@ -854,9 +858,9 @@ test('review: the PATH offer is checked by default when the folder is not on the
 
 test('review: the rows include PATH only when it is checked; the screen names the file that will change', () => {
   const on = press(toReview(withPath()), 'return');
-  assert.deepEqual(on.rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'path']);
+  assert.deepEqual(on.rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'config', 'path']);
   const off = press(toReview(withPath()), 'p', 'return');
-  assert.deepEqual(off.rows.map((r) => r.id), ['base', 'codegraph', 'engram']);
+  assert.deepEqual(off.rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'config']);
   const text = frameAt(toReview(withPath()), 120, 36);
   assert.match(text, /PATH\s+~\/\.zshrc/);
   assert.match(text, /p PATH/);
@@ -930,4 +934,78 @@ test('Done: the open-a-new-terminal hint is brand-colored, names exec <shell>, a
   assert.match(line, /\u001b\[[0-9;]*(38;5;(46|82|83)|38;2;57;255;20)m[^\u001b]*Open a new terminal/, 'brand color, not muted');
   assert.doesNotMatch(line, /\u001b\[[0-9;]*38;5;24[0-9]m[^\u001b]*Open a new terminal/);
   assert.match(closingText(s), /Open a new terminal \(or run: exec zsh\) so `eminzo` resolves to ~\/\.eminzo\/bin/);
+});
+
+test('review lists what will be turned on and off and the config file that will be written', () => {
+  const both = frameAt(toReview(), 120, 40);
+  assert.match(both, /Config\s+~\/\.eminzo\/config\.json/);
+  assert.match(both, /Turns on: CodeGraph, Engram/);
+  const one = frameAt(press(fresh(), 'return', 'return', 'down', 'space', 'return'), 120, 40);
+  assert.match(one, /Turns on: CodeGraph/);
+  assert.match(one, /Turns off: Engram/);
+  const none = frameAt(press(fresh(), 'return', 'return', 'space', 'down', 'space', 'return'), 120, 40);
+  assert.match(none, /Turns off: CodeGraph, Engram/);
+});
+
+test('the stepper names the step Capabilities and still fits 80 columns', () => {
+  for (const cols of [80, 100, 120]) {
+    const text = frameAt(press(fresh(), 'return', 'return'), cols, 36);
+    for (const l of text.split('\n')) assert.ok([...l].length <= cols, `fits ${cols}`);
+  }
+  assert.match(frameAt(press(fresh(), 'return', 'return'), 120, 36), /\[03\] Capabilities/);
+});
+
+test('the progress rows end with the capability config, and it is written after the tools', () => {
+  const s = press(toReview(), 'return');
+  assert.deepEqual(s.rows.map((r) => r.id), ['base', 'codegraph', 'engram', 'config']);
+});
+
+test('the loop turns on what installed, turns off what was unchecked, and leaves a failed tool off', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps({ failTool: 'engram' });
+  const done = runInstallTui(base(t, deps));
+  await settle();
+  await send(t, ...INSTALL_BOTH);
+  await settle();
+  assert.deepEqual(deps.configs, [{ code_index: true }], 'engram failed: not turned on');
+  t.stdin.write('x');
+  await done;
+  const t2 = fakeTerm();
+  const d2 = fakeDeps();
+  const done2 = runInstallTui(base(t2, d2));
+  await settle();
+  await send(t2, ...INSTALL_BASE);
+  await settle();
+  assert.deepEqual(d2.log, ['base']);
+  assert.deepEqual(d2.configs, [{ code_index: false, memory: false }]);
+  t2.stdin.write('x');
+  await done2;
+});
+
+test('a re-run starts from the config: a tool the file turned off is unchecked, an absent key is checked', async () => {
+  const h = tempDir('eminzo-tui-rerun-');
+  mkdirSync(join(h, '.eminzo'), { recursive: true });
+  writeFileSync(join(h, '.eminzo', 'config.json'), JSON.stringify({ code_index: { enabled: false } }));
+  const t = fakeTerm();
+  const done = runInstallTui(base(t, fakeDeps(), { home: h }));
+  await settle();
+  await send(t, '\r', '\r');
+  const text = strip(t.text());
+  assert.match(text, /\[ \] CodeGraph/);
+  assert.match(text, /\[x\] Engram/);
+  t.stdin.write('q');
+  await done;
+});
+
+test('the Capabilities step of the real installer shows what each one gives, and Clarify is not offered', async () => {
+  const t = fakeTerm({ rows: 50 });
+  const done = runInstallTui(base(t, fakeDeps()));
+  await settle();
+  await send(t, '\r', '\r');
+  const flat = strip(t.text()).replace(/[│┌┐└┘─]/g, ' ').replace(/\s+/g, ' ');
+  assert.match(flat, /Agents query a map of your code instead of reading files one by one: fewer tokens, faster specs and reviews\. Builds a local index per repository; nothing leaves your machine\./);
+  assert.match(flat, /Agents start each job with what earlier jobs in this repository learned: decisions, clarifications, lessons\. Stored only on this machine\./);
+  assert.doesNotMatch(flat.split('Capabilities >')[1] ?? flat, /Clarify/);
+  t.stdin.write('q');
+  await done;
 });

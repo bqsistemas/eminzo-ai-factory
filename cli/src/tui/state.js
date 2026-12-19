@@ -1,14 +1,14 @@
 // The installer's state machine: pure functions, no terminal. `reduce(state, key)` handles a keypress,
 // `update(state, event)` handles what the install reports (the environment check, a step changed, the run finished, a timer tick).
 // A key is `{ name, ctrl }` (what node:readline gives); `state.exit` becomes `{ code, cancelled }` when the installer should close.
-// Four steps (Welcome, Runtimes, Tools, Review), then the progress view and the summary.
+// Four steps (Welcome, Runtimes, Capabilities, Review), then the progress view and the summary.
 import { RUNTIME_IDS, RUNTIME_LABELS } from '../runtimes.js';
 
 export const SCREENS = ['welcome', 'runtimes', 'tools', 'review', 'progress', 'summary'];
 export const STEPS = [
   { screen: 'welcome', label: 'Welcome' },
   { screen: 'runtimes', label: 'Runtimes' },
-  { screen: 'tools', label: 'Tools' },
+  { screen: 'tools', label: 'Capabilities' },
   { screen: 'review', label: 'Review' },
 ];
 export const NO_RUNTIME = 'Select at least one runtime to continue.';
@@ -59,7 +59,8 @@ const go = (state, screen) => ({ ...state, screen, cursor: 0, error: null });
 function startRows(state) {
   const base = { id: 'base', label: state.mcp ? 'Skills, agents and MCP server' : 'Skills and agents', state: 'pending', note: 'waiting' };
   const tools = state.items.filter((i) => i.tool && i.checked).map((i) => ({ id: i.tool, label: i.label, state: 'pending', note: 'waiting' }));
-  return [base, ...tools, ...(state.path?.checked ? [{ id: 'path', label: 'PATH', state: 'pending', note: 'waiting' }] : [])];
+  const config = { id: 'config', label: 'Capabilities config', state: 'pending', note: 'waiting' };
+  return [base, ...tools, config, ...(state.path?.checked ? [{ id: 'path', label: 'PATH', state: 'pending', note: 'waiting' }] : [])];
 }
 
 /** Up/down and j/k over `count` rows, clamped. */

@@ -104,7 +104,7 @@ function show(args, dist) {
 }
 
 /** @returns {Promise<number>} exit status */
-export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null, installTools: toolsInstaller = null } = {}) {
   const [command, ...args] = argv;
   try {
     if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -150,10 +150,24 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
         }
         const { install } = await import('./install.js');
         const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], yes: yesTools, runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, selfInstall, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
-        if (!tools.length) return base;
-        // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
-        const { installTools } = await import('./tools.js');
-        return Math.max(base, await installTools(tools, { home, env, dryRun: f['--dry-run'], out: stdout }));
+        const { applyInstallChoice } = await import('./capabilities.js');
+        const choice = { yes: yesTools, noTools: f['--no-tools'], with: taken.tools, dryRun: f['--dry-run'] };
+        const report = (res) => {
+          if (res.action === 'refuse') stdout.write(`warning: ${res.reason}\n`);
+          else if (res.action !== 'none') stdout.write(`${f['--dry-run'] ? 'would write' : res.action === 'same' ? 'keep' : 'write'} ~/.eminzo/config.json (capability switches)\n`);
+        };
+        if (!tools.length) { report(applyInstallChoice(home, choice)); return base; }
+        // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it. One that failed is not turned on.
+        const install1 = toolsInstaller ?? (await import('./tools.js')).installTools;
+        let status = base;
+        const installed = {};
+        for (const name of tools) {
+          const code = await install1([name], { home, env, dryRun: f['--dry-run'], out: stdout });
+          installed[name] = code === 0;
+          status = Math.max(status, code);
+        }
+        report(applyInstallChoice(home, { ...choice, installed }));
+        return status;
       }
       case 'uninstall': {
         const f = flags(args, ['--dry-run']);
