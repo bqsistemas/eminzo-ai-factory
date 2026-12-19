@@ -276,11 +276,11 @@ test('doctor passes when everything is in place and names each failing check oth
   const extra = { FACTORY_GH: join(tools, 'gh'), PATH: `${tools}:${process.env.PATH}` };
   const before = t.run(['doctor'], { cwd: root, extra });
   assert.equal(before.status, 1);
-  assert.match(before.stdout, /FAIL\s+adapters: not installed; run: eminzo install/);
+  assert.match(before.stdout, /✗ Skills, agents\s+not installed[^\n]*\n[^\n]*→ eminzo install/);
   t.run(['install']);
   const after = t.run(['doctor'], { cwd: root, extra });
   assert.equal(after.status, 0, after.stdout);
-  assert.match(after.stdout, /ok\s+engine range/);
+  assert.match(after.stdout, /✓ Engine range/);
 });
 
 test('a partial install (a skipped file) blocks engine commands until a full one', () => {
@@ -334,7 +334,8 @@ test('doctor --json gives each check an id and the state of the repository', () 
   const out = JSON.parse(res.stdout);
   assert.equal(out.version, version);
   assert.equal(out.ok, true);
-  assert.deepEqual(out.checks.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
+  // The checks that existed before the standalone install keep their ids and their order; new ones are added between them.
+  assert.deepEqual(out.checks.map((c) => c.id).filter((id) => ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup'].includes(id)), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
   assert.ok(out.checks.every((c) => ['ok', 'warn', 'fail'].includes(c.level) && c.name && c.detail));
   assert.equal(out.repository.root, realpathSync(root));
   assert.equal(out.repository.enabled, true);

@@ -57,19 +57,23 @@ export const claudeConfigFile = (home, env = process.env) => join(env.CLAUDE_CON
 export const codexConfigFile = (home, env = process.env) => join(env.CODEX_HOME || join(home, '.codex'), 'config.toml');
 
 /** The state of the "eminzo" entry in Claude Code's user config. */
-export function claudeEntry(home, env = process.env, platform = process.platform) {
+export const claudeEntry = (home, env = process.env, platform = process.platform) => claudeRead(home, env, platform).state;
+
+/** The "eminzo" entry in Claude Code's user config: `{ state, command }` (command is what it runs, or null). */
+export function claudeRead(home, env = process.env, platform = process.platform) {
   const text = readOrNull(claudeConfigFile(home, env));
-  if (text === null) return 'absent';
-  if (text === undefined) return 'unknown';
+  if (text === null) return { state: 'absent', command: null };
+  if (text === undefined) return { state: 'unknown', command: null };
   let data;
   try {
     data = JSON.parse(text);
   } catch {
-    return 'unknown';
+    return { state: 'unknown', command: null };
   }
   const entry = isObject(data) && isObject(data.mcpServers) ? data.mcpServers[MCP_NAME] : undefined;
-  if (entry === undefined) return 'absent';
-  return isObject(entry) ? kind(entry.command, entry.args, home, platform) : 'other';
+  if (entry === undefined) return { state: 'absent', command: null };
+  if (!isObject(entry)) return { state: 'other', command: null };
+  return { state: kind(entry.command, entry.args, home, platform), command: typeof entry.command === 'string' ? entry.command : null };
 }
 
 /** Parses a TOML basic string or an array of basic strings; undefined for anything else. */
@@ -90,20 +94,23 @@ function tomlValue(text) {
 }
 
 /** The state of the "eminzo" entry in Codex's config.toml (only its own table is looked at). */
-export function codexEntry(home, env = process.env, platform = process.platform) {
+export const codexEntry = (home, env = process.env, platform = process.platform) => codexRead(home, env, platform).state;
+
+/** The "eminzo" entry in Codex's config.toml: `{ state, command }`. */
+export function codexRead(home, env = process.env, platform = process.platform) {
   const text = readOrNull(codexConfigFile(home, env));
-  if (text === null) return 'absent';
-  if (text === undefined) return 'unknown';
+  if (text === null) return { state: 'absent', command: null };
+  if (text === undefined) return { state: 'unknown', command: null };
   const lines = text.split(/\r?\n/);
   const start = lines.findIndex((l) => /^\s*\[\s*mcp_servers\.(?:eminzo|"eminzo")\s*\]\s*(#.*)?$/.test(l));
-  if (start === -1) return 'absent';
+  if (start === -1) return { state: 'absent', command: null };
   const fields = {};
   for (const line of lines.slice(start + 1)) {
     if (/^\s*\[/.test(line)) break;
     const m = line.match(/^\s*(command|args)\s*=\s*(.+?)\s*(#.*)?$/);
     if (m) fields[m[1]] = tomlValue(m[2]);
   }
-  return kind(fields.command, fields.args, home, platform);
+  return { state: kind(fields.command, fields.args, home, platform), command: typeof fields.command === 'string' ? fields.command : null };
 }
 
 /** The absolute path of `bin` on env.PATH, or null. */
@@ -119,6 +126,8 @@ export function findOnPath(bin, env = process.env) {
 }
 
 const ENTRY = { claude: claudeEntry, codex: codexEntry };
+/** `{ state, command }` for a tool. */
+export const readEntry = (tool, home, env = process.env, platform = process.platform) => (tool === 'claude' ? claudeRead : codexRead)(home, env, platform);
 /** How a command reads in a message. */
 export const shown = (tool, command) => `${MCP_TOOLS[tool].bin} ${MCP_TOOLS[tool].add(command).join(' ')}`;
 

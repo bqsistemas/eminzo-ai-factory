@@ -356,7 +356,7 @@ test('eminzo doctor reports each tool: not installed, installed, broken', () => 
   const none = json();
   assert.deepEqual(none.map((c) => c.id), ['tool_codegraph', 'tool_engram']);
   for (const c of none) { assert.equal(c.level, 'ok'); assert.match(c.detail, /not installed/); }
-  assert.match(t.run(['doctor']).stdout, /codegraph: not installed/);
+  assert.match(t.run(['doctor']).stdout, /CodeGraph\s+not installed/);
 
   const m = loadManifest();
   const dir = join(t.home, '.eminzo/tools/engram', m.engram.version);
@@ -365,7 +365,7 @@ test('eminzo doctor reports each tool: not installed, installed, broken', () => 
   const broken = json().find((c) => c.id === 'tool_engram');
   assert.equal(broken.level, 'warn');
   assert.match(broken.detail, /broken/);
-  assert.notEqual(t.run(['doctor']).stdout.includes('FAIL  engram'), true, 'a broken optional tool is a warning');
+  assert.match(t.run(['doctor']).stdout, /! Engram\s+broken/, 'a broken optional tool is a warning');
 });
 
 test('eminzo uninstall removes the managed tools and leaves a tool the person installed elsewhere', () => {

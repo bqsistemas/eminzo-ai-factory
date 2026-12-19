@@ -23,7 +23,8 @@ Once per machine:
                                          (--runtimes and --with choose others);
                                          on a terminal, with none of those flags, a full-screen installer asks (set CI=1 for plain text)
   eminzo uninstall [--dry-run]           remove what eminzo install added, tools included (changed files and others' entries are kept)
-  eminzo doctor [--json]                 check node, git, gh, the installed adapters and this repository
+  eminzo doctor [--json]                 check node, git, gh (signed in, scopes), Claude Code and Codex, the CLI copy and launcher, the PATH,
+                                         the MCP registrations, the tools and this repository; each problem comes with its fix; exit 1 on errors only
 
 Once per repository (or /eminzo-factory enable in Claude Code, $eminzo-factory enable in Codex):
   eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]

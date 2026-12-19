@@ -405,3 +405,5 @@ export function closingText(raw) {
 }
 
 export { NO_RUNTIME, selectedTools };
+// The pieces the doctor report shares with the installer, so both have one look.
+export { box, clip, fit, padEnd, visible, wrap };
