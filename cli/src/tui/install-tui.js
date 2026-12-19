@@ -1,11 +1,14 @@
 // `eminzo install` on a terminal: the full-screen installer (ADR 0004). The decision to use it, the data it shows, and the loop that
 // connects keys (state.js), frames (render.js) and the terminal (terminal.js) to the real install. Everything it needs from the
 // outside (the base install, the tools, the plan) comes in as `deps`, so a test drives the whole loop with fake streams.
-import { installHeader, install as installBase, planInstall } from '../install.js';
+import { install as installBase, planInstall } from '../install.js';
+import { RUNTIME_IDS } from '../runtimes.js';
 import { TOOL_SIZES, installTool, loadManifest, toolStatus } from '../tools.js';
-import { closingText, clean, render } from './render.js';
+import { detectEnvironment, filesSummary } from './detect.js';
+import { cleanupImages, imageProtocol, placeImage } from './images.js';
+import { closingText, clean, layout, loadMark } from './render.js';
 import { openTerminal } from './terminal.js';
-import { initialState, reduce, selectedTools, update } from './state.js';
+import { initialState, reduce, selectedRuntimes, selectedTools, update } from './state.js';
 
 /** True only on a real terminal that can take over the screen, and when nobody asked for a specific install. */
 export function shouldUseTui({ stdin, stdout, env, interactive }) {
@@ -33,31 +36,30 @@ function statusText(name, { toolStatus: status, manifest, home }) {
   }
 }
 
-function describePlan(plan) {
-  const n = (a) => plan.filter((s) => s.action === a).length;
-  const write = n('create') + n('update') + n('overwrite');
-  const parts = [write ? `${write} file(s) to write` : 'files are up to date'];
-  if (n('skip')) parts.push(`${n('skip')} skipped (changed by you; --force overwrites)`);
-  return parts.join(', ');
-}
-
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, deps = {} }) {
-  const d = { planInstall, installBase, toolStatus, installTool, render, manifest: loadManifest(), ...deps };
-  const header = installHeader({ version, mcp });
-  const bullets = header.split('\n').filter((l) => l.startsWith('  - ')).map((l) => l.slice(4));
-  let plan = [];
-  try { plan = d.planInstall({ dist, home, force }); } catch { /* shown as unknown; the install itself reports the real error */ }
+  const d = { planInstall, installBase, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
+  if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
+  // What the install would do per runtime, to show what is new and what is already there.
+  const files = {};
+  for (const id of RUNTIME_IDS) {
+    try { files[id] = filesSummary(d.planInstall({ dist, home, force, runtimes: [id] })); } catch { /* shown as unknown; the install itself reports the real error */ }
+  }
   const names = Object.keys(TOOLS).filter((n) => Object.hasOwn(d.manifest, n));
+  // Both tools start unchecked: nothing is downloaded unless the person asks.
   let state = initialState({
     version,
     mcp,
-    welcome: { bullets, plan: describePlan(plan) },
-    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: true })),
+    welcome: { files },
+    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: false })),
   });
 
   const color = !env.NO_COLOR;
   const truecolor = /truecolor|24bit/i.test(env.COLORTERM ?? '');
+  const protocol = imageProtocol(env);
+  let png = null;
+  if (protocol) { try { png = d.mark(); } catch { /* no image file: the text logo is used */ } }
+  let imageShown = false;
 
   return new Promise((resolve) => {
     let ticker = null;
@@ -66,7 +68,7 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     let term;
     try {
       term = openTerminal({
-      stdin, stdout, proc,
+      stdin, stdout, proc, cleanup: protocol ? cleanupImages(protocol) : '',
       onKey: (k) => dispatch(() => reduce(state, k)),
       onResize: () => safeDraw(),
       onSignal: (code) => finish(code),
@@ -81,7 +83,12 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     const draw = () => {
       if (finished) return;
       const { cols, rows } = term.size();
-      term.draw(d.render(state, { cols, rows, color, truecolor }), rows);
+      const { text, logo } = d.layout(state, { cols, rows, color, truecolor, logoMode: png ? 'image' : 'text' });
+      // Kitty keeps images until told to delete them; iTerm2 images go when text is drawn over them.
+      const before = imageShown && protocol === 'kitty' ? cleanupImages(protocol) : '';
+      const image = png && logo ? placeImage(protocol, png, logo) : '';
+      imageShown = Boolean(image);
+      term.draw(text, rows, { before, after: image });
     };
     /** A drawing that throws closes the terminal and ends the run: it never leaves the screen taken over. */
     function safeDraw() {
@@ -126,7 +133,7 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
       step('base', 'running', 'writing files');
       try {
         let log = '';
-        const code = d.installBase({ dist, version, home, env, force, mcp, out: { write: (s) => { log += s; } } });
+        const code = d.installBase({ dist, version, home, env, force, mcp, runtimes: selectedRuntimes(state), out: { write: (s) => { log += s; } } });
         const skipped = log.split('\n').filter((l) => l.startsWith('skip ')).length;
         // Same as the text install: a skipped file is exit status 1, shown as a warning.
         step('base', code ? 'warn' : 'done', code ? `${skipped} file(s) skipped (eminzo install --force overwrites them)` : 'installed');
@@ -150,5 +157,8 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     }
 
     safeDraw();
+    // The environment check runs after the first frame: the screen is up at once and fills in as probes answer.
+    const show = (found) => dispatch(() => update(state, { type: 'env', env: found }));
+    Promise.resolve().then(() => d.detect({ home, env, onUpdate: show })).then(show, () => {});
   });
 }

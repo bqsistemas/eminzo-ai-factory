@@ -33,11 +33,12 @@ export function filesSummary(plan) {
 }
 
 /**
- * @param {{ home: string, env?: object, run?: Function, onPath?: Function, budgetMs?: number, nodeVersion?: string }} options
+ * `onUpdate(snapshot)` is called each time a probe answers, so a slow one (gh asking the keychain) does not hold back the rest.
+ * @param {{ home: string, env?: object, run?: Function, onPath?: Function, budgetMs?: number, nodeVersion?: string, onUpdate?: Function | null }} options
  * @returns {Promise<{ runtimes: Record<string, { found: boolean, version: string | null }>, git: { found: boolean, version: string | null },
  *   gh: { found: boolean, signedIn: boolean }, node: { version: string, ok: boolean } }>}
  */
-export async function detectEnvironment({ home, env = process.env, run = defaultRun, onPath = findOnPath, budgetMs = BUDGET_MS, nodeVersion = process.versions.node }) {
+export async function detectEnvironment({ home, env = process.env, run = defaultRun, onPath = findOnPath, budgetMs = BUDGET_MS, nodeVersion = process.versions.node, onUpdate = null }) {
   const timeout = Math.max(50, Math.min(1500, budgetMs));
   const result = {
     runtimes: Object.fromEntries(RUNTIME_IDS.map((id) => [id, { found: false, version: null }])),
@@ -57,25 +58,32 @@ export async function detectEnvironment({ home, env = process.env, run = default
   const version = (res) => (res.ok ? (String(res.stdout).replace(/\u001b(\][^\u0007\u001b]*(\u0007|\u001b\\)?|\[[0-?]*[ -/]*[@-~]?)/g, ' ').match(SEMVER)?.[0] ?? null) : null);
   const dirs = configDirs(home, env);
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
+  let over = false;
+  const publish = () => { if (!over) safe(() => onUpdate?.(JSON.parse(JSON.stringify(result))), null); };
 
   const probes = RUNTIME_IDS.map(async (id) => {
     const bin = MCP_TOOLS[id].bin;
     const path = safe(() => onPath(bin, env), null);
     const config = safe(() => dirs[id].some((p) => existsSync(p)), false);
     result.runtimes[id].found = Boolean(path) || config;
+    publish();
     if (path) result.runtimes[id].version = version(await ask(path, ['--version']));
+    publish();
   });
   probes.push((async () => {
     const res = await ask('git', ['--version']);
     result.git = { found: res.ok || res.error?.code !== 'ENOENT', version: version(res) };
+    publish();
   })());
   probes.push((async () => {
     const res = await ask(env.FACTORY_GH || 'gh', ['auth', 'status']);
     result.gh = { found: res.ok || res.error?.code !== 'ENOENT', signedIn: res.ok };
+    publish();
   })());
 
   let timer;
   await Promise.race([Promise.allSettled(probes), new Promise((resolve) => { timer = setTimeout(resolve, budgetMs); timer.unref?.(); })]);
   clearTimeout(timer);
+  over = true;
   return result;
 }

@@ -10,7 +10,7 @@ const SIGNALS = { SIGINT: 130, SIGTERM: 143, SIGHUP: 129 };
  * @param {{ stdin, stdout, proc?: object, onKey: (key: {name?: string, ctrl: boolean}) => void,
  *   onResize: () => void, onSignal: (code: number) => void, onFatal: (err: Error) => void }} options
  */
-export function openTerminal({ stdin, stdout, proc = process, onKey, onResize, onSignal, onFatal }) {
+export function openTerminal({ stdin, stdout, proc = process, cleanup = '', onKey, onResize, onSignal, onFatal }) {
   let open = true;
   const keypress = (_str, key) => { if (key) onKey({ name: key.name, ctrl: Boolean(key.ctrl) }); };
   const resize = () => onResize();
@@ -20,7 +20,7 @@ export function openTerminal({ stdin, stdout, proc = process, onKey, onResize, o
   const teardown = () => {
     if (!open) return;
     open = false;
-    try { stdout.write(LEAVE); } catch { /* the terminal is already gone */ }
+    try { stdout.write(`${cleanup}${LEAVE}`); } catch { /* the terminal is already gone */ }
     stdin.removeListener('keypress', keypress);
     try { stdin.setRawMode?.(false); } catch { /* not a terminal any more */ }
     stdin.pause?.();
@@ -46,10 +46,11 @@ export function openTerminal({ stdin, stdout, proc = process, onKey, onResize, o
   return {
     size: () => ({ cols: stdout.columns || 80, rows: stdout.rows || 24 }),
     /** Paints a whole frame from the top-left, clearing what the previous frame left. */
-    draw(frame, rows) {
+    // `before` goes out ahead of the frame (delete the images of the last one), `after` behind it (draw this one's image).
+    draw(frame, rows, { before = '', after = '' } = {}) {
       if (!open) return;
       const lines = frame.split('\n').slice(0, rows);
-      stdout.write(`\u001b[H${lines.map((l) => `${l}\u001b[K`).join('\r\n')}\u001b[J`);
+      stdout.write(`${before}\u001b[H${lines.map((l) => `${l}\u001b[K`).join('\r\n')}\u001b[J${after}`);
     },
     /** Puts the terminal back. Safe to call twice. */
     close: teardown,

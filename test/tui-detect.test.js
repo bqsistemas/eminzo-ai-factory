@@ -90,3 +90,16 @@ test('filesSummary: what the plan would write, and what it would skip', () => {
   assert.deepEqual(filesSummary([{ action: 'skip' }, { action: 'same' }]), { write: 0, skipped: 1, state: 'skipped' });
   assert.equal(filesSummary([]).state, 'unknown');
 });
+
+test('onUpdate gets a snapshot as each probe answers, so a slow probe does not hold back the others', async () => {
+  const hang = () => new Promise(() => {});
+  const run = script({ 'git --version': { ok: true, stdout: 'git version 2.50.1' }, 'gh auth status': hang });
+  const seen = [];
+  await detectEnvironment({ home: home(), env: {}, run, onPath: present('claude'), budgetMs: 80, nodeVersion: '22.14.0', onUpdate: (snap) => seen.push(snap) });
+  assert.ok(seen.length >= 2);
+  assert.equal(seen.at(-1).git.version, '2.50.1');
+  assert.equal(seen.some((s) => s.runtimes.claude.found), true, 'the runtimes were reported before the budget ended');
+  const first = seen[0];
+  first.git.found = 'mutated';
+  assert.notEqual(seen.at(-1).git.found, 'mutated', 'each snapshot is a copy');
+});
