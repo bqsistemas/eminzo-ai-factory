@@ -113,7 +113,7 @@ import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questi
 import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { codeIndexStatus, ensureIndex } from './code-index.js';
 import {
-  clarificationsEntry, escalationEntry, lessonsEntry, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry,
+  clarificationsEntry, escalationEntry, lessonsEntry, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry, memoryPromptLines,
 } from './memory.js';
 import { memoryReadLevels, memoryScope, promoteEntry, promoteExplicit } from './memory-levels.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
@@ -4033,6 +4033,15 @@ function memoryLine(c, job) {
   return [`Memory: ${join(c.root, 'factory/jobs', job.id)}/memory.md`];
 }
 
+/** The stages whose roles use memory (intake, spec writer, builder, approver): their prompt carries the entries themselves, after the fields. */
+const MEMORY_STAGES = ['intake', 'spec', 'build', 'approve'];
+
+/** The pinned entries (memory.md, capped), quoted in the prompt, so these roles apply them without opening the file. Same text for every runtime. */
+function memoryEntryLines(c, job) {
+  if (!MEMORY_STAGES.includes(job.stage) || !memoryLine(c, job).length) return [];
+  try { return memoryPromptLines(readFileSync(file(c, job, 'memory.md'), 'utf8'), `${join(c.root, 'factory/jobs', job.id)}/memory.md`); } catch { return []; }
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
@@ -4070,6 +4079,7 @@ function workerPrompt(c, id) {
     ...(!job.guidance && job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
     ...contextLines(c, job),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
+    ...memoryEntryLines(c, job),
   ].join('\n');
 }
 

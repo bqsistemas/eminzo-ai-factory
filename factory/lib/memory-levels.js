@@ -127,7 +127,7 @@ export function memoryReadLevels({ query, scope, ...opts } = {}) {
   const all = [];
   for (const level of LEVELS) {
     if (!projects[level]) { delete projects[level]; continue; }
-    const res = memoryRead({ query, project: projects[level], limit: LEVEL_LIMITS[level], ...opts });
+    const res = memoryRead({ query, project: projects[level], limit: LEVEL_LIMITS[level], full: true, ...opts });
     if (!res.ok) return { ok: false, state: res.state, results: [], conflicts: 0, projects, problem: res.problem };
     all.push(...res.results.map((r) => ({ ...r, level })));
   }

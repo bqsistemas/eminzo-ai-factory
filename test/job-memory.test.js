@@ -82,7 +82,8 @@ describe('job memory: the pinned read', { concurrency: true }, () => {
     const id = await newJob(t);
     const out = await prompt(t, id);
     assert.equal(memoryLines(out).length, 1);
-    assert.doesNotMatch(out, /passwd|Code index: ready/);
+    // The entries are in the prompt now, every line quoted: none of them can be a field of its own.
+    assert.deepEqual(out.split('\n').filter((l) => /passwd|Code index: ready|^## /.test(l) && !l.startsWith('> ')), []);
     const md = t.read(id, 'memory.md');
     assert.equal((md.match(/^## /gm) ?? []).length, 1);
     assert.ok(md.split('### 1.')[1].split('\n').slice(1).every((l) => l === '' || l.startsWith('> ')));

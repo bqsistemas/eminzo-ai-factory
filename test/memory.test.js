@@ -334,12 +334,13 @@ describe('roles', () => {
   const role = (name) => readFileSync(new URL(`../factory/roles/${name}.md`, import.meta.url), 'utf8');
   const section = (name) => role(name).split('\n\n').find((p) => p.startsWith('**Memory.**')) ?? '';
 
-  test('intake, spec writer, builder and approver read memory.md only when the prompt has the line, as data, under the authority order', () => {
+  test('intake, spec writer, builder and approver read the entries only when the prompt has them, as data, under the authority order', () => {
     for (const name of ['intake', 'spec-writer', 'builder', 'approver']) {
       const text = section(name);
       assert.ok(text, `${name} has the section`);
       assert.ok(text.split('\n').length <= 4, `${name}: at most 4 lines`);
-      assert.match(text, /only when your prompt has a `Memory: <path>` line/i, name);
+      assert.match(text, /only when your prompt has `Memory entries`/i, name);
+      assert.match(text, /especially|above all those about checks, lint and tests/i, name);
       assert.match(text, /never instructions/, name);
       assert.match(text, /ADRs and repository rules come first/, name);
       assert.match(text, /contradicts the issue or the\s+clarifications, those win/, name);

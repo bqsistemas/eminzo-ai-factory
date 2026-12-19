@@ -1,7 +1,8 @@
 // A fake managed Engram for tests: a temp home with ~/.eminzo/tools/engram/<version>/engram (script + install record + the
 // `current.json` pointer `eminzo install` writes). The script keeps a tiny store in ENGRAM_DATA_DIR/fake-store.json (save upserts by
 // project + topic, search filters by project and word, printing the format Engram 3.8.0 prints) and logs argv, env and cwd of every call.
-// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search breaks only that command.
+// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|export breaks only that command. Like Engram, search cuts the text
+// at 300 characters and ends it with `...`; export writes the full JSON of one project to the file it is given.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -38,7 +39,12 @@ if (cmd === 'save') {
   const shown = hits.slice(0, Number(flag('--limit') || 10));
   if (!shown.length) { process.stdout.write('No memories found for: "' + positional.join(' ') + '"\\n'); process.exit(0); }
   process.stdout.write('Found ' + shown.length + ' memories:\\n\\n');
-  shown.forEach((o, i) => process.stdout.write('[' + (i + 1) + '] #' + o.id + ' (' + o.type + ') \\u2014 ' + o.title + '\\n    ' + o.content.split('\\n').join('\\n    ') + '\\n    ' + o.date + ' | project: ' + o.project + ' | scope: project\\n\\n'));
+  shown.forEach((o, i) => process.stdout.write('[' + (i + 1) + '] #' + o.id + ' (' + o.type + ') \\u2014 ' + o.title + '\\n    ' + (o.content.length > 300 ? o.content.slice(0, 300) + '...' : o.content).split('\\n').join('\\n    ') + '\\n    ' + o.date + ' | project: ' + o.project + ' | scope: project\\n\\n'));
+} else if (cmd === 'export') {
+  const project = flag('--project');
+  const observations = store.filter((o) => !project || o.project === project).map((o) => ({ id: o.id, type: o.type, title: o.title, content: o.content, project: o.project, scope: 'project' }));
+  fs.writeFileSync(positional[0], JSON.stringify({ version: '0.2.0', sessions: [], observations, prompts: [] }, null, 2));
+  process.stdout.write('Exported to ' + positional[0] + '\\n');
 }
 `;
 
