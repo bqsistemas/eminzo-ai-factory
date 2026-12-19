@@ -143,3 +143,19 @@ test('--yes: no questions, every detected runtime and no tools; --with adds tool
   const explicit = await cli(['install', '--yes', '--runtimes', 'claude', '--dry-run'], m);
   assert.doesNotMatch(explicit.out, /\.agents/);
 });
+
+test('ADR 0004 and the docs describe the new defaults: --yes is detected runtimes and no tools, tools start unchecked', () => {
+  const adr = readFileSync(new URL('../docs/adr/0004-managed-tools-outside-repos.md', import.meta.url), 'utf8');
+  assert.match(adr, /`--yes` means no questions and the defaults: every runtime found on this machine and no tools/);
+  assert.doesNotMatch(adr, /`--yes` to accept the installer's defaults/);
+  assert.match(adr, /four steps: Welcome .*Runtimes .*Tools .*both unchecked.*Review/);
+  assert.match(adr, /## Status\s+accepted/);
+  for (const doc of ['../cli/README.md', '../docs/guide.md']) {
+    const text = readFileSync(new URL(doc, import.meta.url), 'utf8');
+    assert.match(text, /--runtimes/, doc);
+    assert.doesNotMatch(text, /accepts the installer's defaults/, doc);
+  }
+  const help = readFileSync(new URL('../cli/src/main.js', import.meta.url), 'utf8');
+  assert.match(help, /--runtimes claude,codex limits it to those runtimes/);
+  assert.match(help, /--yes asks nothing: every runtime found on this machine \(both when none is\) and no tools/);
+});

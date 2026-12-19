@@ -71,24 +71,43 @@ Then close and reopen Claude Code (or Codex): a session loads its skills when it
 
 #### The installer (on a terminal)
 
-On a terminal, a plain `eminzo install` opens a full-screen installer with the Eminzo logo on the right: a welcome screen
-(what goes where), the components to pick (the skills, agents and MCP server are required; CodeGraph and Engram are
-pre-checked, each with its size and whether it is already installed), progress per item (download, checksum, unpack or
-`npm ci`) and a summary with what failed, the command to retry it and the next steps. Installing never switches a
-capability on: they stay off until you enable them in `~/.eminzo/config.json` (see Capability switches in the guide).
+On a terminal, a plain `eminzo install` opens a full-screen installer in four steps, with the Eminzo logo and wordmark on the
+first one:
 
-Keys: `Up`/`Down` or `j`/`k` move, `Space` toggles a tool, `Enter` continues or installs, `q` or `Esc` cancels on the first two
-screens (nothing is written), `Ctrl-C` stops at any time, any key leaves the summary. The terminal is restored on exit, on
-Ctrl-C, on SIGTERM and on an error. Cancelling exits 1; a failed tool exits 1; Ctrl-C exits 130.
+1. **Welcome**: what will be installed, and an environment check (Claude Code and Codex with their versions, GitHub CLI signed in
+   or not, git, Node.js against the required version, and whether eminzo's files are up to date). The check runs in parallel
+   and stops after 2 seconds at most; a probe that has not answered is shown as unknown.
+2. **Runtimes**: Claude Code and Codex. The detected ones (on the `PATH`, or with a config folder) are pre-checked; one that was not
+   found can still be checked (its files are written; the MCP server is registered when the tool exists) and shows a warning.
+   At least one runtime is required to continue. Only the checked runtimes get skills, agents and MCP registration.
+3. **Tools**: CodeGraph and Engram, both **unchecked** by default, each with what it does, its size and whether it is already
+   installed. Installing never switches a capability on: they stay off until you enable them in `~/.eminzo/config.json`
+   (see Capability switches in the guide).
+4. **Review**: exactly what will be written and downloaded, and where. `Enter` installs; progress per item (download, checksum,
+   unpack or `npm ci`) and a summary with what failed, the command to retry it and the next steps follow.
+
+Keys: `Up`/`Down` or `j`/`k` move, `Space` toggles, `Enter` continues or installs, `b` (or `Backspace`/`Left`) goes back, `q` or
+`Esc` cancels before the install starts (nothing is written), `Ctrl-C` stops at any time, any key leaves the summary. The
+terminal is restored on exit, on Ctrl-C, on SIGTERM and on an error. Cancelling exits 1; a failed tool exits 1; Ctrl-C exits 130.
 
 It opens only when stdin and stdout are both terminals, `CI` is not set, `TERM` is not `dumb`, and no choice was made by a
-flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--with`, `--no-tools`, `--dry-run`, `--yes`) the text install
-runs with the same output as before. `--yes` installs without asking and accepts the installer's defaults (both managed tools, with their sizes printed first); `--with` or `--no-tools` override it (`--yes --no-tools` installs none, `--yes --with engram` only Engram). `--force` and `--no-mcp` work in
-both. The logo hides below 100 columns or when the window is short; `NO_COLOR` turns colors off and shows a monochrome logo.
+flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--runtimes`, `--with`, `--no-tools`, `--dry-run`, `--yes`) the
+text install runs with the same output as before. `--runtimes claude,codex` limits the install to those runtimes (default:
+both); `--yes` asks nothing and takes the defaults: every runtime found on this machine (both when none is) and **no tools**;
+`--with codegraph,engram` adds tools to it. `--force` and `--no-mcp` work in both.
 
-The logo is pre-rendered at development time into `cli/assets/brand/logo.json` (truecolor, 256-color and monochrome text), so
-nothing decodes an image at runtime. To regenerate it after changing `cli/assets/brand/eminzo-icon.png`:
-`node cli/scripts/render-logo.mjs [--cols 30]` (8-bit RGB or RGBA, non-interlaced PNGs only).
+The look follows one palette (`#0B1117` background, `#00D5C7` brand, `#E6EDF3` text, `#8B949E` secondary, `#303B45` borders) in
+truecolor, with a 256-color fallback; `NO_COLOR` removes every color. The installer does not paint the background: it keeps
+your terminal's own, so a light theme or a transparent window still works, and plain text uses your default foreground.
+The panels sit side by side from about 100 columns and stack below; the logo shows from 90 columns when the window is tall
+enough (about 30 rows) and only on the first step.
+
+The logo is an inline image where the terminal supports one: iTerm2 and WezTerm (OSC 1337) and Kitty and Ghostty (the Kitty
+graphics protocol), using `cli/assets/brand/eminzo-mark.png`. It is never sent inside tmux or screen, with `NO_COLOR`, or
+with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 18x7 cells of quadrant
+blocks, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
+RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs <big-mark.png> --make-mark` crops and sizes the PNG, then
+`node cli/scripts/render-logo.mjs [--cols 18] [--rows 7]` renders the text.
 
 #### Managed tools (optional)
 
@@ -351,7 +370,7 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--no-mcp] [--with <tools>] [--no-tools]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds. `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
+| `eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes]` | installs the skill and agents for Claude Code and Codex in your home folder and registers the `eminzo` MCP server in both; it lists everything it adds. `--runtimes claude,codex` limits it to those runtimes (default both); `--yes` asks nothing: every runtime found here and no tools. `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
 | `eminzo uninstall [--dry-run]` | removes what `install` added, `~/.eminzo/tools` included (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer), that `node:sqlite` loads, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]` | the same as `/eminzo-factory enable`, from a terminal. `--base origin/<branch>` starts from that branch instead of the default one (only `origin`; the branch must exist there), writes it as `base` in `factory/config.json` and opens the pull request into it; a missing value, a value starting with `-`, another remote or a branch that is not safe is refused (exit 2) and a branch that does not exist on origin is refused, with nothing written |
