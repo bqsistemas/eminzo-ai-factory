@@ -5,7 +5,7 @@
 // resize and bleeds on terminals that do not clear with the background color. `bg` is the color the logo and the contrast
 // of the other four were tuned against. Plain text uses the terminal's default foreground (bold for emphasis), because
 // #E6EDF3 would vanish on a light terminal; `text` stays in the palette for the places that paint it on purpose.
-export const COLORS = Object.freeze({ bg: '#0B1117', brand: '#00D5C7', text: '#E6EDF3', muted: '#8B949E', border: '#303B45' });
+export const COLORS = Object.freeze({ bg: '#0B1117', brand: '#39FF14', text: '#E6EDF3', muted: '#8B949E', border: '#303B45' });
 
 // Status colors outside the identity palette: only for a warning and a failure, where color carries meaning.
 const STATUS = Object.freeze({ warn: '#D29922', bad: '#F85149' });

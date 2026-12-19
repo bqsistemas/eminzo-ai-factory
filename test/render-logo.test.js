@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-import { cropToAlpha, decodePng, encodePng, renderLogo, resample } from '../cli/scripts/render-logo.mjs';
+import { cropToAlpha, decodePng, encodePng, renderLogo, resample, toGreen } from '../cli/scripts/render-logo.mjs';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -111,10 +111,12 @@ test('renderLogo packs a 2x2 block of pixels per text cell with quadrant blocks;
   const quad = (ul, ur, ll, lr) => decodePng(makePng([[ul, ur], [ll, lr]]));
   // Teal on top, nothing below: upper half block, foreground only (the terminal's own background shows through).
   const top = renderLogo(quad(TEAL, TEAL, T, T), { cols: 1, rows: 1 });
-  assert.equal(top.truecolor[0], '\u001b[38;2;20;184;166m▀\u001b[0m');
+  const g = toGreen({ r: 20, g: 184, b: 166 });
+  assert.equal(top.truecolor[0], `\u001b[38;2;${g.r};${g.g};${g.b}m▀\u001b[0m`);
   // One teal corner over dark pixels: a quadrant with both colors.
   const corner = renderLogo(quad(TEAL, DARK, DARK, DARK), { cols: 1, rows: 1 });
-  assert.equal(corner.truecolor[0], '\u001b[38;2;20;184;166;48;2;10;14;20m▘\u001b[0m');
+  const d = toGreen({ r: 10, g: 14, b: 20 });
+  assert.equal(corner.truecolor[0], `\u001b[38;2;${g.r};${g.g};${g.b};48;2;${d.r};${d.g};${d.b}m▘\u001b[0m`);
   assert.match(corner.ansi256[0], /\u001b\[38;5;\d+(;48;5;\d+)?m▘/);
   assert.equal(renderLogo(quad(T, T, T, T), { cols: 1, rows: 1 }).truecolor[0], ' ');
   const left = renderLogo(quad(TEAL, T, TEAL, T), { cols: 1, rows: 1 });
@@ -143,4 +145,23 @@ test('the shipped logo.json is the rendered mark: about 18x7 cells, mono without
   const mark = decodePng(readFileSync(fileURLToPath(new URL('../cli/assets/brand/eminzo-mark.png', import.meta.url))));
   assert.deepEqual(renderLogo(mark, { cols: logo.width, rows: logo.height }), logo, 'logo.json is stale: run node cli/scripts/render-logo.mjs');
   assert.ok(mark.width >= 200 && mark.width <= 600, 'the shipped PNG is sized for a terminal, not for a poster');
+});
+
+test('toGreen maps luminance onto shades of Eminzo green: dark green, #39FF14 in the middle, a light green highlight', () => {
+  const lum = (c) => 0.299 * c.r + 0.587 * c.g + 0.114 * c.b;
+  const dark = toGreen({ r: 0, g: 0, b: 0 });
+  const mid = toGreen({ r: 135, g: 135, b: 135 });
+  const light = toGreen({ r: 255, g: 255, b: 255 });
+  assert.deepEqual(mid, { r: 57, g: 255, b: 20 });
+  assert.ok(lum(dark) < lum(mid) && lum(mid) < lum(light));
+  for (const c of [dark, mid, light]) assert.ok(c.g >= c.r && c.g >= c.b, 'always green');
+  assert.ok(light.r > mid.r, 'the highlight is lighter');
+  assert.equal(toGreen({ r: 20, g: 184, b: 166 }).g > 150, true);
+});
+
+test('the shipped text logo is green: every color in logo.json is green-dominant in truecolor', () => {
+  const logo = JSON.parse(readFileSync(fileURLToPath(new URL('../cli/assets/brand/logo.json', import.meta.url)), 'utf8'));
+  const colors = [...logo.truecolor.join('').matchAll(/[34]8;2;(\d+);(\d+);(\d+)/g)].map((m) => m.slice(1).map(Number));
+  assert.ok(colors.length > 20);
+  assert.ok(colors.every(([r, g, b]) => g >= r && g >= b), 'no teal left');
 });

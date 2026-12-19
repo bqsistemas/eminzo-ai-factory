@@ -98,7 +98,7 @@ both); `--yes` asks nothing and takes the defaults: every runtime found on this 
 
 **Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
 
-The look follows one palette (`#0B1117` background, `#00D5C7` brand, `#E6EDF3` text, `#8B949E` secondary, `#303B45` borders) in
+The look follows one palette (`#0B1117` background, `#39FF14` brand (Eminzo green), `#E6EDF3` text, `#8B949E` secondary, `#303B45` borders) in
 truecolor, with a 256-color fallback; `NO_COLOR` removes every color. The installer does not paint the background: it keeps
 your terminal's own, so a light theme or a transparent window still works, and plain text uses your default foreground.
 The panels sit side by side from about 100 columns and stack below; the logo shows from 90 columns when the window is tall

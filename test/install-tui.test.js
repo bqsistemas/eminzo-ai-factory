@@ -180,7 +180,7 @@ test('render: every screen fits 80, 120 and 160 columns, and NO_COLOR (color fal
   }
   const colored = frameAt(press(fresh(), 'return'), 120, 30, true);
   assert.ok(colored.includes(`${ESC}[`), 'with color there are codes');
-  assert.ok(render(press(fresh(), 'return'), { cols: 120, rows: 30, color: true, truecolor: true, logo }).includes(`${ESC}[38;2;0;213;199m`), 'the brand color in truecolor');
+  assert.ok(render(press(fresh(), 'return'), { cols: 120, rows: 30, color: true, truecolor: true, logo }).includes(`${ESC}[38;2;57;255;20m`), 'the brand color in truecolor');
   assert.ok(!frameAt(press(fresh(), 'return'), 120, 30, true).includes('38;2;'), '256-color without COLORTERM');
 });
 

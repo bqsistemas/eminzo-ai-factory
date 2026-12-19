@@ -160,12 +160,23 @@ function to256(c) {
   return dist(cube(c.r), cube(c.g), cube(c.b)) <= dist(gv, gv, gv) ? ci : 232 + gray;
 }
 
+// The text logo is drawn in Eminzo green (#39FF14, the brand): the mark's luminance is mapped onto a ramp from a dark green
+// through the brand green to a light green highlight, whatever hue the PNG has. (The inline PNG is the official asset, untouched.)
+const RAMP = [[0, [6, 70, 10]], [0.5, [57, 255, 20]], [1, [200, 255, 184]]];
+/** The shade of green for a color: its luminance picks the point on the ramp (mid gray is exactly #39FF14). */
+export function toGreen(c) {
+  const t = Math.max(0, Math.min(1, (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 270));
+  const [[t0, a], [t1, b]] = t <= 0.5 ? [RAMP[0], RAMP[1]] : [RAMP[1], RAMP[2]];
+  const k = (t - t0) / (t1 - t0);
+  return { r: Math.round(a[0] + (b[0] - a[0]) * k), g: Math.round(a[1] + (b[1] - a[1]) * k), b: Math.round(a[2] + (b[2] - a[2]) * k) };
+}
+
 // The quadrant blocks by which of the four pixels (upper left 1, upper right 2, lower left 4, lower right 8) are foreground.
 const QUADRANT = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
 // The terminal background the logo is tuned for (the installer's dark theme): transparent pixels are judged against it.
 const BG = { r: 11, g: 17, b: 23 };
 const SOLID = 0.5;
-// The teal mark against anything dark: green clearly above red and bright enough to see.
+// The mark against anything dark: green clearly above red and bright enough to see.
 const isMark = (p) => p.a >= SOLID && p.g > 60 && p.g - p.r > 40;
 
 const mean = (ps) => ({ r: ps.reduce((n, p) => n + p.r, 0) / ps.length, g: ps.reduce((n, p) => n + p.g, 0) / ps.length, b: ps.reduce((n, p) => n + p.b, 0) / ps.length, a: ps.reduce((n, p) => n + p.a, 0) / ps.length });
@@ -191,7 +202,7 @@ function bestSplit(px) {
 /**
  * @param {{ width: number, height: number, data: Uint8Array }} png the mark, RGBA
  * @returns {{ truecolor: string[], ansi256: string[], mono: string[], width: number, height: number }}
- *   one string per text row; `mono` has no escape codes (the teal mark only, for NO_COLOR)
+ *   one string per text row; `mono` has no escape codes (the mark's shape only, for NO_COLOR)
  */
 export function renderLogo(png, { cols = 18, rows } = {}) {
   const height = rows ?? Math.max(1, Math.round((cols * png.height) / png.width / 2));
@@ -208,9 +219,9 @@ export function renderLogo(png, { cols = 18, rows } = {}) {
       // The drawn side (foreground) is the more solid one; the other is the background, painted only when it is solid too.
       if (mean(side(true)).a < mean(side(false)).a) mask = 15 ^ mask;
       const fg = side(true); const bg = side(false);
-      const f = rgb(mean(fg.map((p) => ({ ...p })).map((p) => ({ ...p, ...over(p), a: p.a }))));
+      const f = toGreen(rgb(mean(fg.map((p) => ({ ...p })).map((p) => ({ ...p, ...over(p), a: p.a })))));
       const solidBg = bg.length > 0 && mean(bg).a >= SOLID;
-      const b = solidBg ? rgb(mean(bg.map((p) => ({ ...p, ...over(p) })))) : null;
+      const b = solidBg ? toGreen(rgb(mean(bg.map((p) => ({ ...p, ...over(p) }))))) : null;
       const ch = QUADRANT[mask];
       t += `\u001b[38;2;${f.r};${f.g};${f.b}${b ? `;48;2;${b.r};${b.g};${b.b}` : ''}m${ch}\u001b[0m`;
       a += `\u001b[38;5;${to256(f)}${b ? `;48;5;${to256(b)}` : ''}m${ch}\u001b[0m`;
