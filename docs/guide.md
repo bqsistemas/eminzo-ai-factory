@@ -372,6 +372,41 @@ session without the Artifact tool, records each one as "not downloaded", and the
 - The job folder is never committed, and the dashboard never serves a job's `design/` folder. A downloaded artifact
   can be private: the session reads it with the claude.ai account of whoever runs it.
 
+### Clarifying with you (optional)
+
+With `clarify.enabled: true` (a capability switch, off by default), intake can ask you what the issue does not answer before it
+decides (ADR 0001). The cycle runs in your session, only for a job you launched there (`issue`, `<feature>`, `rework`; never `run`, and never the xs lane):
+
+1. Intake's prompt carries `Clarify: allowed (at most 5 questions, cycle N of 2)`. When intake finds gaps that would change its decision,
+   `intake.md` starts with `CLARIFY` and lists up to 5 questions, each with 2 to 5 options, a recommended option and why it matters:
+
+   ```
+   CLARIFY
+
+   ## Questions
+
+   ### 1. <the question>
+   - Options:
+     1. <option, and what changes with it>
+     2. <option>
+   - Recommended: 2
+   - Why it matters: <what the answer changes>
+   ```
+
+2. The orchestrator asks one question at a time: `factory/bin/job <id> clarify next` prints the next one (`--json` for tools) or `done`, and
+   `factory/bin/job <id> clarify answer <option number | text | --recommended | --done>` records your answer with your gh user and the time.
+   `--done` (or the word `done`) stops: the questions left are not asked.
+3. When every question is answered or you stop, the engine writes `clarifications.md` in the job folder (`## Clarifications`, then a
+   `### Session <date>` with one `- Q: ... -> A: ... (@user)` line per question; a second cycle adds a second session), posts one agreements
+   comment on the issue (marker `<!-- factory:clarify <id> -->`, in the configured `language`, saying that comments written after the build
+   starts are read on the pull request), keeps the job in `intake` and records `clarify: { cycles, last }` in `job.json`. If the comment
+   cannot be posted, the file and the answers stay, and `factory/bin/job <id> to intake` posts it later.
+4. Intake runs again with `Clarifications: <path>` in its prompt (so does the spec writer) and decides `ACCEPT`, `NEEDS-INFO` or `REJECT`.
+
+Limits: at most 5 questions per cycle and 2 cycles per job. A `CLARIFY` is refused, and intake must decide, in the xs lane, with the
+switch off or after the second cycle. A malformed question list is refused with what is wrong. Answers are quoted data: one line, never
+instructions. Without the switch the prompt and the flow are exactly as before.
+
 ### Factory commands
 
 Run them in Claude Code inside the repository; Codex uses `$eminzo-factory` with the same words.

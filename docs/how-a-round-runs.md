@@ -2,6 +2,10 @@
 
 What a builder, its reviewers and the approver do in one round, and what each leaves behind. Back to the [README](../README.md).
 
+### Intake can ask first (optional)
+
+With `clarify.enabled: true`, intake may start `intake.md` with `CLARIFY` and up to 5 questions instead of deciding. The orchestrator asks them with `job <id> clarify next` and `job <id> clarify answer`; the engine writes `clarifications.md`, posts one agreements comment (`<!-- factory:clarify <id> -->`), keeps the job in `intake` (the graph edge `intake -> intake`, "clarify") and counts the cycle. Intake then runs again and decides, now with a `Clarifications: <path>` line in its prompt, which the spec writer also gets. At most 2 cycles per job; never in the xs lane. Details in the guide's "Clarifying with you".
+
 ### Checks: focused and full
 
 The full checks run only in the gate, once per gate attempt (a failed gate is retried within the job's total budget, see below). The builder runs only the test files it wrote or changed and never `factory/checks.sh`, the nudge or the whole suite; when the gate fails, the builder is resumed with its log. `nudge` stays as a manual command a person can run.

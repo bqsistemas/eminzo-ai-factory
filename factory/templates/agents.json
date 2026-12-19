@@ -6,8 +6,8 @@
     "model": "fable",
     "scope": "job",
     "file": "intake.md",
-    "regex": "^(ACCEPT|NEEDS-INFO|REJECT)( |$)",
-    "tokens": "`ACCEPT`, `NEEDS-INFO` or `REJECT`",
+    "regex": "^(ACCEPT|NEEDS-INFO|REJECT|CLARIFY)( |$)",
+    "tokens": "`ACCEPT`, `NEEDS-INFO`, `REJECT` or `CLARIFY`",
     "inputs": "the supplied job folder",
     "rules": [
       "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",

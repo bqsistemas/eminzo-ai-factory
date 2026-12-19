@@ -91,6 +91,12 @@
     },
     {
       "from": "intake",
+      "to": "intake",
+      "kind": "resume",
+      "label": "clarify"
+    },
+    {
+      "from": "intake",
       "to": "needs-info",
       "kind": "park",
       "label": "NEEDS-INFO"

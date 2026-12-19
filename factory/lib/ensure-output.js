@@ -47,6 +47,8 @@ const PLACEHOLDER = /\{(job|round)\}/g;
 // arbitrary regular expressions can cause catastrophic backtracking on an agent's output.
 const CONTRACTS = new Map([
   ['^(ACCEPT|NEEDS-INFO|REJECT)( |$)', /^(ACCEPT|NEEDS-INFO|REJECT)( |$)/],
+  // Intake may ask the person first (ADR 0001); the engine refuses a CLARIFY it does not allow.
+  ['^(ACCEPT|NEEDS-INFO|REJECT|CLARIFY)( |$)', /^(ACCEPT|NEEDS-INFO|REJECT|CLARIFY)( |$)/],
   ['^# Spec: ', /^# Spec: /],
   ['^STATUS: (READY|BLOCKED)( |$)', /^STATUS: (READY|BLOCKED)( |$)/],
   ['^VERDICT: (PASS|CHANGES)( |$)', /^VERDICT: (PASS|CHANGES)( |$)/],
