@@ -191,7 +191,7 @@ describe('job memory: a stale problem', { concurrency: true }, () => {
     assert.equal('problem' in m, false);
   });
 
-  test('a failed read, then a successful write, leaves no problem', async () => {
+  test('a failed read, then a successful write, still shows the read problem', async () => {
     const t = setupMerged();
     const fake = installedEngram();
     t.env.HOME = fake.home;
@@ -204,8 +204,9 @@ describe('job memory: a stale problem', { concurrency: true }, () => {
     t.setPr(31, { state: 'MERGED', mergedAt: '2026-12-01T10:20:30.456Z' });
     okMerged(t, await t.job(id, 'to', 'merged'));
     const m = t.json(id).memory;
-    assert.equal(m.state, 'ok');
-    assert.equal('problem' in m, false);
+    assert.equal(m.state, 'failed');
+    assert.match(m.problem, /exit 3/);
+    assert.equal(m.writes.every((w) => w.ok), true);
   });
 
   test('a failed write records its own problem', async () => {

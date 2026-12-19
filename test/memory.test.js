@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  clarificationsEntry, escalationEntry, lessonsEntry, memoryRead, memoryStatus, memoryWrite, parseSearch, renderMemory, repoProject,
+  clarificationsEntry, escalationEntry, lessonsEntry, memoryAfterWrite, memoryRead, memoryStatus, memoryWrite, parseSearch, renderMemory, repoProject,
   searchQuery, specEntry,
 } from '../factory/lib/memory.js';
 import { installedEngram } from './helpers/fake-engram.js';
@@ -164,12 +164,18 @@ describe('memory read', { concurrency: true }, () => {
     assert.deepEqual([res.ok, res.state, res.results, res.problem], [true, 'ok', [], null]);
   });
 
-  test('only that exact message is the empty result: any other Engram error stays a failure', () => {
+  test('only that exact message for the requested project is the empty result: anything else stays a failure', () => {
     const fake = installedEngram();
-    const odd = (stderr) => memoryRead({ root: teamRoot(true), env: envOf(fake.home), project: PROJECT, query: 'header', spawn: () => ({ status: 1, stderr, stdout: '' }) });
-    for (const stderr of ['engram: unknown command "x"', 'engram: unknown project', 'database is locked: unknown project: x']) {
-      assert.equal(odd(stderr).state, 'failed', stderr);
-    }
+    const odd = (stderr, stdout = '') => memoryRead({ root: teamRoot(true), env: envOf(fake.home), project: PROJECT, query: 'header', spawn: () => ({ status: 1, stderr, stdout }) });
+    const bad = [
+      ['an unknown command', 'engram: unknown command "x"', ''],
+      ['no name', 'engram: unknown project', ''],
+      ['another prefix', 'database is locked: unknown project: repo:acme:app', ''],
+      ['another project', 'engram: unknown project: repo:other:thing\n', ''],
+      ['the message plus another error', 'engram: unknown project: repo:acme:app\nengram: disk I/O error\n', ''],
+      ['the message on stdout', '', 'engram: unknown project: repo:acme:app\n'],
+    ];
+    for (const [label, stderr, stdout] of bad) assert.equal(odd(stderr, stdout).state, 'failed', label);
     assert.equal(odd('engram: unknown project: repo:acme:app\n').state, 'ok');
   });
 
@@ -343,6 +349,27 @@ describe('entries', () => {
     const l = lessonsEntry({ job, decision: 'APPROVE\n\n## Lessons\n- Never x.\n' });
     const x = escalationEntry({ job, reason: 'it drifted' });
     for (const e of [c, l, x]) assert.doesNotMatch(e.content, /^(Clarifications|Lessons|Escalation):/im);
+  });
+  test('spec: the same strip applies to the job title fallback, and untitled when both are empty', () => {
+    const body = '\n\n## Acceptance criteria\n- AC-1: ok.\n';
+    assert.match(specEntry({ job: { ...job, title: 'Spec: X' }, spec: `# Spec:${body}` }).content, /^Spec: X$/m);
+    assert.match(specEntry({ job: { ...job, title: 'Spec: X' }, spec: `no heading${body}` }).content, /^Spec: X$/m);
+    assert.match(specEntry({ job: { ...job, title: 'Spec:' }, spec: `# Spec:${body}` }).content, /^Spec: untitled$/m);
+    assert.match(specEntry({ job: { ...job, title: '' }, spec: `no heading${body}` }).content, /^Spec: untitled$/m);
+  });
+  test('after a write: ok keeps the read problem, a failure records its own (never none)', () => {
+    const prev = { state: 'failed', problem: 'engram search failed', read: { results: 0 } };
+    const okAfter = memoryAfterWrite(prev, 'spec', { ok: true, state: 'ok', problem: null }, 'T');
+    assert.equal(okAfter.state, 'failed');
+    assert.equal(okAfter.problem, 'engram search failed');
+    assert.deepEqual(okAfter.writes.map((w) => [w.kind, w.ok]), [['spec', true]]);
+    const healthy = memoryAfterWrite({ state: 'ok' }, 'spec', { ok: true, state: 'ok', problem: null }, 'T');
+    assert.equal(healthy.state, 'ok');
+    assert.equal('problem' in healthy, false);
+    const bare = memoryAfterWrite({ state: 'ok' }, 'spec', { ok: false, state: 'failed', problem: null }, 'T');
+    assert.equal(bare.state, 'failed');
+    assert.equal(bare.problem, 'unknown write failure');
+    assert.equal(bare.writes[0].problem, 'unknown write failure');
   });
   test('escalation: the reason in one line, cut', () => {
     const e = escalationEntry({ job, reason: `the  change\n## drops\u0000 the retry ${'x'.repeat(600)}` });

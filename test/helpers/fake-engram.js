@@ -2,6 +2,7 @@
 // `current.json` pointer `eminzo install` writes). The script keeps a tiny store in ENGRAM_DATA_DIR/fake-store.json (save upserts by
 // project + topic, search filters by project and word, printing the format Engram 3.8.0 prints) and logs argv, env and cwd of every call.
 // FAKE_UNKNOWN_PROJECT=1 makes `search` of a project with no entry fail like Engram 3.8.0 (`engram: unknown project: <p>`, exit 1).
+// FAKE_SEARCH_ERR=<text> makes `search` print it ({project} is replaced) to stderr, or to stdout with FAKE_SEARCH_ERR_ON=stdout, and exit 1.
 // FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|mcp breaks only that command, FAKE_HANG_ON=<command> hangs it. `mcp` speaks the minimal MCP over stdio
 // (initialize, tools/list, tools/call mem_get_observation) like `engram mcp --tools=core`; FAKE_MCP_MISSING=1 answers `not found`,
 // FAKE_MCP_EARLY=1 exits after initialize, FAKE_MCP_PROJECT=<p> answers with another project line,
@@ -40,6 +41,7 @@ if (cmd === 'save') {
   fs.writeFileSync(storeFile, JSON.stringify(store));
   process.stdout.write('Memory saved: #' + row.id + ' "' + title + '" (' + row.type + ')\\n');
 } else if (cmd === 'search') {
+  if (process.env.FAKE_SEARCH_ERR) { (process.env.FAKE_SEARCH_ERR_ON === 'stdout' ? process.stdout : process.stderr).write(process.env.FAKE_SEARCH_ERR.split('{project}').join(flag('--project')) + '\\n'); process.exit(1); }
   if (process.env.FAKE_UNKNOWN_PROJECT && !store.some((o) => o.project === flag('--project'))) { process.stderr.write('engram: unknown project: ' + flag('--project') + '\\n'); process.exit(1); }
   const words = positional.join(' ').toLowerCase().split(/\\s+/).filter(Boolean);
   const hits = store.filter((o) => o.project === flag('--project') && words.some((w) => (o.title + ' ' + o.content).toLowerCase().includes(w)));

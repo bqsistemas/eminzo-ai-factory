@@ -84,7 +84,23 @@ export function repoProject(config) {
  * Engram 3.8.0 answers a search of a project that has no entry yet with `engram: unknown project: <name>` (exit 1). That is "no
  * memory yet", not a failure. Only that exact line counts; any other message stays a failure.
  */
-export const isUnknownProject = (text) => /^engram: unknown project: \S+$/m.test(String(text ?? '').replace(/\r/g, '').trim());
+export const isUnknownProject = (stderr, project) => !!project && String(stderr ?? '').replace(/\r/g, '').trim() === `engram: unknown project: ${project}`;
+
+/** The project a call asked for (the value after `--project`), or null. */
+export const projectOf = (args) => (args.includes('--project') ? args[args.indexOf('--project') + 1] ?? null : null);
+
+/**
+ * `job.memory` after one write: the writes list gets it, the state is the write's, and a read problem stays visible after a
+ * successful write (the read never worked). A failed write records its own problem, never an empty one.
+ */
+export function memoryAfterWrite(prev, kind, res, at) {
+  const record = prev ?? { state: res.state };
+  const why = String(res.problem || 'unknown write failure').replace(/\s+/g, ' ').trim();
+  const rest = (record.writes ?? []).filter((w) => w.kind !== kind);
+  const write = { kind, ok: res.ok, at, ...(res.ok ? {} : { problem: why.slice(0, 160) }) };
+  if (res.ok) return { ...record, state: record.problem ? record.state : res.state, writes: [...rest, write] };
+  return { ...record, state: res.state, problem: why.slice(0, 200), writes: [...rest, write] };
+}
 
 /**
  * One Engram call: the pinned binary by absolute path, no shell, the factory's data directory, every ENGRAM_* of the caller dropped
@@ -96,7 +112,7 @@ function runEngram({ status, args, home, env, spawn, timeoutMs }) {
     const res = spawn(status.path, args, engramOptions({ home, env, timeoutMs }));
     if (res.error) return { ok: false, stdout: '', problem: res.error.code === 'ETIMEDOUT' ? `engram ${args[0]} timed out after ${Math.round(timeoutMs / 1000)}s` : `cannot run engram: ${res.error.message}` };
     if (res.status !== 0) {
-      if (args[0] === 'search' && isUnknownProject(res.stderr || res.stdout)) return { ok: false, stdout: '', problem: null, unknownProject: true };
+      if (args[0] === 'search' && isUnknownProject(res.stderr, projectOf(args))) return { ok: false, stdout: '', problem: null, unknownProject: true };
       const message = String(res.stderr || res.stdout || '').trim().split('\n').slice(-3).join(' | ').slice(0, 300);
       return { ok: false, stdout: '', problem: `engram ${args[0]} failed (exit ${res.status ?? res.signal})${message ? `: ${message}` : ''}` };
     }
@@ -420,7 +436,7 @@ export function specEntry({ job, spec }) {
   const all = (sectionLines(spec, 'Acceptance criteria') ?? []).map((l) => /^\s*[-*]\s*(AC-\d+\b.*)$/.exec(l.text)?.[1]).filter(Boolean).map((l) => oneLine(l, 200));
   if (!all.length) return null;
   const shown = all.slice(0, 8);
-  return make('spec', job, 'decision', 'spec.md', [`Spec: ${oneLine(title ?? job.title, 150).replace(/^spec\s*:\s*/i, '') || oneLine(job.title, 150)}`, ...shown.map((l) => `- ${l}`), ...(all.length > shown.length ? [`- (${all.length - shown.length} more)`] : [])]);
+  return make('spec', job, 'decision', 'spec.md', [`Spec: ${[title, job.title].map((t) => oneLine(t ?? '', 150).replace(/^spec\s*:\s*/i, '')).find(Boolean) || 'untitled'}`, ...shown.map((l) => `- ${l}`), ...(all.length > shown.length ? [`- (${all.length - shown.length} more)`] : [])]);
 }
 
 /** The reason a job was escalated, in one line. Null when there is none. */

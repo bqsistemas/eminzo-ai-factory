@@ -5,7 +5,7 @@
 import { spawn as nodeSpawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { effectiveConfig } from './util.js';
-import { MAX_ENTRY_CHARS, MEMORY_TIMEOUT_MS, SKIP, capText, cleanLine, engramOptions, isUnknownProject, parseObservation, parseSearch, sourceOf, usable } from './memory.js';
+import { MAX_ENTRY_CHARS, MEMORY_TIMEOUT_MS, SKIP, capText, cleanLine, engramOptions, isUnknownProject, parseObservation, projectOf, parseSearch, sourceOf, usable } from './memory.js';
 import { LEVEL_LIMITS, memoryScope, settle } from './memory-levels.js';
 import { homeOf } from './sync-local.js';
 import { ToolError } from './mcp/protocol.js';
@@ -42,7 +42,7 @@ function runAsync(spawn, path, args, options, timeoutMs) {
     child.stderr?.on('data', (d) => { if (err.length < 2000) err += d; });
     child.stdout.on('data', (d) => { out += d; if (out.length > MAX_OUTPUT) end(reject, new ToolError(`engram ${args[0]} printed more than ${MAX_OUTPUT} characters`)); });
     child.on('error', (e) => end(reject, new ToolError(`cannot run engram: ${e.message}`)));
-    child.on('close', (code) => (code === 0 ? end(resolve, out) : args[0] === 'search' && isUnknownProject(err) ? end(resolve, '') : end(reject, new ToolError(`engram ${args[0]} failed (exit ${code})`))));
+    child.on('close', (code) => (code === 0 ? end(resolve, out) : args[0] === 'search' && isUnknownProject(err, projectOf(args)) ? end(resolve, '') : end(reject, new ToolError(`engram ${args[0]} failed (exit ${code})`))));
   });
 }
 
