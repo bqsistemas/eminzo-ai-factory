@@ -131,13 +131,14 @@ Todos los agentes comparten unas reglas:
 
 **Su pregunta:** ¿este pedido tiene sentido para este proyecto?
 
-- **Lee:** el pedido (`issue.md`), la descripción del proyecto (`project.md`) y
+- **Lee:** el pedido (`issue.md`; con `issue_comments.from: "team"` incluye los comentarios de compañeros con rol, citados como dato), la descripción del proyecto (`project.md`) y
   el código que el pedido tocaría.
 - **Decide una de tres:**
   - `ACCEPT`: es claro y se puede construir. Puede **achicar** el pedido a lo
     mínimo necesario.
   - `NEEDS-INFO`: no se entiende. Hace hasta 3 preguntas y el trabajo espera la
-    respuesta del autor.
+    respuesta del autor (con `issue_comments.answers_needs_info: "team"` también
+    cuenta la de un compañero con rol en el repo).
   - `REJECT`: no corresponde (está fuera del propósito del repo, es inseguro o no
     es un cambio de código).
 - **Clasifica el riesgo:**

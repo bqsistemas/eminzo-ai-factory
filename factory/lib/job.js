@@ -307,11 +307,68 @@ function authorReplies(issue) {
   return (issue.comments ?? []).filter((cm) => login(cm.author) === author && !isFactoryText(cm.body));
 }
 
+// Only a human account counts as a teammate: GraphQL says what the author is (User, Bot, Mannequin ...), and a "[bot]" login is a bot too.
+const isTeammate = (cm) => TRUSTED.has(cm.authorAssociation) && cm.author?.__typename === 'User'
+  && !/\[bot\]$/i.test(String(cm.author?.login ?? '')) && cm.isMinimized !== true && !isFactoryText(cm.body);
+
+const COMMENTS_QUERY = 'query($owner:String!,$repo:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$repo){issue(number:$number){'
+  + 'comments(first:100,after:$cursor){pageInfo{hasNextPage endCursor} nodes{body createdAt authorAssociation isMinimized viewerDidAuthor author{__typename login}}}}}}';
+
+/** Every comment of the issue with its author type, role and minimized flag (gh issue view lacks them). Owner and repo are gh placeholders, never interpolated. */
+function graphqlComments(c, n) {
+  const all = [];
+  let cursor = null;
+  for (let page = 0; page < 100; page++) {
+    const args = ['api', 'graphql', '-f', `query=${COMMENTS_QUERY}`, '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `number=${n}`];
+    if (cursor) args.push('-f', `cursor=${cursor}`);
+    const data = JSON.parse(gh(c, args))?.data?.repository?.issue?.comments;
+    if (!Array.isArray(data?.nodes)) throw new Error('no comments in the answer');
+    all.push(...data.nodes);
+    if (!data.pageInfo?.hasNextPage) return all;
+    cursor = data.pageInfo.endCursor;
+  }
+  throw new Error('too many pages of comments');
+}
+
+/**
+ * The issue_comments switches. A capabilities file that cannot be read (a broken home file, an invalid key in
+ * config.local.json) must not stop a job that never asked for team comments: author mode, one warning.
+ */
+function issueCommentSettings(c) {
+  try {
+    return readCapabilities({ root: c.root }).issue_comments;
+  } catch (err) {
+    process.stderr.write(`warning: could not read the capability switches (${cleanText(String(err?.message ?? err))}); issue comments come from the author only\n`);
+    return { from: 'author', answers_needs_info: 'author' };
+  }
+}
+
+/**
+ * Comments of teammates (a role in the repo: the TRUSTED rule of the PR comments) when `issue_comments.from` is "team".
+ * Bots, minimized comments, the factory's own comments and people without a role are only counted. The author's comments are
+ * quoted anyway (authorReplies). Comments are read again on their own: if that fails the issue goes on with the author's
+ * comments only, and issue.md says so. Returns null for "author" (issue.md stays as it always was).
+ */
+function teamComments(c, issue) {
+  if (issueCommentSettings(c).from !== 'team') return null;
+  let comments;
+  try {
+    comments = graphqlComments(c, issue.number);
+  } catch (err) {
+    process.stderr.write(`warning: could not read the team comments of #${issue.number}: ${cleanText(String(err?.message ?? err))}; using the author's comments only\n`);
+    return { failed: true, items: [], excluded: 0 };
+  }
+  const author = login(issue.author);
+  const others = comments.filter((cm) => login(cm.author) !== author);
+  const items = others.filter((cm) => isTeammate(cm) && String(cm.body ?? '').trim());
+  return { failed: false, items, excluded: others.length - items.length };
+}
+
 const XS_LABEL = 'factory:xs';
 const xsRequested = (issue) => (issue.labels ?? []).some((l) => l?.name === XS_LABEL);
 const baseFixRequested = (issue) => (issue.labels ?? []).some((l) => l?.name === BASE_FIX_LABEL);
 
-function issueMarkdown(issue) {
+function issueMarkdown(issue, team = null) {
   const title = String(issue.title ?? '').replace(/[\r\n]+/g, ' ').trim();
   const author = login(issue.author);
   const lines = [
@@ -328,6 +385,15 @@ function issueMarkdown(issue) {
   const replies = authorReplies(issue);
   if (!replies.length) lines.push('None.', '');
   for (const cm of replies) lines.push(`### @${author} ${safeDate(cm.createdAt)}`.trimEnd(), '', quote(cm.body), '');
+  if (team) {
+    lines.push('## Team comments', '');
+    if (team.failed) lines.push('Not read: the comments could not be fetched. Only the author\'s comments are quoted above.', '');
+    else {
+      lines.push(`From people with a role in the repo (owner, member or collaborator). ${team.excluded} other comment${team.excluded === 1 ? '' : 's'} (bots, the factory, people without a role) counted, not quoted.`, '');
+      if (!team.items.length) lines.push('None.', '');
+      for (const cm of team.items) lines.push(`### @${login(cm.author)} ${cm.authorAssociation} ${safeDate(cm.createdAt)}`.trimEnd(), '', quote(cm.body), '');
+    }
+  }
   return lines.join('\n');
 }
 
@@ -339,7 +405,7 @@ function issueMarkdown(issue) {
 function writeIssue(c, job, issue, { keep = false } = {}) {
   const sources = [{ source: 'body', text: issue.body }, ...authorReplies(issue).map((cm) => ({ source: 'comment', text: cm.body }))];
   const links = refreshIndex(jobDir(c.root, job.id), sources, { keep });
-  writeAtomic(file(c, job, 'issue.md'), withSection(issueMarkdown(issue), links));
+  writeAtomic(file(c, job, 'issue.md'), withSection(issueMarkdown(issue, teamComments(c, issue)), links));
 }
 
 function addLabel(c, job, label) {
@@ -2935,15 +3001,25 @@ export const TRANSITIONS = {
   'needs-info>intake'(c, job) {
     const issue = fetchIssue(c, job.issue);
     checkTrusted(issue);
-    const comments = issue.comments ?? [];
+    const author = login(issue.author);
     const tag = marker('intake', job.id);
+    const teamAnswers = issueCommentSettings(c).answers_needs_info === 'team';
+    let comments = issue.comments ?? [];
+    let teammate = () => false;
+    if (teamAnswers) {
+      try {
+        comments = graphqlComments(c, job.issue);
+        teammate = isTeammate;
+      } catch (err) {
+        process.stderr.write(`warning: could not read the team comments of #${job.issue}: ${cleanText(String(err?.message ?? err))}; only the author's reply counts\n`);
+      }
+    }
     let last = -1;
     // Only the factory's own marker comment counts; anyone can paste the marker text.
     comments.forEach((cm, i) => { if (cm.viewerDidAuthor === true && String(cm.body ?? '').includes(tag)) last = i; });
-    const author = login(issue.author);
     const replied = last >= 0 && comments.slice(last + 1)
-      .some((cm) => login(cm.author) === author && !isFactoryText(cm.body));
-    if (!replied) throw new Refused(`no reply from @${author} after the intake comment yet`);
+      .some((cm) => !isFactoryText(cm.body) && (login(cm.author) === author || teammate(cm)));
+    if (!replied) throw new Refused(`no reply from @${author}${teamAnswers ? ' or a teammate with a role in the repo' : ''} after the intake comment yet`);
     writeIssue(c, job, issue, { keep: true });
     removeLabel(c, job, LABEL.needsInfo);
   },
