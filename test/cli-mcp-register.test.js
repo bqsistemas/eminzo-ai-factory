@@ -2,14 +2,14 @@
 // and never changes anything else in their configs; uninstall removes only the entries install added.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { build } from '../cli/build.mjs';
 import { install, installHeader, uninstall } from '../cli/src/install.js';
 import { launcherPath } from '../cli/src/launcher.js';
-import { claudeEntry, codexEntry, findOnPath, planMcp, shown } from '../cli/src/mcp-register.js';
+import { claudeEntry, codexEntry, findOnPath, planMcp, registerMcp, shown } from '../cli/src/mcp-register.js';
 import { fakeAgentClis } from './helpers/fake-agent-clis.js';
 import { tempDir } from './helpers/tmp.js';
 
@@ -193,4 +193,32 @@ test('a bare entry eminzo does not own, and servers it never registered, are lef
   uninstall({ home: m.home, env: m.env, out: m.out });
   assert.equal(m.claudeConfig().mcpServers.eminzo.command, 'eminzo');
   assert.deepEqual(m.claudeConfig().mcpServers['eminzo-web'], { type: 'http', url: 'https://example.test/mcp' });
+});
+
+test('a failed migration says "restored" only when the old entry really went back, and otherwise gives the manual fix', () => {
+  const plan = [{ tool: 'claude', label: 'Claude Code', state: 'legacy', path: '/x/claude', command: ['/h/.eminzo/bin/eminzo', 'mcp'], action: 'migrate' }];
+  const fake = (results) => { const calls = []; return { calls, run: (_p, args) => { calls.push(args.join(' ')); return results.shift(); } }; };
+  const ok = { status: 0 };
+  const bad = { status: 1, stderr: 'boom' };
+  const restored = fake([ok, bad, ok]);
+  const a = { text: '', write(s) { this.text += s; } };
+  registerMcp(plan, { previous: { claude: true }, out: a, run: restored.run });
+  assert.match(a.text, /the old entry was restored/);
+  const lost = fake([ok, bad, bad]);
+  const b = { text: '', write(s) { this.text += s; } };
+  const owned = registerMcp(plan, { previous: { claude: true }, out: b, run: lost.run });
+  assert.doesNotMatch(b.text, /was restored/);
+  assert.match(b.text, /could not be put back/);
+  assert.match(b.text, /claude mcp add --scope user eminzo -- \/h\/\.eminzo\/bin\/eminzo mcp/);
+  assert.equal(owned.claude, false, 'eminzo no longer owns an entry that is gone');
+});
+
+test('uninstall goes on to unregister the MCP servers when removing the CLI folders fails', () => {
+  const m = machine();
+  run(m);
+  m.out.text = '';
+  const failing = (p, o) => { if (String(p).endsWith('.eminzo/cli')) throw new Error('EBUSY'); return rmSync(p, o); };
+  assert.equal(uninstall({ home: m.home, env: m.env, out: m.out, rm: failing }), 0);
+  assert.match(m.out.text, /warning: could not remove ~\/\.eminzo\/cli: EBUSY/);
+  assert.deepEqual(m.calls().slice(2), [['claude', 'mcp', 'remove', '--scope', 'user', 'eminzo'], ['codex', 'mcp', 'remove', 'eminzo']]);
 });

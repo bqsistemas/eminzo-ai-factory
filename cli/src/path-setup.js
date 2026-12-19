@@ -1,7 +1,7 @@
 // Putting ~/.eminzo/bin on the PATH: a marked block in the rc file of the person's shell (ADR 0005). The block is idempotent
 // at both levels (writing it twice leaves one, sourcing it twice leaves the folder once on the PATH), the write is atomic and
 // keeps the file's mode, and a symlinked rc is written through its target so the link stays a link.
-import { existsSync, lstatSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, delimiter, join } from 'node:path';
 
 import { writeAtomic } from './fs-atomic.js';
@@ -45,43 +45,88 @@ export const binOnPath = (home, env = process.env) => String(env.PATH ?? '').spl
 
 const read = (file) => { try { return readFileSync(file, 'utf8'); } catch { return null; } };
 const target = (file) => { try { return lstatSync(file).isSymbolicLink() ? realpathSync(file) : file; } catch { return file; } };
-const BLOCK = new RegExp(`\\n?${BLOCK_START}\\n[\\s\\S]*?${BLOCK_END}\\n?`);
 
-/** Adds or refreshes the block. @returns {{ action: 'add'|'update'|'same', target: string }} */
+/**
+ * The marked blocks of a text, each matched on its own and only by whole lines (a marker inside another line is not ours):
+ * `{ blocks: [{ from, to }], refuse }`. A start marker without an end marker (or another start before it) is `refuse`: nothing
+ * may be cut, because the end of what is ours is unknown.
+ */
+function locate(text, file) {
+  const start = /^# >>> eminzo >>>[ \t]*\r?$/gm;
+  const end = /^# <<< eminzo <<<[ \t]*\r?$/gm;
+  const blocks = [];
+  for (let s = start.exec(text); s; s = start.exec(text)) {
+    end.lastIndex = s.index + s[0].length;
+    const e = end.exec(text);
+    const nextStart = start.exec(text);
+    start.lastIndex = s.index + s[0].length;
+    if (!e || (nextStart && nextStart.index < e.index)) {
+      return { blocks, refuse: `the eminzo block in ${file} has no end marker; delete the line "${BLOCK_START}" and the lines of ours after it by hand (or add the line "${BLOCK_END}" after them), then run this again` };
+    }
+    let to = e.index + e[0].length;
+    if (text[to] === '\n') to += 1;
+    blocks.push({ from: s.index, to });
+    start.lastIndex = to;
+  }
+  return { blocks, refuse: null };
+}
+
+/** `text` without the given blocks, and without the blank line install put in front of one. */
+function cut(text, blocks) {
+  let out = text;
+  for (const { from, to } of [...blocks].reverse()) {
+    let f = from;
+    const blank = out.slice(0, f).match(/(\r?\n)(\r?\n)$/);
+    if (blank && f > 0) f -= blank[2].length;
+    out = out.slice(0, f) + out.slice(to);
+  }
+  return out;
+}
+
+/** Adds or refreshes the block, keeping the file's line endings. @returns {{ action: 'add'|'update'|'same'|'refuse', target: string, reason?: string }} */
 export function addBlock(file, block) {
   const real = target(file);
   const text = read(real);
   if (text === null) { writeAtomic(real, block); return { action: 'add', target: real }; }
-  if (BLOCK.test(text)) {
-    const lead = text.match(BLOCK)[0].startsWith('\n') ? '\n' : '';
-    const next = text.replace(BLOCK, `${lead}${block}`);
+  const { blocks, refuse } = locate(text, real);
+  if (refuse) return { action: 'refuse', target: real, reason: refuse };
+  const eol = text.includes('\r\n') ? '\r\n' : '\n';
+  const mine = block.replace(/\r?\n/g, eol);
+  if (blocks.length) {
+    const [first, ...rest] = blocks;
+    const next = cut(`${text.slice(0, first.from)}${mine}${text.slice(first.to)}`, rest.map((b) => ({ from: b.from - first.to + first.from + mine.length, to: b.to - first.to + first.from + mine.length })));
     if (next === text) return { action: 'same', target: real };
     writeAtomic(real, next);
     return { action: 'update', target: real };
   }
-  writeAtomic(real, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${text ? '\n' : ''}${block}`);
+  writeAtomic(real, `${text}${text && !text.endsWith('\n') ? eol : ''}${text ? eol : ''}${mine}`);
   return { action: 'add', target: real };
 }
 
-/** Removes the block. A file that held nothing else is deleted. @returns {{ action: 'remove'|'none', target: string }} */
+/** Removes the block(s). The file is never deleted: one that held only our block is left empty. @returns {{ action: 'remove'|'none'|'refuse', target: string, reason?: string }} */
 export function removeBlock(file) {
   const real = target(file);
   const text = read(real);
-  if (text === null || !BLOCK.test(text)) return { action: 'none', target: real };
-  const next = text.replace(BLOCK, '');
-  if (next.trim() === '') rmSync(real, { force: true });
-  else writeAtomic(real, next);
+  if (text === null) return { action: 'none', target: real };
+  const { blocks, refuse } = locate(text, real);
+  if (refuse) return { action: 'refuse', target: real, reason: refuse };
+  if (!blocks.length) return { action: 'none', target: real };
+  writeAtomic(real, cut(text, blocks));
   return { action: 'remove', target: real };
 }
 
-/** Removes the block from every rc eminzo could have written. @returns {string[]} the files changed */
+/** Removes the block from every rc eminzo could have written. @returns {{ removed: string[], refused: { file: string, reason: string }[] }} */
 export function removeAllBlocks({ home, env = process.env, dryRun = false }) {
-  const changed = [];
+  const removed = [];
+  const refused = [];
   for (const file of allTargets({ home, env })) {
     const text = read(target(file));
-    if (text === null || !BLOCK.test(text)) continue;
+    if (text === null) continue;
+    const { blocks, refuse } = locate(text, file);
+    if (refuse) { refused.push({ file, reason: refuse }); continue; }
+    if (!blocks.length) continue;
     if (!dryRun) removeBlock(file);
-    changed.push(file);
+    removed.push(file);
   }
-  return changed;
+  return { removed, refused };
 }

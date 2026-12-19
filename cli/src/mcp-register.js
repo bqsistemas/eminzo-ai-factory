@@ -189,10 +189,14 @@ export function registerMcp(plan, { env = process.env, dryRun = false, previous 
         out.write(`migrate ${label}: ${shown(step.tool, step.command)}\n`);
         owned[step.tool] = true;
       } else {
-        // Never leave the person without the server: put the old entry back.
-        run(step.path, tool.add(LEGACY_COMMAND), env);
-        out.write(`warning: could not migrate ${label}: ${why(res)}; the old entry was restored; run it yourself: ${shown(step.tool, step.command)}\n`);
-        owned[step.tool] = true;
+        // Never leave the person without the server: put the old entry back, and say so only when that worked.
+        const back = run(step.path, tool.add(LEGACY_COMMAND), env);
+        if (!back.error && back.status === 0) {
+          out.write(`warning: could not migrate ${label}: ${why(res)}; the old entry was restored; run it yourself: ${shown(step.tool, step.command)}\n`);
+          owned[step.tool] = true;
+        } else {
+          out.write(`warning: could not migrate ${label}: ${why(res)}, and the old entry could not be put back (${why(back)}); register it yourself: ${shown(step.tool, step.command)}\n`);
+        }
       }
     } else {
       const res = add();

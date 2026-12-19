@@ -160,6 +160,7 @@ export function pathStep({ home, env, mode, dryRun, out }) {
     for (const file of files) {
       if (dryRun) { out.write(`would add the PATH block to ${tildeAt(file, home)}\n`); continue; }
       const res = addBlock(file, pathBlock(shell));
+      if (res.action === 'refuse') { out.write(`warning: ${tildeAt(file, home)} was left as it is: ${res.reason}\n`); continue; }
       out.write(`${res.action === 'same' ? 'keep' : 'add'} ${tildeAt(file, home)} (PATH block for ${tilde('.eminzo/bin')}${res.action === 'same' ? ', already there' : ''})\n`);
     }
     if (!dryRun) out.write('Open a new terminal for the PATH to take effect.\n');
@@ -171,12 +172,13 @@ export function pathStep({ home, env, mode, dryRun, out }) {
 }
 
 /** @returns {number} exit status */
-export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout }) {
+export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout, rm = rmSync }) {
   const manifest = readInstallManifest(home);
   const hadTools = removeTools(home, { dryRun, out });
-  const hadCli = removeCli(home, { dryRun, out });
-  const rcs = removeAllBlocks({ home, env, dryRun });
+  const hadCli = removeCli(home, { dryRun, out, rm });
+  const { removed: rcs, refused } = removeAllBlocks({ home, env, dryRun });
   for (const file of rcs) out.write(`remove the PATH block from ${tildeAt(file, home)}\n`);
+  for (const { file, reason } of refused) out.write(`warning: ${tildeAt(file, home)} was left as it is: ${reason}\n`);
   if (!manifest) {
     out.write(hadTools || hadCli || rcs.length ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: the CLI copy and managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
     return 0;
@@ -207,13 +209,18 @@ export function uninstall({ home, dryRun = false, env = process.env, out = proce
 }
 
 /** Removes the CLI copy and the launcher (~/.eminzo/cli and ~/.eminzo/bin); the person's data in ~/.eminzo stays. @returns {boolean} whether there was anything */
-function removeCli(home, { dryRun, out }) {
+function removeCli(home, { dryRun, out, rm = rmSync }) {
   let any = false;
   for (const [dir, label] of [[cliDir(home), '.eminzo/cli'], [binDir(home), '.eminzo/bin']]) {
     if (!existsSync(dir)) continue;
     any = true;
     out.write(`remove ${tilde(label)}\n`);
-    if (!dryRun) rmSync(dir, { recursive: true, force: true });
+    try {
+      if (!dryRun) rm(dir, { recursive: true, force: true });
+    } catch (err) {
+      // A folder that cannot be removed (in use, no permission) never stops the rest of the uninstall.
+      out.write(`warning: could not remove ${tilde(label)}: ${err.message}; remove it yourself: rm -rf ${dir}\n`);
+    }
   }
   return any;
 }

@@ -95,7 +95,7 @@ test('removeBlock takes out only the marked block; a file that was only the bloc
   const fish = join(h, '.config/fish/conf.d/eminzo.fish');
   addBlock(fish, pathBlock('fish'));
   assert.equal(removeBlock(fish).action, 'remove');
-  assert.equal(existsSync(fish), false);
+  assert.equal(readFileSync(fish, 'utf8'), '', 'the file is never deleted: it stays, empty');
 });
 
 test('removeAllBlocks looks in every rc eminzo could have written', () => {
@@ -104,11 +104,64 @@ test('removeAllBlocks looks in every rc eminzo could have written', () => {
   addBlock(join(h, '.bashrc'), pathBlock('bash'));
   addBlock(join(h, '.config/fish/conf.d/eminzo.fish'), pathBlock('fish'));
   const removed = removeAllBlocks({ home: h, env: {} });
-  assert.equal(removed.length, 3);
-  assert.equal(removeAllBlocks({ home: h, env: {} }).length, 0);
+  assert.equal(removed.removed.length, 3);
+  assert.equal(removeAllBlocks({ home: h, env: {} }).removed.length, 0);
 });
 
 test('binOnPath says whether ~/.eminzo/bin is on the PATH', () => {
   assert.equal(binOnPath('/h', { PATH: '/usr/bin:/h/.eminzo/bin' }), true);
   assert.equal(binOnPath('/h', { PATH: '/usr/bin' }), false);
+});
+
+test('a CRLF file keeps its CRLF line endings on add, update and remove', () => {
+  const h = home();
+  const rc = join(h, '.zshrc');
+  writeFileSync(rc, 'export A=1\r\nalias x=y\r\n');
+  addBlock(rc, pathBlock('zsh'));
+  const text = readFileSync(rc, 'utf8');
+  assert.ok(text.includes('# >>> eminzo >>>\r\n'), 'the block is written with CRLF');
+  assert.equal(text.replace(/\r\n/g, '').includes('\n'), false, 'no bare LF anywhere');
+  assert.equal(addBlock(rc, pathBlock('zsh')).action, 'same');
+  removeBlock(rc);
+  assert.equal(readFileSync(rc, 'utf8'), 'export A=1\r\nalias x=y\r\n');
+});
+
+test('markers count only as whole lines: a marker inside another line is not ours', () => {
+  const h = home();
+  const rc = join(h, '.zshrc');
+  writeFileSync(rc, 'echo "# >>> eminzo >>>"\necho "# <<< eminzo <<<"\n');
+  assert.equal(removeBlock(rc).action, 'none');
+  assert.equal(addBlock(rc, pathBlock('zsh')).action, 'add');
+  assert.equal(readFileSync(rc, 'utf8').startsWith('echo "# >>> eminzo >>>"\necho "# <<< eminzo <<<"\n'), true);
+});
+
+test('a start marker without an end marker is refused: nothing is deleted, and the manual fix is named', () => {
+  const h = home();
+  const rc = join(h, '.zshrc');
+  const text = 'export A=1\n# >>> eminzo >>>\nexport B=2\nexport C=3\n';
+  writeFileSync(rc, text);
+  for (const act of [() => removeBlock(rc), () => addBlock(rc, pathBlock('zsh'))]) {
+    const res = act();
+    assert.equal(res.action, 'refuse');
+    assert.match(res.reason, /no end marker/);
+    assert.match(res.reason, /# <<< eminzo <<</);
+    assert.equal(readFileSync(rc, 'utf8'), text);
+  }
+  const all = removeAllBlocks({ home: h, env: {} });
+  assert.equal(all.refused.length, 1);
+  assert.equal(readFileSync(rc, 'utf8'), text);
+});
+
+test('two blocks with the person\'s content between them: each is matched on its own and the content stays', () => {
+  const h = home();
+  const rc = join(h, '.zshrc');
+  const block = pathBlock('zsh');
+  writeFileSync(rc, `top\n${block}middle=1\nmore\n${block}bottom\n`);
+  assert.equal(removeBlock(rc).action, 'remove');
+  assert.equal(readFileSync(rc, 'utf8'), 'top\nmiddle=1\nmore\nbottom\n');
+  writeFileSync(rc, `top\n${block}middle=1\n${block}bottom\n`);
+  addBlock(rc, block);
+  const once = readFileSync(rc, 'utf8');
+  assert.equal(once.split('# >>> eminzo >>>').length, 2, 'one block left');
+  assert.ok(once.includes('middle=1\n') && once.includes('bottom\n') && once.startsWith('top\n'));
 });

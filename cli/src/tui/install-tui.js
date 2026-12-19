@@ -151,7 +151,8 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
         try {
           let log = '';
           d.pathStep({ home, env, mode: 'add', dryRun: false, out: { write: (s) => { log += s; } } });
-          step('path', log.includes('skip PATH') ? 'warn' : 'done', log.includes('skip PATH') ? 'your shell is not supported; run eminzo doctor for the line to add' : state.path.files.join(', '));
+          const left = log.includes('skip PATH') || log.includes('warning:');
+          step('path', left ? 'warn' : 'done', left ? 'the shell file was left as it is; run eminzo install --path in a terminal for the reason' : state.path.files.join(', '));
         } catch (err) {
           step('path', 'failed', err.message);
         }
