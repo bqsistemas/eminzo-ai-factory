@@ -71,7 +71,7 @@ import { basename, dirname, join } from 'node:path';
 import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../activity.js';
 import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
 import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
-import { codexJobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
+import { codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
@@ -2782,6 +2782,7 @@ function switchProvider(c, id, provider) {
   job.agents = agents;
   job.models = models;
   delete job.cost_by_agent;
+  delete job.usage_by_agent;
   if (provider === 'codex') {
     Object.assign(job, { cost_usd: null, cost_status: 'unavailable', cost_reason: 'no_associated_usage' });
   } else {
@@ -3481,23 +3482,29 @@ function sync(c, id) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
   refreshFromFiles(c, job);
-  const before = { cost_usd: job.cost_usd, cost_status: job.cost_status, cost_reason: job.cost_reason, cost_by_agent: job.cost_by_agent };
+  const before = { cost_usd: job.cost_usd, cost_status: job.cost_status, cost_reason: job.cost_reason, cost_by_agent: job.cost_by_agent, usage_by_agent: job.usage_by_agent };
   delete job.cost_by_agent; // rebuilt below; an unavailable cost must not keep a stale breakdown
+  delete job.usage_by_agent; // same rule: tokens and tool calls follow the cost
   if (job.provider === 'codex') {
-    Object.assign(job, codexJobCost(readCodexRollouts(codexSessionsDir(), c.root), job,
-      c.config.providers?.codex?.prices ?? {}, c.root));
+    const rollouts = readCodexRollouts(codexSessionsDir(), c.root);
+    const prices = c.config.providers?.codex?.prices ?? {};
+    Object.assign(job, codexJobCost(rollouts, job, prices, c.root));
+    const usage = codexJobUsage(rollouts, job, prices, c.root);
+    if (usage) job.usage_by_agent = usage;
   } else {
     const transcripts = readAgentTranscripts(transcriptsDir(c.root));
     const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, c.config.prices ?? {});
     if (Object.keys(byAgent.by_role ?? {}).length) {
       job.cost_usd = cost_usd;
       job.cost_by_agent = byAgent;
+      job.usage_by_agent = jobUsageBreakdown(transcripts, job.id, c.config.prices ?? {});
       job.cost_status = 'available';
       job.cost_reason = null;
     } else if (before.cost_status === 'available') {
       // No usage found (transcripts can be pruned): the cost already known stays.
       Object.assign(job, before);
       if (before.cost_by_agent === undefined) delete job.cost_by_agent;
+      if (before.usage_by_agent === undefined) delete job.usage_by_agent;
     } else {
       Object.assign(job, { cost_usd: null, cost_status: 'pending', cost_reason: null });
     }
