@@ -29,6 +29,7 @@
     "src/",
     "dist/",
     "tools/",
+    "assets/",
     "README.md"
   ],
   "engines": {
