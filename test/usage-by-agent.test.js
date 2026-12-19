@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown } from '../factory/lib/cost.js';
+import { codexAccounting, codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
 
 const PRICES = { opus: { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 } };
@@ -116,6 +116,13 @@ test('Codex usage follows the cost: unavailable cost means no usage, and cost it
   assert.equal(codexJobUsage([BUILD], cjob, {}, root), null); // missing price -> cost unavailable
   const cost = codexJobCost([BUILD, SPEC], cjob, CPRICES, root);
   assert.deepEqual(Object.keys(cost).sort(), ['cost_by_agent', 'cost_reason', 'cost_status', 'cost_usd']);
+});
+
+test('codexAccounting returns exactly what the two single-purpose functions return', () => {
+  const both = codexAccounting([BUILD, SPEC], cjob, CPRICES, root);
+  assert.deepEqual(both.cost, codexJobCost([BUILD, SPEC], cjob, CPRICES, root));
+  assert.deepEqual(both.usage, codexJobUsage([BUILD, SPEC], cjob, CPRICES, root));
+  assert.deepEqual(codexAccounting([], cjob, CPRICES, root).usage, null);
 });
 
 // ---- job sync -----------------------------------------------------------------------

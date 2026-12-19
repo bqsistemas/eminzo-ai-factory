@@ -49,8 +49,18 @@ test('the baseline counts jobs, merged jobs and cost per merged PR from finished
   assert.equal(b.jobs.unreadable, 1);
   assert.equal(b.jobs.finished, 5);
   assert.equal(b.jobs.merged, 4);
-  // known cost of finished jobs: 10 + 20 + 6 + 4 = 40 over 4 merged; the running job and the unknown cost are out
-  assert.deepEqual(b.cost, { known_jobs: 4, unknown_jobs: 1, total_usd: 40, per_merged_pr_usd: 10, median_per_job_usd: 8 });
+  // known cost of finished jobs: 10 + 20 + 6 + 4 = 40, over the 3 merged jobs with known cost (004-d is merged with unknown cost,
+  // so it is reported apart and stays out of the denominator); the running job is out
+  assert.deepEqual(b.cost, { known_jobs: 4, unknown_jobs: 1, merged_known_cost: 3, merged_unknown_cost: 1, total_usd: 40, per_merged_pr_usd: 40 / 3, median_per_job_usd: 8 });
+});
+
+test('cost per merged PR is null when no merged job has a known cost', () => {
+  const jobs = { '001-a': { stage: 'merged', round: 1, cost_status: 'unavailable', cost_usd: null },
+    '002-b': { stage: 'rejected', round: 1, cost_usd: 5, cost_status: 'available' } };
+  const b = computeBaseline(fixture({ jobs }), { orchestrator: ORCH });
+  assert.equal(b.cost.per_merged_pr_usd, null);
+  assert.equal(b.cost.merged_unknown_cost, 1);
+  assert.equal(b.cost.total_usd, 5);
 });
 
 test('rounds per job and first-pass yield reuse the metrics definitions', () => {
@@ -86,7 +96,7 @@ test('malformed usage_by_agent counts as without usage', () => {
 test('with no finished jobs every number is null, not NaN or zero', () => {
   const b = computeBaseline(fixture({ jobs: {} }), { orchestrator: ORCH });
   assert.equal(b.jobs.merged, 0);
-  assert.deepEqual(b.cost, { known_jobs: 0, unknown_jobs: 0, total_usd: 0, per_merged_pr_usd: null, median_per_job_usd: null });
+  assert.deepEqual(b.cost, { known_jobs: 0, unknown_jobs: 0, merged_known_cost: 0, merged_unknown_cost: 0, total_usd: 0, per_merged_pr_usd: null, median_per_job_usd: null });
   assert.equal(b.rounds_per_job.median, null);
   assert.equal(b.first_pass_yield.rate, null);
 });
@@ -101,7 +111,7 @@ test('the text form says "without usage" and "not reported"', () => {
   const text = baselineText(computeBaseline(fixture({ broken: ['006-f'] }), { orchestrator: ORCH }));
   assert.match(text, /5 finished, 4 merged/);
   assert.match(text, /1 unreadable job\.json/);
-  assert.match(text, /cost per merged PR: \$10\.00/);
+  assert.match(text, /cost per merged PR: \$13\.33/);
   assert.match(text, /without usage: 2/);
   assert.match(text, /Codex: not reported/);
   assert.match(text, /builder .*tool calls 30/);

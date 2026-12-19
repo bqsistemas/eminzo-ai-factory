@@ -74,7 +74,7 @@ import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../acti
 import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
 import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { baselineText, computeBaseline } from './baseline.js';
-import { codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
+import { codexAccounting, jobCostBreakdown, jobUsageBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
 import { checksSlotHolder, holderSentence, slotOptions, takeChecksSlot } from './checks-lock.js';
@@ -3491,8 +3491,8 @@ function sync(c, id) {
   if (job.provider === 'codex') {
     const rollouts = readCodexRollouts(codexSessionsDir(), c.root);
     const prices = c.config.providers?.codex?.prices ?? {};
-    Object.assign(job, codexJobCost(rollouts, job, prices, c.root));
-    const usage = codexJobUsage(rollouts, job, prices, c.root);
+    const { cost, usage } = codexAccounting(rollouts, job, prices, c.root);
+    Object.assign(job, cost);
     if (usage) job.usage_by_agent = usage;
   } else {
     const transcripts = readAgentTranscripts(transcriptsDir(c.root));

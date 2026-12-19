@@ -11,8 +11,11 @@ capturarlo.
 usa GitHub) sobre los jobs **terminados** (`merged` o `rejected`) de esta máquina:
 
 - **Costo por PR mergeado**: costo total (USD) de los jobs terminados con costo
-  conocido, dividido por los jobs `merged`. Incluye el costo de los rechazados:
-  es lo que costó llegar a esos PR. Además, la mediana de costo por job.
+  conocido, dividido por los jobs `merged` **con costo conocido**. Incluye el costo
+  de los rechazados: es lo que costó llegar a esos PR. Los `merged` sin costo
+  conocido se informan aparte (`merged_unknown_cost`) y no entran en el divisor;
+  sin ningún `merged` con costo conocido el valor es `null`. Además, la mediana
+  de costo por job.
 - **Rondas por job** (mediana) y **first-pass yield** (`GATE: PASS` en la ronda 1):
   son las mismas definiciones de `job metrics`.
 - **Por rol**: la mediana por job de tokens de entrada, salida, lectura y
@@ -55,7 +58,7 @@ Salida de `factory/bin/job metrics baseline` en este checkout (jobs locales de
 
 ```text
 baseline: 20 jobs on this machine, 20 finished, 20 merged
-cost per merged PR: $9.57 ($191.49 over 20 finished jobs with known cost; 0 without)
+cost per merged PR: $9.57 ($191.49 over 20 finished jobs with known cost, divided by 20 merged with known cost; 0 merged without cost left out)
 cost per job (median): $8.51
 rounds per job (median): 1 (20 jobs)
 first-pass yield (GATE: PASS in round 1): 14/20 (70%)

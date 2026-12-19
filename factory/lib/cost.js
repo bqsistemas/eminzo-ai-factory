@@ -368,7 +368,8 @@ export function codexJobUsage(rollouts, job, prices, root) {
   return codexAccounting(rollouts, job, prices, root).usage;
 }
 
-function codexAccounting(rollouts, job, prices, root) {
+/** One pass over the rollouts: `{cost, usage}` (what codexJobCost and codexJobUsage return), for callers that need both. */
+export function codexAccounting(rollouts, job, prices, root) {
   const sessions = new Map();
   for (const source of rollouts) {
     const r = typeof source === 'string' ? codexRollout(source) : source;

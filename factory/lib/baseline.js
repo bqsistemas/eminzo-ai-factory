@@ -47,7 +47,8 @@ const rolesOf = (job) => {
 export function computeBaseline(root, { orchestrator }) {
   const { jobs, unreadable } = readAll(root);
   const finished = jobs.filter((j) => FINISHED.has(j.stage));
-  const merged = finished.filter((j) => j.stage === 'merged').length;
+  const merged = finished.filter((j) => j.stage === 'merged');
+  const mergedKnown = merged.filter(costAvailable).length;
   const costs = finished.filter(costAvailable).map((j) => j.cost_usd);
   const total = costs.reduce((a, b) => a + b, 0);
   // The existing definitions: rounds per job and the round-1 gate (first-pass yield) come from `job metrics`.
@@ -69,10 +70,12 @@ export function computeBaseline(root, { orchestrator }) {
     ...Object.fromEntries(FIELDS.map((f) => [f, median(leaves.map((l) => l[f]).filter(Number.isFinite))])),
   }]));
   return {
-    jobs: { readable: jobs.length, unreadable, finished: finished.length, merged },
+    jobs: { readable: jobs.length, unreadable, finished: finished.length, merged: merged.length },
     cost: {
-      known_jobs: costs.length, unknown_jobs: finished.length - costs.length, total_usd: total,
-      per_merged_pr_usd: merged ? total / merged : null, median_per_job_usd: median(costs),
+      known_jobs: costs.length, unknown_jobs: finished.length - costs.length,
+      merged_known_cost: mergedKnown, merged_unknown_cost: merged.length - mergedKnown, total_usd: total,
+      // Both sides know their cost: merged jobs of unknown cost are reported apart, not divided into a total that lacks them.
+      per_merged_pr_usd: mergedKnown ? total / mergedKnown : null, median_per_job_usd: median(costs),
     },
     rounds_per_job: m.rounds_per_job,
     first_pass_yield: m.gate_pass_round1,
@@ -90,7 +93,7 @@ export function baselineText(b) {
   const { jobs: j, cost: c, usage: u } = b;
   const lines = [`baseline: ${plural(j.readable, 'job')} on this machine, ${j.finished} finished, ${j.merged} merged`];
   if (j.unreadable) lines.push(`  ${plural(j.unreadable, 'unreadable job.json')} (skipped)`);
-  lines.push(`cost per merged PR: ${money(c.per_merged_pr_usd)} (${money(c.total_usd)} over ${plural(c.known_jobs, 'finished job')} with known cost; ${c.unknown_jobs} without)`);
+  lines.push(`cost per merged PR: ${money(c.per_merged_pr_usd)} (${money(c.total_usd)} over ${plural(c.known_jobs, 'finished job')} with known cost, divided by ${c.merged_known_cost} merged with known cost; ${c.merged_unknown_cost} merged without cost left out)`);
   lines.push(`cost per job (median): ${money(c.median_per_job_usd)}`);
   lines.push(`rounds per job (median): ${num(b.rounds_per_job.median)} (${plural(b.rounds_per_job.jobs, 'job')})`);
   const fp = b.first_pass_yield;
