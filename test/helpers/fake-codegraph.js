@@ -1,39 +1,49 @@
-// A fake managed CodeGraph for tests: a temp home with ~/.eminzo/tools/codegraph/<version>/ (script + install record).
-// The script records argv, cwd and env; `init` makes the db; FAKE_MODE=fail|hang breaks it.
+// A fake managed CodeGraph for tests: a temp home with ~/.eminzo/tools/codegraph/<version>/ (script + install record + the
+// `current.json` pointer `eminzo install` writes). The script records argv, the script path, cwd and env; `init` makes the db
+// first (so a failing or hanging init leaves a half index); FAKE_MODE=fail|hang breaks it.
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from './tmp.js';
 
 export const VERSION = '1.6.7';
-// A fake codegraph: records argv, cwd and the env it was given; `init` makes the db; FAKE_MODE=fail|hang breaks it.
 const FAKE = (log) => `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
-fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }) + '\\n');
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), script: process.argv[1], execPath: process.execPath, cwd: process.cwd(), env: process.env }) + '\\n');
 const mode = process.env.FAKE_MODE;
+const [cmd, target] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+if (cmd === 'init') { fs.mkdirSync(path.join(target, '.codegraph'), { recursive: true }); fs.writeFileSync(path.join(target, '.codegraph/codegraph.db'), 'db'); }
 if (mode === 'hang') setTimeout(() => {}, 60000);
 else if (mode === 'fail') { process.stderr.write('boom'); process.exit(3); }
-else {
-  const [cmd, target] = process.argv.slice(2).filter((a) => !a.startsWith('-'));
-  if (cmd === 'init') { fs.mkdirSync(path.join(target, '.codegraph'), { recursive: true }); fs.writeFileSync(path.join(target, '.codegraph/codegraph.db'), 'db'); }
-}
 `;
 
-/** A temp home with a managed codegraph (fake binary + install record), and the log it writes. */
-export function installed({ record = true, sha } = {}) {
+/**
+ * A temp home with a managed codegraph, and the log it writes. `pointer: false` leaves out current.json; `link` makes
+ * node_modules/.bin/codegraph a symlink to the real script, like npm does; `version` installs another folder.
+ */
+export function installed({ record = true, sha, pointer = true, link = false, version = VERSION } = {}) {
   const home = tempDir('ci-home-');
   const log = join(home, 'calls.log');
-  const dir = join(home, '.eminzo/tools/codegraph', VERSION);
+  const parent = join(home, '.eminzo/tools/codegraph');
+  const dir = join(parent, version);
   mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
   const bin = join(dir, 'node_modules/.bin/codegraph');
-  writeFileSync(bin, FAKE(log));
-  chmodSync(bin, 0o755);
-  if (record) {
-    const entrySha256 = sha ?? createHash('sha256').update(readFileSync(bin)).digest('hex');
-    writeFileSync(join(dir, '.eminzo-tool.json'), JSON.stringify({ name: 'codegraph', version: VERSION, entrySha256 }));
+  let real = bin;
+  if (link) {
+    mkdirSync(join(dir, 'node_modules/pkg'), { recursive: true });
+    real = join(dir, 'node_modules/pkg/shim.js');
+    writeFileSync(real, FAKE(log));
+    symlinkSync('../pkg/shim.js', bin);
+  } else {
+    writeFileSync(bin, FAKE(log));
   }
+  chmodSync(real, 0o755);
+  if (record) {
+    const entrySha256 = sha ?? createHash('sha256').update(readFileSync(real)).digest('hex');
+    writeFileSync(join(dir, '.eminzo-tool.json'), JSON.stringify({ name: 'codegraph', version, entrySha256 }));
+  }
+  if (pointer) writeFileSync(join(parent, 'current.json'), JSON.stringify({ version }));
   const calls = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
-  return { home, bin, calls };
+  return { home, bin, real, calls, parent };
 }
-

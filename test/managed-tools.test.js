@@ -71,7 +71,7 @@ function ctx(extra = {}) {
   return { home, manifest: manifest(), shipped: shipped(), platform: 'linux', arch: 'x64', fetch: okFetch(), spawn: fakeSpawn(), execPath: '/fake/bin/node', exists: () => true, ...extra };
 }
 
-const leftovers = (home, name) => (existsSync(join(home, '.eminzo/tools', name)) ? readdirSync(join(home, '.eminzo/tools', name)) : []);
+const leftovers = (home, name) => (existsSync(join(home, '.eminzo/tools', name)) ? readdirSync(join(home, '.eminzo/tools', name)).filter((f) => f !== 'current.json') : []);
 
 test('the shipped manifest pins codegraph (lockfile) and engram (a sha256 per platform) and the lockfile pins the same version', () => {
   const m = loadManifest();
@@ -485,4 +485,23 @@ test('cleaning up other versions leaves a recent .stage or .old folder (a concur
   mk('.stage-1.0.0-fresh', 1000); mk('1.0.0.old-fresh', 1000); mk('.stage-1.0.0-stale', 2 * 3600e3); mk('1.0.0.old-stale', 2 * 3600e3); mk('0.9.0', 0);
   await installTool('engram', c);
   assert.deepEqual(leftovers(c.home, 'engram').sort(), ['.stage-1.0.0-fresh', '1.0.0', '1.0.0.old-fresh']);
+});
+
+test('a successful install writes the current.json pointer with the pinned version; "already installed" repairs it; other versions are dropped around it', async () => {
+  const c = ctx();
+  const pointer = join(c.home, '.eminzo/tools/codegraph/current.json');
+  await installTool('codegraph', c);
+  assert.deepEqual(JSON.parse(readFileSync(pointer, 'utf8')), { version: '2.0.0' });
+  rmSync(pointer);
+  assert.equal((await installTool('codegraph', c)).outcome, 'present');
+  assert.deepEqual(JSON.parse(readFileSync(pointer, 'utf8')), { version: '2.0.0' });
+  mkdirSync(join(c.home, '.eminzo/tools/codegraph/1.0.0'));
+  await installTool('codegraph', c);
+  assert.deepEqual(readdirSync(dirname(pointer)).sort(), ['2.0.0', 'current.json']);
+});
+
+test('a failed install leaves the pointer as it was', async () => {
+  const c = ctx({ spawn: fakeSpawn([], { npmStatus: 1 }) });
+  await assert.rejects(installTool('codegraph', c));
+  assert.equal(existsSync(join(c.home, '.eminzo/tools/codegraph/current.json')), false);
 });

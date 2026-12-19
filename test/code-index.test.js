@@ -1,11 +1,12 @@
 // The engine owns the code index (ADR 0002): init once, sync before every round, never a daemon, never telemetry, never a commit.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { codeIndexStatus, ensureIndex } from '../factory/lib/code-index.js';
 import { tempDir } from './helpers/tmp.js';
+import { toolStatus } from '../cli/src/tools.js';
 import { VERSION, installed } from './helpers/fake-codegraph.js';
 
 /** A repository with a linked worktree, like a job's. */
@@ -55,6 +56,50 @@ describe('code index status', { concurrency: true }, () => {
     const s = codeIndexStatus({ root: teamRoot(true), env: envOf(home) });
     assert.equal(s.available, false);
     assert.match(s.problem, /integrity/);
+  });
+
+  test('switched off: the tools folder is never looked at', () => {
+    const find = () => { throw new Error('the tools folder was read while the index is off'); };
+    const s = codeIndexStatus({ root: teamRoot(false), env: envOf(tempDir('ci-x-')), find });
+    assert.deepEqual([s.enabled, s.available], [false, false]);
+    const res = ensureIndex({ worktree: tempDir('ci-x-'), root: teamRoot(false), env: envOf(tempDir('ci-x-')), find });
+    assert.equal(res.state, 'off');
+  });
+
+  test('the engine runs the version the install pointer names, not the newest folder', () => {
+    const { home, parent } = installed();
+    mkdirSync(join(parent, '9.9.9'));
+    const s = codeIndexStatus({ root: teamRoot(true), env: envOf(home) });
+    assert.equal(s.version, VERSION);
+    assert.equal(s.available, true);
+  });
+
+  test('without the install pointer the tool is missing, and the problem says how to install it', () => {
+    const { home } = installed({ pointer: false });
+    const s = codeIndexStatus({ root: teamRoot(true), env: envOf(home) });
+    assert.equal(s.available, false);
+    assert.match(s.problem, /eminzo install --with codegraph/);
+  });
+
+  test('a pointer that is not a plain version is not followed', () => {
+    const { home, parent } = installed();
+    writeFileSync(join(parent, 'current.json'), JSON.stringify({ version: '../../../etc' }));
+    const s = codeIndexStatus({ root: teamRoot(true), env: envOf(home) });
+    assert.equal(s.available, false);
+  });
+
+  test('contract: the CLI (toolStatus) and the engine agree on one install folder, healthy and tampered', () => {
+    const { home, bin, real } = installed({ link: true });
+    const manifest = { codegraph: { kind: 'npm', version: VERSION, entry: 'node_modules/.bin/codegraph' } };
+    const cli = () => toolStatus('codegraph', { home, manifest, platform: 'linux' });
+    const engine = () => codeIndexStatus({ root: teamRoot(true), env: envOf(home), platform: 'linux' });
+    assert.equal(cli().ok, true);
+    assert.equal(engine().available, true);
+    assert.equal(cli().path, engine().path);
+    assert.equal(cli().path, bin);
+    writeFileSync(real, '#!/bin/sh\necho tampered\n');
+    assert.equal(cli().ok, false);
+    assert.equal(engine().available, false);
   });
 
   test('a folder without an install record is not trusted', () => {
@@ -141,6 +186,62 @@ describe('ensureIndex', { concurrency: true }, () => {
     const res = ensureIndex({ ...opts(home, wt, teamRoot(true), { FAKE_MODE: 'hang' }), timeoutMs: 300 });
     assert.deepEqual([res.ok, res.state], [false, 'failed']);
     assert.match(res.problem, /timed out/);
+  });
+
+  test('it runs node on the real script (never the .bin link or a .cmd), without a shell, with a SIGKILL and a big buffer', () => {
+    const { home, real } = installed({ link: true });
+    const { wt } = worktree();
+    const seen = [];
+    const spawn = (cmd, args, options) => { seen.push({ cmd, args, options }); return cmd === 'git' ? spawnSync(cmd, args, options) : { status: 0 }; };
+    const res = ensureIndex({ ...opts(home, wt, teamRoot(true)), spawn });
+    assert.equal(res.ok, true);
+    const run = seen.find((c) => c.cmd !== 'git');
+    assert.equal(run.cmd, process.execPath);
+    assert.equal(run.args[0], realpathSync(real));
+    assert.deepEqual(run.args.slice(1, 3), ['init', '-y']);
+    assert.ok(!run.options.shell);
+    assert.equal(run.options.killSignal, 'SIGKILL');
+    assert.ok(run.options.maxBuffer >= 16 * 1024 * 1024);
+    assert.equal(run.options.stdio[1], 'ignore');
+  });
+
+  test('the real script runs for real through node', () => {
+    const { home, calls, real } = installed({ link: true });
+    const { wt } = worktree();
+    assert.equal(ensureIndex(opts(home, wt, teamRoot(true))).ok, true);
+    assert.equal(calls()[0].script, realpathSync(real));
+    assert.equal(calls()[0].execPath, process.execPath);
+  });
+
+  test('a failed or timed out init removes the half index, so the next entry runs init again', () => {
+    for (const [mode, extra] of [['fail', {}], ['hang', { timeoutMs: 400 }]]) {
+      const { home, calls } = installed();
+      const { wt } = worktree();
+      const root = teamRoot(true);
+      const bad = ensureIndex({ ...opts(home, wt, root, { FAKE_MODE: mode }), ...extra });
+      assert.equal(bad.state, 'failed');
+      assert.equal(existsSync(join(wt, '.codegraph')), false, `${mode}: the half index is gone`);
+      assert.equal(ensureIndex(opts(home, wt, root)).mode, 'init');
+      assert.deepEqual(calls().map((c) => c.argv[0]), ['init', 'init']);
+    }
+  });
+
+  test('a failing sync removes the index, so the next entry re-initializes', () => {
+    const { home, calls } = installed();
+    const { wt } = worktree();
+    const root = teamRoot(true);
+    assert.equal(ensureIndex(opts(home, wt, root)).mode, 'init');
+    assert.equal(ensureIndex(opts(home, wt, root, { FAKE_MODE: 'fail' })).state, 'failed');
+    assert.equal(existsSync(join(wt, '.codegraph')), false);
+    assert.equal(ensureIndex(opts(home, wt, root)).mode, 'init');
+    assert.deepEqual(calls().map((c) => c.argv[0]), ['init', 'sync', 'init']);
+  });
+
+  test('a big stderr never turns into a false failure', () => {
+    const { home } = installed();
+    const { wt } = worktree();
+    const spawn = (cmd, args, options) => (cmd === 'git' ? spawnSync(cmd, args, options) : { status: 0, stderr: 'x'.repeat(1000) });
+    assert.equal(ensureIndex({ ...opts(home, wt, teamRoot(true)), spawn }).ok, true);
   });
 
   test('it never looks at the PATH: a codegraph there is not used', () => {

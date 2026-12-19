@@ -187,6 +187,7 @@ export async function installTool(name, {
   const opts = { home, manifest, platform };
   const parent = join(toolsDir(home), name);
   if (toolStatus(name, opts).ok) {
+    writePointer(parent, spec.version);
     dropOtherVersions(parent, spec.version);
     return { name, version: spec.version, outcome: 'present' };
   }
@@ -204,8 +205,17 @@ export async function installTool(name, {
     tidy(parent);
     throw err instanceof ToolError ? err : new ToolError(err instanceof Error ? err.message : String(err));
   }
+  writePointer(parent, spec.version);
   dropOtherVersions(parent, spec.version);
   return { name, version: spec.version, outcome: 'installed' };
+}
+
+/** `<tool>/current.json`: the version a job's engine must run (the engine reads it, never "the newest folder"). Atomic: written aside, then renamed. */
+function writePointer(parent, version) {
+  const file = join(parent, 'current.json');
+  const aside = `${file}.${process.pid}.tmp`;
+  writeFileSync(aside, `${JSON.stringify({ version })}\n`);
+  renameSync(aside, file);
 }
 
 /** Stage -> final. An existing final folder is set aside first and restored if the new one cannot be put in place. */
@@ -230,7 +240,7 @@ const ONE_HOUR = 3600_000;
 /** Older pinned versions are not kept. A .stage- or .old- folder may belong to a concurrent install: it goes only when an hour old. */
 function dropOtherVersions(parent, version) {
   for (const other of readdirSync(parent)) {
-    if (other === version) continue;
+    if (other === version || other === 'current.json') continue;
     const path = join(parent, other);
     if (other.startsWith('.stage-') || other.includes('.old-')) {
       try { if (Date.now() - statSync(path).mtimeMs < ONE_HOUR) continue; } catch { continue; }
