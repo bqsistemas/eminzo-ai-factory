@@ -389,7 +389,10 @@ describe('memory.md with levels', () => {
   test('each result names its level, and an overridden one says by which level', () => {
     assert.match(text, /^### 1\. repo \| lessons \| job 001-a \| 2026-12-19$/m);
     assert.match(text, /^### 2\. product \| lessons \| job 006-p \| 2026-12-19 \| overridden by repo$/m);
-    assert.match(text, /^> - Abbreviate\.$/m);
+    // An overridden entry is reduced to its title and a marker: its facts are not to be followed, so they take no room.
+    assert.match(text, /^> \(overridden by repo: not to be followed\)$/m);
+    assert.doesNotMatch(text, /^> - Abbreviate\.$/m);
+    assert.match(text, /^> - Never abbreviate\.$/m);
   });
   test('the quoting rule still holds', () => {
     assert.equal((text.match(/^## /gm) ?? []).length, 1);
