@@ -9,10 +9,12 @@ import { CliError, VERSION, distDir, engineFolder, homeDir } from './paths.js';
 const HELP = `eminzo ${VERSION}: the Eminzo software factory engine
 
 Once per machine:
-  eminzo install [--dry-run] [--force] [--no-mcp] [--with <tools>] [--no-tools]
+  eminzo install [--dry-run] [--force] [--no-mcp] [--with <tools>] [--no-tools] [--yes]
                                          install the Claude Code and Codex skill and agents in your home folder,
                                          and register the "eminzo" MCP server in both (shows everything it does);
-                                         --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools
+                                         --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools;
+                                         --yes takes the defaults without asking (both tools);
+                                         on a terminal, with none of those flags, a full-screen installer asks (set CI=1 for plain text)
   eminzo uninstall [--dry-run]           remove what eminzo install added, tools included (changed files and others' entries are kept)
   eminzo doctor [--json]                 check node, git, gh, the installed adapters and this repository
 
@@ -83,7 +85,7 @@ function show(args, dist) {
 }
 
 /** @returns {Promise<number>} exit status */
-export async function main(argv, { env = process.env, cwd = process.cwd() } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null } = {}) {
   const [command, ...args] = argv;
   try {
     if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -99,15 +101,25 @@ export async function main(argv, { env = process.env, cwd = process.cwd() } = {}
     const home = homeDir(env);
     switch (command) {
       case 'install': {
-        const { rest, tools } = await takeWith(args);
-        const f = flags(rest, ['--dry-run', '--force', '--no-mcp', '--no-tools']);
+        const taken = await takeWith(args);
+        let tools = taken.tools;
+        const f = flags(taken.rest, ['--dry-run', '--force', '--no-mcp', '--no-tools', '--yes']);
         if (tools.length && f['--no-tools']) throw new CliError('--with and --no-tools together: pick one', 2);
+        // On a terminal with no choice already made by a flag, the full-screen installer asks; everything else is the text install.
+        const { shouldUseTui } = await import('./tui/install-tui.js');
+        const wantsTui = shouldUseTui({ stdin, stdout, env, interactive: !tools.length && !f['--no-tools'] && !f['--dry-run'] && !f['--yes'] });
+        if (wantsTui) {
+          const run = tui ?? (await import('./tui/install-tui.js')).runInstallTui;
+          return await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'] });
+        }
+        // --yes: no questions, the defaults (every managed tool) unless --with or --no-tools already chose.
+        if (f['--yes'] && !tools.length && !f['--no-tools']) tools = Object.keys((await import('./tools.js')).loadManifest());
         const { install } = await import('./install.js');
-        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'] });
+        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], out: stdout });
         if (!tools.length) return base;
         // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
         const { installTools } = await import('./tools.js');
-        return Math.max(base, await installTools(tools, { home, env, dryRun: f['--dry-run'] }));
+        return Math.max(base, await installTools(tools, { home, env, dryRun: f['--dry-run'], out: stdout }));
       }
       case 'uninstall': {
         const f = flags(args, ['--dry-run']);

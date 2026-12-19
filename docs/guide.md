@@ -49,6 +49,13 @@ eminzo install --dry-run   # optional: lists what it would write and register
 eminzo install
 ```
 
+On a terminal, a plain `eminzo install` opens a full-screen installer: welcome, the components to pick (CodeGraph and
+Engram are pre-checked; installing never switches a capability on), progress per item and a summary with the next steps, with
+the Eminzo logo on the right. Keys: arrows or `j`/`k` move, `Space` toggles, `Enter` continues, `q` or `Esc` cancels without
+writing anything, `Ctrl-C` stops. Without a terminal, in CI (`CI` set), with `TERM=dumb`, or with `--with`, `--no-tools`,
+`--dry-run` or `--yes`, the text install runs as before (`--yes` installs the managed tools without asking). `NO_COLOR` turns the
+colors off. The CLI README says how to regenerate the logo.
+
 Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into
 `~/.eminzo/tools/<name>/<version>/`, outside your repositories, at the version pinned in the manifest the CLI ships
 (CodeGraph from a shipped lockfile, Engram from a sha256-checked release archive), and runs them by absolute path. Only

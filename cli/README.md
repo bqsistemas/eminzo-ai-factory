@@ -69,6 +69,27 @@ entry it adds is printed.
 
 Then close and reopen Claude Code (or Codex): a session loads its skills when it starts.
 
+#### The installer (on a terminal)
+
+On a terminal, a plain `eminzo install` opens a full-screen installer with the Eminzo logo on the right: a welcome screen
+(what goes where), the components to pick (the skills, agents and MCP server are required; CodeGraph and Engram are
+pre-checked, each with its size and whether it is already installed), progress per item (download, checksum, unpack or
+`npm ci`) and a summary with what failed, the command to retry it and the next steps. Installing never switches a
+capability on: they stay off until you enable them in `~/.eminzo/config.json` (see Capability switches in the guide).
+
+Keys: `Up`/`Down` or `j`/`k` move, `Space` toggles a tool, `Enter` continues or installs, `q` or `Esc` cancels on the first two
+screens (nothing is written), `Ctrl-C` stops at any time, any key leaves the summary. The terminal is restored on exit, on
+Ctrl-C, on SIGTERM and on an error. Cancelling exits 1; a failed tool exits 1; Ctrl-C exits 130.
+
+It opens only when stdin and stdout are both terminals, `CI` is not set, `TERM` is not `dumb`, and no choice was made by a
+flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--with`, `--no-tools`, `--dry-run`, `--yes`) the text install
+runs with the same output as before. `--yes` installs without asking and takes the defaults (both managed tools). `--force` and `--no-mcp` work in
+both. The logo hides below 100 columns or when the window is short; `NO_COLOR` turns colors off and shows a monochrome logo.
+
+The logo is pre-rendered at development time into `cli/assets/brand/logo.json` (truecolor, 256-color and monochrome text), so
+nothing decodes an image at runtime. To regenerate it after changing `cli/assets/brand/eminzo-icon.png`:
+`node cli/scripts/render-logo.mjs [--cols 30]` (8-bit RGB or RGBA, non-interlaced PNGs only).
+
 #### Managed tools (optional)
 
 ```sh

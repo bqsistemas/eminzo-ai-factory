@@ -129,19 +129,25 @@ function npmCommand(platform, execPath, exists) {
   return ['npm', []];
 }
 
-async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, maxBytes = MAX_BYTES, timeoutMs = FETCH_TIMEOUT_MS }) {
+/** A progress callback that can never break an install: `onPhase('download' | 'verify' | 'unpack' | 'npm')`. */
+const phaseReporter = (onPhase) => (phase) => { try { onPhase?.(phase); } catch { /* a broken display never stops an install */ } };
+
+async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, phase, maxBytes = MAX_BYTES, timeoutMs = FETCH_TIMEOUT_MS }) {
   const key = platformKey(platform, arch);
   const asset = spec.assets?.[key];
   if (!asset) throw new ToolError(`${name} has no build for ${key} (available: ${Object.keys(spec.assets ?? {}).join(', ')})`);
   const url = `https://github.com/${spec.source}/releases/download/${spec.tag}/${asset.file}`;
   const tar = tarCommand(platform, env, exists);
+  phase('download');
   const res = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new ToolError(`downloading ${url} failed (HTTP ${res.status})`);
   if (res.url && !res.url.startsWith('https://')) throw new ToolError(`downloading ${url} ended at a URL that is not https (${res.url}); refusing`);
   const bytes = await readCapped(res, maxBytes, asset.file);
+  phase('verify');
   const got = sha256(bytes);
   if (got !== asset.sha256) throw new ToolError(`checksum mismatch for ${asset.file}: expected ${asset.sha256}, got ${got}; nothing was unpacked`);
   const archive = join(stage, `.download-${asset.file}`);
+  phase('unpack');
   writeFileSync(archive, bytes);
   run(spawn, tar, ['-xf', archive, ...(platform === 'win32' ? [] : ['--no-same-owner']), '-C', stage], { env }, `unpacking ${asset.file}`);
   rmSync(archive, { force: true });
@@ -151,11 +157,12 @@ async function stageRelease(name, spec, stage, { fetch, spawn, platform, arch, e
   return { entrySha256: sha256(readFileSync(entry)) };
 }
 
-function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists }) {
+function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists, phase }) {
   const key = platformKey(platform, arch);
   if (spec.platforms && !spec.platforms.includes(key)) throw new ToolError(`${name} has no build for ${key} (available: ${spec.platforms.join(', ')})`);
   for (const file of ['package.json', 'package-lock.json']) copyFileSync(join(shipped, spec.dir, file), join(stage, file));
   const [cmd, lead] = npmCommand(platform, execPath, exists);
+  phase('npm');
   run(spawn, cmd, [...lead, 'ci', '--ignore-scripts', '--no-audit', '--no-fund', '--prefix', stage], { env }, `npm ci for ${name}`);
   const entry = join(stage, entryOf(spec, platform));
   if (!existsSync(entry)) throw new ToolError(`${entryOf(spec, platform)} is missing after npm ci`);
@@ -165,13 +172,15 @@ function stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, exec
 
 /**
  * Install one tool at its pinned version: stage next to the final folder, verify, rename. Anything that fails removes the stage.
+ * `onPhase` (optional) hears each step as it starts: `download`, `verify`, `unpack` (release tools) or `npm` (npm tools).
  * @returns {Promise<{ name: string, version: string, outcome: 'installed' | 'present' }>}
  */
 export async function installTool(name, {
   home, manifest = loadManifest(), fetch = globalThis.fetch, spawn = defaultSpawn, platform = process.platform, arch = process.arch,
-  env = process.env, shipped = join(CLI_ROOT, 'tools'), execPath = process.execPath, exists = existsSync, rename = renameSync, ...limits
+  env = process.env, shipped = join(CLI_ROOT, 'tools'), execPath = process.execPath, exists = existsSync, rename = renameSync, onPhase = null, ...limits
 }) {
   const spec = specOf(manifest, name);
+  const phase = phaseReporter(onPhase);
   const opts = { home, manifest, platform };
   const parent = join(toolsDir(home), name);
   if (toolStatus(name, opts).ok) {
@@ -183,8 +192,8 @@ export async function installTool(name, {
   const stage = mkdtempSync(join(parent, `.stage-${spec.version}-`));
   try {
     const record = spec.kind === 'npm'
-      ? stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists })
-      : await stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, ...limits });
+      ? stageNpm(name, spec, stage, { shipped, spawn, platform, arch, env, execPath, exists, phase })
+      : await stageRelease(name, spec, stage, { fetch, spawn, platform, arch, env, exists, phase, ...limits });
     writeFileSync(join(stage, MARKER), `${JSON.stringify({ name, version: spec.version, ...record }, null, 2)}\n`);
     putInPlace(stage, final, rename);
   } catch (err) {
