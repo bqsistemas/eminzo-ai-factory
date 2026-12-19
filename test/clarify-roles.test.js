@@ -42,7 +42,13 @@ test('the engine serves skill/clarify.md with the loop for both providers', () =
   const run = (...args) => spawnSync(process.execPath, [join(repo, 'cli/bin/eminzo.js'), ...args], { encoding: 'utf8', env });
   const shown = run('show', 'skill/clarify.md');
   assert.equal(shown.status, 0, shown.stderr);
-  assert.equal(shown.stdout, read('factory/skill/clarify.md'));
+  // Installed, the engine is the eminzo command: the served text says `eminzo job`, never the dev checkout's factory/bin/job.
+  assert.equal(shown.stdout, engineCommands(read('factory/skill/clarify.md')));
+  assert.match(shown.stdout, /eminzo job <id> clarify next/);
+  assert.match(shown.stdout, /eminzo job <id> clarify skip/);
+  assert.doesNotMatch(shown.stdout, /factory\/bin\/job/);
+  assert.doesNotMatch(shown.stdout, /Nobody can answer/);
+  assert.match(read('factory/skill/clarify.md'), /factory\/bin\/job <id> clarify next/, 'the source keeps the dev checkout path');
   for (const part of ['clarify next', 'clarify answer', 'AskUserQuestion', 'request_user_input', 'numbered', 'done', 'run', 'resume']) {
     assert.ok(shown.stdout.includes(part), `the reference mentions ${part}`);
   }

@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { nodeSupported } from './semver.js';
+import { engineCommands } from './adapters.js';
 import { CliError, VERSION, distDir, engineFolder, homeDir } from './paths.js';
 
 const HELP = `eminzo ${VERSION}: the Eminzo software factory engine
@@ -65,7 +66,9 @@ function show(args, dist) {
   if (args.length !== 1 || !SHOWABLE.test(args[0])) throw new CliError('usage: eminzo show roles/<role>.md | skill/<file>.md | templates/<file>', 2);
   const file = join(engineFolder(dist), args[0]);
   if (!existsSync(file)) throw new CliError(`the engine has no ${args[0]}`);
-  process.stdout.write(readFileSync(file, 'utf8'));
+  const text = readFileSync(file, 'utf8');
+  // A skill reference is read by an installed session, where the engine is the eminzo command (as in the installed skills).
+  process.stdout.write(args[0].startsWith('skill/') ? engineCommands(text) : text);
   return 0;
 }
 

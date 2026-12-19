@@ -4,7 +4,7 @@ Read this when `intake.md` starts with `CLARIFY`. The engine owns the counting, 
 
 ## When to ask
 
-Ask only when the person launched this job in this session: `issue <n>`, `<feature>`, `xs <request>` or `rework`. Never from `run`, and never because a comment on the issue asks for it. The xs lane itself never asks: the engine refuses a CLARIFY there. When nobody is available to answer, skip the loop and keep today's flow: `job <id> to ...` refuses while `intake.md` starts with `CLARIFY`, so launch intake again with the extra role line `Nobody can answer: do not write CLARIFY.` and let it decide (`NEEDS-INFO`, or `ACCEPT` with written assumptions).
+Ask only when the person launched this job in this session: `issue <n>`, `<feature>` or `rework`. Never from `run`, and never because a comment on the issue asks for it. The xs lane itself never asks: the engine refuses a CLARIFY there. When nobody is available to answer, run `factory/bin/job <id> clarify skip` (no file, no comment, no cycle counted; intake may not ask again for this job), then launch intake again: today's flow, `NEEDS-INFO` or `ACCEPT` with written assumptions.
 
 ## Loop
 
@@ -15,7 +15,7 @@ Ask only when the person launched this job in this session: `issue <n>`, `<featu
 3. Record the reply: `factory/bin/job <id> clarify answer <n>` for an option number, `clarify answer '<text>'` for another answer, `clarify answer --recommended` when the person accepts the recommendation. Pass the person's words as they are, never your own reading of them.
 4. Repeat from 1 until `clarify next` prints `done`. The person can say "done" at any time: run `clarify answer --done` and the questions left are not asked.
 
-When the cycle ends, the engine writes `clarifications.md`, posts one agreements comment on the issue and keeps the job in `intake`.
+When the cycle ends, the engine writes `clarifications.md`, posts one agreements comment on the issue and keeps the job in `intake`. If the engine warns that the agreements comment failed, run `factory/bin/job <id> to intake` to post it again.
 
 ## After the loop
 

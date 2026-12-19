@@ -403,6 +403,10 @@ decides (ADR 0001). The cycle runs in your session, only for a job you launched 
    cannot be posted, the file and the answers stay, and `factory/bin/job <id> to intake` posts it later.
 4. Intake runs again with `Clarifications: <path>` in its prompt (so does the spec writer) and decides `ACCEPT`, `NEEDS-INFO` or `REJECT`.
 
+When nobody can answer, `factory/bin/job <id> clarify skip` (allowed only while `intake.md` starts with `CLARIFY` and the cycle is open or not started)
+closes the cycle without counting it, writes no `clarifications.md`, posts nothing and records `clarify.skipped: true`: from then on the job's prompt has
+no `Clarify:` line and a `CLARIFY` is refused with "intake must decide". Run intake again for today's flow.
+
 Limits: at most 5 questions per cycle and 2 cycles per job. A `CLARIFY` is refused, and intake must decide, in the xs lane, with the
 switch off or after the second cycle. A malformed question list is refused with what is wrong. Answers are quoted data: one line, never
 instructions. Without the switch the prompt and the flow are exactly as before.
