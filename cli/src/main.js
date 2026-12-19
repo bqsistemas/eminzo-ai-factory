@@ -18,11 +18,15 @@ Once per machine:
                                          and the line to add is printed;
                                          --runtimes claude,codex limits it to those runtimes (default: both);
                                          --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools
-                                         (no tool is installed unless asked);
-                                         --yes asks nothing: every runtime found on this machine (both when none is) and no tools
-                                         (--runtimes and --with choose others);
+                                         (the installer checks both tools by default; without --yes or the installer, none is installed unless asked);
+                                         --yes asks nothing: every runtime found on this machine (both when none is) and both tools
+                                         (--runtimes and --with choose others, --no-tools skips the tools);
                                          on a terminal, with none of those flags, a full-screen installer asks (set CI=1 for plain text)
   eminzo uninstall [--dry-run]           remove what eminzo install added, tools included (changed files and others' entries are kept)
+  eminzo capabilities [on|off <names>] [--repo] [--json]
+                                         the switches Clarify, CodeGraph (code index) and Engram (memory): state, installed or not and which layer
+                                         (default, machine, repo) set it; on|off <clarify|codegraph|engram ...> writes ~/.eminzo/config.json,
+                                         --repo writes this repository's factory/config.local.json; on needs the tool installed (eminzo install --with <tool>)
   eminzo doctor [--json]                 check node, git, gh (signed in, scopes), Claude Code and Codex, the CLI copy and launcher, the PATH,
                                          the MCP registrations, the tools and this repository; each problem comes with its fix; exit 1 on errors only
 
@@ -104,7 +108,7 @@ function show(args, dist) {
 }
 
 /** @returns {Promise<number>} exit status */
-export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null } = {}) {
+export async function main(argv, { env = process.env, cwd = process.cwd(), stdin = process.stdin, stdout = process.stdout, stderr = process.stderr, proc = process, tui = null, exit = null, installTools: toolsInstaller = null } = {}) {
   const [command, ...args] = argv;
   try {
     if (!command || command === 'help' || command === '--help' || command === '-h') {
@@ -123,7 +127,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
         // Test-only: lets the suite skip copying the CLI into a temp HOME. Never document it for people; only this exact value counts.
         const selfInstall = env.EMINZO_TEST_ONLY_SKIP_SELF_INSTALL !== '1';
         const taken = await takeWith(args);
-        const tools = taken.tools;
+        let tools = taken.tools;
         const chosen = takeValue(taken.rest, '--runtimes');
         const { parseRuntimes, detectRuntimesSync, RUNTIME_IDS } = await import('./runtimes.js');
         let runtimes = chosen.value === undefined ? null : parseRuntimes(chosen.value);
@@ -140,23 +144,47 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
           if (code === 130 || code === 143) (exit ?? process.exit)(code);
           return code;
         }
-        // --yes: no questions, the defaults: every runtime found on this machine (both when none is) and no managed tools (--with adds them).
+        // --yes: no questions, the defaults: every runtime found on this machine (both when none is) and both managed tools (--with picks a subset, --no-tools skips them).
+        // A tool the config explicitly turned off is neither downloaded nor turned on; an absent key is the default (on).
+        const yesTools = f['--yes'] && !tools.length && !f['--no-tools'];
+        if (yesTools) {
+          const chosen = (await import('./capabilities.js')).homeChoices(home);
+          tools = Object.keys((await import('./tools.js')).loadManifest()).filter((name) => chosen[name] !== false);
+        }
         if (f['--yes'] && !runtimes) {
           const found = detectRuntimesSync({ home, env });
           runtimes = RUNTIME_IDS.filter((id) => found[id]);
           if (!runtimes.length) runtimes = [...RUNTIME_IDS];
         }
         const { install } = await import('./install.js');
-        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, selfInstall, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
-        if (!tools.length) return base;
-        // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
-        const { installTools } = await import('./tools.js');
-        return Math.max(base, await installTools(tools, { home, env, dryRun: f['--dry-run'], out: stdout }));
+        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], yes: yesTools, runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, selfInstall, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
+        const { applyInstallChoice } = await import('./capabilities.js');
+        const choice = { yes: yesTools, noTools: f['--no-tools'], with: taken.tools, dryRun: f['--dry-run'] };
+        const report = (res) => {
+          if (res.action === 'refuse') stdout.write(`warning: ${res.reason}\n`);
+          else if (res.action !== 'none') stdout.write(`${f['--dry-run'] ? 'would write' : res.action === 'same' ? 'keep' : 'write'} ~/.eminzo/config.json (capability switches)\n`);
+        };
+        if (!tools.length) { report(applyInstallChoice(home, choice)); return base; }
+        // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it. One that failed is not turned on.
+        const install1 = toolsInstaller ?? (await import('./tools.js')).installTools;
+        let status = base;
+        const installed = {};
+        for (const name of tools) {
+          const code = await install1([name], { home, env, dryRun: f['--dry-run'], out: stdout });
+          installed[name] = code === 0;
+          status = Math.max(status, code);
+        }
+        report(applyInstallChoice(home, { ...choice, installed }));
+        return status;
       }
       case 'uninstall': {
         const f = flags(args, ['--dry-run']);
         const { uninstall } = await import('./install.js');
         return uninstall({ home, env, dryRun: f['--dry-run'] });
+      }
+      case 'capabilities': {
+        const { capabilitiesCommand } = await import('./capabilities-cmd.js');
+        return capabilitiesCommand({ args, home, env, cwd, out: stdout, err: stderr });
       }
       case 'doctor': {
         const f = flags(args, ['--json']);

@@ -4,6 +4,7 @@
 import { install as installBase, pathStep, planInstall } from '../install.js';
 import { binOnPath, detectShell, rcTargets } from '../path-setup.js';
 import { RUNTIME_IDS } from '../runtimes.js';
+import { TOOL_SWITCHES, homeChoices, writeSwitches } from '../capabilities.js';
 import { TOOL_SIZES, installTool, loadManifest, toolStatus } from '../tools.js';
 import { detectEnvironment, filesSummary } from './detect.js';
 import { cleanupImages, imageProtocol, placeImage } from './images.js';
@@ -20,8 +21,8 @@ export function shouldUseTui({ stdin, stdout, env, interactive }) {
 }
 
 const TOOLS = {
-  codegraph: { label: 'CodeGraph', desc: 'Maps the structure of your code, so agents read less and find more. Off until you enable it.', size: TOOL_SIZES.codegraph },
-  engram: { label: 'Engram', desc: 'Persistent memory across agent sessions, kept on this machine. Off until you enable it.', size: TOOL_SIZES.engram },
+  codegraph: { label: 'CodeGraph', desc: 'Agents query a map of your code instead of reading files one by one: fewer tokens, faster specs and reviews. Builds a local index per repository; nothing leaves your machine.', size: TOOL_SIZES.codegraph },
+  engram: { label: 'Engram', desc: 'Agents start each job with what earlier jobs in this repository learned: decisions, clarifications, lessons. Stored only on this machine.', size: TOOL_SIZES.engram },
 };
 
 const PHASES = { download: 'downloading', verify: 'verifying the checksum', unpack: 'unpacking', npm: 'installing packages (npm ci)' };
@@ -39,7 +40,7 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, selfInstall = true, deps = {} }) {
-  const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
+  const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), writeSwitches, homeChoices, ...deps };
   if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
   // What the install would do per runtime, to show what is new and what is already there.
   const files = {};
@@ -50,14 +51,15 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
   const shell = detectShell(env);
   const rcFiles = rcTargets({ shell, home, env }).map((f) => (f.startsWith(`${home}/`) ? `~/${f.slice(home.length + 1)}` : f));
   const names = Object.keys(TOOLS).filter((n) => Object.hasOwn(d.manifest, n));
-  // Both tools start unchecked: nothing is downloaded unless the person asks.
+  // Both capabilities start checked (a re-run starts from what ~/.eminzo/config.json says): the person unchecks what they do not want.
+  const before = d.homeChoices(home);
   let state = initialState({
     version,
     mcp,
     welcome: { files },
     // --no-path ('skip') hides the offer; --path ('add') checks it, even when the folder is already on the PATH.
     path: path === 'skip' ? null : { shell, files: rcFiles, onPath: binOnPath(home, env), ...(path === 'add' ? { checked: true } : {}) },
-    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: false })),
+    tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: before[n] !== false })),
   });
 
   const color = !env.NO_COLOR;
@@ -157,18 +159,37 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
           step('path', 'failed', err.message);
         }
       }
+      const worked = {};
       for (const name of chosen) {
         if (aborted) return;
         const { version: pinned } = d.manifest[name];
         step(name, 'running', `${pinned}: starting`);
         try {
           const res = await d.installTool(name, { home, env, manifest: d.manifest, onPhase: (ph) => step(name, 'running', `${pinned}: ${PHASES[ph] ?? ph}`) });
+          worked[name] = true;
           step(name, 'done', `${pinned} ${res.outcome === 'present' ? 'already installed' : 'installed'}`);
         } catch (err) {
           step(name, 'failed', err.message);
         }
       }
       if (aborted) return;
+      // What was installed is turned on, what was left unchecked is turned off; a tool that failed keeps what the file said.
+      step('config', 'running', 'writing ~/.eminzo/config.json');
+      try {
+        const switches = {};
+        for (const item of state.items) {
+          const key = TOOL_SWITCHES[item.tool];
+          if (!key) continue;
+          if (!item.checked) switches[key] = false;
+          else if (worked[item.tool]) switches[key] = true;
+        }
+        const res = d.writeSwitches(home, switches);
+        const on = Object.entries(switches).filter(([, v]) => v).map(([k]) => k);
+        if (res.action === 'refuse') step('config', 'warn', 'left as it is (not valid JSON); eminzo capabilities on|off changes it after you fix the file');
+        else step('config', 'done', on.length ? `on: ${on.join(', ')}` : 'both off');
+      } catch (err) {
+        step('config', 'failed', err.message);
+      }
       clearInterval(ticker);
       dispatch(() => update(state, { type: 'finished' }));
     }

@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // Dev-time only: prepares the Eminzo mark for the installer. Nothing here runs at install time: the CLI ships the
 // generated files, never an image decoder.
-//   node cli/scripts/render-logo.mjs [cli/assets/brand/eminzo-mark.png] [--cols 18] [--rows 7] [--out cli/assets/brand/logo.json]
+//   node cli/scripts/render-logo.mjs [cli/scripts/brand/eminzo-mark-source.png] [--cols 26] [--rows 11] [--out cli/assets/brand/logo.json]
 //     renders the mark into the colored text the installer shows where no terminal image protocol is available (logo.json);
 //   node cli/scripts/render-logo.mjs <big-mark.png> --make-mark [--width 360]
-//     crops the mark to its visible area and writes the PNG the installer sends to terminals that show images (eminzo-mark.png).
-// The text logo packs a 2x2 block of area-averaged pixels into each cell with the quadrant blocks (one foreground and one
-// background color per cell, whichever split fits the four pixels best). Pixels that are mostly transparent get no color at
-// all, so the edges of the mark blend into whatever background the terminal has.
+//     crops the mark to its visible area, sizes it for the logo box and writes the PNG the installer sends to terminals that show
+//     images (cli/assets/brand/eminzo-logo.png, under 30 KB: only this one ships; the source stays in cli/scripts/brand).
+// The text logo is a flat two-tone drawing of the mark made of half blocks (see "The text logo" below); where the mark is
+// transparent no color is painted, so the terminal's own background shows.
+// node cli/scripts/preview-logo.mjs rasterizes logo.json to a PNG so the result can be looked at.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,6 +150,11 @@ export function encodePng({ width, height, data }) {
   return Buffer.concat([SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw, { level: 9 })), pngChunk('IEND', Buffer.alloc(0))]);
 }
 
+/** Every channel (alpha too) rounded to a multiple of `step`: far fewer distinct values, so the PNG deflates to a fraction of its size. */
+export function quantize(png, step = 8) {
+  return { ...png, data: Uint8Array.from(png.data, (v) => Math.min(255, Math.round(v / step) * step)) };
+}
+
 /** The 256-color index closest to an RGB color (6x6x6 cube or the gray ramp). */
 function to256(c) {
   const level = (v) => (v < 48 ? 0 : v < 115 ? 1 : Math.min(5, Math.floor((v - 35) / 40)));
@@ -160,72 +166,96 @@ function to256(c) {
   return dist(cube(c.r), cube(c.g), cube(c.b)) <= dist(gv, gv, gv) ? ci : 232 + gray;
 }
 
-// The text logo is drawn in Eminzo green (#39FF14, the brand): the mark's luminance is mapped onto a ramp from a dark green
-// through the brand green to a light green highlight, whatever hue the PNG has. (The inline PNG is the official asset, untouched.)
-const RAMP = [[0, [6, 70, 10]], [0.5, [57, 255, 20]], [1, [200, 255, 184]]];
-/** The shade of green for a color: its luminance picks the point on the ramp (mid gray is exactly #39FF14). */
-export function toGreen(c) {
-  const t = Math.max(0, Math.min(1, (0.299 * c.r + 0.587 * c.g + 0.114 * c.b) / 270));
-  const [[t0, a], [t1, b]] = t <= 0.5 ? [RAMP[0], RAMP[1]] : [RAMP[1], RAMP[2]];
-  const k = (t - t0) / (t1 - t0);
-  return { r: Math.round(a[0] + (b[0] - a[0]) * k), g: Math.round(a[1] + (b[1] - a[1]) * k), b: Math.round(a[2] + (b[2] - a[2]) * k) };
+// The text logo is a flat, two-tone drawing of the mark's shape, not a rendering of its 3D shading (a luminance ramp turns every
+// gradient into speckle at this size). Steps:
+//   1. Shape: the alpha channel, area-averaged onto a pixel grid twice as tall as the text grid, thresholded, then cleaned (isolated
+//      pixels removed, one-pixel holes filled) so the outline, the "e" counter and the 2's bar stay clear.
+//   2. Tone: each pixel is the brand green (the ribbon's face) or a darker green (the folds and inner shadow, where the source is clearly
+//      darker than its face), then a majority filter makes every tone a solid patch.
+//   3. Cells: half blocks. Each cell holds two vertical pixels: both set and equal is a full block, both set and different is an upper half
+//      block with the lower tone as background, one set is a half block with no background (the terminal's own shows through). Half
+//      blocks are full-cell glyphs that every font draws edge to edge; quadrants would double the horizontal resolution but their
+//      diagonal and corner glyphs are drawn with gaps or different weights in many fonts, which brings the speckle back.
+export const BRAND = { r: 0x39, g: 0xff, b: 0x14 };
+export const SHADE = { r: 0x1e, g: 0x8a, b: 0x0b };
+const TONES = [BRAND, SHADE];
+
+const lumaOf = (r, g, b) => 0.299 * r + 0.587 * g + 0.114 * b;
+const COVER = 0.5;
+
+/** The pixel grid of the mark: `shape` (1 = ribbon) and `tone` (0 brand, 1 shade) per pixel, `w` x `h`. */
+export function markPixels(png, w, h, { darker = 0.62 } = {}) {
+  const grid = resample(png, w, h);
+  const shape = new Uint8Array(w * h);
+  const lum = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i += 1) {
+    shape[i] = grid.data[i * 4 + 3] >= COVER * 255 ? 1 : 0;
+    lum[i] = lumaOf(grid.data[i * 4], grid.data[i * 4 + 1], grid.data[i * 4 + 2]);
+  }
+  const at = (m, x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : m[y * w + x]);
+  const around4 = (m, x, y) => at(m, x - 1, y) + at(m, x + 1, y) + at(m, x, y - 1) + at(m, x, y + 1);
+  // Isolated pixels go; a hole with ribbon on three or four sides is filled.
+  for (let pass = 0; pass < 2; pass += 1) {
+    const next = Uint8Array.from(shape);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      const n = around4(shape, x, y);
+      if (shape[y * w + x] && n <= 0) next[y * w + x] = 0;
+      if (!shape[y * w + x] && n >= 4) next[y * w + x] = 1;
+    }
+    shape.set(next);
+  }
+  // The face is the typical brightness of the ribbon; clearly darker pixels are folds.
+  const lit = [...lum].filter((_, i) => shape[i]).sort((p, q) => p - q);
+  const face = lit.length ? lit[Math.floor(lit.length * 0.6)] : 0;
+  const tone = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i += 1) tone[i] = shape[i] && lum[i] < face * darker ? 1 : 0;
+  // Majority filter: a pixel takes the tone most of its 3x3 neighbourhood (itself counted twice) has; repeated until it settles.
+  for (let pass = 0; pass < 4; pass += 1) {
+    const next = Uint8Array.from(tone);
+    for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+      if (!shape[y * w + x]) continue;
+      let dark = 0; let all = 0;
+      for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) {
+        if (!at(shape, x + dx, y + dy)) continue;
+        const wt = dx === 0 && dy === 0 ? 2 : 1;
+        all += wt; dark += wt * at(tone, x + dx, y + dy);
+      }
+      next[y * w + x] = dark * 2 > all ? 1 : 0;
+    }
+    tone.set(next);
+  }
+  return { w, h, shape, tone };
 }
 
-// The quadrant blocks by which of the four pixels (upper left 1, upper right 2, lower left 4, lower right 8) are foreground.
-const QUADRANT = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
-// The terminal background the logo is tuned for (the installer's dark theme): transparent pixels are judged against it.
-const BG = { r: 11, g: 17, b: 23 };
-const SOLID = 0.5;
-// The mark against anything dark: green clearly above red and bright enough to see.
-const isMark = (p) => p.a >= SOLID && p.g > 60 && p.g - p.r > 40;
+const hexOf = (c) => `${c.r};${c.g};${c.b}`;
 
-const mean = (ps) => ({ r: ps.reduce((n, p) => n + p.r, 0) / ps.length, g: ps.reduce((n, p) => n + p.g, 0) / ps.length, b: ps.reduce((n, p) => n + p.b, 0) / ps.length, a: ps.reduce((n, p) => n + p.a, 0) / ps.length });
-const over = (p) => ({ r: p.r * p.a + BG.r * (1 - p.a), g: p.g * p.a + BG.g * (1 - p.a), b: p.b * p.a + BG.b * (1 - p.a) });
-const rgb = (c) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) });
-
-/** The split of four pixels into foreground and background that loses the least color, as a mask into QUADRANT. */
-function bestSplit(px) {
-  const flat = px.map(over);
-  let best = 1; let bestCost = Infinity;
-  for (let mask = 1; mask < 16; mask += 1) {
-    const side = [flat.filter((_, i) => mask & (1 << i)), flat.filter((_, i) => !(mask & (1 << i)))];
-    const cost = side.reduce((total, group) => {
-      if (!group.length) return total;
-      const m = mean(group.map((c) => ({ ...c, a: 1 })));
-      return total + group.reduce((n, c) => n + (c.r - m.r) ** 2 + (c.g - m.g) ** 2 + (c.b - m.b) ** 2, 0);
-    }, 0);
-    if (cost < bestCost - 1e-9) { best = mask; bestCost = cost; }
-  }
-  return best;
+/** The cell for two vertical pixels (`top`, `bottom`: tone index or -1 for none): `{ ch, fg, bg }` with tone indexes. */
+function cellOf(top, bottom) {
+  if (top < 0 && bottom < 0) return { ch: ' ', fg: -1, bg: -1 };
+  if (bottom < 0) return { ch: '▀', fg: top, bg: -1 };
+  if (top < 0) return { ch: '▄', fg: bottom, bg: -1 };
+  if (top === bottom) return { ch: '█', fg: top, bg: -1 };
+  return { ch: '▀', fg: top, bg: bottom };
 }
 
 /**
  * @param {{ width: number, height: number, data: Uint8Array }} png the mark, RGBA
  * @returns {{ truecolor: string[], ansi256: string[], mono: string[], width: number, height: number }}
- *   one string per text row; `mono` has no escape codes (the mark's shape only, for NO_COLOR)
+ *   one string per text row; `mono` has no escape codes (the same shape in █ ▀ ▄, for NO_COLOR)
  */
-export function renderLogo(png, { cols = 18, rows } = {}) {
-  const height = rows ?? Math.max(1, Math.round((cols * png.height) / png.width / 2));
-  const grid = resample(png, cols * 2, height * 2);
-  const at = (x, y) => { const i = (y * grid.width + x) * 4; return { r: grid.data[i], g: grid.data[i + 1], b: grid.data[i + 2], a: grid.data[i + 3] / 255 }; };
+export function renderLogo(png, { cols = 26, rows = 11 } = {}) {
+  const height = rows;
+  const px = markPixels(png, cols, height * 2);
+  const get = (x, y) => (px.shape[y * px.w + x] ? px.tone[y * px.w + x] : -1);
   const truecolor = []; const ansi256 = []; const mono = [];
   for (let cy = 0; cy < height; cy += 1) {
     let t = ''; let a = ''; let m = '';
     for (let cx = 0; cx < cols; cx += 1) {
-      const px = [at(cx * 2, cy * 2), at(cx * 2 + 1, cy * 2), at(cx * 2, cy * 2 + 1), at(cx * 2 + 1, cy * 2 + 1)];
-      if (px.every((p) => p.a < 0.1)) { t += ' '; a += ' '; m += ' '; continue; }
-      let mask = bestSplit(px);
-      const side = (mk) => px.filter((_, i) => Boolean(mask & (1 << i)) === mk);
-      // The drawn side (foreground) is the more solid one; the other is the background, painted only when it is solid too.
-      if (mean(side(true)).a < mean(side(false)).a) mask = 15 ^ mask;
-      const fg = side(true); const bg = side(false);
-      const f = toGreen(rgb(mean(fg.map((p) => ({ ...p })).map((p) => ({ ...p, ...over(p), a: p.a })))));
-      const solidBg = bg.length > 0 && mean(bg).a >= SOLID;
-      const b = solidBg ? toGreen(rgb(mean(bg.map((p) => ({ ...p, ...over(p) }))))) : null;
-      const ch = QUADRANT[mask];
-      t += `\u001b[38;2;${f.r};${f.g};${f.b}${b ? `;48;2;${b.r};${b.g};${b.b}` : ''}m${ch}\u001b[0m`;
-      a += `\u001b[38;5;${to256(f)}${b ? `;48;5;${to256(b)}` : ''}m${ch}\u001b[0m`;
-      m += QUADRANT[px.reduce((n, p, i) => n | (isMark(p) ? 1 << i : 0), 0)];
+      const { ch, fg, bg } = cellOf(get(cx, cy * 2), get(cx, cy * 2 + 1));
+      if (fg < 0) { t += ' '; a += ' '; m += ' '; continue; }
+      t += `\u001b[38;2;${hexOf(TONES[fg])}${bg >= 0 ? `;48;2;${hexOf(TONES[bg])}` : ''}m${ch}\u001b[0m`;
+      a += `\u001b[38;5;${to256(TONES[fg])}${bg >= 0 ? `;48;5;${to256(TONES[bg])}` : ''}m${ch}\u001b[0m`;
+      m += bg >= 0 ? '▀' : ch;
     }
     truecolor.push(t); ansi256.push(a); mono.push(m);
   }
@@ -239,20 +269,21 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const flag = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
   const makeMark = args.includes('--make-mark');
   if (makeMark) args.splice(args.indexOf('--make-mark'), 1);
-  const width = Number(flag('--width') ?? 360);
-  const cols = Number(flag('--cols') ?? 18);
+  const width = Number(flag('--width') ?? 240);
+  const cols = Number(flag('--cols') ?? 26);
   const rows = flag('--rows');
-  const out = resolve(flag('--out') ?? join(brand, makeMark ? 'eminzo-mark.png' : 'logo.json'));
+  const out = resolve(flag('--out') ?? join(brand, makeMark ? 'eminzo-logo.png' : 'logo.json'));
   try {
     if (makeMark) {
       if (!args[0]) throw new Error('--make-mark needs the source PNG: node cli/scripts/render-logo.mjs <mark.png> --make-mark');
       const cut = cropToAlpha(decodePng(readFileSync(resolve(args[0]))));
       const small = resample(cut, width, Math.round((width * cut.height) / cut.width));
-      writeFileSync(out, encodePng(small));
-      process.stdout.write(`wrote ${out} (${small.width}x${small.height})\n`);
+      const file = encodePng(quantize(small, 8));
+      writeFileSync(out, file);
+      process.stdout.write(`wrote ${out} (${small.width}x${small.height}, ${file.length} bytes)\n`);
     } else {
       if (!Number.isInteger(cols) || cols < 8 || cols > 120) throw new Error('--cols must be a whole number between 8 and 120');
-      const input = resolve(args[0] ?? join(brand, 'eminzo-mark.png'));
+      const input = resolve(args[0] ?? join(here, 'brand', 'eminzo-mark-source.png'));
       const logo = renderLogo(decodePng(readFileSync(input)), { cols, rows: rows ? Number(rows) : undefined });
       writeFileSync(out, `${JSON.stringify(logo, null, 1)}\n`);
       process.stdout.write(`${logo.mono.join('\n')}\nwrote ${out} (${logo.width}x${logo.height})\n`);

@@ -11,6 +11,7 @@ import { build } from '../cli/build.mjs';
 import { checks, doctor } from '../cli/src/doctor.js';
 import { renderDoctor } from '../cli/src/doctor-render.js';
 import { install } from '../cli/src/install.js';
+import { addBlock, pathBlock } from '../cli/src/path-setup.js';
 import { launcherPath } from '../cli/src/launcher.js';
 import { readCurrent } from '../cli/src/self-install.js';
 import { fakeAgentClis } from './helpers/fake-agent-clis.js';
@@ -347,4 +348,77 @@ test('a launcher folder, CLI folder or record that others can write to is a warn
   const r = m.run();
   assert.equal(m.report(r, 'permissions').status, 'warn');
   assert.equal(m.report(r, 'permissions').fix, 'chmod go-w ~/.eminzo/bin ~/.eminzo/cli/current.json');
+});
+
+// ---------- the block is in the rc file but this terminal started before it ----------
+
+const NO_BIN = '/usr/bin:/bin';
+const withBlock = (m, shell, file) => { mkdirSync(join(file, '..'), { recursive: true }); addBlock(file, pathBlock(shell)); };
+
+test('PATH: the block is in the rc but this terminal predates it: a warning that says so, with exec <shell> as the fix', () => {
+  const cases = [['zsh', (h) => join(h, '.zshrc')], ['bash', (h) => join(h, '.bashrc')], ['fish', (h) => join(h, '.config/fish/conf.d/eminzo.fish')]];
+  for (const [shell, rc] of cases) {
+    const m = machine();
+    withBlock(m, shell, rc(m.home));
+    const r = m.run({ env: { PATH: NO_BIN, SHELL: `/bin/${shell}`, HOME: m.home } });
+    for (const id of ['path', 'path_bin']) {
+      assert.equal(m.report(r, id).status, 'warn', `${shell} ${id}: a warning, not an error`);
+      assert.match(m.byId(r, id).detail, new RegExp(`added to ~/.*, but this terminal started before it; open a new terminal or run: exec ${shell}`));
+      assert.equal(m.report(r, id).fix, `exec ${shell}`);
+    }
+    assert.equal(m.byId(r, 'path').level, 'warn');
+  }
+});
+
+test('PATH: no block in any rc keeps the export line; a loaded PATH is ok', () => {
+  const m = machine();
+  const none = m.run({ env: { PATH: NO_BIN, SHELL: '/bin/zsh', HOME: m.home } });
+  assert.equal(m.report(none, 'path').status, 'error');
+  assert.equal(m.report(none, 'path').fix, 'export PATH="$HOME/.eminzo/bin:$PATH"');
+  withBlock(m, 'zsh', join(m.home, '.zshrc'));
+  assert.equal(m.report(m.run(), 'path').status, 'ok', 'loaded: ok whatever the rc says');
+});
+
+test('PATH: a block with no end marker is not a complete block', () => {
+  const m = machine();
+  writeFileSync(join(m.home, '.zshrc'), '# >>> eminzo >>>\nexport PATH=1\n');
+  const r = m.run({ env: { PATH: NO_BIN, SHELL: '/bin/zsh', HOME: m.home } });
+  assert.equal(m.report(r, 'path').fix, 'export PATH="$HOME/.eminzo/bin:$PATH"');
+});
+
+test('Other copies: with the block present but not loaded, the npm copy wins only in this terminal and the uninstall is still advised', () => {
+  const m = machine();
+  withBlock(m, 'zsh', join(m.home, '.zshrc'));
+  const npm = join(m.dir, 'npmbin');
+  mkdirSync(npm);
+  writeFileSync(join(npm, 'eminzo'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(npm, 'eminzo'), 0o755);
+  const r = m.run({ env: { PATH: [npm, ...m.env.PATH.split(delimiter).slice(1)].join(delimiter) } });
+  assert.equal(m.report(r, 'shadow').status, 'warn');
+  assert.match(m.byId(r, 'shadow').detail, /wins only in this terminal/);
+  assert.match(m.byId(r, 'shadow').detail, /nvm use/);
+  assert.match(m.report(r, 'shadow').fix, /npm uninstall -g @eminzo\/factory/);
+  assert.match(m.byId(r, 'path').detail, /added to ~\/\.zshrc, but this terminal started before it/);
+});
+
+// ---------- capabilities ----------
+
+test('Capabilities section: three rows with the exact command to change each, ids cap_*, and a tool that is on but missing is a warning', () => {
+  const m = machine();
+  const r = m.run();
+  const ids = ['cap_clarify', 'cap_code_index', 'cap_memory'];
+  for (const id of ids) { assert.ok(m.byId(r, id), id); assert.equal(m.report(r, id).group, 'capabilities'); }
+  assert.equal(m.report(r, 'cap_clarify').status, 'ok');
+  assert.match(m.byId(r, 'cap_clarify').detail, /on \(default\).*eminzo capabilities off clarify/);
+  assert.equal(m.report(r, 'cap_code_index').status, 'info');
+  assert.match(m.byId(r, 'cap_code_index').detail, /off \(default\).*eminzo capabilities on codegraph/);
+  assert.match(m.byId(r, 'cap_memory').detail, /eminzo capabilities on engram/);
+  writeFileSync(join(m.home, '.eminzo/config.json'), JSON.stringify({ memory: { enabled: true } }));
+  const on = m.run();
+  assert.equal(m.report(on, 'cap_memory').status, 'warn', 'on, but Engram is not installed');
+  assert.equal(m.report(on, 'cap_memory').fix, 'eminzo install --with engram');
+  assert.match(m.byId(on, 'cap_memory').detail, /on \(machine\)/);
+  const text = renderDoctor({ ...on, version, cols: 100, color: false });
+  assert.match(text, /┌─ Capabilities ─+┐/);
+  assert.match(text, /Memory \(Engram\)/);
 });

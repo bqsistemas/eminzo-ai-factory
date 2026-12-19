@@ -11,12 +11,13 @@ import { checkEngineRange, engineRangeInfo } from './engine.js';
 import { binDir, cliDir, launcherPath } from './launcher.js';
 import { MCP_TOOLS, findOnPath, readEntry } from './mcp-register.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
-import { binOnPath, detectShell, pathLine } from './path-setup.js';
+import { binOnPath, blockInRc, detectShell, pathLine } from './path-setup.js';
 import { runProbe, versionOf } from './probe.js';
 import { RUNTIME_IDS, RUNTIME_LABELS, detectRuntimesSync } from './runtimes.js';
 import { readCurrent } from './self-install.js';
 import { MIN_NODE, nodeSupported } from './semver.js';
 import { loadManifest, toolStatus } from './tools.js';
+import { capabilityRows, changeCommand } from './capabilities-cmd.js';
 import { clean } from './tui/render.js';
 
 // The engine's pure helpers for related repositories: this repo's source first, the packaged engine after.
@@ -80,7 +81,7 @@ const GROUPS = {
   runtimes: ['runtime_claude', 'runtime_codex', 'runtimes'],
   install: ['cli_copy', 'launcher', 'path_bin', 'path', 'shadow', 'permissions', 'adapters', 'mcp_claude', 'mcp_codex'],
 };
-const groupOf = (id) => Object.entries(GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? (id.startsWith('tool_') ? 'tools' : 'repository');
+const groupOf = (id) => Object.entries(GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? (id.startsWith('tool_') ? 'tools' : id.startsWith('cap_') ? 'capabilities' : 'repository');
 const LABELS = {
   node: 'Node', node_launcher: 'Launcher Node', sqlite: 'node:sqlite', git: 'Git', gh: 'GitHub CLI', gh_scopes: 'Token scopes', runtimes: 'Runtimes',
   cli_copy: 'CLI copy', launcher: 'Launcher', path_bin: '~/.eminzo/bin', path: 'eminzo on PATH', shadow: 'Other copies', permissions: 'Permissions', adapters: 'Skills, agents',
@@ -201,8 +202,15 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   const shell = detectShell(env);
   const found = onPath('eminzo', env);
   const lineFix = shell ? pathLine(shell) : 'eminzo install --path';
+  // The block may already be in an rc file while this terminal started before it: then the fix is a new shell, not another line.
+  const onPathNow = binOnPath(home, env);
+  const written = onPathNow ? null : blockInRc({ home, env });
+  const writtenIn = written ? (written.file.startsWith(`${home}/`) ? `~/${written.file.slice(home.length + 1)}` : written.file) : null;
+  const reload = written ? `exec ${written.shell}` : null;
   for (const id of ['path', 'path_bin']) {
-    if (binOnPath(home, env)) add(id, 'ok', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is on the PATH`);
+    const label = id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin';
+    if (onPathNow) add(id, 'ok', label, `${tilde('.eminzo/bin')} is on the PATH`);
+    else if (written) add(id, 'warn', label, `added to ${writtenIn}, but this terminal started before it; open a new terminal or run: ${reload}${found ? ` (until then \`eminzo\` resolves to ${found})` : ''}`, { fix: reload });
     else if (found) add(id, 'warn', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is not on the PATH; the skills and agents call \`eminzo\`, which resolves to ${found} (it runs with whichever Node is active)`, { fix: lineFix });
     else add(id, id === 'path' ? 'fail' : 'error', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is not on the PATH and \`eminzo\` was not found; the skills and agents call \`eminzo\`, so it must be on the PATH of the terminal where you start Claude Code or Codex`, { fix: lineFix });
   }
@@ -211,7 +219,8 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   const mine = real(launcher);
   const others = copies.filter(([r]) => r !== mine);
   if (others.length && existsSync(launcher)) {
-    if (copies[0][0] !== mine) add('shadow', 'warn', 'other copies', `${copies[0][1]} comes first on the PATH and wins over the launcher; it runs with whichever Node is active`, { fix: 'npm uninstall -g @eminzo/factory' });
+    if (copies[0][0] !== mine && written) add('shadow', 'warn', 'other copies', `${copies[0][1]} wins only in this terminal, which started before the PATH block was added; a new terminal puts the launcher first. Uninstalling the npm copy is still recommended: \`nvm use\` in a later session puts it back in front`, { fix: 'npm uninstall -g @eminzo/factory' });
+    else if (copies[0][0] !== mine) add('shadow', 'warn', 'other copies', `${copies[0][1]} comes first on the PATH and wins over the launcher; it runs with whichever Node is active`, { fix: 'npm uninstall -g @eminzo/factory' });
     else add('shadow', 'info', 'other copies', `the launcher wins; ${others.map(([, f]) => f).join(', ')} is shadowed`);
   }
 
@@ -261,7 +270,19 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     else add(`tool_${name}`, 'info', name, `not installed (optional; run: eminzo install --with ${name})`, { label });
   }
 
+  // The switches, read through the engine's own resolver, each with the exact command that changes it.
   const root = repoRoot(cwd, env);
+  try {
+    const rows = capabilityRows({ home, env, root: root && existsSync(join(root, 'factory', 'config.json')) ? root : null, manifest: toolManifest, toolStatus });
+    const IDS = { clarify: 'cap_clarify', codegraph: 'cap_code_index', engram: 'cap_memory' };
+    for (const row of rows) {
+      const state = `${row.enabled ? 'on' : 'off'} (${row.layer}); change: ${changeCommand(row)}`;
+      if (row.enabled && row.installed === false) add(IDS[row.name], 'warn', row.label, `on (${row.layer}) but not installed, so a job goes on without it; run: eminzo install --with ${row.name}`, { label: row.label, fix: `eminzo install --with ${row.name}` });
+      else add(IDS[row.name], row.enabled ? 'ok' : 'info', row.label, state, { label: row.label });
+    }
+  } catch (e) {
+    add('cap_config', 'warn', 'capabilities', clean(String(e?.message ?? e)), { label: 'Capabilities', fix: 'fix the file named above, then run: eminzo capabilities' });
+  }
   if (!root) return done();
   const configFile = join(root, 'factory', 'config.json');
   const repository = { root, enabled: false, committedEngine: hasCommittedEngine(root), engine: null, engineOk: null, setup: false };

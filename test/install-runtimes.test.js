@@ -116,11 +116,12 @@ test('--runtimes codex installs only Codex files; a bad value is exit 2; --runti
   assert.equal(bad.code, 2);
 });
 
-test('--yes: no questions, every detected runtime and no tools; --with adds tools; none detected means both', async () => {
+test('--yes: no questions, every detected runtime and both tools; --with picks a subset; none detected means both', async () => {
   const m = machine();
   const y = await cli(['install', '--yes', '--dry-run'], m);
   assert.equal(y.code, 0);
-  assert.doesNotMatch(y.out, /would install (codegraph|engram)/);
+  assert.match(y.out, /would install codegraph/);
+  assert.match(y.out, /would install engram/);
   assert.match(y.out, /\.claude/);
   assert.match(y.out, /\.agents/);
   const withTool = await cli(['install', '--yes', '--with', 'engram', '--dry-run'], m);
@@ -144,20 +145,23 @@ test('--yes: no questions, every detected runtime and no tools; --with adds tool
   assert.doesNotMatch(explicit.out, /\.agents/);
 });
 
-test('ADR 0004 and the docs describe the new defaults: --yes is detected runtimes and no tools, tools start unchecked', () => {
+test('ADR 0004 and the docs describe the defaults: --yes is detected runtimes and both tools, tools start checked', () => {
   const adr = readFileSync(new URL('../docs/adr/0004-managed-tools-outside-repos.md', import.meta.url), 'utf8');
-  assert.match(adr, /`--yes` means no questions and the defaults: every runtime found on this machine and no tools/);
+  assert.match(adr, /`--yes` means no questions and the defaults: every runtime found on this machine and both tools/);
   assert.doesNotMatch(adr, /`--yes` to accept the installer's defaults/);
-  assert.match(adr, /four steps: Welcome .*Runtimes .*Tools .*both unchecked.*Review/);
+  assert.match(adr, /four steps: Welcome .*Runtimes .*Capabilities .*both checked.*Review/);
   assert.match(adr, /## Status\s+accepted/);
   for (const doc of ['../cli/README.md', '../docs/guide.md']) {
     const text = readFileSync(new URL(doc, import.meta.url), 'utf8');
     assert.match(text, /--runtimes/, doc);
     assert.doesNotMatch(text, /accepts the installer's defaults/, doc);
+    assert.doesNotMatch(text, /no longer installs CodeGraph and Engram/, doc);
+    assert.match(text, /`--yes` installs both tools/, doc);
+    assert.match(text, /`--no-tools` skips them/, doc);
   }
   const help = readFileSync(new URL('../cli/src/main.js', import.meta.url), 'utf8');
   assert.match(help, /--runtimes claude,codex limits it to those runtimes/);
-  assert.match(help, /--yes asks nothing: every runtime found on this machine \(both when none is\) and no tools/);
+  assert.match(help, /--yes asks nothing: every runtime found on this machine \(both when none is\) and both tools/);
 });
 
 // ---------- review fixes ----------

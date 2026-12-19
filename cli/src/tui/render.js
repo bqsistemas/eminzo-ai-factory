@@ -35,7 +35,7 @@ export function loadLogo() {
 let shippedMark;
 /** The PNG the image protocols send (read once). */
 export function loadMark() {
-  shippedMark ??= readFileSync(join(CLI_ROOT, 'assets', 'brand', 'eminzo-mark.png'));
+  shippedMark ??= readFileSync(join(CLI_ROOT, 'assets', 'brand', 'eminzo-logo.png'));
   return shippedMark;
 }
 
@@ -100,8 +100,10 @@ function wrap(text, n) {
   return lines;
 }
 
-const NEXT_STEPS = (failedTools, newTerminal = false) => [
-  ...(newTerminal ? ['Open a new terminal: eminzo is now on your PATH.', ''] : []),
+const newTerminalHint = (shell) => `Open a new terminal${shell ? ` (or run: exec ${shell})` : ''} so \`eminzo\` resolves to ~/.eminzo/bin`;
+
+const NEXT_STEPS = (failedTools, newTerminal = null, th = null, width = 40) => [
+  ...(newTerminal ? [...(th ? wrap(newTerminal, width) : [newTerminal]).map((l) => (th ? th.brand(l) : l)), ''] : []),
   ...(failedTools.length ? [`Retry what failed:  eminzo install --with ${failedTools.join(',')}`, ''] : []),
   '1. eminzo doctor      check this machine',
   '2. In a repository:   eminzo enable',
@@ -143,13 +145,13 @@ function stepper(state, width, th) {
     const n = i + 1;
     const done = n < current || (running && n === current);
     const here = n === current && !running;
-    const glyph = here ? `[${String(n).padStart(2, '0')}]` : done ? '( ✓)' : `(${String(n).padStart(2, '0')})`;
-    return { n, here, label: s.label, glyph, plainWidth: 4 + 1 + s.label.length, paint: (text) => (here ? th.brand(th.bold(text)) : done ? text : th.muted(text)) };
+    const glyph = here ? `[${String(n).padStart(2, '0')}]` : done ? '(✓)' : `(${String(n).padStart(2, '0')})`;
+    return { n, here, label: s.label, glyph, gw: glyph.length, plainWidth: glyph.length + 1 + s.label.length, paint: (text) => (here ? th.brand(th.bold(text)) : done ? text : th.muted(text)) };
   });
   const full = items.reduce((n, it) => n + it.plainWidth, 0) + 3 * 5;
   const compact = width < full;
   const parts = items.map((it) => (compact && !it.here ? it.paint(it.glyph) : it.paint(`${it.glyph} ${it.label}`)));
-  const used = items.reduce((n, it) => n + (compact && !it.here ? 4 : it.plainWidth), 0);
+  const used = items.reduce((n, it) => n + (compact && !it.here ? it.gw : it.plainWidth), 0);
   const gap = Math.max(1, Math.min(14, Math.floor((width - used - 2 * 3) / 3)));
   const rule = th.border('─'.repeat(gap));
   const line = parts.map((p, i) => (i ? ` ${rule} ${p}` : p)).join('');
@@ -209,7 +211,7 @@ function welcomeScreen(state, { th }) {
     `${th.ok('✓')} Factory skills`,
     `${th.ok('✓')} Specialized agents`,
     ...(state.mcp ? [`${th.ok('✓')} Read-only MCP server`] : []),
-    `${th.muted('·')} Optional developer tools ${th.muted('(you choose)')}`,
+    `${th.muted('·')} Capabilities: CodeGraph, Engram ${th.muted('(you choose)')}`,
   ];
   return {
     title: 'Welcome to Eminzo',
@@ -250,16 +252,17 @@ function toolsScreen(state, { th, inner }) {
   });
   if (!state.items.length) lines.push(th.muted('No optional tools in this build.'));
   return {
-    title: 'Optional developer tools',
-    subtitle: 'Both are off by default. Check the ones you want downloaded.',
-    panels: [{ title: 'Tools', lines }],
-    note: 'Installing a tool does not switch anything on: capabilities stay off until you enable them in ~/.eminzo/config.json (eminzo job capabilities shows them).',
+    title: 'Capabilities',
+    subtitle: "Each one is installed if needed and turned on. Uncheck what you don't want.",
+    panels: [{ title: 'Capabilities', lines }],
+    note: 'Unchecked means not downloaded and turned off. Change any of them later with eminzo capabilities.',
   };
 }
 
 function reviewScreen(state, { th }) {
   const chosen = selectedRuntimes(state);
   const tools = state.items.filter((i) => i.checked);
+  const off = state.items.filter((i) => !i.checked);
   const where = { claude: '~/.claude/skills, ~/.claude/agents', codex: '~/.agents/skills, ~/.codex/agents' };
   const written = [
     ...chosen.map((id) => `${th.ok('✓')} ${padEnd(RUNTIME_LABELS[id], 12)}${th.muted(where[id])}`),
@@ -267,6 +270,9 @@ function reviewScreen(state, { th }) {
     `${th.ok('✓')} ${padEnd('Command', 12)}${th.muted('~/.eminzo/cli, ~/.eminzo/bin/eminzo')}`,
     `${th.ok('✓')} ${padEnd('Record', 12)}${th.muted('~/.eminzo/install.json')}`,
     ...(state.path ? [state.path.checked ? `${th.ok('✓')} ${padEnd('PATH', 12)}${th.muted(state.path.files.join(', '))}` : `${th.muted('·')} ${padEnd('PATH', 12)}${th.muted(state.path.onPath ? 'already on your PATH' : 'not changed')}`] : []),
+    `${th.ok('✓')} ${padEnd('Config', 12)}${th.muted('~/.eminzo/config.json')}`,
+    ...(tools.length ? [`  ${th.muted(`Turns on: ${tools.map((t) => t.label).join(', ')}`)}`] : []),
+    ...(off.length ? [`  ${th.muted(`Turns off: ${off.map((t) => t.label).join(', ')}`)}`] : []),
     '',
     th.muted(describeFiles(FILES_OF(state, chosen))),
   ];
@@ -301,7 +307,7 @@ function summaryScreen(state, { th, width, wide }) {
   return {
     title: failed.length || warned ? 'Done, with problems' : 'Done',
     subtitle: failed.length || warned ? 'Some steps need your attention.' : 'Eminzo is installed on this machine.',
-    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools, state.rows.some((r) => r.id === 'path' && r.state === 'done')) }],
+    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools, state.rows.some((r) => r.id === 'path' && r.state === 'done') ? newTerminalHint(state.path?.shell) : null, th, inner) }],
     note: null,
   };
 }
@@ -399,7 +405,7 @@ export function closingText(raw) {
   const failedTools = state.rows.filter((r) => r.state === 'failed' && r.id !== 'base').map((r) => r.id);
   const lines = state.rows.map((r) => `${MARK[r.state] ?? MARK.done} ${r.label}: ${r.note}`);
   if (failedTools.length) lines.push(`Retry: eminzo install --with ${failedTools.join(',')}`);
-  if (state.rows.some((r) => r.id === 'path' && r.state === 'done')) lines.push('Open a new terminal for the PATH to take effect.');
+  if (state.rows.some((r) => r.id === 'path' && r.state === 'done')) lines.push(newTerminalHint(state.path?.shell));
   lines.push('Next: eminzo doctor');
   return `${lines.join('\n')}\n`;
 }

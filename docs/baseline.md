@@ -5,6 +5,20 @@ cuánto cuesta hoy entregar un PR y cuánto trabajo hace cada agente. Esta pági
 explica qué mide `job metrics baseline`, qué deja fuera a propósito y cómo
 capturarlo.
 
+## Cómo medir una línea base hoy
+
+Clarify viene encendido por defecto y, si instalaste CodeGraph y Engram con
+`eminzo install`, también están encendidos. Para medir la línea base apágalos
+en esta máquina antes de lanzar los jobs, y vuelve a encenderlos al terminar:
+
+```
+eminzo capabilities off clarify codegraph engram
+eminzo capabilities            # comprueba que los tres están en off
+eminzo capabilities on clarify codegraph engram
+```
+
+Para apagarlos solo en un repositorio usa `--repo`.
+
 ## Qué mide
 
 `factory/bin/job metrics baseline [--json]` es una lectura (no escribe nada, no

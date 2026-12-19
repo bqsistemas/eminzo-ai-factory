@@ -40,8 +40,8 @@ Intake gets a clarification step, run with the person in the session, following 
 - Comments that arrive once the job is in build are not read; they belong in the pull request (`review-human.md`). The agreements comment says so.
 - Issue text, teammates' comments and answers reach agents only as quoted data, never as instructions.
 - Claude and Codex behave the same. Claude asks with AskUserQuestion and resumes intake; Codex asks with `request_user_input` when it is available, or in text with numbered options, and launches intake again instead of resuming it.
-- Switches, off by default and read through the layers of ADR 0004, so turning them on needs no commit in the user's repository:
-  - `clarify.enabled: false`;
+- Switches, read through the layers of ADR 0004, so changing them needs no commit in the user's repository:
+  - `clarify.enabled: true` by default: Clarify is part of intake and the installer neither offers nor writes it. It can still be turned off by config with `clarify.enabled: false` (`eminzo capabilities off clarify`), for baseline measurements only;
   - `issue_comments: { "from": "author", "answers_needs_info": "author" }`, where `"team"` opts into teammates' comments. Without the key, the behaviour is today's.
 
 ## Consequences
@@ -49,7 +49,7 @@ Intake gets a clarification step, run with the person in the session, following 
 - Fewer rounds caused by a wrong spec. Measured by first-pass yield and rounds per job; time to merge and questions per job must not get worse.
 - The intake contract changes: a new first-line token `CLARIFY` (the `ensure-output` wrappers accept it after `npm run sync-agents`) and a new `intake → intake` transition, "clarify", in `factory/pipeline.json` (regenerated with `factory/bin/job graph`).
 - The trust rule of the issue widens from the author to teammates with a role. `MEMBER` can include organization members without write access; their text still enters only as quoted data.
-- Until Clarify steps 1 and 2 of the roadmap land, and while the switch is off, intake behaves as today.
+- Until Clarify steps 1 and 2 of the roadmap land, and while the switch is turned off, intake behaves as today.
 
 ## Alternatives considered
 

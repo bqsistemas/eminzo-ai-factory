@@ -91,9 +91,9 @@ first one:
 2. **Runtimes**: Claude Code and Codex. The detected ones (on the `PATH`, or with a config folder) are pre-checked; one that was not
    found can still be checked (its files are written; the MCP server is registered when the tool exists) and shows a warning.
    At least one runtime is required to continue. Only the checked runtimes get skills, agents and MCP registration.
-3. **Tools**: CodeGraph and Engram, both **unchecked** by default, each with what it does, its size and whether it is already
-   installed. Installing never switches a capability on: they stay off until you enable them in `~/.eminzo/config.json`
-   (see Capability switches in the guide).
+3. **Capabilities**: CodeGraph and Engram, both **checked** by default (uncheck what you do not want), each with what it gives, its size and whether it is already
+   installed. A checked one is installed if needed **and turned on** in `~/.eminzo/config.json` (the installer merges only `code_index.enabled` and `memory.enabled`);
+   an unchecked one is not downloaded and is turned off. Clarify is always on and is not offered. A re-run starts from that file (see Capability switches in the guide).
 4. **Review**: exactly what will be written and downloaded, and where. `Enter` installs; progress per item (download, checksum,
    unpack or `npm ci`) and a summary with what failed, the command to retry it and the next steps follow.
 
@@ -104,23 +104,21 @@ terminal is restored on exit, on Ctrl-C, on SIGTERM and on an error. Cancelling 
 It opens only when stdin and stdout are both terminals, `CI` is not set, `TERM` is not `dumb`, and no choice was made by a
 flag. Otherwise (a pipe, CI, the desktop app, an agent, or any of `--runtimes`, `--with`, `--no-tools`, `--dry-run`, `--yes`) the
 text install runs with the same output as before. `--runtimes claude,codex` limits the install to those runtimes (default:
-both); `--yes` asks nothing and takes the defaults: every runtime found on this machine (both when none is) and **no tools**;
-`--with codegraph,engram` adds tools to it. `--force` and `--no-mcp` work in both.
-
-**Changed:** `eminzo install --yes` no longer installs CodeGraph and Engram and only installs for the runtimes it finds; use `--with codegraph,engram` and `--runtimes claude,codex` to keep the old result.
+both); `--yes` asks nothing and takes the defaults: every runtime found on this machine (both when none is) and both tools
+(`--yes` installs both tools, `--no-tools` skips them, `--with engram` picks a subset). `--force` and `--no-mcp` work in both.
 
 The look follows one palette (`#0B1117` background, `#39FF14` brand (Eminzo green), `#E6EDF3` text, `#8B949E` secondary, `#303B45` borders) in
 truecolor, with a 256-color fallback; `NO_COLOR` removes every color. The installer does not paint the background: it keeps
 your terminal's own, so a light theme or a transparent window still works, and plain text uses your default foreground.
 The panels sit side by side from about 100 columns and stack below; the logo shows from 90 columns when the window is tall
-enough (about 30 rows) and only on the first step.
+enough (about 34 rows) and only on the first step.
 
 The logo is an inline image where the terminal supports one: iTerm2 and WezTerm (OSC 1337) and Kitty and Ghostty (the Kitty
-graphics protocol), using `cli/assets/brand/eminzo-mark.png`. It is never sent inside tmux or screen, with `NO_COLOR`, or
-with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 18x7 cells of quadrant
-blocks, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
-RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs <big-mark.png> --make-mark` crops and sizes the PNG, then
-`node cli/scripts/render-logo.mjs [--cols 18] [--rows 7]` renders the text.
+graphics protocol), using `cli/assets/brand/eminzo-logo.png` (240 px wide, under 30 KB, sent with the name eminzo-logo.png). It is never sent inside tmux or screen, with `NO_COLOR`, or
+with `EMINZO_NO_IMAGES=1`; any other terminal gets pre-rendered text (`cli/assets/brand/logo.json`, 26x11 cells of half
+blocks in two greens, in truecolor, 256 colors or monochrome). Nothing decodes an image at runtime. To regenerate them (dev time only, 8-bit
+RGBA non-interlaced PNGs): `node cli/scripts/render-logo.mjs cli/scripts/brand/eminzo-mark-source.png --make-mark` crops, sizes and quantizes the shipped PNG, then
+`node cli/scripts/render-logo.mjs` renders the text from the source mark (`node cli/scripts/preview-logo.mjs out.png --compare cmp.png` draws it to look at).
 
 #### Managed tools (optional)
 
@@ -268,12 +266,12 @@ that is not in `related_repos` is ignored. It is not an override of a team value
 
 ### Capability switches
 
-Optional capabilities (`clarify`, `code_index`, `memory`) are all off until you turn them on, and turning one on needs no
-commit in your repository. Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
+Capabilities (`clarify`, `code_index`, `memory`): Clarify is on by default (you can turn it off, for baseline measurements); the code index and memory are on when you installed CodeGraph and Engram with `eminzo install` (it writes the switch in `~/.eminzo/config.json`) and off otherwise. Changing one needs no
+commit in your repository: `eminzo capabilities` shows them and `eminzo capabilities on|off <clarify|codegraph|engram>` changes them (`--repo` for this repository only). Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
 `"author"` (default) or `"team"`. The same keys are read in layers, lowest to highest, and a layer without a key falls
 through to the one below, per value:
 
-1. the engine default: everything off;
+1. the engine default: Clarify on, the code index and memory off;
 2. `~/.eminzo/config.json`: this machine, every repository (it keeps its `sync` key as it is);
 3. `factory/config.json`: the team, optional (`eminzo enable` never writes these keys);
 4. `factory/config.local.json`: you, in one repository.
@@ -383,7 +381,7 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path \| --no-path]` | installs the skill and agents for Claude Code and Codex in your home folder, copies the CLI to `~/.eminzo/cli` with a launcher in `~/.eminzo/bin` (works with any Node 22.13+), and registers the `eminzo` MCP server in both; it lists everything it adds. `--runtimes claude,codex` limits it to those runtimes (default both); `--yes` asks nothing: every runtime found here and no tools. `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
+| `eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path \| --no-path]` | installs the skill and agents for Claude Code and Codex in your home folder, copies the CLI to `~/.eminzo/cli` with a launcher in `~/.eminzo/bin` (works with any Node 22.13+), and registers the `eminzo` MCP server in both; it lists everything it adds. `--runtimes claude,codex` limits it to those runtimes (default both); `--yes` asks nothing: every runtime found here and both tools (`--no-tools` skips them). `--with codegraph,engram` also installs those managed tools (pinned, checksum-verified, in `~/.eminzo/tools`; a failing tool makes the exit status 1 without undoing the rest); `--with` with `--no-tools` or an unknown tool is refused (exit 2) |
 | `eminzo uninstall [--dry-run]` | removes what `install` added, `~/.eminzo/tools` included (files you changed and MCP entries you added yourself are kept) |
 | `eminzo doctor` | checks Node (22.13 or newer, the active one and the launcher's), that `node:sqlite` loads, git, gh (signed in, token scopes), Claude Code and Codex, the CLI copy and launcher in `~/.eminzo`, the PATH, the MCP registrations, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run] [--json] [--base <remote>/<branch>]` | the same as `/eminzo-factory enable`, from a terminal. `--base origin/<branch>` starts from that branch instead of the default one (only `origin`; the branch must exist there), writes it as `base` in `factory/config.json` and opens the pull request into it; a missing value, a value starting with `-`, another remote or a branch that is not safe is refused (exit 2) and a branch that does not exist on origin is refused, with nothing written |
@@ -408,6 +406,7 @@ reach the builder.
 | `eminzo job metrics [--last N] [--json]` | over the last N jobs (default 20): the `GATE: PASS` rate in round 1 and rounds per job (median), both over finished jobs only (`merged` or `rejected`), the `CHANGES` rate per lens, minutes per kind of work (from `time_by_kind` when a job has it) and repeated lessons, plus the team's jobs from the records merged into the base branch (a merged record with no `round 1: FAIL` line counts as a round-1 gate pass; per-lens rates and minutes stay local; the dashboard shows local jobs only); `--json` prints the same as JSON. The dashboard shows it as a collapsible table (`board.json` carries it as `metrics`) |
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | the delivery metrics (DORA), cost and work in progress of a period, from the jobs on this machine only (never GitHub): deployments per week, change lead time, failures caused by a broken base branch and their recovery, change fail rate, rework rate, first-pass rate, cost (jobs without cost data are counted apart, never as 0) and the jobs in progress now. The period is the last 30 days by default (`--days` 1 to 365, or `--from` and `--to`, a date alone meaning the whole local day), with the period before it and `--weeks` weekly blocks (default 4, 0 to 12). `--json` prints one line of JSON (schema 1); without it, a short summary. Invalid arguments exit 2. Ask Eminzo reads the same numbers with the `delivery_metrics` tool |
 | `eminzo job config [<key>]` | the effective configuration, and whether each key comes from `config.json` or `config.local.json` |
+| `eminzo capabilities [on\|off <names>] [--repo] [--json]` | the switches (Clarify, CodeGraph, Engram): on or off, installed or not, and the layer that set each (`default`, `machine`, `repo`); `on`/`off` writes `~/.eminzo/config.json`, `--repo` writes this repository's `factory/config.local.json`; `on` for a tool that is not installed changes nothing and prints `eminzo install --with <tool>` |
 | `eminzo job capabilities [--json]` | each capability switch and the layer that set it (`default`, `home`, `team`, `local`); a read, nothing is written |
 | `eminzo profile <job-id>` | where the builder's time went in a job (checks, waits, git, other) from its Claude transcripts; stored in `job.json` and shown on the dashboard's build stage. A repository adds its own check commands in `config.json` `profile.patterns` (`{ "check": ["run e2e"] }`) |
 | `eminzo selfcheck <job-id>` | what the builder runs before `STATUS: READY`: no protected test changed and nothing is uncommitted (exit 1 names each problem otherwise). Warnings, never failing: a `[test]` `AC-n` with no test in the diff (see "How each criterion is verified" in `docs/how-a-round-runs.md`), a missing or incomplete `plan.md`, a stale Module map. Prints `selfcheck: ok` when there is no problem |
