@@ -121,6 +121,12 @@ needs at least one `[test]` criterion (a change to tooling, manifest or lock fil
 one is `[test]`; no tag means `[test]`. No
 spec-writer runs for an `xs` job; the builder works from this section.
 
+**Length.** Output tokens are the expensive ones, and the spec writer and the builder read `intake.md` whole. Aim for
+about 250 to 350 words, more only when the scope is genuinely large. Never restate the issue: they have `issue.md`, so
+`## Scope` holds only what to build and not build, plus the assumptions that change the work. Keep one short clause per
+path in `## Files seen` (no notes on files you did not open or that are out of scope). `## Decisions` lists what the
+agreements changed, not the scope again. Reason is one or two sentences.
+
 **Write** `<job folder>/intake.md` and nothing else. The first five lines are
 exact (an older file may stop at four; always write five); the script that reads them
 rejects anything else:
@@ -138,7 +144,7 @@ SIZE: xs
 ACCEPT only: what to build, and what not to build.
 
 ## Files seen
-Optional, ACCEPT only: the files your searches confirmed the request touches, one line each as `` `path`: why ``. It is not a design: list only what you opened or found, so the spec writer starts from there instead of searching again.
+Optional, ACCEPT only: the files your searches confirmed the request touches, one short clause per path as `` `path`: why ``. It is not a design: list only what you opened or found, so the spec writer starts from there instead of searching again.
 
 ## Repositories
 Optional, ACCEPT only: `- <name>: change` or `- <name>: read` per related repository the task touches.

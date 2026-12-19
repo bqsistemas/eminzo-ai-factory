@@ -107,7 +107,7 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 
 ### The spec writer reads the code with a read-only shell
 
-- **Files seen.** Intake may end its `intake.md` with `## Files seen`, the files its searches confirmed, one line each. The spec writer starts there instead of searching again.
+- **Files seen.** Intake may end its `intake.md` with `## Files seen`, the files its searches confirmed, one short clause per path. The role asks for about 250 to 350 words in all (more only for a genuinely large scope), without restating the issue. The spec writer starts there instead of searching again.
 - **Read-only Bash.** The spec writer has `Bash` to explore fast (`git grep`, `git log`, `git show`, `ls`, `rg`, `find`, `cat`, `head`, `sed -n`). On Claude a `PreToolUse` hook (`read-only-bash`) allows a command only when every part of it is on that read-only list and refuses the rest: other programs, git subcommands that are not reads, `git -c`, environment assignments in front of a command, `find -exec` or `-delete`, `sed -i` or a `sed` script that writes, output redirections to a file, `tee`, and command or process substitution. Unlike `guard-tests` it fails closed: input it cannot read is refused. Codex has no hooks, so the role text is its only guard.
 
 ### The builder's plan and self-check
