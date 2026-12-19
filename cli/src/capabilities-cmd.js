@@ -34,7 +34,7 @@ const ALIASES = { code_index: 'codegraph', memory: 'engram' };
  */
 export function capabilityRows({ home, env, root = null, toolStatus = realToolStatus, manifest = null }) {
   let caps;
-  try { caps = readCapabilities({ root, env: { ...env, HOME: home } }); } catch (err) { throw new CliError(String(err?.message ?? err)); }
+  try { caps = readCapabilities({ root, env: { ...env, HOME: home } }); } catch (err) { throw Object.assign(new CliError(String(err?.message ?? err)), { reason: 'invalid-config' }); }
   const tools = manifest ?? loadManifest();
   return SWITCH_NAMES.map((name) => {
     const { key, label, tool } = SWITCHES[name];
@@ -89,8 +89,15 @@ function parse(args) {
 
 /** @returns {Promise<number>} exit status */
 export async function capabilitiesCommand({ args, home, env, cwd, out = process.stdout, err = process.stderr, toolStatus = realToolStatus }) {
+  const json = args.includes('--json');
+  // With --json every failure is one JSON object on stdout; the exit status is the same as in text mode.
+  const fail = (message, status, code) => {
+    if (json) out.write(`${JSON.stringify({ ok: false, error: message, code })}\n`);
+    else err.write(`error: ${message}\n`);
+    return status;
+  };
   try {
-    const { verb, names, repo, json } = parse(args);
+    const { verb, names, repo } = parse(args);
     const root = repoRoot(cwd, env);
     const local = root && existsSync(join(root, 'factory', 'config.json')) ? root : null;
     const show = (rows, notes = []) => {
@@ -103,17 +110,16 @@ export async function capabilitiesCommand({ args, home, env, cwd, out = process.
       else show(rows);
       return 0;
     }
-    if (repo && !local) throw new CliError('--repo needs a repository with eminzo enabled (a factory/config.json): run it inside one', 1);
+    if (repo && !local) return fail('--repo needs a repository with eminzo enabled (a factory/config.json): run it inside one', 1, 'no-repo');
     if (verb === 'on') {
       const missing = names.filter((n) => SWITCHES[n].tool && rows.find((r) => r.name === n).installed !== true);
       if (missing.length) {
-        for (const n of missing) err.write(`error: ${n} is not installed, so nothing was changed. Install it and turn it on in one step: eminzo install --with ${n}\n`);
-        return 1;
+        return fail(missing.map((n) => `${n} is not installed, so nothing was changed. Install it and turn it on in one step: eminzo install --with ${n}`).join('\n'), 1, 'not-installed');
       }
     }
     const file = repo ? join(local, 'factory', 'config.local.json') : homeConfigPath(home);
     const res = writeSwitchesTo(file, Object.fromEntries(names.map((n) => [SWITCHES[n].key, verb === 'on'])));
-    if (res.action === 'refuse') throw new CliError(res.reason, 1);
+    if (res.action === 'refuse') return fail(res.reason, 1, 'invalid-config');
     const after = capabilityRows({ home, env, root: local, toolStatus });
     const notes = names.flatMap((n) => {
       const row = after.find((r) => r.name === n);
@@ -127,7 +133,6 @@ export async function capabilitiesCommand({ args, home, env, cwd, out = process.
     return 0;
   } catch (e) {
     if (!(e instanceof CliError)) throw e;
-    err.write(`error: ${e.message}\n`);
-    return e.code;
+    return fail(e.message, e.code, e.reason ?? (e.code === 2 ? 'usage' : 'error'));
   }
 }

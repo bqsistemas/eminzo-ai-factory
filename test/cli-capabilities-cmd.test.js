@@ -115,3 +115,27 @@ test('it is a command of the CLI and in the help', async () => {
   const help = readFileSync(new URL('../cli/src/main.js', import.meta.url), 'utf8');
   assert.match(help, /eminzo capabilities \[on\|off <names>\] \[--repo\] \[--json\]/);
 });
+
+test('--json: every error is one JSON object on stdout with ok false, the message and a code, and the exit status is unchanged', async () => {
+  const bad = async (b, args, exit, code, message) => {
+    const r = await b.run([...args, '--json']);
+    assert.equal(r.code, exit, args.join(' '));
+    const body = JSON.parse(r.out);
+    assert.equal(body.ok, false);
+    assert.equal(body.code, code);
+    assert.match(body.error, message);
+    assert.equal(r.err, '', 'nothing on stderr in json mode');
+  };
+  const b = box();
+  await bad(b, ['on', 'nothing'], 2, 'usage', /unknown capability "nothing"/);
+  await bad(b, ['on'], 2, 'usage', /needs at least one/);
+  await bad(b, ['--bogus'], 2, 'usage', /unknown option/);
+  await bad(b, ['off', 'clarify', '--repo'], 1, 'no-repo', /--repo needs a repository/);
+  await bad(b, ['on', 'codegraph'], 1, 'not-installed', /eminzo install --with codegraph/);
+  const broken = box();
+  writeFileSync(homeConfigPath(broken.home), '{ nope');
+  await bad(broken, ['off', 'clarify'], 1, 'invalid-config', /not valid JSON/);
+  const plain = await b.run(['on', 'nothing']);
+  assert.equal(plain.code, 2);
+  assert.match(plain.err, /unknown capability/, 'plain text mode is unchanged');
+});

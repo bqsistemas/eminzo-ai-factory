@@ -81,3 +81,32 @@ test('--dry-run writes no config, and a plain install without flags leaves the c
   await run(m, [], fakeTools());
   assert.equal(existsSync(homeConfigPath(m.home)), false);
 });
+
+test('--yes respects a switch the config turned off: that tool is neither downloaded nor turned on, and the header matches', async () => {
+  const m = machine();
+  mkdirSync(join(m.home, '.eminzo'));
+  writeFileSync(homeConfigPath(m.home), JSON.stringify({ code_index: { enabled: false } }));
+  const tools = fakeTools();
+  const r = await run(m, ['--yes'], tools);
+  assert.equal(r.code, 0, r.out);
+  assert.deepEqual(tools.calls, ['engram']);
+  assert.deepEqual(cfg(m), { code_index: { enabled: false }, memory: { enabled: true } });
+  assert.match(r.out, /engram \(~8 MB\)/);
+  assert.doesNotMatch(r.out, /codegraph/);
+  const dry = await run(m, ['--yes', '--dry-run'], fakeTools());
+  assert.doesNotMatch(dry.out, /~300 MB/);
+});
+
+test('--yes with both switches turned off installs no tool; --with still installs and turns on what was asked, even over a false', async () => {
+  const m = machine();
+  mkdirSync(join(m.home, '.eminzo'));
+  writeFileSync(homeConfigPath(m.home), JSON.stringify({ code_index: { enabled: false }, memory: { enabled: false } }));
+  const none = fakeTools();
+  assert.equal((await run(m, ['--yes'], none)).code, 0);
+  assert.deepEqual(none.calls, []);
+  assert.deepEqual(cfg(m), { code_index: { enabled: false }, memory: { enabled: false } });
+  const asked = fakeTools();
+  await run(m, ['--yes', '--with', 'codegraph'], asked);
+  assert.deepEqual(asked.calls, ['codegraph']);
+  assert.deepEqual(cfg(m), { code_index: { enabled: true }, memory: { enabled: false } });
+});

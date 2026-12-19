@@ -145,8 +145,12 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
           return code;
         }
         // --yes: no questions, the defaults: every runtime found on this machine (both when none is) and both managed tools (--with picks a subset, --no-tools skips them).
+        // A tool the config explicitly turned off is neither downloaded nor turned on; an absent key is the default (on).
         const yesTools = f['--yes'] && !tools.length && !f['--no-tools'];
-        if (yesTools) tools = Object.keys((await import('./tools.js')).loadManifest());
+        if (yesTools) {
+          const chosen = (await import('./capabilities.js')).homeChoices(home);
+          tools = Object.keys((await import('./tools.js')).loadManifest()).filter((name) => chosen[name] !== false);
+        }
         if (f['--yes'] && !runtimes) {
           const found = detectRuntimesSync({ home, env });
           runtimes = RUNTIME_IDS.filter((id) => found[id]);
