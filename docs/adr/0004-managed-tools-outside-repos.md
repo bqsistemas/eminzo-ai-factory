@@ -43,7 +43,7 @@ Eminzo installs, pins and runs third-party tools itself, outside the user's repo
 - No tool is downloaded during a job; only `eminzo install` uses the network for tools.
 - Without a terminal nothing is downloaded unless asked: `--with <tools>` or `--yes`. `--yes` means no questions and the defaults: every runtime found on this machine and both tools; `--no-tools` installs none and `--with` picks a subset.
 - The TUI restores the terminal on exit and on Ctrl-C, hides the logo when the terminal is narrow, honours `NO_COLOR`, and keeps its logic in pure functions (key to state) that tests cover without a terminal.
-- The logo is shipped ready to show: a PNG that iTerm2, WezTerm, Kitty and Ghostty draw as an inline image (never inside tmux or screen, off with `EMINZO_NO_IMAGES=1`), and pre-rendered text (ANSI) for every other terminal. No image library at runtime.
+- The logo is shipped ready to show: pre-rendered block text (ANSI) in every terminal. The installer never emits inline images (OSC 1337, Kitty graphics): iTerm2 would ask the user to allow terminal-initiated display. No image library at runtime.
 
 ## Consequences
 

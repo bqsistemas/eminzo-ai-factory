@@ -228,17 +228,6 @@ test('render: the logo with the wordmark and tagline shows when wide and tall en
   assert.ok(!frameAt(press(fresh(), 'return'), 120, 36).includes(logo.mono[3]), 'the logo is on the Welcome step only');
 });
 
-test('render: with logoMode image the logo box is left blank and layout() says where it is', () => {
-  const { text, logo: at } = layout(fresh(), { cols: 120, rows: 36, color: false, logo, logoMode: 'image' });
-  assert.ok(!text.includes(logo.mono[3]));
-  assert.ok(at && at.cols === logo.width && at.rows === logo.height);
-  const lines = text.split('\n');
-  assert.ok(lines.slice(at.row - 1, at.row - 1 + at.rows).every((l) => l.slice(at.col - 1, at.col - 1 + at.cols).trim() === ''), 'the box is empty text');
-  assert.ok(lines[at.row - 1 + Math.floor(logo.height / 2) - 1].includes('Eminzo'), 'the wordmark is on the rows of the box');
-  assert.equal(layout(press(fresh(), 'return'), { cols: 120, rows: 36, logo, logoMode: 'image' }).logo, null);
-  assert.equal(layout(fresh(), { cols: 80, rows: 24, logo, logoMode: 'image' }).logo, null);
-});
-
 test('render: runtimes shows detected and not found, the warning for a not-found one, and the at-least-one message', () => {
   const missing = fresh(true, envWith({ runtimes: { claude: { found: true, version: '2.1.4' }, codex: { found: false, version: null } } }));
   let s = press(missing, 'return');
@@ -747,64 +736,24 @@ test('the environment check fills in after the first frame, and a failing check 
   assert.equal(t2.err.join(''), '', 'no error output for a failed probe');
 });
 
-const TINY_PNG = Buffer.from('tiny-png');
-
-test('on iTerm2 and WezTerm the logo is one inline image in the logo box; inside tmux or with EMINZO_NO_IMAGES it is the text logo', async () => {
-  const framesFor = async (env) => {
+// Nobody should ever see iTerm2's "Allow Terminal-Initiated Display?" prompt: the logo is always the block text.
+test('the logo is the block text in every terminal; no inline image is ever sent (iTerm2, WezTerm, Kitty, Ghostty, tmux, a leftover EMINZO_NO_IMAGES has no effect)', async () => {
+  const envs = [
+    { TERM_PROGRAM: 'iTerm.app' }, { TERM_PROGRAM: 'WezTerm' }, { KITTY_WINDOW_ID: '1' }, { TERM_PROGRAM: 'ghostty' }, { TERM: 'xterm-ghostty' }, { TERM: 'xterm-kitty' },
+    { TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/x,1,0' }, { TERM_PROGRAM: 'iTerm.app', EMINZO_NO_IMAGES: '1' }, {},
+  ];
+  for (const env of envs) {
     const t = fakeTerm();
-    const done = runInstallTui(base(t, { ...fakeDeps(), mark: () => TINY_PNG }, { env: { HOME: '/nowhere', TERM: 'xterm-256color', ...env } }));
+    const done = runInstallTui(base(t, fakeDeps(), { env: { HOME: '/nowhere', TERM: 'xterm-256color', ...env } }));
     await settle();
-    const first = t.text();
-    t.stdin.write('q');
-    await done;
-    return { first, all: t.text() };
-  };
-  const b64 = TINY_PNG.toString('base64');
-  for (const program of ['iTerm.app', 'WezTerm']) {
-    const { first } = await framesFor({ TERM_PROGRAM: program });
-    assert.match(first, new RegExp(`${ESC}\\]1337;File=name=ZW1pbnpvLWxvZ28ucG5n;inline=1;size=${TINY_PNG.length};width=${logo.width};height=${logo.height};preserveAspectRatio=1:${b64}\u0007`), program);
-    assert.ok(!first.includes(logo.mono[3]) && !first.includes(logo.truecolor[3]), 'the text logo is not drawn too');
-  }
-  for (const env of [{ TERM_PROGRAM: 'iTerm.app', TMUX: '/tmp/x,1,0' }, { TERM_PROGRAM: 'iTerm.app', EMINZO_NO_IMAGES: '1' }, {}]) {
-    const { first } = await framesFor(env);
-    assert.ok(!first.includes(']1337;') && !first.includes(`${ESC}_G`), JSON.stringify(env));
-    assert.ok(first.includes(logo.ansi256[3]), 'the text logo');
-  }
-});
-
-test('on Kitty and Ghostty the logo is a graphics-protocol image, deleted when the screen changes and when the installer exits', async () => {
-  for (const env of [{ KITTY_WINDOW_ID: '1' }, { TERM_PROGRAM: 'ghostty' }]) {
-    const t = fakeTerm();
-    const done = runInstallTui(base(t, { ...fakeDeps(), mark: () => TINY_PNG }, { env: { HOME: '/nowhere', TERM: 'xterm-256color', ...env } }));
-    await settle();
-    assert.ok(t.text().includes(`${ESC}_Ga=T,f=100,t=d,c=${logo.width},r=${logo.height},C=1,q=2,m=0;${TINY_PNG.toString('base64')}${ESC}\\`), 'the image is placed');
-    const mark = t.out.length;
     t.stdin.write('\r');
     await settle();
-    assert.ok(t.out.slice(mark).join('').includes(`${ESC}_Ga=d,d=A,q=2${ESC}\\`), 'leaving the Welcome screen deletes the image');
     t.stdin.write('q');
     await done;
-    const tail = t.out.join('');
-    assert.ok(tail.lastIndexOf(`${ESC}_Ga=d,d=A`) < tail.lastIndexOf(`${ESC}[?1049l`) && tail.includes(`${ESC}_Ga=d,d=A,q=2${ESC}\\${ESC}[?25h`) , 'the exit deletes images before leaving the screen');
+    const all = t.text();
+    assert.ok(all.includes(logo.ansi256[3]), `the block logo is drawn: ${JSON.stringify(env)}`);
+    assert.ok(!all.includes(']1337;') && !all.includes(`${ESC}_G`), `no inline image: ${JSON.stringify(env)}`);
   }
-});
-
-test('a signal exit also deletes the Kitty images', async () => {
-  const t = fakeTerm();
-  const done = runInstallTui(base(t, { ...fakeDeps(), mark: () => TINY_PNG }, { env: { HOME: '/nowhere', TERM: 'xterm-256color', KITTY_WINDOW_ID: '1' } }));
-  await settle();
-  t.proc.emit('SIGTERM');
-  assert.equal(await done, 143);
-  assert.ok(t.text().includes(`${ESC}_Ga=d,d=A,q=2${ESC}\\${ESC}[?25h${ESC}[?1049l`));
-});
-
-test('a missing logo image falls back to the text logo instead of failing', async () => {
-  const t = fakeTerm();
-  const done = runInstallTui(base(t, { ...fakeDeps(), mark: () => { throw new Error('ENOENT'); } }, { env: { HOME: '/nowhere', TERM: 'xterm-256color', TERM_PROGRAM: 'iTerm.app' } }));
-  await settle();
-  assert.ok(t.text().includes(logo.ansi256[3]));
-  t.stdin.write('q');
-  assert.equal(await done, 1);
 });
 
 test('install through the real main: choosing only Codex in the TUI writes only Codex files into a temporary home', async () => {

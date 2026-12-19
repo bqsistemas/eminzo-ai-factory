@@ -7,8 +7,7 @@ import { RUNTIME_IDS } from '../runtimes.js';
 import { TOOL_SWITCHES, homeChoices, writeSwitches } from '../capabilities.js';
 import { TOOL_SIZES, installTool, loadManifest, toolStatus } from '../tools.js';
 import { detectEnvironment, filesSummary } from './detect.js';
-import { cleanupImages, imageProtocol, placeImage } from './images.js';
-import { closingText, clean, layout, loadMark } from './render.js';
+import { closingText, clean, layout } from './render.js';
 import { openTerminal } from './terminal.js';
 import { initialState, reduce, selectedRuntimes, selectedTools, update } from './state.js';
 
@@ -40,8 +39,8 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, selfInstall = true, deps = {} }) {
-  const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), writeSwitches, homeChoices, ...deps };
-  if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
+  const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, manifest: loadManifest(), writeSwitches, homeChoices, ...deps };
+  if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options) });
   // What the install would do per runtime, to show what is new and what is already there.
   const files = {};
   for (const id of RUNTIME_IDS) {
@@ -64,10 +63,6 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
 
   const color = !env.NO_COLOR;
   const truecolor = /truecolor|24bit/i.test(env.COLORTERM ?? '');
-  const protocol = imageProtocol(env);
-  let png = null;
-  if (protocol) { try { png = d.mark(); } catch { /* no image file: the text logo is used */ } }
-  let imageShown = false;
 
   return new Promise((resolve) => {
     let ticker = null;
@@ -76,7 +71,7 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     let term;
     try {
       term = openTerminal({
-      stdin, stdout, proc, cleanup: protocol ? cleanupImages(protocol) : '',
+      stdin, stdout, proc,
       onKey: (k) => dispatch(() => reduce(state, k)),
       onResize: () => safeDraw(),
       onSignal: (code) => finish(code),
@@ -91,12 +86,8 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     const draw = () => {
       if (finished) return;
       const { cols, rows } = term.size();
-      const { text, logo } = d.layout(state, { cols, rows, color, truecolor, logoMode: png ? 'image' : 'text' });
-      // Kitty keeps images until told to delete them; iTerm2 images go when text is drawn over them.
-      const before = imageShown && protocol === 'kitty' ? cleanupImages(protocol) : '';
-      const image = png && logo ? placeImage(protocol, png, logo) : '';
-      imageShown = Boolean(image);
-      term.draw(text, rows, { before, after: image });
+      const { text } = d.layout(state, { cols, rows, color, truecolor });
+      term.draw(text, rows);
     };
     /** A drawing that throws closes the terminal and ends the run: it never leaves the screen taken over. */
     function safeDraw() {

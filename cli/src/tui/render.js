@@ -1,12 +1,11 @@
-// Draws a state as text: `render(state, { cols, rows, color, truecolor, logo, logoMode }) -> string` (lines joined by \n, never
+// Draws a state as text: `render(state, { cols, rows, color, truecolor, logo }) -> string` (lines joined by \n, never
 // wider than `cols` or taller than `rows`). Without `color` the text has no escape codes at all (NO_COLOR).
 //
 // The look: a header (`eminzo / installer`, the version on the right), a rule, the logo with the wordmark on the Welcome step,
 // a stepper, a section title with a brand bar, boxed panels with their title in the top border (two side by side when the
 // terminal is wide, stacked when it is not), a note, and a footer rule with the keys and `[n/4]`. All colors come from theme.js.
 //
-// The logo is either the pre-rendered text (assets/brand/logo.json) or, with logoMode 'image', a blank box that the loop
-// fills with a terminal image; `layout()` says where that box is.
+// The logo is always the pre-rendered block text (assets/brand/logo.json): the installer never emits inline images.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -30,13 +29,6 @@ let shippedLogo;
 export function loadLogo() {
   shippedLogo ??= JSON.parse(readFileSync(join(CLI_ROOT, 'assets', 'brand', 'logo.json'), 'utf8'));
   return shippedLogo;
-}
-
-let shippedMark;
-/** The PNG the image protocols send (read once). */
-export function loadMark() {
-  shippedMark ??= readFileSync(join(CLI_ROOT, 'assets', 'brand', 'eminzo-logo.png'));
-  return shippedMark;
 }
 
 const ANSI = /\u001b\[[0-9;]*m/g;
@@ -331,15 +323,12 @@ function footer(state, width, th) {
 
 const SCREEN = { welcome: welcomeScreen, runtimes: runtimesScreen, tools: toolsScreen, review: reviewScreen, progress: progressScreen, summary: summaryScreen };
 
-/**
- * @returns {{ text: string, logo: { row: number, col: number, cols: number, rows: number } | null }} the whole screen, and where the
- *   logo image goes (1-based cell) when `logoMode` is 'image' and the logo is on screen
- */
-export function layout(raw, { cols, rows, color = false, truecolor = false, logo = loadLogo(), logoMode = 'text' }) {
+/** @returns {{ text: string }} the whole screen */
+export function layout(raw, { cols, rows, color = false, truecolor = false, logo = loadLogo() }) {
   const state = safe(raw);
   const th = makeTheme({ color, truecolor });
   if (cols < MIN_COLS || rows < MIN_ROWS) {
-    return { text: [`Terminal too small (${cols}x${rows}).`, `Make it at least ${MIN_COLS}x${MIN_ROWS}, or press q to quit.`].map((l) => clip(l, cols)).slice(0, rows).join('\n'), logo: null };
+    return { text: [`Terminal too small (${cols}x${rows}).`, `Make it at least ${MIN_COLS}x${MIN_ROWS}, or press q to quit.`].map((l) => clip(l, cols)).slice(0, rows).join('\n') };
   }
   const width = Math.min(cols - MARGIN * 2, MAX_INNER);
   const left = Math.floor((cols - width) / 2);
@@ -366,7 +355,6 @@ export function layout(raw, { cols, rows, color = false, truecolor = false, logo
   const room = rows - head.length - foot.length;
   const showLogo = state.screen === 'welcome' && cols >= LOGO_MIN_COLS && room >= wordmarkHeight + 2 + 1 + 1 + body.length + 1;
   const block = [];
-  let logoAt = null;
   if (showLogo) {
     const art = color ? (truecolor ? logo.truecolor : logo.ansi256) : logo.mono;
     const textW = Math.max(visible('Eminzo'), TAGLINE.length);
@@ -374,11 +362,9 @@ export function layout(raw, { cols, rows, color = false, truecolor = false, logo
     const lead = Math.max(0, Math.floor((width - total) / 2));
     const mid = Math.floor(wordmarkHeight / 2);
     for (let n = 0; n < wordmarkHeight; n += 1) {
-      const art1 = logoMode === 'image' ? ' '.repeat(logo.width) : art[n];
       const words = n === mid - 1 ? th.bold('Eminzo') : n === mid ? th.muted(TAGLINE) : '';
-      block.push(`${' '.repeat(lead)}${art1}${' '.repeat(LOGO_GAP)}${words}`);
+      block.push(`${' '.repeat(lead)}${art[n]}${' '.repeat(LOGO_GAP)}${words}`);
     }
-    if (logoMode === 'image') logoAt = { col: left + lead + 1, cols: logo.width, rows: wordmarkHeight };
     block.push('');
   }
 
@@ -386,13 +372,12 @@ export function layout(raw, { cols, rows, color = false, truecolor = false, logo
   const available = rows - head.length - foot.length;
   let middle = [...(showLogo ? ['', ...block] : ['']), stepLine, '', ...body];
   // A short terminal first loses its blank separator rows, then whatever still does not fit.
-  if (middle.length > available) { middle = middle.filter((l) => l !== ''); logoAt = null; }
+  if (middle.length > available) { middle = middle.filter((l) => l !== ''); }
   if (middle.length > available) middle.splice(Math.max(0, available - 1), middle.length, th.muted('…'));
   while (middle.length < available) middle.push('');
   const all = [...head, ...middle, ...foot];
-  if (logoAt) logoAt.row = head.length + 2;
   const text = all.map((l) => `${' '.repeat(left)}${l}`).slice(0, rows).join('\n');
-  return { text, logo: logoAt };
+  return { text };
 }
 
 /** @returns {string} the whole screen, one line per row */
