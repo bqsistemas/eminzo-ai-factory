@@ -1,7 +1,8 @@
 // A fake managed Engram for tests: a temp home with ~/.eminzo/tools/engram/<version>/engram (script + install record + the
 // `current.json` pointer `eminzo install` writes). The script keeps a tiny store in ENGRAM_DATA_DIR/fake-store.json (save upserts by
 // project + topic, search filters by project and word, printing the format Engram 3.8.0 prints) and logs argv, env and cwd of every call.
-// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|export breaks only that command. Like Engram, search cuts the text
+// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|export breaks only that command, FAKE_HANG_ON=<command> hangs it, FAKE_EXPORT_OMIT=1 exports no row.
+// An export logs the mode of its file and folder to export-modes.log. Like Engram, search cuts the text
 // at 300 characters and ends it with `...`; export writes the full JSON of one project to the file it is given.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,6 +16,7 @@ const path = require('node:path');
 fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), env: process.env }) + '\\n');
 const [cmd, ...rest] = process.argv.slice(2);
 const mode = process.env.FAKE_MODE;
+if (process.env.FAKE_HANG_ON === cmd) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); process.exit(0); }
 if (process.env.FAKE_FAIL_ON === cmd || mode === 'fail') { process.stderr.write('boom'); process.exit(3); }
 if (mode === 'hang') { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 60000); process.exit(0); }
 const dir = process.env.ENGRAM_DATA_DIR;
@@ -42,7 +44,8 @@ if (cmd === 'save') {
   shown.forEach((o, i) => process.stdout.write('[' + (i + 1) + '] #' + o.id + ' (' + o.type + ') \\u2014 ' + o.title + '\\n    ' + (o.content.length > 300 ? o.content.slice(0, 300) + '...' : o.content).split('\\n').join('\\n    ') + '\\n    ' + o.date + ' | project: ' + o.project + ' | scope: project\\n\\n'));
 } else if (cmd === 'export') {
   const project = flag('--project');
-  const observations = store.filter((o) => !project || o.project === project).map((o) => ({ id: o.id, type: o.type, title: o.title, content: o.content, project: o.project, scope: 'project' }));
+  fs.appendFileSync(path.join(dir, 'export-modes.log'), (fs.statSync(positional[0]).mode & 0o777).toString(8) + ' ' + (fs.statSync(path.dirname(positional[0])).mode & 0o777).toString(8) + '\\n');
+  const observations = process.env.FAKE_EXPORT_OMIT ? [] : store.filter((o) => !project || o.project === project).map((o) => ({ id: o.id, type: o.type, title: o.title, content: o.content, project: o.project, scope: 'project' }));
   fs.writeFileSync(positional[0], JSON.stringify({ version: '0.2.0', sessions: [], observations, prompts: [] }, null, 2));
   process.stdout.write('Exported to ' + positional[0] + '\\n');
 }

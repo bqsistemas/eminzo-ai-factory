@@ -4,7 +4,7 @@
 // Nothing here throws: a missing, failing or slow Engram is a returned state, as in memory.js.
 import { createHash } from 'node:crypto';
 import { indexPath, repoStatesFor } from './index-db.js';
-import { SKIP, memoryRead, memoryWrite, projectOfSlug, repoProject, searchQuery } from './memory.js';
+import { MEMORY_DEADLINE_MS, SKIP, memoryRead, memoryWrite, projectOfSlug, repoProject, searchQuery } from './memory.js';
 import { mainRepoSlug, validRelatedRepos } from './related-repos.js';
 import { activePairing, readPairings } from './sync-local.js';
 
@@ -125,9 +125,10 @@ export function memoryReadLevels({ query, scope, ...opts } = {}) {
   const projects = { repo: scope?.repo, product: scope?.product?.project, workspace: scope?.workspace?.project };
   if (!projects.repo) return { ok: false, state: 'failed', results: [], conflicts: 0, projects: {}, problem: 'no project to search' };
   const all = [];
+  const deadline = opts.deadline ?? Date.now() + MEMORY_DEADLINE_MS;
   for (const level of LEVELS) {
     if (!projects[level]) { delete projects[level]; continue; }
-    const res = memoryRead({ query, project: projects[level], limit: LEVEL_LIMITS[level], full: true, ...opts });
+    const res = memoryRead({ query, project: projects[level], limit: LEVEL_LIMITS[level], full: true, ...opts, deadline });
     if (!res.ok) return { ok: false, state: res.state, results: [], conflicts: 0, projects, problem: res.problem };
     all.push(...res.results.map((r) => ({ ...r, level })));
   }
