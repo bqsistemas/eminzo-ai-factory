@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { readCapabilities } from './capabilities.js';
-import { oneLine } from './clarify.js';
+import { MAX_CYCLES, MAX_QUESTIONS, oneLine } from './clarify.js';
 import { lessonsOf, sanitizeLesson } from './lessons.js';
 import { mainRepoSlug } from './related-repos.js';
 import { sectionLines } from './section.js';
@@ -55,10 +55,18 @@ export function memoryStatus({ root = null, home, env = process.env, platform, f
 /** Where Engram keeps the factory's memory: apart from any personal Engram. */
 export const memoryDir = (home) => join(home, '.eminzo', 'memory');
 
-/** The Engram project of a repository: `repo:owner:name` (lowercase, as GitHub reads it), or null. Never the working directory. */
+/**
+ * The Engram project of a repository: `repo:owner:name` (lowercase, as GitHub reads it), or null. Never the working directory.
+ * Engram 3.8.0 lowercases a name and collapses a run of `-` (or of `_`) into one, so `my--app` and `my-app` would share a project.
+ * A slug with such a run gets the collapsed name plus `:<6 hex of sha256 of the slug>` (a `:` cannot be in a slug, so no other name
+ * can equal it); every other slug keeps its plain name.
+ */
 export function repoProject(config) {
   const slug = mainRepoSlug(config);
-  return slug ? `repo:${slug.replace('/', ':')}` : null;
+  if (!slug) return null;
+  const name = `repo:${slug.replace('/', ':')}`;
+  const collapsed = name.replace(/-{2,}/g, '-').replace(/_{2,}/g, '_');
+  return collapsed === name ? name : `${collapsed}:${sha256(slug).slice(0, 6)}`;
 }
 
 /**
@@ -132,12 +140,20 @@ export function parseSearch(stdout) {
   return results;
 }
 
+/** A word is cut at 40 characters and the query at 400, so no issue text can make the command line too long (E2BIG). */
+const MAX_WORD = 40;
+const MAX_QUERY = 400;
 const SKIP = new Set(['near', 'and', 'or', 'not', 'with', 'that', 'this', 'from', 'have', 'should', 'would', 'about', 'there', 'their', 'when', 'then']);
 
 /** The words to search for: plain words of at least 4 characters from the title first, then the text; at most 12, no repeats, no operators. */
 export function searchQuery(title, text) {
-  const words = `${title ?? ''} ${text ?? ''}`.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? [];
-  return [...new Set(words.filter((w) => !SKIP.has(w)))].slice(0, 12).join(' ');
+  const words = (`${title ?? ''} ${text ?? ''}`.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []).map((w) => w.slice(0, MAX_WORD));
+  const out = [];
+  for (const w of new Set(words.filter((x) => !SKIP.has(x)))) {
+    if (out.length === 12 || out.join(' ').length + w.length + 1 > MAX_QUERY) break;
+    out.push(w);
+  }
+  return out.join(' ');
 }
 
 /**
@@ -195,9 +211,13 @@ function make(kind, job, type, source, facts) {
   };
 }
 
-/** The agreements of clarifications.md: its answered `- Q: … → A: …` lines. Null when nothing was agreed. */
+/**
+ * The agreements of clarifications.md: its answered `- Q: … → A: …` lines, at most 10 (5 questions in each of the 2 cycles).
+ * The answers are the person's, given in the orchestrator session with `clarify answer` (never issue comments). Null when nothing was agreed.
+ */
 export function clarificationsEntry({ job, text }) {
-  const facts = String(text ?? '').split(/\r?\n/).filter((l) => /^- Q: /.test(l) && !/→ A: not answered/.test(l)).map((l) => `- ${oneLine(l.slice(2), 500)}`);
+  const facts = String(text ?? '').split(/\r?\n/).filter((l) => /^- Q: /.test(l) && !/→ A: not answered/.test(l))
+    .slice(0, MAX_QUESTIONS * MAX_CYCLES).map((l) => `- ${oneLine(l.slice(2), 500)}`);
   return facts.length ? make('clarifications', job, 'decision', 'clarifications.md', facts) : null;
 }
 

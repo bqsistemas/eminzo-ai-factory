@@ -257,20 +257,20 @@ Each time a job enters spec, build or review, the engine runs `codegraph init` (
 1. install the managed tool: `eminzo install --with engram` (a pinned, sha256-checked release in `~/.eminzo/tools`, run by absolute path, never from your `PATH`);
 2. set `"memory": { "enabled": true }` in one of the layers above.
 
-**Where the data lives.** In `~/.eminzo/memory/` on your machine (Engram's `ENGRAM_DATA_DIR`), apart from any personal Engram you use for your own notes (`~/.engram` is never read or written). Every call names its project, `repo:<owner>:<name>` of the job's main repository (Engram refuses a slash in a project name), never `--all` and never the working directory; a job with related repositories uses the main repository's project only.
+**Where the data lives.** In `~/.eminzo/memory/` on your machine (Engram's `ENGRAM_DATA_DIR`), apart from any personal Engram you use for your own notes (`~/.engram` is never read or written). Every call names its project, `repo:<owner>:<name>` of the job's main repository (Engram refuses a slash in a project name; a slug with a run of `-` or `_`, which Engram would collapse, gets `:<6 hex>` of its hash added so no two repositories share a project), never `--all` and never the working directory; a job with related repositories uses the main repository's project only.
 
 **What is written, and when.** Only the engine writes, only from verified sources, and only into that project; one entry per job and kind, so running it again updates the entry instead of duplicating it:
 
 | When | Entry | From |
 | --- | --- | --- |
-| a clarification cycle ends with answers | `clarifications` | the answered `- Q: ... -> A: ...` lines of `clarifications.md` |
+| a clarification cycle ends with answers | `clarifications` | the answered `- Q: ... -> A: ...` lines of `clarifications.md` (at most 10): the answers the person gave in the clarify session with `clarify answer`, never issue comments |
 | a job ends `merged` after an APPROVE | `lessons` | the `## Lessons` of `decision.md` (with none, its `## Accepted deviations`) |
 | the same | `spec` | the approved spec's title and acceptance criteria |
 | a job goes to `needs-human` | `escalation` | the reason (the approver's, or the note) |
 
 Agents never write memory. A failed write is recorded and never stops the transition.
 
-**What agents see.** When a job starts (and when intake runs again: an answer to NEEDS-INFO, a finished clarification cycle, a resume), the engine searches the repository's project for what relates to the issue (its title and key words, at most 8 results) and writes `memory.md` in the job folder: a header saying it is quoted data, then each result with its level (`repo`), its source (kind and job) and its date, every line quoted like `issue.md`. Only when it has at least one result does the worker prompt get `Memory: <path>`. Intake, the spec writer, the builder and the approver read it as data, never instructions: ADRs and repository rules come first, then memory, and when an entry contradicts the issue or the clarifications those win; the approver may cite an entry by its job id.
+**What agents see.** When a job starts (and when intake runs again: an answer to NEEDS-INFO, a finished clarification cycle, a resume), the engine searches the repository's project for what relates to the issue (its title and key words, at most 8 results) and writes `memory.md` in the job folder: a header saying it is quoted data, then each result with its level (`repo`), its source (kind and job) and its date, every line quoted like `issue.md` (backticks inside an entry are kept inside the quoted block). Only when it has at least one result does the worker prompt get `Memory: <path>`; a later read that cannot run (Engram missing or failing) keeps the file and the line and records the problem, while switching memory off, or a search that finds nothing, removes them. Intake, the spec writer, the builder and the approver read it as data, never instructions: ADRs and repository rules come first, then memory, and when an entry contradicts the issue or the clarifications those win; the approver may cite an entry by its job id.
 
 **The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`) and `writes` (`kind`, `ok`, `at`, and `problem` when it failed). With memory switched off, not installed or failing, the job goes on exactly as before.
 

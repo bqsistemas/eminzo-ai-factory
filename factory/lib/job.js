@@ -559,18 +559,26 @@ function memoryLines(caps, root) {
 
 /**
  * The pinned read (ADR 0003, repo level): searches the repository's memory for what relates to the job and writes `memory.md` in
- * the job folder, or removes it when nothing was found (or memory is off, missing or failing). Records `job.memory`
+ * the job folder, or removes it when memory is off or a search found nothing. A read that could not run (missing, failing) keeps what
+ * the job already had and records the problem. Records `job.memory`
  * ({ state: off | missing | failed | ok, read: { results, at }, writes }). It never stops the job. In memory only; the transition saves.
  * `text` is more of what the job is about (the issue body, the agreements) for the search.
  */
 function refreshMemory(c, job, text = '') {
   try {
     const res = memoryRead({ query: searchQuery(job.title, text), project: repoProject(c.config), root: c.root });
-    const keep = job.memory?.writes ? { writes: job.memory.writes } : {};
-    job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now() } }), ...(res.problem ? { problem: oneLine(res.problem, 200) } : {}), ...keep };
     const path = file(c, job, 'memory.md');
-    if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ project: repoProject(c.config), results: res.results }));
-    else rmSync(path, { force: true });
+    const prev = job.memory ?? {};
+    const rest = prev.writes ? { writes: prev.writes } : {};
+    const problem = res.problem ? { problem: oneLine(res.problem, 200) } : {};
+    if (res.state === 'missing' || res.state === 'failed') {
+      // A read that could not run keeps what the job already had pinned (file, read, prompt line) and records why.
+      job.memory = { ...prev, state: res.state, ...problem };
+    } else {
+      job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now() } }), ...problem, ...rest };
+      if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ project: repoProject(c.config), results: res.results }));
+      else rmSync(path, { force: true });
+    }
     if (res.state === 'failed') process.stderr.write(`warning: the memory could not be read (${job.memory.problem}); the job goes on without it\n`);
   } catch (err) {
     process.stderr.write(`warning: the memory could not be refreshed (${cleanText(String(err?.message ?? err))})\n`);
@@ -3960,9 +3968,9 @@ function codeIndexLine(job) {
   return [`Code index: ready${isMultiRepo(job) ? ' for the main repository only' : ''} (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
 }
 
-/** `Memory: <path>`: only when the last read found something, so memory.md is there and has at least one result. */
+/** `Memory: <path>`: only when a read found something (a later read that could not run keeps it), so memory.md is there and has results. */
 function memoryLine(c, job) {
-  if (job.memory?.state !== 'ok' || !(job.memory.read?.results > 0) || !existsSync(file(c, job, 'memory.md'))) return [];
+  if (!['ok', 'missing', 'failed'].includes(job.memory?.state) || !(job.memory.read?.results > 0) || !existsSync(file(c, job, 'memory.md'))) return [];
   return [`Memory: ${join(c.root, 'factory/jobs', job.id)}/memory.md`];
 }
 

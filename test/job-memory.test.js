@@ -130,6 +130,44 @@ describe('job memory: the pinned read', { concurrency: true }, () => {
   });
 });
 
+describe('job memory: a failed re-read', { concurrency: true }, () => {
+  const rerun = async (t, id) => {
+    t.write(id, 'intake.md', INTAKE('NEEDS-INFO'));
+    ok(t, await t.job(id, 'to', 'needs-info'));
+    t.comment(7, 'alice', 'here is the answer');
+    ok(t, await t.job(id, 'to', 'intake'));
+  };
+  for (const [label, fail] of [['failing', (t) => { t.env.FAKE_MODE = 'fail'; }], ['missing', (t) => { t.env.HOME = tempDir('mem-nohome-'); }]]) {
+    test(`${label}: memory.md and the prompt line stay, the problem is recorded`, async () => {
+      const t = setup();
+      const fake = installedEngram({ seed: SEED() });
+      t.env.HOME = fake.home;
+      enable(t);
+      const id = await newJob(t);
+      const before = t.read(id, 'memory.md');
+      fail(t);
+      await rerun(t, id);
+      assert.equal(t.read(id, 'memory.md'), before);
+      const m = t.json(id).memory;
+      assert.equal(m.state, label === 'failing' ? 'failed' : 'missing');
+      assert.ok(m.problem);
+      assert.equal(m.read.results, 1);
+      assert.equal(memoryLines(await prompt(t, id)).length, 1);
+    });
+  }
+  test('switched off later: memory.md goes and the line with it', async () => {
+    const t = setup();
+    const fake = installedEngram({ seed: SEED() });
+    t.env.HOME = fake.home;
+    enable(t);
+    const id = await newJob(t);
+    enable(t, false);
+    await rerun(t, id);
+    assert.equal(existsSync(join(t.root, 'factory/jobs', id, 'memory.md')), false);
+    assert.deepEqual(memoryLines(await prompt(t, id)), []);
+  });
+});
+
 describe('job capabilities', { concurrency: true }, () => {
   test('says whether the enabled memory is installed, and nothing extra while it is off', async () => {
     const t = setup();

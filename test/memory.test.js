@@ -61,6 +61,20 @@ describe('repo project', () => {
     assert.equal(repoProject({ repo: 'acme/app.js' }), 'repo:acme:app.js');
     assert.equal(repoProject({ repo: 'https://github.com/acme/app.git' }), PROJECT);
   });
+  test('two slugs that Engram would normalise to one name stay apart: a short hash of the slug is added only then', () => {
+    const a = repoProject({ repo: 'acme/my--app' });
+    const b = repoProject({ repo: 'acme/my-app' });
+    assert.equal(b, 'repo:acme:my-app');
+    assert.match(a, /^repo:acme:my-app:[0-9a-f]{6}$/);
+    assert.notEqual(a, b);
+    const c = repoProject({ repo: 'acme/my___app' });
+    assert.match(c, /^repo:acme:my_app:[0-9a-f]{6}$/);
+    assert.notEqual(repoProject({ repo: 'acme/my_app' }), c);
+    assert.notEqual(repoProject({ repo: 'acme/my--app' }), repoProject({ repo: 'acme/my---app' }));
+    assert.equal(a, repoProject({ repo: 'https://github.com/ACME/My--App.git' }));
+    assert.equal(repoProject({ repo: 'acme/b-_c' }), 'repo:acme:b-_c');
+    assert.equal(repoProject({ repo: 'a--b/c' }).startsWith('repo:a-b:c:'), true);
+  });
   test('is null without a repository, never taken from the working directory', () => {
     assert.equal(repoProject({}), null);
     assert.equal(repoProject({ repo: 'not a repo' }), null);
@@ -198,6 +212,11 @@ describe('search query and parsing', () => {
     assert.match(q, /header/);
     assert.equal(new Set(q.split(' ')).size, q.split(' ').length);
   });
+  test('a huge word or text can never make the command line too long', () => {
+    const q = searchQuery('x'.repeat(5000), `${'y'.repeat(100000)} ${'zzzz '.repeat(500)}`);
+    assert.ok(q.length <= 400, `${q.length}`);
+    assert.ok(q.split(' ').every((w) => w.length <= 40));
+  });
   test('a text with no usable word gives an empty query', () => {
     assert.equal(searchQuery('--', '!!'), '');
   });
@@ -266,6 +285,10 @@ describe('entries', () => {
     assert.match(e.content, /^Source: clarifications of job 007-header \(factory\/jobs\/007-header\/clarifications\.md\)$/m);
     assert.match(e.content, /^- Q: Which header\? → A: the short one \(@ana\)$/m);
     assert.doesNotMatch(e.content, /not answered/);
+  });
+  test('clarifications: at most the questions two cycles can hold', () => {
+    const text = Array.from({ length: 30 }, (_, i) => `- Q: q${i} → A: a${i} (@ana)`).join('\n');
+    assert.equal(clarificationsEntry({ job, text }).content.split('\n').length, 1 + 10);
   });
   test('clarifications: no answered question, no entry', () => {
     assert.equal(clarificationsEntry({ job, text: '### Session x\n- Q: a → A: not answered (the person stopped)\n' }), null);
