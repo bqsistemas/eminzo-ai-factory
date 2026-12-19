@@ -12,6 +12,7 @@ import { acPattern, checksFor, prepareCommand } from '../factory/lib/stacks.js';
 import { configText } from '../cli/src/enable.js';
 import { detectChecks } from '../cli/src/installer/checks.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const CONFIG = '{\n  "selfcheck": { "ac_pattern": "AC-\\\\d+" }\n}\n';
@@ -25,7 +26,7 @@ function sandbox(files, { config = true } = {}) {
   if (config) writeFileSync(join(root, 'factory/config.json'), CONFIG);
   return root;
 }
-const init = (root) => spawnSync(join(repo, 'factory/bin/init'), [], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, FACTORY_TODAY: '2026-11-01' } });
+const init = (root) => spawnSync(join(repo, 'factory/bin/init'), [], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_TODAY: '2026-11-01' } });
 const checks = (root) => readFileSync(join(root, 'factory/checks.sh'), 'utf8');
 
 test('AC-1: go.mod and no checks.sh: init writes an executable checks.sh that passes sh -n and calls go test', () => {
@@ -341,7 +342,7 @@ test('E2: init checks prints a suggestion for an Nx repo and leaves checks.sh by
   const root = sandbox({ 'package.json': pkg, 'nx.json': '{}', 'pnpm-lock.yaml': '' });
   const old = '#!/bin/sh\npnpm run lint\npnpm test\n';
   writeFileSync(join(root, 'factory/checks.sh'), old);
-  const res = spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const res = spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(res.status, 0, res.stderr);
   assert.equal(checks(root), old);
   assert.match(res.stdout, /^factory\/checks\.sh already exists; left untouched$/m);
@@ -354,7 +355,7 @@ test('E2: init checks is silent when checks.sh names FACTORY_BASE or the repo is
   const pkg = JSON.stringify({ scripts: { lint: 'x', test: 'x' } });
   const nx = sandbox({ 'package.json': pkg, 'nx.json': '{}', 'pnpm-lock.yaml': '' });
   writeFileSync(join(nx, 'factory/checks.sh'), '#!/bin/sh\n# uses FACTORY_BASE\nexit 0\n');
-  const run = (root) => spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const run = (root) => spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.doesNotMatch(run(nx).stdout, /suggestion:/);
   const plain = sandbox({ 'package.json': pkg, 'package-lock.json': '' });
   writeFileSync(join(plain, 'factory/checks.sh'), '#!/bin/sh\nexit 0\n');
@@ -455,7 +456,7 @@ test('suite_commands: a nested "checks" object is not mistaken for the top-level
 });
 
 // An existing checks.sh is never rewritten, so setup suggests the checks.suite_commands line instead of writing it.
-const initChecksCmd = (root) => spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+const initChecksCmd = (root) => spawnSync(join(repo, 'factory/bin/init'), ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
 const SUGGEST = /^suggestion: add "suite_commands": (\[.*\]) to "checks" in factory\/config\.json so the builder cannot run the full suite \(the gate runs it\)$/m;
 
 test('suggestion: an existing checks.sh with a known full-run command gets a suggestion for config.json, and nothing is written', () => {

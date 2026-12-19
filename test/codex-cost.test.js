@@ -11,6 +11,7 @@ import { stageDetails } from '../factory/job-files.js';
 import { formatCost, headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const root = '/repo';
@@ -44,7 +45,7 @@ function fixture(t) {
   write(join(base, 'factory/jobs', id, 'job.json'), JSON.stringify(stored));
   write(join(sessions, '2026/10/30/rollout.jsonl'), rollout([context(), snapshot()], { cwd: stored.worktree }));
   const cli = (...args) => spawnSync(join(repo, 'factory/bin/job'), args, {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions, FACTORY_TRANSCRIPTS: transcripts },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions, FACTORY_TRANSCRIPTS: transcripts },
   });
   const readJob = () => JSON.parse(readFileSync(join(base, 'factory/jobs', id, 'job.json'), 'utf8'));
   return { base, sessions, transcripts, write, cli, readJob, stored };

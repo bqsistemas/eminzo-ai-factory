@@ -4,6 +4,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const HEADER = /^([A-Z][A-Z-]{1,15}):[ \t]+(\S.*)$/;
@@ -43,7 +44,7 @@ export function gateFixture(checks = '#!/bin/sh\necho "checks passed"\nexit 0\n'
   const jobDir = join(root, 'factory/jobs', ID);
   mkdirSync(jobDir, { recursive: true });
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({ id: ID, issue: 1, branch: `factory/${ID}`, worktree, stage: 'gate', round: 1, max_rounds: 3 }));
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root };
+  const env = { ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root };
   return {
     root, worktree, jobDir, env,
     gate: (...a) => spawnSync(join(repo, 'factory/bin/gate'), [ID, ...a], { cwd: root, env, encoding: 'utf8' }),

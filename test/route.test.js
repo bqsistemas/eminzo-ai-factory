@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { route } from '../factory/lib/route.js';
 import { parseIntake } from '../factory/lib/job.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -73,14 +74,14 @@ test('AC-1: factory/bin/route prints the routing JSON for a job intake.md and wr
 
   const res = spawnSync(join(repo, 'factory/bin/route'), [id], {
     encoding: 'utf8',
-    env: { ...process.env, FACTORY_ROOT: root },
+    env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root },
   });
   assert.equal(res.status, 0, res.stderr);
   assert.deepEqual(JSON.parse(res.stdout), route(config, { risk: 'medium', surfaces: ['ui'] }));
   assert.equal(readFileSync(join(dir, 'job.json'), 'utf8'), jobJson, 'job.json unchanged');
 
-  const usage = spawnSync(join(repo, 'factory/bin/route'), [], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const usage = spawnSync(join(repo, 'factory/bin/route'), [], { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(usage.status, 2);
-  const traversal = spawnSync(join(repo, 'factory/bin/route'), ['../../etc'], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const traversal = spawnSync(join(repo, 'factory/bin/route'), ['../../etc'], { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.notEqual(traversal.status, 0);
 });

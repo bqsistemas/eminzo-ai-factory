@@ -9,6 +9,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '001-cards';
@@ -47,7 +48,7 @@ function setup({ acs = ['- AC-1 [test]: a', '- AC-2 [demo]: b'], risk, lane, con
   writeFileSync(join(jobDir, 'spec.md'), specText ?? spec(...acs));
   writeFileSync(join(jobDir, 'intake.md'), intake ?? `ACCEPT\n\n# Intake\n\n## Scope\n${acs.join('\n')}\n`);
   writeFileSync(join(jobDir, 'plan.md'), PLAN);
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, EMINZO_INDEX_PATH: 'off', EMINZO_CHECKS_LOCK: 'off' };
+  const env = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root, EMINZO_INDEX_PATH: 'off', EMINZO_CHECKS_LOCK: 'off' };
   delete env.NODE_TEST_CONTEXT;
   const commit = (files, { remove = [] } = {}) => {
     for (const [rel, text] of Object.entries(files)) {

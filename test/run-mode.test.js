@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { RUN_MODES, runMode } from '../factory/lib/run-mode.js';
 import { OVERRIDABLE, Refused, validateLocal } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -33,7 +34,7 @@ function cli(config, local) {
   if (local !== undefined) writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify(local));
   const before = tree(root);
   const res = spawnSync(join(repo, 'factory/bin/job'), ['run-mode'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: '/nonexistent/gh' },
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_GH: '/nonexistent/gh' },
   });
   return { ...res, before, after: tree(root), root };
 }
@@ -116,7 +117,7 @@ test('AC-1: job run-mode takes no arguments', () => {
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
   const res = spawnSync(join(repo, 'factory/bin/job'), ['run-mode', 'queue'], {
-    cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root },
   });
   assert.equal(res.status, 2);
   assert.match(res.stderr, /^usage: .*job run-mode/);

@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
 export const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@e.x' };
@@ -35,7 +36,7 @@ export function baseFixture({ checks = COUNTING, config = {}, files = {} } = {})
   git(root, 'remote', 'add', 'origin', origin);
   git(root, 'push', '-q', 'origin', 'main');
   git(root, 'fetch', '-q', 'origin');
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_BASE_LOCK_WAIT_MS: '400', FACTORY_BASE_LOCK_POLL_MS: '40' };
+  const env = { ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root, FACTORY_BASE_LOCK_WAIT_MS: '400', FACTORY_BASE_LOCK_POLL_MS: '40' };
   delete env.FACTORY_BASE;
   delete env.FACTORY_HEAD;
   delete env.EMINZO_ENGINE;

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { jobCost } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -94,7 +95,7 @@ test('AC-6: job sync writes cost_usd from FACTORY_TRANSCRIPTS and refreshes revi
   write(join(dir, 'round-1/review-ui.md'), 'not a verdict\n');
 
   const res = spawnSync(join(repo, 'factory/bin/job'), ['004-dark-mode', 'sync'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts },
   });
   assert.equal(res.status, 0, res.stderr);
   const job = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));
@@ -113,7 +114,7 @@ test('AC-6: job summary prints one line per job with id, #issue, stage, $cost an
     id: '005-csv-export', issue: 13, stage: 'needs-human', cost_usd: 0.5, finished: '2026-11-02T14:45:00Z',
   }));
   const res = spawnSync(join(repo, 'factory/bin/job'), ['summary'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root },
   });
   assert.equal(res.status, 0, res.stderr);
   const lines = res.stdout.trim().split('\n');

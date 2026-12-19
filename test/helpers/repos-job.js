@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { fakeGhRepos } from './fake-gh-repos.js';
 import { GIT_ENV, git, relatedCheckout } from './related-checkout.js';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 export { git };
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
@@ -47,7 +48,7 @@ export function setup({ related = [{ name: 'api', options: { factory: true } }, 
   git(root, 'init', '-q', '-b', 'main');
   writeFileSync(join(root, '.gitignore'), 'factory/jobs/\nfactory/board.json\nfactory/config.local.json\n.worktrees/\n');
   const checkouts = {};
-  let env = { ...process.env, ...GIT_ENV };
+  let env = { ...process.env, ...GIT_ENV, ...tempHomeEnv(dir) };
   const entries = [];
   for (const { name, options = {} } of related) {
     entries.push({ repo: `acme/${name}`, description: `The ${name} repository.` });

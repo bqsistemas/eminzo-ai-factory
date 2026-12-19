@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { STAGES, TRANSITIONS, buildGraph, githubBody } from '../factory/lib/job.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -72,7 +73,7 @@ function setup({ team = {}, local, risk = 'high', stage = 'spec', lane = 'normal
   writeFileSync(logFile, '');
   writeFileSync(gh, fakeGh(stateFile, logFile));
   chmodSync(gh, 0o755);
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
+  const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
   return {
     dir, root,

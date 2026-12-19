@@ -18,7 +18,7 @@ function machine() {
   const dir = tempDir('eminzo-icap-');
   const home = join(dir, 'home');
   mkdirSync(home, { recursive: true });
-  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${fakeAgentClis(dir)}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
+  const env = { ...process.env, HOME: home, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}/usr/bin${delimiter}/bin`, TERM: 'xterm' };
   delete env.CI; delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME;
   return { dir, home, env };
 }
@@ -31,7 +31,7 @@ const fakeTools = (fail = []) => {
 };
 const run = async (m, args, tools) => {
   const stdout = sink();
-  const code = await main(['install', '--no-path', ...args], { env: m.env, cwd: m.dir, stdin: { isTTY: false }, stdout, stderr: sink(), installTools: tools });
+  const code = await main(['install', '--no-path', ...args], { env: m.env, cwd: m.dir, stdin: { isTTY: false }, stdout, stderr: sink(), installTools: tools, selfInstall: false });
   return { code, out: stdout.chunks.join('') };
 };
 const cfg = (m) => JSON.parse(readFileSync(homeConfigPath(m.home), 'utf8'));

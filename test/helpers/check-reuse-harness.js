@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -96,7 +97,7 @@ function setup() {
   writeFileSync(count, '');
 
   const env = {
-    ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), CHECKS_COUNT: count,
+    ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'), CHECKS_COUNT: count,
   };
   delete env.NODE_TEST_CONTEXT;
   env.EMINZO_INDEX_PATH = 'off'; // the child runs without the test-runner marker: keep it off the real ~/.eminzo

@@ -6,6 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '001-dark-mode';
@@ -46,7 +47,7 @@ function setup({ config = {}, lane, spec = SPEC, intake = INTAKE, map = MAP, pla
   writeFileSync(join(jobDir, 'spec.md'), spec);
   writeFileSync(join(jobDir, 'intake.md'), intake);
   if (plan !== null) writeFileSync(join(jobDir, 'plan.md'), plan);
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root };
+  const env = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root };
   delete env.NODE_TEST_CONTEXT;
   env.EMINZO_INDEX_PATH = 'off'; // the child runs without the test-runner marker: keep it off the real ~/.eminzo
   env.EMINZO_CHECKS_LOCK = 'off'; // and off the real checks slot

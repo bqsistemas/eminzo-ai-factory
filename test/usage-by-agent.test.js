@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { codexAccounting, codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const PRICES = { opus: { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 } };
 const ID = '009-usage';
@@ -133,7 +134,7 @@ function syncFixture(job, config) {
   put(jobFile, JSON.stringify({ stage: 'build', round: 1, reviews: {}, ...job, worktree: join(base, '.worktrees', job.id) }));
   put(join(base, 'factory/config.json'), JSON.stringify(config));
   const run = (env) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), [job.id, 'sync'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, ...env },
   });
   return { base, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
 }

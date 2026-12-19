@@ -15,6 +15,7 @@ import { createDashboardServer } from '../factory/lib/dashboard.js';
 import { runVisualCheck } from '../factory/lib/gate.js';
 import { engineCommand, engineDir, installedEngine } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -167,7 +168,7 @@ test('a refusal names `eminzo job` under the installed engine and `factory/bin/j
   }));
   writeFileSync(join(root, 'factory/config.local.json'), JSON.stringify({ spec_review: true }));
   const toBuild = (engineFolder) => {
-    const env = { ...process.env, FACTORY_ROOT: root };
+    const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root };
     if (engineFolder) env.EMINZO_ENGINE = engineFolder; else delete env.EMINZO_ENGINE;
     return spawnSync(process.execPath, [join(repo, 'factory/lib/job.js'), id, 'to', 'build'], { encoding: 'utf8', cwd: root, env });
   };

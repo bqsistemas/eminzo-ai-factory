@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { wrapperLineCap } from './helpers/wrapper-lines.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -162,7 +163,7 @@ test('nudge <job-id> runs the checks by hand: exit 0 on pass, 2 with the log on 
   mkdirSync(worktree);
   mkdirSync(join(root, 'factory/jobs', id), { recursive: true });
   writeFileSync(join(root, 'factory/jobs', id, 'job.json'), JSON.stringify({ id, worktree }));
-  const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\necho ok\n');
   assert.equal(nudge(id).status, 0);
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\necho "broken thing"\nexit 1\n');

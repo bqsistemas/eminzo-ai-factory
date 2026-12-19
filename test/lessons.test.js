@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { applyLessons, collectLessons, compareJobIds, existingLessons, lessonsOf, normalizeLesson, rankLessons, sanitizeLesson } from '../factory/lib/lessons.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -54,7 +55,7 @@ function setup({ decisions = {}, project = PROJECT, config = {} } = {}) {
   const gh = join(dir, 'gh');
   writeFileSync(gh, FAKE_GH(log));
   chmodSync(gh, 0o755);
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh };
+  const env = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh };
   return {
     dir, root, origin,
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),

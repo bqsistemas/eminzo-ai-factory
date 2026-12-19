@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'factory/bin/ensure-output');
@@ -30,7 +31,7 @@ const absolutePrompt = ({ job }) => `Job folder: ${job}/\nRound folder: ${job}/r
 const ensure = (fx, args) => spawnSync(bin, args, {
   encoding: 'utf8',
   input: JSON.stringify({ agent_transcript_path: fx.transcript }),
-  env: { ...process.env, FACTORY_ROOT: fx.root },
+  env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: fx.root },
 });
 
 test('AC-4: a spec only in the worktree copy of the job folder blocks the agent and names the main checkout path', () => {

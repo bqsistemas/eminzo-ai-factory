@@ -14,6 +14,8 @@ import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'cli/bin/eminzo.js');
+/** The same CLI with the self-install off (main's `selfInstall: false` option), for runs into a temp HOME that do not cover the copy. */
+const noSelfInstallBin = join(repo, 'test/helpers/eminzo-no-self-install.js');
 let dist;
 before(() => { dist = join(tempDir('eminzo-path-dist-'), 'dist'); build({ out: dist }); });
 
@@ -22,9 +24,9 @@ function sandbox(shell = '/bin/zsh', { real = false } = {}) {
   const dir = tempDir('eminzo-pathbox-');
   const home = join(dir, 'home');
   mkdirSync(home);
-  const env = { ...process.env, HOME: home, SHELL: shell, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null', ...(real ? {} : { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1' }) };
+  const env = { ...process.env, HOME: home, SHELL: shell, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}`, GIT_CONFIG_GLOBAL: '/dev/null' };
   for (const k of ['ZDOTDIR', 'XDG_CONFIG_HOME', 'CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'CI']) delete env[k];
-  const run = (...args) => spawnSync(process.execPath, [bin, ...args], { env, encoding: 'utf8', stdin: 'ignore' });
+  const run = (...args) => spawnSync(process.execPath, [real ? bin : noSelfInstallBin, ...args], { env, encoding: 'utf8', stdin: 'ignore' });
   return { dir, home, env, run };
 }
 const block = (file) => (existsSync(file) ? readFileSync(file, 'utf8').includes('# >>> eminzo >>>') : false);
@@ -81,7 +83,7 @@ test('--no-path skips the offer and the hint; --path and --no-path together are 
 test('when ~/.eminzo/bin is already on the PATH nothing is printed about it', () => {
   const t = sandbox();
   t.env.PATH = `${join(t.home, '.eminzo/bin')}${delimiter}${t.env.PATH}`;
-  const res = spawnSync(process.execPath, [bin, 'install', '--yes', '--no-tools'], { env: t.env, encoding: 'utf8' });
+  const res = spawnSync(process.execPath, [noSelfInstallBin, 'install', '--yes', '--no-tools'], { env: t.env, encoding: 'utf8' });
   assert.doesNotMatch(res.stdout, /not on your PATH/);
 });
 

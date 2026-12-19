@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const bin = join(fileURLToPath(new URL('..', import.meta.url)), 'factory/bin/init');
 const CHECKS = '#!/bin/sh\nexit 0\n';
@@ -25,7 +26,7 @@ function repo(files, { tracked = true } = {}) {
   if (tracked) git('add', '-A');
   return root;
 }
-const initChecks = (root) => spawnSync(bin, ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+const initChecks = (root) => spawnSync(bin, ['checks'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
 
 test('without ADRs the output is exactly today\'s', () => {
   const out = initChecks(repo({ 'package.json': '{"name":"x"}' }));

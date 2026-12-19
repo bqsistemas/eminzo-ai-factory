@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 export const GIT_ENV = {
   GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x',
@@ -55,7 +56,7 @@ export function makeWorld({ records = {} } = {}) {
     git(dir, 'clone', '-q', origin, root);
     mkdirSync(join(root, 'factory'), { recursive: true });
     writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main' }));
-    return { root, config: { base: 'origin/main' }, gh, env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh } };
+    return { root, config: { base: 'origin/main' }, gh, env: { ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root, FACTORY_GH: gh } };
   };
   return {
     dir, origin, gh, clone,

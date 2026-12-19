@@ -7,6 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -22,7 +23,7 @@ function boardWith(configChange) {
     id: ID, issue: 42, title: 'Flag', stage: 'build', round: 1, max_rounds: 3, provider: 'codex', lane: 'normal', intake: { decision: 'ACCEPT', risk: 'low', surfaces: [], size: 's' },
     agents: { builder: 'sonnet', reviewers: { code: 'sonnet' } }, models: {}, gate: null, reviews: {}, history: [], started: '2026-11-01T00:00:00.000Z', finished: null, updated: '2026-11-01T00:00:00.000Z',
   }));
-  const res = spawnSync(join(repo, 'factory/bin/job'), [ID, 'provider', 'claude'], { cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const res = spawnSync(join(repo, 'factory/bin/job'), [ID, 'provider', 'claude'], { cwd: repo, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(res.status, 0, res.stderr);
   return JSON.parse(readFileSync(join(root, 'factory/board.json'), 'utf8'));
 }

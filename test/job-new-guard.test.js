@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { claimIssue } from '../factory/lib/claim.js';
 import { Refused } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -194,7 +195,7 @@ function setup({ base = 'origin/main' } = {}) {
   writeFileSync(logFile, '');
   writeFileSync(gh, fakeGh(stateFile, logFile));
   chmodSync(gh, 0o755);
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
+  const env = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
   const setState = (fn) => { const s = state(); fn(s); writeFileSync(stateFile, JSON.stringify(s)); };
   const boardFile = join(root, 'factory/board.json');

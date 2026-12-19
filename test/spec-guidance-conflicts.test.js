@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { guidanceConflicts } from '../factory/lib/guidance.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -47,7 +48,7 @@ function setup({ spec, team = {} }) {
   writeFileSync(stateFile, '{}');
   writeFileSync(gh, fakeGh(stateFile));
   chmodSync(gh, 0o755);
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
+  const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   return {
     dir,
     writeSpec: (text) => writeFileSync(join(jobDir, 'spec.md'), text),

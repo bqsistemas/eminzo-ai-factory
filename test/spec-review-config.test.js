@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { OVERRIDABLE, Refused, SPEC_REVIEW_RISKS, specReviewFor, validateLocal } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -22,7 +23,7 @@ function rootWith(team, local) {
 }
 
 const jobCli = (dir, ...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], {
-  encoding: 'utf8', cwd: dir, env: { ...process.env, FACTORY_ROOT: dir },
+  encoding: 'utf8', cwd: dir, env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: dir },
 });
 
 test('AC-1: specReviewFor resolves missing, false, true and a list of risks', () => {

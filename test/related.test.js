@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { ENGINE_COMMANDS } from '../cli/src/engine.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const bin = fileURLToPath(new URL('../factory/bin/related', import.meta.url));
 const cli = fileURLToPath(new URL('../cli/bin/eminzo.js', import.meta.url));
@@ -30,7 +31,7 @@ function mainRepo(related, local) {
   if (local !== undefined) writeFileSync(join(root, 'factory/config.local.json'), typeof local === 'string' ? local : JSON.stringify(local));
   return root;
 }
-const related = (root, args = []) => spawnSync(bin, args, { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+const related = (root, args = []) => spawnSync(bin, args, { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
 
 describe('factory/bin/related', () => {
   test('AC-1: one entry per related repository with its state, and never a remote URL', () => {
