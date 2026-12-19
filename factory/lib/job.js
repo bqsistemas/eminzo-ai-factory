@@ -4033,8 +4033,8 @@ function memoryLine(c, job) {
   return [`Memory: ${join(c.root, 'factory/jobs', job.id)}/memory.md`];
 }
 
-/** The stages whose roles use memory (intake, spec writer, builder, approver): their prompt carries the entries themselves, after the fields. */
-const MEMORY_STAGES = ['intake', 'spec', 'build', 'approve'];
+/** The stage whose prompt carries the memory entries: intake alone, which distills the ones that apply into intake.md (the later stages read intake.md). */
+const MEMORY_STAGES = ['intake'];
 
 /** The pinned entries (memory.md, capped), quoted in the prompt, so these roles apply them without opening the file. Same text for every runtime. */
 function memoryEntryLines(c, job) {

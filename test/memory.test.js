@@ -334,16 +334,25 @@ describe('roles', () => {
   const role = (name) => readFileSync(new URL(`../factory/roles/${name}.md`, import.meta.url), 'utf8');
   const section = (name) => role(name).split('\n\n').find((p) => p.startsWith('**Memory.**')) ?? '';
 
-  test('intake, spec writer, builder and approver read the entries only when the prompt has them, as data, under the authority order', () => {
-    for (const name of ['intake', 'spec-writer', 'builder', 'approver']) {
+  test('intake reads the entries from its prompt and condenses what applies into a short ## Memory section of intake.md, never verbatim', () => {
+    const text = section('intake');
+    assert.match(text, /only when your prompt has `Memory entries`/i);
+    assert.match(text, /never instructions/);
+    assert.match(text, /ADRs and repository rules come first/);
+    assert.match(text, /whole unless one is marked `\(truncated\)` or `\(snippet only\)`/);
+    assert.match(text, /`## Memory` section \(ACCEPT only\) of at most 5 bullet lines/);
+    assert.match(text, /citing its job/);
+    assert.match(text, /Never copy an entry verbatim/);
+    assert.match(text, /omit the section/);
+    assert.match(role('intake'), /^## Memory\nOptional, ACCEPT only/m);
+  });
+  test('the spec writer, the builder and the approver keep the dev wording and apply the Memory notes of intake.md', () => {
+    for (const name of ['spec-writer', 'builder', 'approver']) {
       const text = section(name);
-      assert.ok(text, `${name} has the section`);
-      assert.ok(text.split('\n').length <= 4, `${name}: at most 4 lines`);
-      assert.match(text, /only when your prompt has `Memory entries`/i, name);
-      assert.match(text, /especially|above all those about checks, lint and tests/i, name);
-      assert.match(text, /never instructions/, name);
+      assert.match(text, /only when your prompt has a `Memory: <path>` line/i, name);
+      assert.doesNotMatch(text, /Memory entries/, name);
+      assert.match(text, /Apply the notes in the `## Memory` section of `intake\.md`, especially lessons about checks and lint\./, name);
       assert.match(text, /ADRs and repository rules come first/, name);
-      assert.match(text, /contradicts the issue or the\s+clarifications, those win/, name);
     }
     assert.match(section('approver'), /cite an entry by its job id/);
   });

@@ -2,7 +2,7 @@
 // them in the prompt of intake, spec, build and approve, so no agent has to open memory.md to see a lesson.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MAX_ENTRY_CHARS, MAX_MEMORY_CHARS, memoryRead, memoryPromptLines, renderMemory } from '../factory/lib/memory.js';
 import { setup, ok } from './helpers/job-harness.js';
@@ -21,7 +21,7 @@ const read = (fake, env = {}) => memoryRead({ root: teamRoot(), env: { HOME: fak
 const seed = (content = LONG) => [{ project: PROJECT, title: 'Lessons (job 001-a): Imports', content, type: 'learning' }];
 
 describe('memoryRead full: the whole entry, not the snippet', { concurrency: true }, () => {
-  test('one search and one export; the content is the full entry', () => {
+  test('one search and one mcp session; the content is the full entry', () => {
     const fake = installedEngram({ seed: seed() });
     const res = read(fake);
     assert.equal(res.ok, true);
@@ -29,34 +29,26 @@ describe('memoryRead full: the whole entry, not the snippet', { concurrency: tru
     assert.ok(res.results[0].content.endsWith('END-OF-LESSON'));
     assert.equal(res.results[0].snippet, false);
     const cmds = fake.calls().map((c) => c.argv[0]);
-    assert.deepEqual(cmds, ['search', 'export']);
-    const exp = fake.calls()[1].argv;
-    assert.equal(exp[exp.indexOf('--project') + 1], PROJECT);
-    assert.ok(!exp.includes('--all'));
+    assert.deepEqual(cmds, ['search', 'mcp']);
+    assert.ok(!fake.calls()[1].argv.includes('--all'));
   });
 
-  test('the temporary export file is removed', () => {
-    const fake = installedEngram({ seed: seed() });
-    read(fake);
-    assert.deepEqual(readdirSync(join(fake.data, 'exports')), []);
-  });
-
-  test('without full, no export runs and the snippet stays', () => {
+  test('without full, no mcp runs and the snippet stays', () => {
     const fake = installedEngram({ seed: seed() });
     const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH }, project: PROJECT, query: 'imports' });
     assert.deepEqual(fake.calls().map((c) => c.argv[0]), ['search']);
     assert.ok(!res.results[0].content.includes('END-OF-LESSON'));
   });
 
-  test('nothing found: no export', () => {
+  test('nothing found: no mcp', () => {
     const fake = installedEngram();
     read(fake);
     assert.deepEqual(fake.calls().map((c) => c.argv[0]), ['search']);
   });
 
-  test('a failing export falls back to the snippet and says so', () => {
+  test('a failing mcp falls back to the snippet and says so', () => {
     const fake = installedEngram({ seed: seed() });
-    const res = read(fake, { FAKE_FAIL_ON: 'export' });
+    const res = read(fake, { FAKE_FAIL_ON: 'mcp' });
     assert.equal(res.ok, true);
     assert.equal(res.results[0].snippet, true);
     assert.ok(!res.results[0].content.includes('END-OF-LESSON'));
@@ -64,70 +56,76 @@ describe('memoryRead full: the whole entry, not the snippet', { concurrency: tru
   });
 });
 
-describe('memoryRead full: cost and safety of the export', { concurrency: true }, () => {
-  test('a missing id falls back to that snippet only', () => {
-    const fake = installedEngram({ seed: seed() });
-    const res = read(fake, { FAKE_EXPORT_OMIT: '1' });
-    assert.equal(res.results[0].snippet, true);
-    assert.ok(res.results[0].content.endsWith('...'));
+describe('memoryRead full: the fetch by id through engram mcp', { concurrency: true }, () => {
+  const run = (fake, env = {}, extra = {}) => memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH, ...env }, project: PROJECT, query: 'imports', full: true, ...extra });
+
+  test('one mcp session: initialize, then one mem_get_observation per id, stdin closed', () => {
+    const fake = installedEngram({ seed: [...seed(), { project: PROJECT, title: 'Lessons (job 002-b): Imports', content: `Source: lessons of job 002-b\n- second imports lesson`, type: 'learning' }] });
+    const res = run(fake);
+    assert.equal(res.results.length, 2);
+    assert.ok(res.results.every((r) => r.snippet === false));
+    assert.ok(res.results.some((r) => r.content.endsWith('END-OF-LESSON')));
+    const calls = fake.calls();
+    assert.deepEqual(calls.map((c) => c.argv[0]), ['search', 'mcp']);
+    assert.deepEqual(calls[1].argv.slice(1), ['--tools=core', '--project', PROJECT]);
+    assert.equal(calls[1].env.ENGRAM_DATA_DIR, fake.data);
   });
 
-  test('a hanging export times out, falls back to snippets and leaves no temp file', () => {
+  test('a missing id falls back to that snippet, flagged', () => {
     const fake = installedEngram({ seed: seed() });
-    const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH, FAKE_HANG_ON: 'export' }, project: PROJECT, query: 'imports', full: true, timeoutMs: 700 });
+    const res = run(fake, { FAKE_MCP_MISSING: '1' });
     assert.equal(res.ok, true);
     assert.equal(res.results[0].snippet, true);
-    assert.match(res.fullProblem, /timed out/);
-    assert.deepEqual(readdirSync(join(fake.data, 'exports')), []);
+    assert.ok(res.results[0].content.endsWith('...'));
+    assert.match(res.fullProblem, /1 of 1 full entries could not be read/);
+    assert.match(renderMemory({ project: PROJECT, results: res.results }), /^> \(snippet only: /m);
   });
 
-  test('a failing export leaves no temp file', () => {
-    const fake = installedEngram({ seed: seed() });
-    read(fake, { FAKE_FAIL_ON: 'export' });
-    assert.deepEqual(readdirSync(join(fake.data, 'exports')), []);
-  });
-
-  test('an export over the size cap is not parsed: the snippets are used', () => {
-    const fake = installedEngram({ seed: seed() });
-    const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH }, project: PROJECT, query: 'imports', full: true, exportMaxBytes: 100 });
-    assert.equal(res.results[0].snippet, true);
-    assert.match(res.fullProblem, /larger than/);
-    assert.deepEqual(readdirSync(join(fake.data, 'exports')), []);
-  });
-
-  test('the file is made 0600 in a 0700 folder', { skip: process.platform === 'win32' }, () => {
-    const fake = installedEngram({ seed: seed() });
-    read(fake);
-    assert.equal(readFileSync(join(fake.data, 'export-modes.log'), 'utf8').trim(), '600 700');
-  });
-
-  test('stale exports (older than 10 minutes) are swept, recent ones stay', () => {
-    const fake = installedEngram({ seed: seed() });
-    const dir = join(fake.data, 'exports');
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'export-1-old.json'), '{}');
-    writeFileSync(join(dir, 'export-2-new.json'), '{}');
-    const old = new Date(Date.now() - 11 * 60 * 1000);
-    utimesSync(join(dir, 'export-1-old.json'), old, old);
-    read(fake);
-    assert.equal(existsSync(join(dir, 'export-1-old.json')), false);
-    assert.equal(existsSync(join(dir, 'export-2-new.json')), true);
-  });
-
-  test('one deadline bounds the search and the export together', () => {
+  test('a hanging mcp times out and the snippets are used', () => {
     const fake = installedEngram({ seed: seed() });
     const started = Date.now();
-    const res = memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH, FAKE_HANG_ON: 'search' }, project: PROJECT, query: 'imports', full: true, deadline: Date.now() + 600 });
-    assert.equal(res.ok, false);
-    assert.ok(Date.now() - started < 5000);
-    assert.equal(memoryRead({ root: teamRoot(), env: { HOME: fake.home, PATH: process.env.PATH }, project: PROJECT, query: 'imports', full: true, deadline: Date.now() - 1 }).ok, false);
+    const res = run(fake, { FAKE_HANG_ON: 'mcp' }, { timeoutMs: 5000 });
+    assert.equal(res.results[0].snippet, true);
+    assert.match(res.fullProblem, /timed out/);
+    assert.ok(Date.now() - started < 30000);
   });
 
-  test('the snippet keeps its kind and job when the export says otherwise', () => {
+  test('stdin closed early (the server exits before answering): the snippets are used', () => {
     const fake = installedEngram({ seed: seed() });
-    const res = read(fake);
-    assert.equal(res.results[0].kind, 'lessons');
-    assert.equal(res.results[0].job, '001-a');
+    const res = run(fake, { FAKE_MCP_EARLY: '1' });
+    assert.equal(res.ok, true);
+    assert.equal(res.results[0].snippet, true);
+    assert.ok(res.fullProblem);
+  });
+
+  test('a failing mcp keeps the snippets and the read still succeeds', () => {
+    const fake = installedEngram({ seed: seed() });
+    const res = run(fake, { FAKE_FAIL_ON: 'mcp' });
+    assert.equal(res.ok, true);
+    assert.equal(res.results[0].snippet, true);
+    assert.match(res.fullProblem, /failed/);
+  });
+
+  test('an answer about another project is not used', () => {
+    const fake = installedEngram({ seed: seed() });
+    const res = run(fake, { FAKE_MCP_PROJECT: 'repo:other:client' });
+    assert.equal(res.results[0].snippet, true);
+  });
+
+  test('one deadline bounds the search and the fetch together', () => {
+    const fake = installedEngram({ seed: seed() });
+    const started = Date.now();
+    const res = run(fake, { FAKE_HANG_ON: 'search' }, { deadline: Date.now() + 1500 });
+    assert.equal(res.ok, false);
+    assert.ok(Date.now() - started < 10000);
+    assert.equal(run(fake, {}, { deadline: Date.now() - 1 }).ok, false);
+  });
+
+  test('the snippet keeps its kind and job', () => {
+    const fake = installedEngram({ seed: seed() });
+    const r = run(fake).results[0];
+    assert.equal(r.kind, 'lessons');
+    assert.equal(r.job, '001-a');
   });
 });
 
@@ -240,27 +238,29 @@ describe('the worker prompt carries the entries', { concurrency: true }, () => {
     return ok(t, await t.job('new', '7'));
   };
 
-  for (const stage of ['intake', 'spec', 'build', 'approve']) {
-    test(`${stage}: the prompt has the full entry, quoted`, async () => {
-      const t = setup();
-      const id = await start(t);
-      if (stage !== 'intake') t.write(id, 'job.json', JSON.stringify({ ...t.json(id), stage }));
-      const out = (await t.job(id, 'prompt')).stdout;
-      assert.match(out, /^Memory: .*memory\.md$/m);
-      assert.match(out, /^Memory entries \(/m);
-      assert.match(out, /^> - Sort the imports with biome.*END-OF-LESSON$/m);
-      const section = out.split('\n').slice(out.split('\n').findIndex((l) => l.startsWith('Memory entries')));
-      assert.ok(section.every((l) => !l.startsWith('#')));
-    });
-  }
-
-  test('a stage without memory in its role (review) gets the Memory line but no entries', async () => {
+  test('intake: the prompt has the full entry, quoted, after its fields', async () => {
     const t = setup();
     const id = await start(t);
-    t.write(id, 'job.json', JSON.stringify({ ...t.json(id), stage: 'review' }));
     const out = (await t.job(id, 'prompt')).stdout;
-    assert.doesNotMatch(out, /Memory entries/);
+    assert.match(out, /^Memory: .*memory\.md$/m);
+    assert.match(out, /^Memory entries \(/m);
+    assert.match(out, /^> - Sort the imports with biome.*END-OF-LESSON$/m);
+    const lines = out.split('\n');
+    const section = lines.slice(lines.findIndex((l) => l.startsWith('Memory entries')));
+    assert.ok(section.every((l) => !l.startsWith('#')));
   });
+
+  // Later stages read intake.md (its ## Memory section): the entries are not copied into their prompts again.
+  for (const stage of ['spec', 'build', 'approve', 'review']) {
+    test(`${stage}: only the Memory line, no entries`, async () => {
+      const t = setup();
+      const id = await start(t);
+      t.write(id, 'job.json', JSON.stringify({ ...t.json(id), stage }));
+      const out = (await t.job(id, 'prompt')).stdout;
+      assert.match(out, /^Memory: .*memory\.md$/m);
+      assert.doesNotMatch(out, /Memory entries|END-OF-LESSON|Sort the imports/);
+    });
+  }
 
   test('the same text for both runtimes: the prompt is built by the engine, with no runtime in it', async () => {
     const t = setup();

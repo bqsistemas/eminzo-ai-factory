@@ -1,9 +1,10 @@
 // A fake managed Engram for tests: a temp home with ~/.eminzo/tools/engram/<version>/engram (script + install record + the
 // `current.json` pointer `eminzo install` writes). The script keeps a tiny store in ENGRAM_DATA_DIR/fake-store.json (save upserts by
 // project + topic, search filters by project and word, printing the format Engram 3.8.0 prints) and logs argv, env and cwd of every call.
-// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|export breaks only that command, FAKE_HANG_ON=<command> hangs it, FAKE_EXPORT_OMIT=1 exports no row.
-// An export logs the mode of its file and folder to export-modes.log. Like Engram, search cuts the text
-// at 300 characters and ends it with `...`; export writes the full JSON of one project to the file it is given.
+// FAKE_MODE=fail|hang breaks it; FAKE_FAIL_ON=save|search|mcp breaks only that command, FAKE_HANG_ON=<command> hangs it. `mcp` speaks the minimal MCP over stdio
+// (initialize, tools/list, tools/call mem_get_observation) like `engram mcp --tools=core`; FAKE_MCP_MISSING=1 answers `not found`,
+// FAKE_MCP_EARLY=1 exits after initialize, FAKE_MCP_PROJECT=<p> answers with another project line. Like Engram, search cuts the text
+// at 300 characters and ends it with `...`.
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -42,12 +43,23 @@ if (cmd === 'save') {
   if (!shown.length) { process.stdout.write('No memories found for: "' + positional.join(' ') + '"\\n'); process.exit(0); }
   process.stdout.write('Found ' + shown.length + ' memories:\\n\\n');
   shown.forEach((o, i) => process.stdout.write('[' + (i + 1) + '] #' + o.id + ' (' + o.type + ') \\u2014 ' + o.title + '\\n    ' + (o.content.length > 300 ? o.content.slice(0, 300) + '...' : o.content).split('\\n').join('\\n    ') + '\\n    ' + o.date + ' | project: ' + o.project + ' | scope: project\\n\\n'));
-} else if (cmd === 'export') {
+} else if (cmd === 'mcp') {
+  const input = fs.readFileSync(0, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l));
+  const reply = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id, result }) + '\\n');
   const project = flag('--project');
-  fs.appendFileSync(path.join(dir, 'export-modes.log'), (fs.statSync(positional[0]).mode & 0o777).toString(8) + ' ' + (fs.statSync(path.dirname(positional[0])).mode & 0o777).toString(8) + '\\n');
-  const observations = process.env.FAKE_EXPORT_OMIT ? [] : store.filter((o) => !project || o.project === project).map((o) => ({ id: o.id, type: o.type, title: o.title, content: o.content, project: o.project, scope: 'project' }));
-  fs.writeFileSync(positional[0], JSON.stringify({ version: '0.2.0', sessions: [], observations, prompts: [] }, null, 2));
-  process.stdout.write('Exported to ' + positional[0] + '\\n');
+  for (const m of input) {
+    if (m.method === 'initialize') {
+      reply(m.id, { protocolVersion: '2024-11-05', capabilities: { tools: {} }, serverInfo: { name: 'engram', version: '3.8.0' } });
+      if (process.env.FAKE_MCP_EARLY) process.exit(0);
+    } else if (m.method === 'tools/list') {
+      reply(m.id, { tools: [{ name: 'mem_get_observation' }] });
+    } else if (m.method === 'tools/call' && m.params.name === 'mem_get_observation') {
+      const o = store.find((x) => x.id === m.params.arguments.id);
+      if (!o || process.env.FAKE_MCP_MISSING) { reply(m.id, { content: [{ type: 'text', text: 'Observation #' + m.params.arguments.id + ' not found' }], isError: true }); continue; }
+      const text = '#' + o.id + ' [' + o.type + '] ' + o.title + '\\n' + o.content + '\\nSession: manual-save-' + o.project + '\\nProject: ' + (process.env.FAKE_MCP_PROJECT || o.project) + '\\nScope: project\\nDuplicates: 1\\nRevisions: 1\\nCreated: ' + o.date;
+      reply(m.id, { content: [{ type: 'text', text: JSON.stringify({ project, project_path: '', project_source: 'process_override', result: text }) }] });
+    }
+  }
 }
 `;
 
