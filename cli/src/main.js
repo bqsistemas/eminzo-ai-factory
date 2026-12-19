@@ -9,9 +9,13 @@ import { CliError, VERSION, distDir, engineFolder, homeDir } from './paths.js';
 const HELP = `eminzo ${VERSION}: the Eminzo software factory engine
 
 Once per machine:
-  eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes]
+  eminzo install [--dry-run] [--force] [--no-mcp] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path | --no-path]
                                          install the Claude Code and Codex skill and agents in your home folder,
-                                         and register the "eminzo" MCP server in both (shows everything it does);
+                                         copy the CLI to ~/.eminzo/cli with a launcher in ~/.eminzo/bin (works with any Node 22.13+),
+                                         and register the "eminzo" MCP server in both by that launcher's path (shows everything it does);
+                                         --path adds ~/.eminzo/bin to the PATH of your shell (a marked block in its rc file);
+                                         --no-path skips that; without a terminal or with --yes, nothing is written unless --path
+                                         and the line to add is printed;
                                          --runtimes claude,codex limits it to those runtimes (default: both);
                                          --with codegraph,engram also installs those tools, pinned and checksum-verified, in ~/.eminzo/tools
                                          (no tool is installed unless asked);
@@ -120,14 +124,15 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
         const chosen = takeValue(taken.rest, '--runtimes');
         const { parseRuntimes, detectRuntimesSync, RUNTIME_IDS } = await import('./runtimes.js');
         let runtimes = chosen.value === undefined ? null : parseRuntimes(chosen.value);
-        const f = flags(chosen.rest, ['--dry-run', '--force', '--no-mcp', '--no-tools', '--yes']);
+        const f = flags(chosen.rest, ['--dry-run', '--force', '--no-mcp', '--no-tools', '--yes', '--path', '--no-path']);
+        if (f['--path'] && f['--no-path']) throw new CliError('--path and --no-path together: pick one', 2);
         if (tools.length && f['--no-tools']) throw new CliError('--with and --no-tools together: pick one', 2);
         // On a terminal with no choice already made by a flag, the full-screen installer asks; everything else is the text install.
         const { shouldUseTui } = await import('./tui/install-tui.js');
         const wantsTui = shouldUseTui({ stdin, stdout, env, interactive: !tools.length && !runtimes && !f['--no-tools'] && !f['--dry-run'] && !f['--yes'] });
         if (wantsTui) {
           const run = tui ?? (await import('./tui/install-tui.js')).runInstallTui;
-          const code = await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'] });
+          const code = await run({ stdin, stdout, stderr, proc, env, version: VERSION, dist: distDir(env), home, mcp: !f['--no-mcp'], force: f['--force'], path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : null });
           // Stopped by Ctrl-C or SIGTERM: leave now, without waiting for a download or npm that is still running (its stage folder is temporary and pruned later).
           if (code === 130 || code === 143) (exit ?? process.exit)(code);
           return code;
@@ -139,7 +144,7 @@ export async function main(argv, { env = process.env, cwd = process.cwd(), stdin
           if (!runtimes.length) runtimes = [...RUNTIME_IDS];
         }
         const { install } = await import('./install.js');
-        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout });
+        const base = install({ dist: distDir(env), version: VERSION, home, env, dryRun: f['--dry-run'], force: f['--force'], mcp: !f['--no-mcp'], tools, noTools: f['--no-tools'], runtimes: runtimes ?? [...RUNTIME_IDS], out: stdout, path: f['--path'] ? 'add' : f['--no-path'] ? 'skip' : 'print' });
         if (!tools.length) return base;
         // A tool that fails never undoes the base install: it is reported, and the exit status is 1 for it.
         const { installTools } = await import('./tools.js');
