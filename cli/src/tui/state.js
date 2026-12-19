@@ -20,11 +20,13 @@ export const stepOf = (screen) => Math.min(4, Math.max(1, SCREENS.indexOf(screen
  * @param {{ version: string, welcome: { files?: Record<string, { write: number, skipped: number }> }, mcp: boolean,
  *   tools: { tool: string, label: string, desc: string, size: string, status: string, checked?: boolean }[], env?: object | null }} data
  */
-export function initialState({ version, welcome = {}, mcp, tools, env = null }) {
+export function initialState({ version, welcome = {}, mcp, tools, env = null, path = null }) {
   const items = tools.map((t) => ({ id: t.tool, tool: t.tool, label: t.label, desc: t.desc, size: t.size, status: t.status, checked: t.checked === true }));
   const state = {
     screen: 'welcome', version, welcome, mcp, env: null, items, cursor: 0, error: null, touched: false,
     runtimes: RUNTIME_IDS.map((id) => ({ id, label: RUNTIME_LABELS[id], found: false, version: null, checked: false })),
+    // The PATH offer of the Review step: checked unless ~/.eminzo/bin is already on the PATH; null when no rc file is known.
+    path: path?.files?.length ? { shell: path.shell, files: path.files, onPath: path.onPath === true, checked: path.checked ?? path.onPath !== true } : null,
     rows: [], tick: 0, exit: null,
   };
   return env ? applyEnv(state, env) : state;
@@ -57,7 +59,7 @@ const go = (state, screen) => ({ ...state, screen, cursor: 0, error: null });
 function startRows(state) {
   const base = { id: 'base', label: state.mcp ? 'Skills, agents and MCP server' : 'Skills and agents', state: 'pending', note: 'waiting' };
   const tools = state.items.filter((i) => i.tool && i.checked).map((i) => ({ id: i.tool, label: i.label, state: 'pending', note: 'waiting' }));
-  return [base, ...tools];
+  return [base, ...tools, ...(state.path?.checked ? [{ id: 'path', label: 'PATH', state: 'pending', note: 'waiting' }] : [])];
 }
 
 /** Up/down and j/k over `count` rows, clamped. */
@@ -92,6 +94,7 @@ export function reduce(state, key) {
     }
     case 'review':
       if (isCancel(key)) return cancel(state, ctrlC);
+      if (state.path && (key.name === 'space' || (!key.ctrl && key.name === 'p'))) return { ...state, path: { ...state.path, checked: !state.path.checked } };
       if (isEnter(key)) return { ...state, screen: 'progress', error: null, rows: startRows(state) };
       return isBack(key) ? go(state, 'tools') : state;
     case 'progress':

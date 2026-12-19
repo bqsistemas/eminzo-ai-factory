@@ -8,9 +8,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
+import { binDir, cliDir } from './launcher.js';
+import { addBlock, binOnPath, detectShell, pathBlock, pathLine, rcTargets, removeAllBlocks } from './path-setup.js';
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
 import { RUNTIME_IDS, runtimeOf } from './runtimes.js';
+import { selfInstall } from './self-install.js';
 import { removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
@@ -72,6 +75,7 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
     `eminzo ${version} ${dryRun ? 'would install' : 'installs'} in your home folder:`,
     ...(claude ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)'] : ['  - not Claude Code (--runtimes)']),
     ...(codex ? ['  - the eminzo-factory and eminzo-product skills and the factory agents for Codex (~/.agents/skills, ~/.codex/agents)'] : ['  - not Codex (--runtimes)']),
+    '  - the eminzo command itself, copied to ~/.eminzo/cli with its launcher ~/.eminzo/bin/eminzo, so it works with any Node of 22.13 or newer',
     mcp
       ? `  - the "eminzo" MCP server (read-only factory tools) in ${names}`
       : '  - not the "eminzo" MCP server (--no-mcp)',
@@ -83,8 +87,12 @@ export function installHeader({ version, dryRun = false, mcp = true, tools = [],
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout }) {
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, runtimes = RUNTIME_IDS, env = process.env, out = process.stdout, self = {}, path = 'print', selfInstall: copyCli = true }) {
   out.write(installHeader({ version, dryRun, mcp, tools, noTools, runtimes }));
+  // The CLI copy and its launcher come first: the MCP entries below run the launcher by its absolute path.
+  // `selfInstall: false` is for tests that do not cover the copy; the CLI never passes it (main.js), so `eminzo install` always copies.
+  const cli = copyCli ? selfInstall({ home, dist, version, force, dryRun, ...self }) : { action: 'same' };
+  if (cli.action !== 'same') out.write(`${dryRun ? 'would ' : ''}${cli.action} ${tilde(`.eminzo/cli/${version}`)} and ${tilde('.eminzo/bin/eminzo')} (node ${cli.node})\n`);
   const plan = planInstall({ dist, home, force, runtimes });
   for (const step of plan) {
     if (step.action === 'same') continue;
@@ -93,9 +101,10 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   const skipped = plan.filter((s) => s.action === 'skip');
   const changed = plan.filter((s) => ['create', 'update', 'overwrite', 'remove'].includes(s.action));
   const previous = readInstallManifest(home)?.mcp ?? {};
-  const mcpPlan = mcp ? planMcp({ home, env }).filter((s) => runtimes.includes(s.tool)) : [];
+  const mcpPlan = mcp ? planMcp({ home, env, previous }).filter((s) => runtimes.includes(s.tool)) : [];
   if (dryRun) {
     registerMcp(mcpPlan, { env, dryRun: true, previous, out });
+    pathStep({ home, env, mode: path, dryRun: true, out });
     out.write(`dry run: ${changed.length} file(s) would change; nothing was written\n`);
     return 0;
   }
@@ -130,15 +139,49 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   writeFileSync(installManifestPath(home), `${JSON.stringify(manifest, null, 2)}\n`);
   if (!changed.length && !skipped.length) out.write(`eminzo ${version}: skill and agents are up to date\n`);
   else out.write(`eminzo ${version}: ${written.length} file(s) installed${skipped.length ? `, ${skipped.length} skipped (run eminzo install --force to overwrite them)` : ''}\n`);
+  pathStep({ home, env, mode: path, dryRun: false, out });
   return skipped.length ? 1 : 0;
 }
 
+const tildeAt = (file, home) => (file.startsWith(`${home}/`) ? `~/${file.slice(home.length + 1)}` : file);
+
+/**
+ * ~/.eminzo/bin on the PATH. `add` writes the marked block in the rc file of the person's shell; `print` (no terminal, --yes)
+ * writes nothing and prints the exact line when the folder is not on the PATH; `skip` (--no-path) does neither.
+ */
+export function pathStep({ home, env, mode, dryRun, out }) {
+  if (mode === 'skip') return;
+  const shell = detectShell(env);
+  if (mode === 'add') {
+    const files = rcTargets({ shell, home, env });
+    if (!files.length) {
+      out.write(`skip PATH: your shell is not zsh, bash or fish; add ${tilde('.eminzo/bin')} to your PATH yourself: ${pathLine(shell)}\n`);
+      return;
+    }
+    for (const file of files) {
+      if (dryRun) { out.write(`would add the PATH block to ${tildeAt(file, home)}\n`); continue; }
+      const res = addBlock(file, pathBlock(shell));
+      if (res.action === 'refuse') { out.write(`warning: ${tildeAt(file, home)} was left as it is: ${res.reason}\n`); continue; }
+      out.write(`${res.action === 'same' ? 'keep' : 'add'} ${tildeAt(file, home)} (PATH block for ${tilde('.eminzo/bin')}${res.action === 'same' ? ', already there' : ''})\n`);
+    }
+    if (!dryRun) out.write('Open a new terminal for the PATH to take effect.\n');
+    return;
+  }
+  if (binOnPath(home, env)) return;
+  const file = rcTargets({ shell, home, env })[0];
+  out.write(`${tilde('.eminzo/bin')} is not on your PATH. Add this line to ${file ? tildeAt(file, home) : 'your shell profile'}:\n  ${pathLine(shell)}\nor let eminzo do it: eminzo install --path\n`);
+}
+
 /** @returns {number} exit status */
-export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout }) {
+export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout, rm = rmSync }) {
   const manifest = readInstallManifest(home);
   const hadTools = removeTools(home, { dryRun, out });
+  const hadCli = removeCli(home, { dryRun, out, rm });
+  const { removed: rcs, refused } = removeAllBlocks({ home, env, dryRun });
+  for (const file of rcs) out.write(`remove the PATH block from ${tildeAt(file, home)}\n`);
+  for (const { file, reason } of refused) out.write(`warning: ${tildeAt(file, home)} was left as it is: ${reason}\n`);
   if (!manifest) {
-    out.write(hadTools ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
+    out.write(hadTools || hadCli || rcs.length ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: the CLI copy and managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
     return 0;
   }
   unregisterMcp({ home, env, owned: manifest.mcp ?? {}, dryRun, out });
@@ -164,4 +207,21 @@ export function uninstall({ home, dryRun = false, env = process.env, out = proce
   }
   out.write('eminzo: skill and agents removed\n');
   return 0;
+}
+
+/** Removes the CLI copy and the launcher (~/.eminzo/cli and ~/.eminzo/bin); the person's data in ~/.eminzo stays. @returns {boolean} whether there was anything */
+function removeCli(home, { dryRun, out, rm = rmSync }) {
+  let any = false;
+  for (const [dir, label] of [[cliDir(home), '.eminzo/cli'], [binDir(home), '.eminzo/bin']]) {
+    if (!existsSync(dir)) continue;
+    any = true;
+    out.write(`remove ${tilde(label)}\n`);
+    try {
+      if (!dryRun) rm(dir, { recursive: true, force: true });
+    } catch (err) {
+      // A folder that cannot be removed (in use, no permission) never stops the rest of the uninstall.
+      out.write(`warning: could not remove ${tilde(label)}: ${err.message}; remove it yourself: rm -rf ${dir}\n`);
+    }
+  }
+  return any;
 }

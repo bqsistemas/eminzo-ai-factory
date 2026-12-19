@@ -114,7 +114,7 @@ test('build ships both forms and install writes them; uninstall removes them', (
   const home = join(tempDir('eminzo-product-home-'), 'home');
   mkdirSync(home, { recursive: true });
   const out = { text: '', write(s) { this.text += s; } };
-  assert.equal(install({ dist, version, home, mcp: false, env: { HOME: home, PATH: '' }, out }), 0);
+  assert.equal(install({ selfInstall: false, dist, version, home, mcp: false, env: { HOME: home, PATH: '' }, out }), 0);
   assert.ok(existsSync(join(home, '.claude/skills/eminzo-product/SKILL.md')));
   assert.ok(existsSync(join(home, '.agents/skills/eminzo-product/SKILL.md')));
   assert.match(out.text, /the eminzo-factory and eminzo-product skills/);

@@ -7,10 +7,10 @@ import { existsSync } from 'node:fs';
 
 import { MCP_TOOLS, findOnPath } from '../mcp-register.js';
 import { configDirs, RUNTIME_IDS } from '../runtimes.js';
+import { versionOf } from '../probe.js';
 import { nodeSupported } from '../semver.js';
 
 export const BUDGET_MS = 2000;
-const SEMVER = /\d+\.\d+\.\d+/;
 
 /** The default probe: run a command with a timeout; { ok, stdout } or { ok: false, error }. */
 function defaultRun(file, args, { env, timeout }) {
@@ -57,7 +57,7 @@ export async function detectEnvironment({ home, env = process.env, run = default
       return { ok: false, stdout: '', error };
     }
   };
-  const version = (res) => (res.ok ? (String(res.stdout).replace(/\u001b(\][^\u0007\u001b]*(\u0007|\u001b\\)?|\[[0-?]*[ -/]*[@-~]?)/g, ' ').match(SEMVER)?.[0] ?? null) : null);
+  const version = (res) => (res.ok ? versionOf(res.stdout) : null);
   const dirs = configDirs(home, env);
   const safe = (fn, fallback) => { try { return fn(); } catch { return fallback; } };
   let over = false;

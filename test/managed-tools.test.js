@@ -316,7 +316,7 @@ function sandbox() {
   const dir = tempDir('eminzo-tools-cmd-');
   const home = join(dir, 'home');
   mkdirSync(home);
-  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
+  const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR; delete env.CODEX_HOME; delete env.EMINZO_ENGINE; delete env.FACTORY_ROOT;
   const run = (args, extra = {}) => spawnSync(process.execPath, [bin, ...args], { cwd: dir, env: { ...env, ...extra }, encoding: 'utf8' });
   return { dir, home, env, run };
@@ -356,7 +356,7 @@ test('eminzo doctor reports each tool: not installed, installed, broken', () => 
   const none = json();
   assert.deepEqual(none.map((c) => c.id), ['tool_codegraph', 'tool_engram']);
   for (const c of none) { assert.equal(c.level, 'ok'); assert.match(c.detail, /not installed/); }
-  assert.match(t.run(['doctor']).stdout, /codegraph: not installed/);
+  assert.match(t.run(['doctor']).stdout, /CodeGraph\s+not installed/);
 
   const m = loadManifest();
   const dir = join(t.home, '.eminzo/tools/engram', m.engram.version);
@@ -365,7 +365,7 @@ test('eminzo doctor reports each tool: not installed, installed, broken', () => 
   const broken = json().find((c) => c.id === 'tool_engram');
   assert.equal(broken.level, 'warn');
   assert.match(broken.detail, /broken/);
-  assert.notEqual(t.run(['doctor']).stdout.includes('FAIL  engram'), true, 'a broken optional tool is a warning');
+  assert.match(t.run(['doctor']).stdout, /! Engram\s+broken/, 'a broken optional tool is a warning');
 });
 
 test('eminzo uninstall removes the managed tools and leaves a tool the person installed elsewhere', () => {

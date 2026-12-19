@@ -81,6 +81,7 @@ function safe(state) {
     },
     runtimes: state.runtimes.map((r) => ({ ...r, id: clean(r.id), label: clean(r.label), version: r.version ? clean(r.version) : null })),
     error: state.error ? clean(state.error) : null,
+    path: state.path && { ...state.path, shell: clean(state.path.shell), files: state.path.files.map(clean) },
     items: state.items.map((i) => ({ ...i, id: clean(i.id), label: clean(i.label), desc: clean(i.desc), size: clean(i.size), status: clean(i.status) })),
     rows: state.rows.map((r) => ({ ...r, id: clean(r.id), label: clean(r.label), note: clean(r.note) })),
   };
@@ -99,7 +100,8 @@ function wrap(text, n) {
   return lines;
 }
 
-const NEXT_STEPS = (failedTools) => [
+const NEXT_STEPS = (failedTools, newTerminal = false) => [
+  ...(newTerminal ? ['Open a new terminal: eminzo is now on your PATH.', ''] : []),
   ...(failedTools.length ? [`Retry what failed:  eminzo install --with ${failedTools.join(',')}`, ''] : []),
   '1. eminzo doctor      check this machine',
   '2. In a repository:   eminzo enable',
@@ -262,7 +264,9 @@ function reviewScreen(state, { th }) {
   const written = [
     ...chosen.map((id) => `${th.ok('✓')} ${padEnd(RUNTIME_LABELS[id], 12)}${th.muted(where[id])}`),
     ...(state.mcp ? [`${th.ok('✓')} ${padEnd('MCP server', 12)}${th.muted(`"eminzo" in ${chosen.map((id) => RUNTIME_LABELS[id]).join(' and ')}`)}`] : []),
+    `${th.ok('✓')} ${padEnd('Command', 12)}${th.muted('~/.eminzo/cli, ~/.eminzo/bin/eminzo')}`,
     `${th.ok('✓')} ${padEnd('Record', 12)}${th.muted('~/.eminzo/install.json')}`,
+    ...(state.path ? [state.path.checked ? `${th.ok('✓')} ${padEnd('PATH', 12)}${th.muted(state.path.files.join(', '))}` : `${th.muted('·')} ${padEnd('PATH', 12)}${th.muted(state.path.onPath ? 'already on your PATH' : 'not changed')}`] : []),
     '',
     th.muted(describeFiles(FILES_OF(state, chosen))),
   ];
@@ -297,7 +301,7 @@ function summaryScreen(state, { th, width, wide }) {
   return {
     title: failed.length || warned ? 'Done, with problems' : 'Done',
     subtitle: failed.length || warned ? 'Some steps need your attention.' : 'Eminzo is installed on this machine.',
-    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools) }],
+    panels: [{ title: 'Result', lines: result }, { title: 'Next steps', lines: NEXT_STEPS(failedTools, state.rows.some((r) => r.id === 'path' && r.state === 'done')) }],
     note: null,
   };
 }
@@ -307,12 +311,13 @@ const KEYS = {
   runtimes: [['↑/↓', 'Move'], ['Space', 'Toggle'], ['Enter', 'Continue'], ['b', 'Back'], ['q', 'Quit']],
   tools: [['↑/↓', 'Move'], ['Space', 'Toggle'], ['Enter', 'Continue'], ['b', 'Back'], ['q', 'Quit']],
   review: [['Enter', 'Install'], ['b', 'Back'], ['q', 'Quit']],
+  reviewPath: [['Enter', 'Install'], ['p', 'PATH'], ['b', 'Back'], ['q', 'Quit']],
   progress: [['Ctrl-C', 'Stop']],
   summary: [['Any key', 'Exit']],
 };
 
 function footer(state, width, th) {
-  const hints = KEYS[state.screen].map(([k, label]) => `${th.brand(th.bold(k))} ${th.muted(label)}`).join(th.muted('  |  '));
+  const hints = KEYS[state.screen === 'review' && state.path ? 'reviewPath' : state.screen].map(([k, label]) => `${th.brand(th.bold(k))} ${th.muted(label)}`).join(th.muted('  |  '));
   const count = th.muted(`[${stepOf(state.screen)}/4]`);
   const gap = width - visible(hints) - visible(count);
   return gap >= 1 ? `${hints}${' '.repeat(gap)}${count}` : fit(hints, width);
@@ -394,8 +399,11 @@ export function closingText(raw) {
   const failedTools = state.rows.filter((r) => r.state === 'failed' && r.id !== 'base').map((r) => r.id);
   const lines = state.rows.map((r) => `${MARK[r.state] ?? MARK.done} ${r.label}: ${r.note}`);
   if (failedTools.length) lines.push(`Retry: eminzo install --with ${failedTools.join(',')}`);
+  if (state.rows.some((r) => r.id === 'path' && r.state === 'done')) lines.push('Open a new terminal for the PATH to take effect.');
   lines.push('Next: eminzo doctor');
   return `${lines.join('\n')}\n`;
 }
 
 export { NO_RUNTIME, selectedTools };
+// The pieces the doctor report shares with the installer, so both have one look.
+export { box, clip, fit, padEnd, visible, wrap };

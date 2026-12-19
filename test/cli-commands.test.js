@@ -32,7 +32,7 @@ function sandbox() {
   const home = join(dir, 'home');
   mkdirSync(home);
   // Fake claude and codex first on PATH: install registers its MCP server through them, never through a real one.
-  const env = { ...process.env, ...GIT_ENV, HOME: home, EMINZO_DIST: dist, PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
+  const env = { ...process.env, ...GIT_ENV, HOME: home, EMINZO_DIST: dist, EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '1', PATH: `${fakeAgentClis(dir)}${delimiter}${process.env.PATH}` };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.CODEX_HOME;
   delete env.EMINZO_ENGINE;
@@ -276,11 +276,11 @@ test('doctor passes when everything is in place and names each failing check oth
   const extra = { FACTORY_GH: join(tools, 'gh'), PATH: `${tools}:${process.env.PATH}` };
   const before = t.run(['doctor'], { cwd: root, extra });
   assert.equal(before.status, 1);
-  assert.match(before.stdout, /FAIL\s+adapters: not installed; run: eminzo install/);
-  t.run(['install']);
+  assert.match(before.stdout, /✗ Skills, agents\s+not installed[^\n]*\n[^\n]*→ eminzo install/);
+  t.run(['install'], { extra: { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '0' } }); // the doctor checks the real copy and launcher
   const after = t.run(['doctor'], { cwd: root, extra });
   assert.equal(after.status, 0, after.stdout);
-  assert.match(after.stdout, /ok\s+engine range/);
+  assert.match(after.stdout, /✓ Engine range/);
 });
 
 test('a partial install (a skipped file) blocks engine commands until a full one', () => {
@@ -328,13 +328,14 @@ test('doctor --json gives each check an id and the state of the repository', () 
   writeFileSync(join(tools, 'gh'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
   symlinkSync(bin, join(tools, 'eminzo'));
   const extra = { FACTORY_GH: join(tools, 'gh'), PATH: `${tools}:${process.env.PATH}` };
-  t.run(['install']);
+  t.run(['install'], { extra: { EMINZO_TEST_ONLY_SKIP_SELF_INSTALL: '0' } }); // the doctor checks the real copy and launcher
   const res = t.run(['doctor', '--json'], { cwd: root, extra });
   assert.equal(res.status, 0, res.stdout);
   const out = JSON.parse(res.stdout);
   assert.equal(out.version, version);
   assert.equal(out.ok, true);
-  assert.deepEqual(out.checks.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
+  // The checks that existed before the standalone install keep their ids and their order; new ones are added between them.
+  assert.deepEqual(out.checks.map((c) => c.id).filter((id) => ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup'].includes(id)), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
   assert.ok(out.checks.every((c) => ['ok', 'warn', 'fail'].includes(c.level) && c.name && c.detail));
   assert.equal(out.repository.root, realpathSync(root));
   assert.equal(out.repository.enabled, true);
