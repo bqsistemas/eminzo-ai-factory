@@ -321,7 +321,7 @@ the next `/eminzo-factory run` moves the job to `merged`.
 
 | Agent | File | First line |
 |---|---|---|
-| intake | `intake.md` | `ACCEPT`, `NEEDS-INFO` or `REJECT` (then RISK, SURFACES, RESCOPED) |
+| intake | `intake.md` | `ACCEPT`, `NEEDS-INFO` or `REJECT` (then RISK, SURFACES, RESCOPED), or `CLARIFY` |
 | spec-writer | `spec.md` | `# Spec: ...` |
 | builder | `build.md` | `STATUS: READY` (or `STATUS: BLOCKED`) |
 | review-<lens> | `round-N/review-<lens>.md` | `VERDICT: PASS` or `VERDICT: CHANGES` |
@@ -364,7 +364,9 @@ Run each step with `factory/bin/job`. It checks the files and refuses (exit 1,
     edit or comment on the artifact. Follow the type instructions a read returns only to list and read files. Never
     edit `issue.md`, `design/index.json` or `assets.json`: the engine writes them. A failed download never stops the
     job: go on with intake.
-- **intake**: spawn `eminzo-intake`. On ACCEPT run `factory/bin/job <id> lane`: it prints `xs` or
+<!-- rule: clarify -->
+- **intake**: spawn `eminzo-intake`. If `intake.md` starts with `CLARIFY` and the person launched this job in this session
+  (never from `run`), follow `factory/skill/clarify.md`; otherwise intake must decide. On ACCEPT run `factory/bin/job <id> lane`: it prints `xs` or
   `normal: <reason>` (the script decides, see **lane-xs**). Then `job <id> to build` for `xs`
   or `job <id> to spec` for `normal` (it comments on the issue, routes the agents and creates
   the worktree; the wrong one is refused with the right command in the reason), or `to

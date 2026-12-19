@@ -49,11 +49,11 @@ Ask Eminzo (read-only tools for Claude Code, Codex and the desktop):
   eminzo mcp [--help]                    the factory's state as an MCP server on stdin/stdout
 
 Other:
-  eminzo show roles/<role>.md | templates/<file>   print a role or template that ships with the engine
+  eminzo show roles/<role>.md | skill/<file>.md | templates/<file>   print a role, skill reference or template of the engine
   eminzo --version | help
 `;
 
-const SHOWABLE = /^(roles\/[a-z0-9-]+\.md|templates\/[a-z0-9-]+\.(md|json))$/;
+const SHOWABLE = /^(roles\/[a-z0-9-]+\.md|skill\/[a-z0-9-]+\.md|templates\/[a-z0-9-]+\.(md|json))$/;
 
 function flags(args, allowed) {
   const unknown = args.filter((a) => !allowed.includes(a));
@@ -62,7 +62,7 @@ function flags(args, allowed) {
 }
 
 function show(args, dist) {
-  if (args.length !== 1 || !SHOWABLE.test(args[0])) throw new CliError('usage: eminzo show roles/<role>.md | templates/<file>', 2);
+  if (args.length !== 1 || !SHOWABLE.test(args[0])) throw new CliError('usage: eminzo show roles/<role>.md | skill/<file>.md | templates/<file>', 2);
   const file = join(engineFolder(dist), args[0]);
   if (!existsSync(file)) throw new CliError(`the engine has no ${args[0]}`);
   process.stdout.write(readFileSync(file, 'utf8'));
