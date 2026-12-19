@@ -103,6 +103,7 @@ import { factsComment, jobFacts } from './record-facts.js';
 import { gateRunFrom, keepGateRuns } from './gate-runs.js';
 import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
+import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
@@ -3724,7 +3725,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3787,6 +3788,11 @@ function main(args) {
     out = runMode(ctx.config);
   } else if (first === 'config' && (args.length === 1 || args.length === 2)) {
     out = configLines(context(), args.length === 2 ? second : undefined);
+  } else if (first === 'capabilities' && (args.length === 1 || (args.length === 2 && second === '--json'))) {
+    let root = null; // outside a repository only the home layer applies
+    try { root = factoryRoot(); } catch { /* not inside a git repository */ }
+    const caps = readCapabilities({ root });
+    out = args.length === 2 ? JSON.stringify(caps) : capabilitiesText(caps);
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
     out = indexCommand(context(), second);
   } else if (first === 'checks-lock' && (args.length === 1 || (args.length === 2 && second === '--json'))) {
