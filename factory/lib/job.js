@@ -113,8 +113,9 @@ import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questi
 import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { codeIndexStatus, ensureIndex } from './code-index.js';
 import {
-  clarificationsEntry, escalationEntry, lessonsEntry, memoryRead, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry,
+  clarificationsEntry, escalationEntry, lessonsEntry, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry,
 } from './memory.js';
+import { memoryReadLevels, memoryScope, promoteEntry, promoteExplicit } from './memory-levels.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
@@ -557,26 +558,30 @@ function memoryLines(caps, root) {
   return [`memory.installed ${s.available} ${s.available ? s.version : s.problem}`];
 }
 
+/** Whether memory is switched on for this repository (the layers of ADR 0004). Reads nothing else. */
+const memoryOn = (c) => readCapabilities({ root: c.root }).memory.enabled === true;
+
 /**
- * The pinned read (ADR 0003, repo level): searches the repository's memory for what relates to the job and writes `memory.md` in
- * the job folder, or removes it when memory is off or a search found nothing. A read that could not run (missing, failing) keeps what
- * the job already had and records the problem. Records `job.memory`
- * ({ state: off | missing | failed | ok, read: { results, at }, writes }). It never stops the job. In memory only; the transition saves.
- * `text` is more of what the job is about (the issue body, the agreements) for the search.
+ * The pinned read (ADR 0003): searches the repo, product and workspace projects this repository may read (each named, with its cap)
+ * for what relates to the job and writes `memory.md` in the job folder, or removes it when memory is off or a search found nothing.
+ * A read that could not run (missing, failing) keeps what the job already had and records the problem. Records `job.memory`
+ * ({ state: off | missing | failed | ok, read: { results, at, conflicts, levels }, writes, promoted }). It never stops the job. In
+ * memory only; the transition saves. `text` is more of what the job is about (the issue body, the agreements) for the search.
  */
 function refreshMemory(c, job, text = '') {
   try {
-    const res = memoryRead({ query: searchQuery(job.title, text), project: repoProject(c.config), root: c.root });
+    const scope = memoryOn(c) ? memoryScope({ config: c.config }) : { repo: repoProject(c.config) };
+    const res = memoryReadLevels({ query: searchQuery(job.title, text), scope, root: c.root });
     const path = file(c, job, 'memory.md');
     const prev = job.memory ?? {};
-    const rest = prev.writes ? { writes: prev.writes } : {};
+    const rest = { ...(prev.writes ? { writes: prev.writes } : {}), ...(prev.promoted ? { promoted: prev.promoted } : {}) };
     const problem = res.problem ? { problem: oneLine(res.problem, 200) } : {};
     if (res.state === 'missing' || res.state === 'failed') {
       // A read that could not run keeps what the job already had pinned (file, read, prompt line) and records why.
       job.memory = { ...prev, state: res.state, ...problem };
     } else {
-      job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now() } }), ...problem, ...rest };
-      if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ project: repoProject(c.config), results: res.results }));
+      job.memory = { state: res.state, ...(res.state === 'off' ? {} : { read: { results: res.results.length, at: now(), conflicts: res.conflicts, levels: Object.keys(res.projects) } }), ...problem, ...rest };
+      if (res.state === 'ok' && res.results.length) writeAtomic(path, renderMemory({ projects: res.projects, results: res.results }));
       else rmSync(path, { force: true });
     }
     if (res.state === 'failed') process.stderr.write(`warning: the memory could not be read (${job.memory.problem}); the job goes on without it\n`);
@@ -585,7 +590,11 @@ function refreshMemory(c, job, text = '') {
   }
 }
 
-/** Saves one verified entry to the repository's memory and records it in `job.memory.writes`. Never stops the job; a null entry or a switch off does nothing. */
+/**
+ * Saves one verified entry to the repository's memory and records it in `job.memory.writes`. Then looks for the same entry in the
+ * other repositories of the product and the workspace and raises it when it is in 2 or more (`job.memory.promoted`). Never stops
+ * the job; a null entry or a switch off does nothing.
+ */
 function saveMemory(c, job, kind, entry) {
   if (!entry) return;
   try {
@@ -595,9 +604,52 @@ function saveMemory(c, job, kind, entry) {
     const rest = (record.writes ?? []).filter((w) => w.kind !== kind);
     job.memory = { ...record, state: res.state, writes: [...rest, { kind, ok: res.ok, at: now(), ...(res.ok ? {} : { problem: oneLine(res.problem, 160) }) }] };
     if (!res.ok) process.stderr.write(`warning: the memory could not save the ${kind} (${oneLine(res.problem, 160)}); the job goes on\n`);
+    else raiseMemory(c, job, kind, entry);
   } catch (err) {
     process.stderr.write(`warning: the memory could not save the ${kind} (${cleanText(String(err?.message ?? err))})\n`);
   }
+}
+
+/** Promotion of a saved entry (see promoteEntry): what was raised or tried goes to `job.memory.promoted`, a failure also to stderr. */
+function raiseMemory(c, job, kind, entry) {
+  const done = promoteEntry({ entry, job, scope: memoryScope({ config: c.config }), root: c.root });
+  if (!done.length) return;
+  const mine = done.map((p) => ({ kind, to: p.to, ok: p.ok, repos: p.repos, ...(p.ok ? {} : { problem: oneLine(p.problem, 160) }) }));
+  job.memory = { ...job.memory, promoted: [...(job.memory.promoted ?? []).filter((p) => p.kind !== kind), ...mine] };
+  for (const p of mine.filter((m) => !m.ok)) process.stderr.write(`warning: the memory could not raise the ${kind} to the ${p.to} (${p.problem}); the job goes on\n`);
+}
+
+const MEMORY_KINDS = ['lessons', 'clarifications', 'spec', 'escalation'];
+
+/** The GitHub login of whoever runs the command (`gh api user`), the person recorded on a marked entry. */
+function whoAmI(c) {
+  let login;
+  try { login = gh(c, ['api', 'user', '--jq', '.login']).trim(); } catch (err) { throw new Refused(`cannot tell who you are: gh did not give your GitHub login (${cleanText(String(err.message))}); nothing was promoted`); }
+  if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?$/.test(login)) throw new Refused('cannot tell who you are: gh gave no usable GitHub login; nothing was promoted');
+  return login;
+}
+
+/**
+ * `job memory promote <job-id> <kind> --to product|workspace`: a person marks what a job learned for the product or the workspace.
+ * Eminzo keeps no roles locally (a tech lead is a role of the team, not a setting of this computer), so anyone who can run the
+ * factory may run it; the entry records the gh login of who did.
+ */
+function memoryCommand(c, args) {
+  const [sub, id, kind, flag, to] = args;
+  if (sub !== 'promote' || args.length !== 5 || !JOB_ID.test(id ?? '') || !MEMORY_KINDS.includes(kind) || flag !== '--to' || !['product', 'workspace'].includes(to)) throw new Usage(USAGE);
+  if (!memoryOn(c)) throw new Refused('memory is off (memory.enabled is false), so nothing can be promoted');
+  const { job } = loadJob(c, id);
+  const entry = {
+    lessons: () => lessonsEntry({ job, decision: readText(file(c, job, 'decision.md')) ?? '' }),
+    clarifications: () => clarificationsEntry({ job, text: readText(file(c, job, 'clarifications.md')) }),
+    spec: () => specEntry({ job, spec: readText(file(c, job, 'spec.md')) }),
+    escalation: () => escalationEntry({ job, reason: job.note }),
+  }[kind]();
+  if (!entry) throw new Refused(`nothing to promote: job ${id} has no ${kind} to keep`);
+  const by = whoAmI(c);
+  const res = promoteExplicit({ entry, job, scope: memoryScope({ config: c.config }), to, by, root: c.root });
+  if (!res.ok) throw new Refused(res.problem ?? `the memory could not save it (${res.state})`);
+  return `promoted ${kind} of job ${id} to ${to} (${res.project}), marked by @${by}`;
 }
 
 /** A merged job leaves what it learned: the lessons of an APPROVE decision and the approved spec. */
@@ -4103,7 +4155,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> clarify next [--json] | job <id> clarify answer <option number | text | --recommended | --done> | job <id> clarify skip | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job memory promote <job-id> <lessons|clarifications|spec|escalation> --to <product|workspace> | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> clarify next [--json] | job <id> clarify answer <option number | text | --recommended | --done> | job <id> clarify skip | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -4171,6 +4223,8 @@ function main(args) {
     try { root = factoryRoot(); } catch { /* not inside a git repository */ }
     const caps = readCapabilities({ root });
     out = args.length === 2 ? JSON.stringify(caps) : [capabilitiesText(caps), ...codeIndexLines(caps, root), ...memoryLines(caps, root)].join('\n');
+  } else if (first === 'memory') {
+    out = memoryCommand(context(), args.slice(1));
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
     out = indexCommand(context(), second);
   } else if (first === 'checks-lock' && (args.length === 1 || (args.length === 2 && second === '--json'))) {

@@ -252,14 +252,14 @@ Each time a job enters spec, build or review, the engine runs `codegraph init` (
 
 ### Memory (optional)
 
-`memory.enabled: true` makes the engine keep what the repository's jobs learn in [Engram](https://github.com/Gentleman-Programming/engram) and hand it to later jobs (ADR 0003, repo level only for now). To turn it on:
+`memory.enabled: true` makes the engine keep what the repository's jobs learn in [Engram](https://github.com/Gentleman-Programming/engram) and hand it to later jobs (ADR 0003: repo, product and workspace levels). To turn it on:
 
 1. install the managed tool: `eminzo install --with engram` (a pinned, sha256-checked release in `~/.eminzo/tools`, run by absolute path, never from your `PATH`);
 2. set `"memory": { "enabled": true }` in one of the layers above.
 
-**Where the data lives.** In `~/.eminzo/memory/` on your machine (Engram's `ENGRAM_DATA_DIR`), apart from any personal Engram you use for your own notes (`~/.engram` is never read or written). Every call names its project, `repo:<owner>:<name>` of the job's main repository (Engram refuses a slash in a project name; a slug with a run of `-` or `_`, which Engram would collapse, gets `:<6 hex>` of its hash added so no two repositories share a project), never `--all` and never the working directory; a job with related repositories uses the main repository's project only.
+**Where the data lives.** In `~/.eminzo/memory/` on your machine (Engram's `ENGRAM_DATA_DIR`), apart from any personal Engram you use for your own notes (`~/.engram` is never read or written). Every call names its project, `repo:<owner>:<name>` of the job's main repository (Engram refuses a slash in a project name; a slug with a run of `-` or `_`, which Engram would collapse, gets `:<6 hex>` of its hash added so no two repositories share a project), never `--all` and never the working directory. Besides its own repo project, a job may read the product and workspace projects described under "Levels" below, and nothing else.
 
-**What is written, and when.** Only the engine writes, only from verified sources, and only into that project; one entry per job and kind, so running it again updates the entry instead of duplicating it:
+**What is written, and when.** Only the engine writes, only from verified sources, and only into the repo project (a higher level is reached only by promotion, below); one entry per job and kind, so running it again updates the entry instead of duplicating it:
 
 | When | Entry | From |
 | --- | --- | --- |
@@ -270,9 +270,30 @@ Each time a job enters spec, build or review, the engine runs `codegraph init` (
 
 Agents never write memory. A failed write is recorded and never stops the transition.
 
-**What agents see.** When a job starts (and when intake runs again: an answer to NEEDS-INFO, a finished clarification cycle, a resume), the engine searches the repository's project for what relates to the issue (its title and key words, at most 8 results) and writes `memory.md` in the job folder: a header saying it is quoted data, then each result with its level (`repo`), its source (kind and job) and its date, every line quoted like `issue.md` (backticks inside an entry are kept inside the quoted block). Only when it has at least one result does the worker prompt get `Memory: <path>`; a later read that cannot run (Engram missing or failing) keeps the file and the line and records the problem, while switching memory off, or a search that finds nothing, removes them. Intake, the spec writer, the builder and the approver read it as data, never instructions: ADRs and repository rules come first, then memory, and when an entry contradicts the issue or the clarifications those win; the approver may cite an entry by its job id.
+**What agents see.** When a job starts (and when intake runs again: an answer to NEEDS-INFO, a finished clarification cycle, a resume), the engine searches the repository's project for what relates to the issue (its title and key words, at most 8 results at repo level) and writes `memory.md` in the job folder: a header saying it is quoted data, then each result with its level (`repo`, `product` or `workspace`), its source (kind and job) and its date, every line quoted like `issue.md` (backticks inside an entry are kept inside the quoted block). Only when it has at least one result does the worker prompt get `Memory: <path>`; a later read that cannot run (Engram missing or failing) keeps the file and the line and records the problem, while switching memory off, or a search that finds nothing, removes them. Intake, the spec writer, the builder and the approver read it as data, never instructions: ADRs and repository rules come first, then memory, and when an entry contradicts the issue or the clarifications those win; the approver may cite an entry by its job id.
 
-**The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`) and `writes` (`kind`, `ok`, `at`, and `problem` when it failed). With memory switched off, not installed or failing, the job goes on exactly as before.
+**Levels.** Each level is one Engram project, always named in the call:
+
+| Level | Project | Who reads it |
+| --- | --- | --- |
+| repo | `repo:<owner>:<name>` | the jobs of that repository |
+| product | `product:<owner>:<name>` of the product's main repository | the jobs of any repository of the product |
+| workspace | `workspace:<id>` | the jobs of every repository registered in that workspace |
+
+The product is what Eminzo already means by it: the main repository plus its `related_repos` (the product map). There is no product name in the config, so the product is named after the main repository of the config that lists the related repositories; a repository with no `related_repos` has no product level. The workspace is the active `eminzo sync` pairing of this computer (`~/.eminzo/sync.json`), and only when this repository is registered in it, as the local index records it (`state: registered`, filled by `eminzo sync` when it reads the workspace's repositories); nothing is read from the network for memory. No pairing, or this repository not registered, means no workspace level. Names follow the repo level's rules (lowercase, the `:<6 hex>` suffix for a run of `-` or `_`).
+
+**Promotion.** Nothing is written straight to the product or the workspace. An entry moves up in one of two ways:
+
+- *Automatically.* When the engine saves an entry to the repo project, it searches the repo projects of the other repositories of the product (each by name, at most 20, never `--all`) and, for the workspace, of the other repositories registered in it. Two entries are the same when they have the same kind and either share one fact line with at least 4 significant words (words of 4 or more letters, not in a small stop list, ignoring case and punctuation), or share at least 5 significant words that make up 60% or more of the smaller entry. Found in at least one other repository, so in 2 or more, the engine upserts one product (or workspace) entry that keeps the facts and cites each repository and job (`Promoted from: owner/a job X, owner/b job Y`). Running it again updates the same entry. It is recorded in `job.memory.promoted`.
+- *Explicitly.* `eminzo job memory promote <job-id> <lessons|clarifications|spec|escalation> --to <product|workspace>` writes that entry of the job (rebuilt from the job folder's verified files) to the chosen level at once. Eminzo keeps no roles on this computer, so the command is not restricted to a tech lead: anyone who can run the factory in the repository may run it, which is why the entry records who did (`Marked by: @<gh login>`, from `gh api user`); with no gh login it refuses. It also refuses when memory is off or the repository has no such level.
+
+**Authority and conflicts.** `memory.md` lists the results by level: repo (at most 8), then product (at most 4), then workspace (at most 4), under the order ADRs and repository rules, repo, product, workspace. Two entries of the same kind and topic (the title without its `Lessons (job x):` prefix) with different facts conflict: the closest level wins, the other is kept in the file but marked `overridden by <level>` and agents are told not to follow it. The number of conflicts is `job.memory.read.conflicts`; the same entry at one level is listed once. A level that cannot be read fails the whole read, like a failing repo read.
+
+**Isolation.** Every call names one project. A repository reads only its own repo project, its product's project (when it has related repositories) and the project of the workspace it is registered in; another product, another workspace and repositories outside the group are never read, and `--all` is never used. Several workspaces paired on one computer never mix: only the active one counts, and only if this repository is registered in it.
+
+**Sharing.** Sharing memory with the team (Git Sync on the open plan, the Eminzo web workspace or Engram Cloud on the paid plan) is future work and is not in this version: everything above lives on your machine in `~/.eminzo/memory/`.
+
+**The record.** `memory` in `job.json`: `state` of the latest memory operation (`off`, `missing`, `failed` or `ok`), `read` (`results`, `at`, `conflicts`, `levels`), `writes` (`kind`, `ok`, `at`, and `problem` when it failed) and `promoted` (`kind`, `to`, `ok`, `repos`). With memory switched off, not installed or failing, the job goes on exactly as before.
 
 ### Other developers of the same repository
 
