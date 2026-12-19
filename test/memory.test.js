@@ -248,10 +248,10 @@ describe('search query and parsing', () => {
     '    2026-11-02 10:00:00 | project: repo:acme:app | scope: project', '',
   ].join('\n');
 
-  test('parses each result: id, type, title, content, date; the source line says kind and job', () => {
+  test('parses each result: id, type, title, content, date, project; the source line says kind and job', () => {
     const results = parseSearch(SAMPLE);
     assert.equal(results.length, 2);
-    assert.deepEqual(results[0], { id: 9, type: 'decision', title: 'Clarifications (job 001-a): Header', content: 'Source: clarifications of job 001-a\n- Q: Which header? → A: the short one', date: '2026-12-19', kind: 'clarifications', job: '001-a' });
+    assert.deepEqual(results[0], { id: 9, type: 'decision', title: 'Clarifications (job 001-a): Header', content: 'Source: clarifications of job 001-a\n- Q: Which header? → A: the short one', date: '2026-12-19', project: 'repo:acme:app', kind: 'clarifications', job: '001-a' });
     assert.equal(results[1].kind, 'lessons');
     assert.equal(results[1].job, '002-b');
   });
