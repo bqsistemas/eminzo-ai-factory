@@ -12,5 +12,6 @@ export function tempHomeEnv(dir) {
   return { HOME: home, USERPROFILE: home };
 }
 
+// Each call makes a fresh HOME: hoist it into a const when a test needs HOME state (a config file) across several spawns.
 /** `tempHomeEnv` for a test that has no temp folder of its own: it makes one (removed when the process exits). */
 export const isolatedHomeEnv = () => tempHomeEnv(tempDir('eminzo-home-'));

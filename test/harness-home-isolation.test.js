@@ -2,7 +2,7 @@
 // ~/.eminzo/config.json (code_index, memory switches); a harness that inherits the real HOME lets that file change a test's result.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -60,4 +60,23 @@ test('tempHomeEnv gives HOME and USERPROFILE one empty folder under the test fol
   const e = tempHomeEnv(dir);
   assert.equal(e.HOME, e.USERPROFILE);
   assert.ok(e.HOME.startsWith(dir));
+});
+
+// A new harness or fixture that spawns the engine must take its HOME from temp-home.js, or it silently skips the isolation above.
+const OWN_HOME = {
+  'status-fixture.js': 'sets HOME to its own temp dir',
+  'red-base-harness.js': 'only reuses the env (t.env) of job-harness.js',
+  'repos-merge.js': 'only reuses the env of repos-job.js',
+};
+test('every harness or fixture that spawns the engine imports a temp HOME from temp-home.js', () => {
+  const dir = new URL('./helpers/', import.meta.url);
+  const files = readdirSync(dir).filter((f) => /harness.*\.js$|fixture.*\.js$/.test(f) || f === 'repos-job.js');
+  assert.ok(files.length >= 12, 'the scan found the harnesses');
+  const bad = files.filter((f) => {
+    const text = readFileSync(new URL(f, dir), 'utf8');
+    const spawns = /factory\/bin|spawnSync|execFile/.test(text);
+    const isolated = /import \{[^}]*\b(tempHomeEnv|isolatedHomeEnv)\b[^}]*\} from '\.\/temp-home\.js'/.test(text);
+    return spawns && !isolated && !(f in OWN_HOME);
+  });
+  assert.deepEqual(bad, [], 'these helpers spawn the engine without a temp HOME');
 });
