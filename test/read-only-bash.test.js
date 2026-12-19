@@ -134,7 +134,7 @@ test('it fails closed: input that is not JSON, or a Bash call with no command, i
 
 test('the generated Claude spec writer has Bash with the read-only hook; Codex profiles carry no hooks', () => {
   const spec = readFileSync(join(repo, '.claude/agents/eminzo-spec-writer.md'), 'utf8');
-  assert.match(spec, /^tools: Read, Grep, Glob, Bash, Write$/m);
+  assert.match(spec, /^tools: Read, Grep, Glob, Bash, Write(, mcp__eminzo__code_[a-z]+)*$/m);
   assert.match(spec, /PreToolUse:\n {4}- matcher: Bash\n {6}hooks:\n {8}- type: command\n {10}command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/read-only-bash'/);
   for (const f of readdirSync(join(repo, '.claude/agents')).filter((f) => f !== 'eminzo-spec-writer.md')) {
     assert.doesNotMatch(readFileSync(join(repo, '.claude/agents', f), 'utf8'), /read-only-bash/, f);

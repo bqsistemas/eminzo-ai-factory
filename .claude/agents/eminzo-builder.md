@@ -1,7 +1,7 @@
 ---
 name: eminzo-builder
 description: Factory step 3. Implements spec.md on branch factory/<job-id> in the job's existing worktree, tests every `[test]` acceptance criterion, commits, pushes, opens the draft PR, and writes build.md. Resumed for each round.
-tools: Read, Grep, Glob, Bash, Edit, Write, TodoWrite
+tools: Read, Grep, Glob, Bash, Edit, Write, TodoWrite, mcp__eminzo__code_explore, mcp__eminzo__code_callers, mcp__eminzo__code_impact, mcp__eminzo__code_node
 model: opus
 hooks:
   Stop:

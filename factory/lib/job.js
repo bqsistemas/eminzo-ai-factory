@@ -3886,6 +3886,16 @@ function budgetLine(c, job) {
   return [`Budget: round ${job.round} of ${job.max_rounds}; ${left} gate ${left === 1 ? 'retry' : 'retries'} left`];
 }
 
+/**
+ * `Code index: ready (...)`: only when the index of this very stage and round was built or synced (`job.code_index`, set when the
+ * job entered it). The line is the one switch that tells an agent the code tools of `eminzo mcp` work; without it, grep and read.
+ */
+function codeIndexLine(job) {
+  const rec = job.code_index;
+  if (rec?.state !== 'ok' || rec.stage !== job.stage || rec.round !== job.round) return [];
+  return [`Code index: ready (eminzo mcp: code_explore, code_callers, code_impact, code_node; job ${job.id})`];
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
@@ -3903,6 +3913,7 @@ function workerPrompt(c, id) {
     `Issue: #${job.issue}`,
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: ${folder}intake.md (## Scope)`] : []),
     ...clarifyLines(c, job),
+    ...codeIndexLine(job),
     ...(['intake', 'spec'].includes(job.stage) && existsSync(file(c, job, 'clarifications.md')) ? [`Clarifications: ${folder}clarifications.md`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),
     // The fixed file name, never the stored value: job.json is not a path source.
