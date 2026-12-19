@@ -3,6 +3,8 @@
 // system's secure store and the pairing (no secret) in ~/.eminzo/sync.json. It sends no job: the next `eminzo sync` does,
 // as a backfill. The device_code and the credential are never printed; the user_code is, because a person approves it.
 //
+// --url <address>: pairs with that web and reads no sync.url at all (a missing or invalid one does not matter).
+//
 // --json: NDJSON on stdout, one line per event: first {"status":"pending",...} as soon as the code arrives, last
 // {"status":"paired","workspace_id","instance_id"} or {"status":"error","error":"<code>"}. Exit 0 paired, 1 refused,
 // failed or expired.
@@ -10,8 +12,8 @@ import { hostname as osHostname } from 'node:os';
 
 import { clearConfirmed, indexPath } from './index-db.js';
 import { errorCode, realSleep, request } from './sync-http.js';
-import { credentialKey, syncUrl, upsertPairing } from './sync-local.js';
-import { Refused } from './util.js';
+import { baseUrl, credentialKey, syncUrl, upsertPairing } from './sync-local.js';
+import { Refused, syncUrlProblem } from './util.js';
 
 const CREDENTIAL = /^[0-9a-f-]{36}\.[A-Za-z0-9_-]{43}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -46,7 +48,7 @@ const MESSAGES = {
   invalid_response: 'the web answered with something that is not the device flow of Eminzo; check sync.url',
   store_failed: 'the secure store did not keep the credential; nothing was saved, run eminzo sync login again',
   redirect: 'the web answered with a redirect, which eminzo does not follow; set sync.url to the final address of the web',
-  network: 'the web could not be reached; check sync.url and the network, then run eminzo sync login again',
+  network: 'the web could not be reached; check the web address and the network, then run eminzo sync login again',
 };
 
 /**
@@ -55,16 +57,22 @@ const MESSAGES = {
  * when this computer has no secure store.
  */
 export async function login({
-  root = null, env = process.env, json = false, out, err, fetch = globalThis.fetch, sleep = realSleep, now = Date.now,
+  root = null, env = process.env, json = false, url: given = null, out, err, fetch = globalThis.fetch, sleep = realSleep, now = Date.now,
   random = Math.random, hostname = osHostname, store,
 }) {
   const say = (event) => { if (json) out(`${JSON.stringify(event)}\n`); };
   const refuse = (code, message) => { say({ status: 'error', error: code }); return new Refused(message); };
   let url;
-  try {
-    ({ url } = syncUrl({ root, env }));
-  } catch (e) {
-    throw refuse('not_configured', e.message);
+  if (given !== null) {
+    const problem = syncUrlProblem(given);
+    if (problem) throw refuse('invalid_address', `--url: ${problem}`);
+    url = baseUrl(given);
+  } else {
+    try {
+      ({ url } = syncUrl({ root, env }));
+    } catch (e) {
+      throw refuse('not_configured', e.message);
+    }
   }
   if (!store?.available) {
     throw refuse('no_secure_store', `this computer has no secure store eminzo can use (${store?.missing ?? 'unknown'} was not found); `
