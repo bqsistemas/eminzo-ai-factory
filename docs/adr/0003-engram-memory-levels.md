@@ -1,0 +1,56 @@
+# 0003. Keep verified lessons and agreements in leveled memory (Engram)
+
+## Status
+
+accepted
+
+Date: 2026-12-18
+
+Enforced by: `test/memory.test.js`
+
+## Context
+
+- Every job starts blank. Lessons from approved jobs and agreements from clarification (ADR 0001) never reach later jobs, nor other repositories of the same product or workspace, so the same mistakes repeat.
+- [Engram](https://github.com/Gentleman-Programming/engram) (MIT) is a persistent memory for agents: a Go binary with local SQLite and full-text search, for Claude Code and Codex, shareable through Git Sync or Engram Cloud. Its data directory defaults to `~/.engram` and `ENGRAM_DATA_DIR` (an absolute path) overrides it. Reads resolve the project from an explicit project, then `ENGRAM_PROJECT`, then the working directory; `--all` reads every project.
+- Two Eminzo rules apply: the engine searches and the agent reads, and everything that guides a job is pinned in its folder.
+- Memory that guides future jobs is an attack surface: a wrong or malicious entry misleads later jobs, and memory shared across clients can leak.
+
+## Decision
+
+Eminzo uses Engram as its memory store, behind an interface of its own (`memory`), installed and pinned as a managed tool (ADR 0004), with its own data directory under `~/.eminzo/` (through `ENGRAM_DATA_DIR`), apart from any personal Engram memory.
+
+Memory has three levels, each an Engram project:
+
+- **Repo** (`owner/repo`): decisions and lessons of the repository. Read by that repository's jobs.
+- **Product** (the product's name: the repository and its `related_repos`): contracts and agreements between repositories. Read by the jobs of any repository of the product.
+- **Workspace** (`workspace:<id>`): decisions of the team or the organization. Read by the jobs of every repository of the workspace.
+
+Personal preferences and the state of the job in progress go to no level.
+
+## Rules
+
+- **Only the engine writes**, and only from verified sources: lessons from `decision.md`, agreements from `clarifications.md`, approved specs and escalation reasons. Agents only read (`mem_search`, `mem_context`).
+- **Everything is born at repo level.** Nothing is written straight to product or workspace level: an entry moves up when it appears in 2 or more repositories, or when a tech lead marks it.
+- **Pinned read.** When a job starts, the engine searches the three levels for what relates to the issue and writes `memory.md` in the job folder, each result with its level and its source. Every agent reads that file, and the approver can review it.
+- **Authority:** ADRs and repository rules, then repo memory, then product memory, then workspace memory. When two levels conflict, the closest level wins and the conflict is recorded.
+- **Isolation between clients.** Every call names its project explicitly: never `--all`, never the working directory. Cross-repository memory is limited to the workspace, the same one `eminzo sync` uses.
+- Memory reaches agents as quoted data, never as instructions, like issue text.
+- When Engram is missing, switched off or failing, the job goes on without memory and records it.
+- Sharing with the team: Git Sync on the open plan; the Eminzo web workspace (or Engram Cloud) on the paid plan.
+- Switch: `memory.enabled: false` by default, read through the layers of ADR 0004.
+
+## Consequences
+
+- Lessons stop repeating in new jobs, the main metric; conflicts between levels and memory discarded as stale are watched so they do not grow.
+- Every job folder gains `memory.md`, local runtime state like the rest of `factory/jobs/`.
+- In the roadmap, Engram step 1 (repo level, engine writes, pinned `memory.md`) lands after Clarify step 2, because it stores clarification agreements. Engram step 2 adds the product and workspace levels, promotion and isolation.
+- Until those steps land, and while the switch is off, jobs start as today.
+
+## Alternatives considered
+
+- Agents writing memory directly, as in personal use: unverified entries would guide future jobs.
+- The person's own Engram data directory: it mixes personal and factory memory, and versions drift between machines.
+- One flat memory per workspace: repository detail would leak across repositories and clients.
+- Live reads during the job: what guided a job could not be reviewed afterwards; pinning keeps it in the job folder.
+
+Related: ADR 0001, ADR 0004.
