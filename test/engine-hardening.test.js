@@ -14,6 +14,7 @@ import { wrapperLineCap } from './helpers/wrapper-lines.js';
 import { addedOrMovedPaths, uncoveredPaths } from '../factory/lib/project-map.js';
 import { baseRef } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -135,7 +136,7 @@ function sandbox(config) {
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
   const worktree = join(root, '.worktrees', id);
   writeFileSync(join(root, 'factory/jobs', id, 'job.json'), JSON.stringify({ id, issue: 12, branch: `factory/${id}`, worktree, port: 3007, stage: 'build', round: 2 }));
-  const run = (bin, ...args) => spawnSync(join(repo, 'factory/bin', bin), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root } });
+  const run = (bin, ...args) => spawnSync(join(repo, 'factory/bin', bin), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root } });
   return { root, id, worktree, run };
 }
 
@@ -227,7 +228,7 @@ test('dashboard: HEAD, symlink escape, dotfile segments and Host validation', as
 
 test('dashboard CLI rejects ports that are not integers in range', () => {
   for (const bad of ['abc', '-1', '1.5', '70000', '1e3', '0x10', '']) {
-    const res = spawnSync(join(repo, 'factory/bin/dashboard'), [bad], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: repo }, timeout: 5000 });
+    const res = spawnSync(join(repo, 'factory/bin/dashboard'), [bad], { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: repo }, timeout: 5000 });
     assert.equal(res.status, 2, `port ${JSON.stringify(bad)} must be a usage error`);
   }
 });
@@ -237,7 +238,7 @@ test('nudge uses exit 64 for usage and unknown jobs, and 2 only for failed check
   const root = tempDir('factory-nudge64-');
   mkdirSync(join(root, 'factory'), { recursive: true });
   writeFileSync(join(root, 'factory/checks.sh'), '#!/bin/sh\nexit 1\n');
-  const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const nudge = (...args) => spawnSync(join(repo, 'factory/bin/nudge'), args, { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(nudge('not an id').status, 64);
   assert.equal(nudge('002-missing').status, 64);
 });

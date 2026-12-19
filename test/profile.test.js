@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { classify, compilePatterns, jobProfile, unsafePattern } from '../factory/lib/profile.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const ID = '042-profile';
@@ -154,7 +155,7 @@ function cli({ provider = 'claude', transcripts = [] } = {}) {
     writeFileSync(join(tdir, `agent-${i}.jsonl`), t.text);
     writeFileSync(join(tdir, `agent-${i}.meta.json`), JSON.stringify({ agentType: t.agentType }));
   });
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
+  const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: join(dir, 'transcripts') };
   const run = (bin, args) => spawnSync('sh', [join(repo, 'factory/bin', bin), ...args], { encoding: 'utf8', env });
   return { run, job: () => JSON.parse(readFileSync(join(root, 'factory/jobs', ID, 'job.json'), 'utf8')) };
 }

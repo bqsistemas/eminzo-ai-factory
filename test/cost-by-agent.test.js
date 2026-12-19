@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { codexJobCost, jobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} != ${b}`);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -167,7 +168,7 @@ function syncFixture(job, config) {
   put(jobFile, JSON.stringify({ stage: 'build', round: 1, reviews: {}, ...job, worktree: join(base, '.worktrees', job.id) }));
   put(join(base, 'factory/config.json'), JSON.stringify(config));
   const run = (env) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), [job.id, 'sync'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, ...env },
   });
   return { base, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
 }
@@ -242,7 +243,7 @@ test('job summary --orchestrator prints the orchestrator line, and the plain sum
   const fx = syncFixture({ id: ID, provider: 'claude', title: 'T', issue: 9 }, { prices: PRICES });
   const env = { FACTORY_TRANSCRIPTS: orchestratorFixture() };
   const run = (...args) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), args, {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: fx.base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: fx.base, ...env },
   });
   const plain = run('summary');
   assert.equal(plain.status, 0, plain.stderr);

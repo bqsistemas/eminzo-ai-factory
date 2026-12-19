@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -27,7 +28,7 @@ function setup(extra) {
     gate: null, reviews: {}, history: [], decision: null, note: '', parked_from: null, cost_usd: 0, ...extra,
   };
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify(job, null, 2));
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_GH: join(dir, 'no-gh') };
+  const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_GH: join(dir, 'no-gh') };
   return {
     job: (...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env }),
     raw: () => readFileSync(join(jobDir, 'job.json'), 'utf8'),

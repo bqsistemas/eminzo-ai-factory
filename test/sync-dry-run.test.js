@@ -10,6 +10,7 @@ import { ENGINE_COMMANDS } from '../cli/src/engine.js';
 import { listKitFiles } from '../cli/src/installer/kit.js';
 import { indexJob, requireSqlite } from '../factory/lib/index-db.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repoRoot, 'factory/bin/sync');
@@ -63,7 +64,7 @@ function sync(args, { path, cwd, dir = tmp('run'), env = {} }) {
   const gh = fakeGh(dir);
   const res = spawnSync(bin, args, {
     cwd, encoding: 'utf8',
-    env: { ...process.env, PATH: `${gh.bindir}:${process.env.PATH}`, EMINZO_INDEX_PATH: path, FACTORY_ROOT: cwd ?? '', ...env },
+    env: { ...process.env, ...isolatedHomeEnv(), PATH: `${gh.bindir}:${process.env.PATH}`, EMINZO_INDEX_PATH: path, FACTORY_ROOT: cwd ?? '', ...env },
   });
   return { ...res, ghCalled: existsSync(gh.log), dir };
 }

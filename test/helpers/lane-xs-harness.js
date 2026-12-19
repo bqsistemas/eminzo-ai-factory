@@ -6,6 +6,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileS
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -109,7 +110,7 @@ function setup({ viewer = 'factory-owner', autoMerge } = {}) {
   chmodSync(gh, 0o755);
 
   const env = {
-    ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
+    ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
   };
   const jobsDir = join(root, 'factory/jobs');
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { TZ, septemberRoot } from './helpers/delivery-fixture.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (file) => readFileSync(join(repo, file), 'utf8');
@@ -15,7 +16,7 @@ const KEYS = ['schema', 'source', 'read_at', 'repo', 'tz', 'period', 'previous',
 const BLOCK = ['deployments', 'change_lead_time', 'lead_time_parts', 'until_approval_by_size', 'failures', 'change_fail_rate', 'deployment_rework_rate', 'finished', 'first_pass', 'extra_rounds', 'first_review_changes', 'escalation_by_risk', 'cost'];
 
 function job(root, args, extraEnv = {}) {
-  return spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...process.env, FACTORY_ROOT: root, TZ, ...extraEnv } });
+  return spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, TZ, ...extraEnv } });
 }
 
 test('AC-1: --json prints exactly one line of JSON with every key', () => {

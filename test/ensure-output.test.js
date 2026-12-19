@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'factory/bin/ensure-output');
@@ -17,7 +18,7 @@ const VERDICT = '^VERDICT: (PASS|CHANGES)\\b';
 
 const sandbox = () => tempDir('ensure-output-');
 const ensure = (args, { input = '', root } = {}) => spawnSync(bin, args, {
-  encoding: 'utf8', input, env: { ...process.env, ...(root ? { FACTORY_ROOT: root } : {}) },
+  encoding: 'utf8', input, env: { ...process.env, ...isolatedHomeEnv(), ...(root ? { FACTORY_ROOT: root } : {}) },
 });
 
 test('passes when the first line matches', () => {

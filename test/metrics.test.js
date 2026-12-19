@@ -10,6 +10,7 @@ import { computeMetrics, median, metricsText } from '../factory/lib/metrics.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { hasMetrics, metricsRows, renderMetricsTable } from '../factory/metrics-table.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -42,7 +43,7 @@ function fixture(jobs = JOBS) {
   return root;
 }
 
-const job = (root, ...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...process.env, FACTORY_ROOT: root } });
+const job = (root, ...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
 
 test('P7 AC-1: on five jobs the five numbers match the expected values', () => {
   const m = computeMetrics(fixture(), 20);

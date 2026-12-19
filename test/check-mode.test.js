@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -51,7 +52,7 @@ function setup({ checks = RECORDING, withOrigin = true } = {}) {
   mkdirSync(jobDir, { recursive: true });
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({ id: ID, issue: 1, branch: `factory/${ID}`, worktree, stage: 'gate', round: 1, max_rounds: 3 }));
   if (!withOrigin) git(root, 'remote', 'remove', 'origin');
-  const base = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, OUT: out };
+  const base = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root, OUT: out };
   delete base.FACTORY_CHECK_MODE;
   delete base.FACTORY_CHANGED_FILES;
   const call = (bin, args, extra = {}, input = '') => spawnSync('sh', [join(repo, 'factory/bin', bin), ...args], { encoding: 'utf8', input, env: { ...base, ...extra } });

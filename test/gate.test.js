@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -56,7 +57,7 @@ function setup() {
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify({
     id: ID, issue: 1, branch: `factory/${ID}`, worktree, stage: 'gate', round: 1, max_rounds: 3,
   }));
-  const env = { ...process.env, ...GIT_ENV, FACTORY_ROOT: root };
+  const env = { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root };
   return {
     root, worktree, jobDir, env,
     checks: (text) => writeFileSync(join(root, 'factory/checks.sh'), text),

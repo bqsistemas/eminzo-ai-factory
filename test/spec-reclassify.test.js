@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { reclassifiedSurfaces } from '../factory/lib/job.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -30,7 +31,7 @@ function jobAtSpec(specText, intakeOverrides = {}) {
   return dir;
 }
 
-const toBuild = (dir) => spawnSync('sh', [join(repo, 'factory/bin/job'), '001-x', 'to', 'build'], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: dir } });
+const toBuild = (dir) => spawnSync('sh', [join(repo, 'factory/bin/job'), '001-x', 'to', 'build'], { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: dir } });
 const readJob = (dir) => JSON.parse(readFileSync(join(dir, 'factory/jobs/001-x/job.json'), 'utf8'));
 
 test('reclassifiedSurfaces reads the Surfaces line of ## Reclassify', () => {

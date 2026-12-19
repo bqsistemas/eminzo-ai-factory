@@ -11,6 +11,7 @@ import { createDashboardServer } from '../factory/lib/dashboard.js';
 import { DEFAULT_DENY, isDenied } from '../factory/lib/diff.js';
 import { ENGINE_EXCLUDE, build } from '../cli/build.mjs';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
@@ -70,7 +71,7 @@ function sandbox(withReview, { round = 1, reviewers = { code: 'sonnet' } } = {})
     id, issue: 7, branch: `factory/${id}`, worktree: join(root, 'wt'), port: 3007, stage: 'review', round,
     agents: { reviewers },
   }));
-  return { root, id, prompt: () => spawnSync(join(repo, 'factory/bin/job'), [id, 'prompt'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } }) };
+  return { root, id, prompt: () => spawnSync(join(repo, 'factory/bin/job'), [id, 'prompt'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } }) };
 }
 
 test('P3 AC-3: the reviewer prompt names factory/review.md only when it exists', () => {
@@ -122,7 +123,7 @@ test('P3 AC-4: the dashboard serves factory/review.md, from the repo folder when
 
 test('P3 AC-2: `init review` writes only review.md, and plain `init` never does', () => {
   const root = tempDir('factory-review-cli-');
-  const run = (...args) => spawnSync(join(repo, 'factory/bin/init'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const run = (...args) => spawnSync(join(repo, 'factory/bin/init'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(run().status, 0);
   assert.throws(() => readFileSync(join(root, 'factory/review.md')));
   assert.equal(run('review').status, 0);

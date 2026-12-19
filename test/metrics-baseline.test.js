@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { baselineText, computeBaseline } from '../factory/lib/baseline.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const leaf = (input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, tool_calls) => (
   { input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, tool_calls });
@@ -122,7 +123,7 @@ test('job metrics baseline is read-only and --json prints the same data', () => 
   const root = fixture();
   const bin = fileURLToPath(new URL('../factory/bin/job', import.meta.url));
   const before = readFileSync(join(root, 'factory/jobs/001-a/job.json'), 'utf8');
-  const env = { ...process.env, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: join(root, 'none') };
+  const env = { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: join(root, 'none') };
   const text = spawnSync(bin, ['metrics', 'baseline'], { encoding: 'utf8', env });
   assert.equal(text.status, 0, text.stderr);
   assert.match(text.stdout, /cost per merged PR/);

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { providerConfig, route, stageModels } from '../factory/lib/route.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -48,7 +49,7 @@ test('job new persists the selected provider for Codex before intake routing', (
   const result = spawnSync(join(repo, 'factory/bin/job'), ['new', '7', '--provider', 'codex'], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh },
+    env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_GH: gh },
   });
   assert.equal(result.status, 0, result.stderr);
   const id = result.stdout.trim();

@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { REQUIRED_SECTIONS, sectionText, uncoveredPaths } from '../factory/lib/project-map.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
@@ -67,7 +68,7 @@ function initSandbox() {
   git(root, 'commit', '-q', '-m', 'init');
   return root;
 }
-const init = (root, ...args) => spawnSync(join(repo, 'factory/bin/init'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_TODAY: '2026-11-01' } });
+const init = (root, ...args) => spawnSync(join(repo, 'factory/bin/init'), args, { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root, FACTORY_TODAY: '2026-11-01' } });
 
 test('init writes the skeleton from the repo, deterministically, and never overwrites', () => {
   const root = initSandbox();
@@ -126,7 +127,7 @@ function gateSandbox(projectMd) {
       git(worktree, 'commit', '-q', '-m', 'change');
     },
     gate() {
-      const res = spawnSync(join(repo, 'factory/bin/gate'), [id], { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root } });
+      const res = spawnSync(join(repo, 'factory/bin/gate'), [id], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), ...GIT_ENV, FACTORY_ROOT: root } });
       return { res, report: readFileSync(join(jobDir, 'round-1/checks.md'), 'utf8') };
     },
   };

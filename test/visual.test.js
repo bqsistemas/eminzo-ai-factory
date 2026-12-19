@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { findChrome } from '../factory/lib/visual-analysis.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const bin = join(repo, 'factory/bin/visual');
@@ -34,7 +35,7 @@ function setup(visual, page = '<!doctype html><title>t</title><p>hello</p>') {
 
 function run(root, env = {}) {
   const res = spawnSync('sh', [bin, ID], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, ...env }, timeout: 90000,
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, ...env }, timeout: 90000,
   });
   const file = join(root, 'factory/jobs', ID, 'round-1/visual.md');
   return { code: res.status, stderr: res.stderr, text: existsSync(file) ? readFileSync(file, 'utf8') : null };
@@ -88,7 +89,7 @@ test('a browser that cannot launch is ERROR, not FAIL', () => {
 
 test('SIGTERM stops the runner and kills the app it started', async () => {
   const root = setup({ start: 'echo $$ > app.pid; exec sleep 60', ready_url: 'http://127.0.0.1:{port}/', ready_timeout_ms: 30000 });
-  const child = spawn('sh', [bin, ID], { env: { ...process.env, FACTORY_ROOT: root, CHROME_PATH: '/bin/sh' }, stdio: 'ignore' });
+  const child = spawn('sh', [bin, ID], { env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, CHROME_PATH: '/bin/sh' }, stdio: 'ignore' });
   const closed = new Promise((done) => child.on('close', (code, signal) => done({ code, signal })));
   const pidFile = join(root, 'app.pid');
   for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 100));

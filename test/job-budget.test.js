@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -16,7 +17,7 @@ function prompt(job, config = { base: 'origin/main' }) {
   mkdirSync(join(root, 'factory/jobs', id), { recursive: true });
   writeFileSync(join(root, 'factory/config.json'), JSON.stringify(config));
   writeFileSync(join(root, 'factory/jobs', id, 'job.json'), JSON.stringify({ id, issue: 12, branch: `factory/${id}`, worktree: join(root, '.worktrees', id), ...job }));
-  const res = spawnSync(join(repo, 'factory/bin/job'), [id, 'prompt'], { cwd: root, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const res = spawnSync(join(repo, 'factory/bin/job'), [id, 'prompt'], { cwd: root, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root } });
   assert.equal(res.status, 0, res.stderr);
   return res.stdout.split('\n');
 }

@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { scopeTokens } from '../../factory/lib/diff.js';
 import { tempDir } from './tmp.js';
+import { tempHomeEnv } from './temp-home.js';
 
 export const repo = fileURLToPath(new URL('../..', import.meta.url));
 export const GIT_ENV = {
@@ -78,8 +79,9 @@ export function fixture({
   write('build.md', build);
   write('round-1/checks.md', `${gate}\n`);
   for (const [lens, v] of Object.entries(verdicts)) write(`round-1/review-${lens}.md`, `VERDICT: ${v}\n`);
-  const run = () => spawnSync(join(repo, 'factory/bin/approve'), [ID], { cwd: root, encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: root } });
-  return { root, write, run, decision: () => (existsSync(join(jobDir, 'decision.md')) ? readFileSync(join(jobDir, 'decision.md'), 'utf8') : null) };
+  const env = { ...process.env, ...GIT_ENV, ...tempHomeEnv(dir), FACTORY_ROOT: root };
+  const run = () => spawnSync(join(repo, 'factory/bin/approve'), [ID], { cwd: root, encoding: 'utf8', env });
+  return { root, env, write, run, decision: () => (existsSync(join(jobDir, 'decision.md')) ? readFileSync(join(jobDir, 'decision.md'), 'utf8') : null) };
 }
 
 export const inconclusive = (t, pattern) => {

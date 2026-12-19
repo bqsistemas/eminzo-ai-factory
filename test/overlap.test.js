@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { jobScope, overlapReport, overlaps } from '../factory/lib/overlap.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -81,7 +82,7 @@ test('factory/bin/job <id> overlap prints the wait list or none', () => {
   addJob(dir, { id: '001-a', stage: 'approve' }, { 'spec.md': spec('src/app.js') });
   addJob(dir, { id: '002-b', stage: 'build' }, { 'spec.md': spec('src/app.js') });
   addJob(dir, { id: '003-c', stage: 'build' }, { 'spec.md': spec('src/other.js') });
-  const run = (id) => spawnSync('sh', [join(repo, 'factory/bin/job'), id, 'overlap'], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: dir } });
+  const run = (id) => spawnSync('sh', [join(repo, 'factory/bin/job'), id, 'overlap'], { encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: dir } });
   const waiting = run('002-b');
   assert.equal(waiting.status, 0, waiting.stderr);
   assert.equal(waiting.stdout.trim(), 'wait: 001-a (src/app.js)');

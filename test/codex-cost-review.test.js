@@ -11,6 +11,7 @@ import { formatCost, headerStats } from '../factory/header-stats.js';
 import { stageDetails } from '../factory/job-files.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const root = '/repo';
 const job = { id: '034-cost', provider: 'codex', worktree: '/repo/.worktrees/034-cost' };
@@ -116,7 +117,7 @@ test('AC-4/AC-7: sync preserves unavailable fork/context/quoted states and board
   write(jobFile, JSON.stringify(stored));
   write(join(base, 'factory/config.json'), JSON.stringify({ providers: { codex: { prices } } }));
   const cli = (...args) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), args, {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions },
   });
   const cases = [
     rollout([prompt(assignment), context(base), snapshot(), snapshot(1500, 300)], {
@@ -202,7 +203,7 @@ test('AC-4/AC-7: repeated sync and summary never publish a partial cost after ou
   write(join(base, 'factory/config.json'), JSON.stringify({ providers: { codex: { prices } } }));
   write(join(sessions, 'dedicated.jsonl'), rollout([context(worktree), snapshot()], { id: 'dedicated', cwd: worktree }));
   const cli = (...args) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), args, {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions },
+    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions },
   });
   assert.equal(cli(job.id, 'sync').status, 0);
   assert.equal(read(jobFile).cost_usd, 0.014, 'initial dedicated usage is known');

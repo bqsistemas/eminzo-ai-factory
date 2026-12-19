@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { route, stageModels } from '../factory/lib/route.js';
 import { tempDir } from './helpers/tmp.js';
+import { isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
@@ -37,7 +38,7 @@ function setup(job) {
 
 function run(root, ...args) {
   return spawnSync(join(repo, 'factory/bin/job'), args, {
-    cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    cwd: repo, encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root },
   });
 }
 
