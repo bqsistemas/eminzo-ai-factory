@@ -267,7 +267,7 @@ export function jobDetail(root, job, now = Date.now()) {
   const intakeLine = headLine(join(folder, 'intake.md'));
   return {
     ...view,
-    intake: { decision: intakeLine?.match(/^(ACCEPT|NEEDS-INFO|REJECT)\b/)?.[1] ?? textOrNull(job.intake?.decision), rescoped: job.intake?.rescoped === true },
+    intake: { decision: (intakeLine?.match(/^(ACCEPT|NEEDS-INFO|REJECT|CLARIFY)\b/)?.[1]?.replace('CLARIFY', 'clarify')) ?? textOrNull(job.intake?.decision), rescoped: job.intake?.rescoped === true },
     ...(publicRepos(job).length ? { repos: publicRepos(job) } : {}),
     rounds,
     extra_rounds: Math.max(0, view.round - 1),

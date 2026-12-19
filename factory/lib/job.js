@@ -17,6 +17,11 @@
 //   job <id> profile                   the builder's time by kind of command (wait, check, git, other) from its
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
 //   job <id> prompt                    the worker prompt contract, with Base, Base branch and Language
+//   job <id> clarify next [--json]     at intake, when intake.md starts with CLARIFY: the next unanswered question (text, options, the recommended
+//                                      one) or "done"; opens the cycle after checking clarify.enabled, the lane and the 2-cycle limit
+//   job <id> clarify answer <option number | text | --recommended | --done>
+//                                      records the gh user's answer; the last one (or --done) writes clarifications.md and posts the agreements
+//                                      comment. The job stays in intake: run intake again
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
@@ -103,6 +108,7 @@ import { factsComment, jobFacts } from './record-facts.js';
 import { gateRunFrom, keepGateRuns } from './gate-runs.js';
 import { engineLines, flakyLine, gateExtras, minutesWord, reusedReport, table } from './report.js';
 import { runMode } from './run-mode.js';
+import { MAX_CYCLES, MAX_QUESTIONS, clarifyBody, oneLine, parseQuestions, questionText, sessionLines, startsWithClarify, withSession } from './clarify.js';
 import { capabilitiesText, readCapabilities } from './capabilities.js';
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
@@ -567,6 +573,7 @@ function removeWorktree(c, job) {
 function readIntake(c, job, expected) {
   const text = readText(file(c, job, 'intake.md'));
   if (text === null) throw new Refused('intake.md is missing');
+  if (startsWithClarify(text)) throw new Refused(`intake.md starts with CLARIFY: ask its questions with ${engineCommand('job')} ${job.id} clarify next, then run intake again so it decides`);
   let intake;
   try {
     intake = parseIntake(text);
@@ -764,6 +771,7 @@ const decisionBody = (lang) => ({ id, decision }) => {
 const TEMPLATES = Object.freeze({
   en: Object.freeze({
     intake: intakeBody('en'),
+    clarify: clarifyBody('en'),
     'spec-review': specReviewBody('en'),
     decision: decisionBody('en'),
     'pr-record': prRecordBody('en'),
@@ -784,6 +792,7 @@ const TEMPLATES = Object.freeze({
   }),
   es: Object.freeze({
     intake: intakeBody('es'),
+    clarify: clarifyBody('es'),
     'spec-review': specReviewBody('es'),
     decision: decisionBody('es'),
     'pr-record': prRecordBody('es'),
@@ -804,6 +813,7 @@ const TEMPLATES = Object.freeze({
   }),
   pt: Object.freeze({
     intake: intakeBody('pt'),
+    clarify: clarifyBody('pt'),
     'spec-review': specReviewBody('pt'),
     decision: decisionBody('pt'),
     'pr-record': prRecordBody('pt'),
@@ -2975,6 +2985,158 @@ export function approvalFacts(id, root = factoryRoot()) {
   };
 }
 
+// --- clarify (ADR 0001) -------------------------------------------------------
+// intake.md may start with CLARIFY and hold up to 5 questions. The orchestrator asks them with `clarify next` and records each answer
+// with `clarify answer`; the engine counts questions and cycles. job.clarifying is the cycle in progress (bound to the sha256 of the
+// intake.md it came from), job.clarify the record of finished cycles.
+
+/** Whether intake may ask now: `{ ok: true, cycle }`, or `{ ok: false, reason }`. A broken switch file counts as off, with a warning. */
+function clarifyGate(c, job) {
+  if (job.xs_requested === true || job.lane === 'xs') return { ok: false, reason: 'the xs lane never asks questions: intake must decide' };
+  let enabled = false;
+  try {
+    enabled = readCapabilities({ root: c.root }).clarify.enabled === true;
+  } catch (err) {
+    process.stderr.write(`warning: could not read the capability switches (${cleanText(String(err?.message ?? err))}); clarify is off\n`);
+  }
+  if (!enabled) return { ok: false, reason: 'clarify.enabled is off, so intake cannot ask questions: intake must decide' };
+  const cycles = job.clarify?.cycles ?? 0;
+  if (cycles >= MAX_CYCLES) return { ok: false, reason: `this job already had ${MAX_CYCLES} clarification cycles: intake must decide` };
+  return { ok: true, cycle: cycles + 1 };
+}
+
+const clarifyLines = (c, job) => {
+  const gate = job.stage === 'intake' ? clarifyGate(c, job) : { ok: false };
+  return gate.ok ? [`Clarify: allowed (at most ${MAX_QUESTIONS} questions, cycle ${gate.cycle} of ${MAX_CYCLES})`] : [];
+};
+
+const sha256Of = (text) => createHash('sha256').update(text).digest('hex');
+
+function assertClarifiable(job) {
+  assertNotLegacy(job);
+  if (job.stage !== 'intake') throw new Refused(`${job.id} is at ${job.stage}, not intake; questions are asked at intake`);
+}
+
+/** `clarify next [--json]`: the first unanswered question, or `done`. Opens the cycle (and checks the gate and the format) on first use. */
+function clarifyNext(c, id, json) {
+  const { job } = loadJob(c, id);
+  assertClarifiable(job);
+  const text = readText(file(c, job, 'intake.md'));
+  if (text === null) throw new Refused('intake.md is missing');
+  const source = sha256Of(text);
+  const closed = job.clarifying?.source === source && job.clarifying.closed;
+  // A repeat of `next` on a finished cycle says done; the same CLARIFY written again after it (a newer file) is no way out.
+  if (closed && statSync(file(c, job, 'intake.md')).mtimeMs > Date.parse(job.clarifying.closed_at ?? 0)) {
+    throw new Refused('intake wrote the same CLARIFY again: intake must decide, or change its questions');
+  }
+  if (job.clarifying?.source !== source) {
+    if (!startsWithClarify(text)) throw new Refused(`intake.md does not start with CLARIFY (its first line is ${JSON.stringify(oneLine(text.split('\n', 1)[0], 40))}), so there is nothing to ask`);
+    const gate = clarifyGate(c, job);
+    if (!gate.ok) throw new Refused(gate.reason);
+    let questions;
+    try {
+      questions = parseQuestions(text);
+    } catch (err) {
+      throw new Refused(`intake.md questions: ${err.message}`);
+    }
+    job.clarifying = { cycle: gate.cycle, source, questions, answers: [] };
+    saveJob(c, job);
+  }
+  const st = job.clarifying;
+  settleClarify(c, job);
+  const q = st.closed ? null : st.questions.find((x) => !st.answers.some((a) => a.n === x.n));
+  if (!q) return json ? JSON.stringify({ done: true }) : 'done';
+  return json
+    ? JSON.stringify({ done: false, n: q.n, of: st.questions.length, question: q.text, options: q.options, recommended: q.recommended, why: q.why })
+    : questionText(q, st.questions.length);
+}
+
+/** A cycle with nothing left to ask that never got closed (the process died after the last answer was saved): close it now. */
+function settleClarify(c, job) {
+  const st = job.clarifying;
+  if (st.closed || !(st.stopped || st.questions.every((x) => st.answers.some((a) => a.n === x.n)))) return;
+  finishClarify(c, job);
+  saveJob(c, job);
+}
+
+/** The agreements comment, once. A failure is recorded (`comment: failed`) and never loses an answer; `job <id> to intake` posts it later. */
+function postClarify(c, job) {
+  const st = job.clarifying;
+  if (st.comment === 'posted') return true;
+  if (!st.answers.length) { st.comment = 'none'; return true; } // nothing was agreed: no comment
+  const body = githubBody(c.lang, 'clarify', { id: job.id, list: sessionLines(st.questions, st.answers) });
+  try {
+    // Posted already, then the process died before job.json said so? Only the factory's own comment counts: anyone can paste the marker.
+    // The same text, not just the marker: a second cycle's comment carries the same marker as the first one's.
+    if ((fetchIssue(c, job.issue).comments ?? []).some((cm) => cm.viewerDidAuthor === true && String(cm.body ?? '').replace(/\r/g, '').trim() === body.trim())) {
+      st.comment = 'posted';
+      return true;
+    }
+  } catch { /* cannot tell: post it */ }
+  try {
+    ghWithBody(c, ['issue', 'comment', String(job.issue)], body);
+    st.comment = 'posted';
+    return true;
+  } catch (err) {
+    st.comment = 'failed';
+    process.stderr.write(`warning: could not post the agreements comment on #${job.issue} (${cleanText(String(err?.message ?? err))}); the answers are kept, run: ${engineCommand('job')} ${job.id} to intake\n`);
+    return false;
+  }
+}
+
+/** The cycle is over: clarifications.md gets its session, the cycle is recorded, the agreements comment is posted. The job stays in intake. */
+function finishClarify(c, job) {
+  const st = job.clarifying;
+  const day = now().slice(0, 10);
+  if (!st.file) {
+    const path = file(c, job, 'clarifications.md');
+    writeAtomic(path, withSession(readText(path), day, sessionLines(st.questions, st.answers)));
+    st.file = true;
+  }
+  st.closed = true;
+  st.closed_at = now();
+  job.clarify = { cycles: st.cycle, last: day };
+  postClarify(c, job);
+}
+
+/** `clarify answer <option number | text | --recommended | --done>`: records the answer to the first unanswered question. */
+function clarifyAnswer(c, id, args) {
+  const { job } = loadJob(c, id);
+  assertClarifiable(job);
+  const st = job.clarifying;
+  const text = readText(file(c, job, 'intake.md'));
+  if (!st || text === null || st.source !== sha256Of(text)) throw new Refused(`no question was shown for this intake.md; run: ${engineCommand('job')} ${id} clarify next`);
+  settleClarify(c, job);
+  if (st.closed) throw new Refused('this clarification cycle is done (the person answered or said done); run intake again so it decides');
+  const q = st.questions.find((x) => !st.answers.some((a) => a.n === x.n));
+  const arg = args.join(' ').trim();
+  if (/^--/.test(arg) && !['--recommended', '--done'].includes(arg)) throw new Refused(`unknown option ${oneLine(arg, 40)}; answer with an option number, text, --recommended or --done`);
+  const stop = arg === '--done' || /^done$/i.test(arg);
+  let answer = null;
+  if (!stop) {
+    const number = arg === '--recommended' ? q.recommended : (/^\d+$/.test(arg) ? Number(arg) : null);
+    if (number !== null && !q.options[number - 1]) throw new Refused(`there is no option ${number}; the options of question ${q.n} are 1 to ${q.options.length}`);
+    answer = number === null ? oneLine(arg, 500) : q.options[number - 1];
+    if (!answer) throw new Refused('the answer is empty');
+  }
+  let by = 'unknown';
+  try {
+    by = login({ login: gh(c, ['api', 'user', '--jq', '.login']).trim() }) || 'unknown';
+  } catch (err) {
+    process.stderr.write(`warning: could not read the gh user (${cleanText(String(err?.message ?? err))}); the answer is recorded as @unknown\n`);
+  }
+  if (stop) st.stopped = { by, at: now() };
+  else st.answers.push({ n: q.n, text: answer, by, at: now() });
+  saveJob(c, job); // the answer is kept whatever happens next
+  const left = st.questions.filter((x) => !st.answers.some((a) => a.n === x.n)).length;
+  if (stop || !left) {
+    finishClarify(c, job);
+    saveJob(c, job);
+    return `${id} clarify: cycle ${st.cycle} done (${st.answers.length} of ${st.questions.length} answered)`;
+  }
+  return `${id} clarify: recorded Q${q.n}; ${left} left`;
+}
+
 // --- transitions --------------------------------------------------------------
 // Each handler checks every precondition first (throwing Refused before any side
 // effect), then does its side effects and updates `job`. The caller saves it.
@@ -2982,6 +3144,12 @@ export function approvalFacts(id, root = factoryRoot()) {
 export const TRANSITIONS = {
   'intake>spec'(c, job) { acceptIntake(c, job, 'normal'); },
   'intake>build'(c, job) { acceptIntake(c, job, 'xs'); },
+  // "clarify": the cycle's file and agreements comment are written when the last answer is recorded; this posts the comment again
+  // when that failed, and changes nothing else.
+  'intake>intake'(c, job) {
+    if (!job.clarifying?.closed) throw new Refused(`no finished clarification cycle; ask the questions with ${engineCommand('job')} ${job.id} clarify next`);
+    if (!postClarify(c, job)) throw new Refused('the agreements comment could not be posted; the answers are kept, try again');
+  },
   'intake>needs-info'(c, job) {
     const { intake, text } = readIntake(c, job, 'NEEDS-INFO');
     const decision = 'NEEDS-INFO';
@@ -3269,6 +3437,7 @@ const MERGED_OUTSIDE = { kind: 'human', label: 'a human merged the PR' };
 const EDGE_META = {
   'intake>spec': { kind: 'happy', label: 'ACCEPT (lane normal)' },
   'intake>build': { kind: 'lane', label: 'ACCEPT (lane xs, no spec)' },
+  'intake>intake': { kind: 'resume', label: 'clarify' },
   'intake>needs-info': { kind: 'park', label: 'NEEDS-INFO' },
   'intake>rejected': { kind: 'exit', label: 'REJECT' },
   'needs-info>intake': { kind: 'resume', label: 'author replied' },
@@ -3692,6 +3861,8 @@ function workerPrompt(c, id) {
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: ${folder}intake.md (## Scope)`] : []),
+    ...clarifyLines(c, job),
+    ...(['intake', 'spec'].includes(job.stage) && existsSync(file(c, job, 'clarifications.md')) ? [`Clarifications: ${folder}clarifications.md`] : []),
     ...(job.promoted_from ? [`Promoted from: ${job.promoted_from}`] : []),
     // The fixed file name, never the stored value: job.json is not a path source.
     ...(job.stage === 'spec' && job.spec_notes ? [`Spec review notes: ${folder}${SPEC_NOTES}`] : []),
@@ -3801,7 +3972,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job capabilities [--json] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> clarify next [--json] | job <id> clarify answer <option number | text | --recommended | --done> | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics baseline [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3905,6 +4076,10 @@ function main(args) {
     out = profileJob(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'prompt' && args.length === 2) {
     out = workerPrompt(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'clarify' && third === 'next' && (args.length === 3 || (args.length === 4 && rest[0] === '--json'))) {
+    out = clarifyNext(context(), first, args.length === 4);
+  } else if (JOB_ID.test(first ?? '') && second === 'clarify' && third === 'answer' && args.length >= 4) {
+    out = clarifyAnswer(context(), first, rest);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
     out = building(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'merges' && args.length === 2) {
