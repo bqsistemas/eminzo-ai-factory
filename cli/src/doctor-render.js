@@ -13,7 +13,7 @@ export const SECTIONS = [
   { id: 'repository', title: 'Repository' },
 ];
 const MAX_WIDTH = 100;
-const LABEL = 18;
+const LABEL = 24;
 const GLYPH = { ok: '✓', warn: '!', error: '✗', info: '·' };
 
 /** `{ ok, warn, error, info }` counts of a report. */

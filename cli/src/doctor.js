@@ -277,7 +277,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     const IDS = { clarify: 'cap_clarify', codegraph: 'cap_code_index', engram: 'cap_memory' };
     for (const row of rows) {
       const state = `${row.enabled ? 'on' : 'off'} (${row.layer}); change: ${changeCommand(row)}`;
-      if (row.enabled && row.installed === false) add(IDS[row.name], 'warn', row.label, `on (${row.layer}) but not installed, so a job goes on without it; install it: eminzo install --with ${row.name}`, { label: row.label, fix: `eminzo install --with ${row.name}` });
+      if (row.enabled && row.installed === false) add(IDS[row.name], 'warn', row.label, `on (${row.layer}) but not installed, so a job goes on without it; run: eminzo install --with ${row.name}`, { label: row.label, fix: `eminzo install --with ${row.name}` });
       else add(IDS[row.name], row.enabled ? 'ok' : 'info', row.label, state, { label: row.label });
     }
   } catch (e) {
