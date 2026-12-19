@@ -37,10 +37,11 @@ cd cli && npm pack                       # writes eminzo-factory-<version>.tgz
 npm i -g ./eminzo-factory-<version>.tgz
 ```
 
-Check it: `eminzo --version` prints the version. If the shell answers `eminzo: command not found`,
-the folder where npm puts global commands is not on your PATH: `npm prefix -g` shows it, and its
-`bin` folder must be on the PATH of the terminal where you start Claude Code or Codex (with nvm,
-install it under the Node version that terminal uses).
+Check it: `eminzo --version` prints the version. This copy lives in the npm global folder of the Node that is active now
+(with nvm, one per Node version), so it is only the first step: `eminzo install` (next step) also copies the CLI to
+`~/.eminzo/cli/<version>/` and writes a launcher, `~/.eminzo/bin/eminzo`, that finds a Node of 22.13 or newer by itself.
+After that `eminzo` works with every Node version, and the npm global copy can be removed (`npm uninstall -g
+@eminzo/factory`).
 
 ### 3. Install the skill and agents (once per machine)
 
@@ -76,10 +77,20 @@ overwrites a file it did not write or that you changed (it names each one; `--fo
 
 It also registers the `eminzo` MCP server (the factory's read-only tools, see
 [eminzo mcp](mcp.md)) in both tools, with their own
-commands: `claude mcp add --scope user eminzo -- eminzo mcp` and `codex mcp add eminzo -- eminzo mcp`. Only that
-entry is added; the rest of `~/.claude.json` and `~/.codex/config.toml` is left as it was. An `eminzo` entry you set
-up yourself is kept, a tool that is not installed is skipped with the command to run later, and `--no-mcp` skips
-the registration. Before it changes anything, `install` lists what it puts on the machine, and every file and
+commands, by the launcher's absolute path: `claude mcp add --scope user eminzo -- ~/.eminzo/bin/eminzo mcp` and
+`codex mcp add eminzo -- ~/.eminzo/bin/eminzo mcp` (an entry eminzo registered earlier as the bare `eminzo mcp` is
+migrated). Only that entry is added; the rest of `~/.claude.json` and `~/.codex/config.toml`, and every other server
+(`eminzo-web`, project ones), is left as it was. An `eminzo` entry you set up yourself is kept, a tool that is not
+installed is skipped with the command to run later, and `--no-mcp` skips the registration.
+
+**The PATH.** Run from a terminal, the installer's Review step offers to add `~/.eminzo/bin` to the PATH of your
+shell (a block marked `# >>> eminzo >>>` ... `# <<< eminzo <<<` in `~/.zshrc`, `~/.bashrc` or
+`~/.config/fish/conf.d/eminzo.fish`; it shows which file will change), and tells you to open a new terminal afterwards.
+Without a terminal, or with `--yes`, no shell file is touched: `eminzo install` prints the line to add
+(`export PATH="$HOME/.eminzo/bin:$PATH"`, or `fish_add_path -g "$HOME/.eminzo/bin"` for fish), and `--path` writes the
+block for you. `--no-path` skips the offer. `eminzo uninstall` removes the block, `~/.eminzo/bin` and `~/.eminzo/cli`,
+and keeps your data (`config.json`, `index.sqlite`, `sync.json`, memory). See
+[ADR 0005](adr/0005-cli-installed-outside-node.md). Before it changes anything, `install` lists what it puts on the machine, and every file and
 entry it adds is printed.
 
 Then close and reopen Claude Code (or Codex): a session loads its skills when it starts.
@@ -90,8 +101,20 @@ Then close and reopen Claude Code (or Codex): a session loads its skills when it
 eminzo doctor
 ```
 
-Every line should start with `ok`: `node`, `git`, `gh` (signed in), `eminzo on PATH` and `adapters`.
-Each `FAIL` line says what to run. Inside a repository it also checks the repository (steps 6 to 8).
+The report has the installer's look: a header with the version and boxed sections.
+
+- **Environment:** Node (the active one and the one the launcher recorded, against 22.13), `node:sqlite`, git, the GitHub CLI
+  (installed, signed in, and a token with the `repo` and `read:org` scopes; `FACTORY_GH` is honoured).
+- **Runtimes:** Claude Code and Codex, with their versions.
+- **Install:** the CLI copy in `~/.eminzo/cli`, the launcher (it is run to see that it finds a valid Node), `~/.eminzo/bin` on the
+  PATH, an npm copy that comes first on the PATH and shadows the launcher, the skills and agents, and where each MCP
+  registration points.
+- **Tools:** CodeGraph and Engram. **Repository:** only inside a repository (steps 6 to 8).
+
+Each check is `✓` ok, `!` warning, `✗` error or `·` information; every one that is not ok shows the exact command that fixes it
+(`gh auth login`, `gh auth refresh -s read:org`, `eminzo install`, the PATH line). The last line counts them, for example
+`12 ok · 1 warning · 0 errors`. Only an error makes the exit status 1. `NO_COLOR` and output that is not a terminal give plain
+text; `--json` keeps its shape and adds `report` (see the CLI README).
 
 ### 5. Prepare your repository
 
@@ -194,7 +217,7 @@ git commit -m "docs(factory): project context from setup"
 git push                   # or open a pull request if your default branch is protected
 ```
 
-`eminzo doctor` now shows `ok  setup` and `ok  engine range`.
+`eminzo doctor` now shows `✓ Setup` and `✓ Engine range`.
 
 When `related_repos` is set, setup also describes those repositories. It runs `eminzo related` (`factory/bin/related` with a committed engine), which prints, for each entry, whether this machine has a checkout whose `origin` is that repository (`ok`), a checkout of another repository (`mismatch`) or none (`missing`); it reads only git's `rev-parse` and `remote get-url` in the folders of `related_checkouts`, never prints a remote and never uses the network. For each `ok` entry setup reads only what this repository uses and writes `## Related repositories` in `factory/project.md`, without local paths. The others are listed as "Not analysed" and setup tells you to configure them in the desktop or in `related_checkouts`. The coverage is the line `<!-- eminzo:setup-related: owner/name ... -->` (slugs separated by spaces; commas are also read) right before `<!-- eminzo:setup-complete -->`; running setup again without a checkout drops that repository from it. `eminzo doctor` warns about related repositories that are not covered, and the `setup_status` tool of `eminzo mcp` answers the same (`state`, `related.covered`, `related.not_covered`).
 
@@ -508,7 +531,7 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes]` | installs the skill and agents for Claude Code and Codex in your home folder; `--with codegraph,engram` also installs those managed tools (pinned versions, sha256 or lockfile verified) in `~/.eminzo/tools`, outside your repositories |
+| `eminzo install [--dry-run] [--force] [--runtimes <list>] [--with <tools>] [--no-tools] [--yes] [--path \| --no-path]` | installs the skill and agents for Claude Code and Codex in your home folder, copies the CLI to `~/.eminzo/cli` with a launcher in `~/.eminzo/bin`, and `--path` adds that folder to your shell's PATH; `--with codegraph,engram` also installs those managed tools (pinned versions, sha256 or lockfile verified) in `~/.eminzo/tools`, outside your repositories |
 | `eminzo uninstall [--dry-run]` | removes what `install` wrote, managed tools included (files you changed are kept) |
 | `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
