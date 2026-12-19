@@ -3789,7 +3789,9 @@ function main(args) {
   } else if (first === 'config' && (args.length === 1 || args.length === 2)) {
     out = configLines(context(), args.length === 2 ? second : undefined);
   } else if (first === 'capabilities' && (args.length === 1 || (args.length === 2 && second === '--json'))) {
-    const caps = readCapabilities({ root: factoryRoot() });
+    let root = null; // outside a repository only the home layer applies
+    try { root = factoryRoot(); } catch { /* not inside a git repository */ }
+    const caps = readCapabilities({ root });
     out = args.length === 2 ? JSON.stringify(caps) : capabilitiesText(caps);
   } else if (first === 'index' && args.length === 2 && (second === 'rebuild' || second === 'status')) {
     out = indexCommand(context(), second);

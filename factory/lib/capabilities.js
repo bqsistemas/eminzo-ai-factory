@@ -24,22 +24,23 @@ const DEFAULTS = Object.freeze({
 
 /**
  * The answer for each capability. `layers` is `{ home, team, local }`, each a parsed (validated) config object or null.
- * Each leaf takes the highest layer that sets it; `source` of a capability is the highest layer that set any of its leaves.
+ * Each leaf takes the highest layer that sets it; `sources` says which layer set each leaf; `source` is the highest layer that set any of them.
  */
 export function resolveCapabilities({ home = null, team = null, local = null } = {}) {
   const layers = { home, team, local };
   const out = {};
   for (const key of CAPABILITY_KEYS) {
     const value = { ...DEFAULTS[key] };
+    const sources = Object.fromEntries(Object.keys(value).map((leaf) => [leaf, 'default']));
     let source = 'default';
     for (const layer of LAYERS) {
       const set = isObject(layers[layer]?.[key]) ? layers[layer][key] : null;
       if (!set) continue;
       for (const leaf of Object.keys(DEFAULTS[key])) {
-        if (Object.hasOwn(set, leaf)) { value[leaf] = set[leaf]; source = layer; }
+        if (Object.hasOwn(set, leaf)) { value[leaf] = set[leaf]; sources[leaf] = layer; source = layer; }
       }
     }
-    out[key] = { ...value, source };
+    out[key] = { ...value, source, sources };
   }
   return out;
 }
@@ -79,5 +80,5 @@ export function readCapabilities({ root = null, env = process.env, tracked, warn
 
 /** One line per value: "<key>.<leaf> <value> <source>". */
 export function capabilitiesText(caps) {
-  return CAPABILITY_KEYS.flatMap((key) => Object.keys(DEFAULTS[key]).map((leaf) => `${key}.${leaf} ${caps[key][leaf]} ${caps[key].source}`)).join('\n');
+  return CAPABILITY_KEYS.flatMap((key) => Object.keys(DEFAULTS[key]).map((leaf) => `${key}.${leaf} ${caps[key][leaf]} ${caps[key].sources[leaf]}`)).join('\n');
 }

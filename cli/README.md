@@ -199,7 +199,7 @@ through to the one below, per value:
 4. `factory/config.local.json`: you, in one repository.
 
 A wrong type or value is refused, naming the file and the key. `eminzo job capabilities [--json]` prints each value and
-the layer that set it (`default`, `home`, `team` or `local`); it changes nothing.
+the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing.
 
 ### Other developers of the same repository
 

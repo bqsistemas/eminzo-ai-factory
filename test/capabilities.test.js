@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Refused, validateLocal } from '../factory/lib/util.js';
 import { capabilitiesText, readCapabilities, resolveCapabilities } from '../factory/lib/capabilities.js';
-import { teamConfig, plainRoot, writeLocal, setup, ok } from './helpers/config-local-harness.js';
+import { repo, runAsync, teamConfig, plainRoot, writeLocal, setup, ok } from './helpers/config-local-harness.js';
 import { tempDir } from './helpers/tmp.js';
 
 const homeWith = (value) => {
@@ -17,12 +17,13 @@ const homeWith = (value) => {
   return home;
 };
 const rootWith = (team) => plainRoot({ ...teamConfig(), ...team });
+const lean = ({ sources, ...rest }) => rest; // the per-leaf sources have their own test
 const read = (root, home) => readCapabilities({ root, env: { HOME: home } });
 
 describe('capabilities', { concurrency: true }, () => {
   test('everything is off by default, with source default, when no file says anything', () => {
     const got = read(plainRoot(), homeWith());
-    assert.deepEqual(got, {
+    assert.deepEqual(Object.fromEntries(Object.entries(got).map(([k, v]) => [k, lean(v)])), {
       clarify: { enabled: false, source: 'default' },
       code_index: { enabled: false, source: 'default' },
       memory: { enabled: false, source: 'default' },
@@ -35,9 +36,9 @@ describe('capabilities', { concurrency: true }, () => {
     const root = rootWith({ code_index: { enabled: false }, memory: { enabled: false } });
     writeLocal(root, { memory: { enabled: true } });
     const got = read(root, home);
-    assert.deepEqual(got.clarify, { enabled: true, source: 'home' });
-    assert.deepEqual(got.code_index, { enabled: false, source: 'team' });
-    assert.deepEqual(got.memory, { enabled: true, source: 'local' });
+    assert.deepEqual(lean(got.clarify), { enabled: true, source: 'home' });
+    assert.deepEqual(lean(got.code_index), { enabled: false, source: 'team' });
+    assert.deepEqual(lean(got.memory), { enabled: true, source: 'local' });
   });
 
   test('a layer may set only one leaf of issue_comments; the others fall through', () => {
@@ -54,11 +55,23 @@ describe('capabilities', { concurrency: true }, () => {
     assert.equal(again.issue_comments.source, 'local');
   });
 
+  test('each leaf keeps its own source, in the answer and in the text', () => {
+    const home = homeWith({ issue_comments: { from: 'team' } });
+    const root = rootWith({ issue_comments: { answers_needs_info: 'team' } });
+    const got = read(root, home);
+    assert.deepEqual(got.issue_comments.sources, { from: 'home', answers_needs_info: 'team' });
+    assert.equal(got.issue_comments.source, 'team');
+    assert.deepEqual(got.memory.sources, { enabled: 'default' });
+    const text = capabilitiesText(got);
+    assert.match(text, /^issue_comments\.from team home$/m);
+    assert.match(text, /^issue_comments\.answers_needs_info team team$/m);
+  });
+
   test('resolveCapabilities is pure: the layers in, the answer out', () => {
     const got = resolveCapabilities({ home: { memory: { enabled: true } }, team: null, local: { clarify: { enabled: true } } });
-    assert.deepEqual(got.memory, { enabled: true, source: 'home' });
-    assert.deepEqual(got.clarify, { enabled: true, source: 'local' });
-    assert.deepEqual(got.code_index, { enabled: false, source: 'default' });
+    assert.deepEqual(lean(got.memory), { enabled: true, source: 'home' });
+    assert.deepEqual(lean(got.clarify), { enabled: true, source: 'local' });
+    assert.deepEqual(lean(got.code_index), { enabled: false, source: 'default' });
   });
 
   for (const [where, key, value] of [
@@ -94,19 +107,19 @@ describe('capabilities', { concurrency: true }, () => {
   test('without HOME the home folder falls back to USERPROFILE', () => {
     const home = homeWith({ code_index: { enabled: true } });
     const got = readCapabilities({ root: plainRoot(), env: { USERPROFILE: home } });
-    assert.deepEqual(got.code_index, { enabled: true, source: 'home' });
+    assert.deepEqual(lean(got.code_index), { enabled: true, source: 'home' });
   });
 
   test('without a repository (root null) only the home layer applies', () => {
     const got = readCapabilities({ root: null, env: { HOME: homeWith({ memory: { enabled: true } }) } });
-    assert.deepEqual(got.memory, { enabled: true, source: 'home' });
+    assert.deepEqual(lean(got.memory), { enabled: true, source: 'home' });
   });
 
   test('a config.local.json that is tracked by git is ignored, like every other local key', () => {
     const root = plainRoot();
     writeLocal(root, { memory: { enabled: true } });
     const got = readCapabilities({ root, env: { HOME: homeWith() }, tracked: () => true, warn: () => {} });
-    assert.deepEqual(got.memory, { enabled: false, source: 'default' });
+    assert.deepEqual(lean(got.memory), { enabled: false, source: 'default' });
   });
 
   test('capabilitiesText prints each value with its source', () => {
@@ -125,7 +138,17 @@ describe('capabilities', { concurrency: true }, () => {
     assert.match(text, /^clarify\.enabled true home$/m);
     assert.match(text, /^code_index\.enabled true local$/m);
     const json = JSON.parse(ok(await t.job('capabilities', '--json')));
-    assert.deepEqual(json.memory, { enabled: false, source: 'default' });
+    assert.deepEqual(json.memory, { enabled: false, source: 'default', sources: { enabled: 'default' } });
     assert.equal((await t.job('capabilities', '--bogus')).status, 2);
+  });
+
+  test('job capabilities outside a git repository and without FACTORY_ROOT still answers from the home layer', async () => {
+    const t = setup();
+    const outside = tempDir('caps-outside-');
+    t.env.HOME = homeWith({ memory: { enabled: true } });
+    delete t.env.FACTORY_ROOT;
+    t.env.GIT_CEILING_DIRECTORIES = join(outside, '..');
+    const res = await runAsync(join(repo, 'factory/bin/job'), ['capabilities'], { cwd: outside, env: t.env });
+    assert.equal(ok(res).match(/^memory\.enabled true home$/m)?.length, 1, res.stdout + res.stderr);
   });
 });
