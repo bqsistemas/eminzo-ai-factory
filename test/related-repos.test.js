@@ -93,7 +93,7 @@ describe('doctor related_repos check', () => {
     const ok = repoWith({ engine: '0.2.x', related_repos: valid })().results.find((c) => c.id === 'related_repos');
     assert.equal(ok.level, 'ok');
     const ids = repoWith({ engine: '0.2.x' })().results.map((c) => c.id);
-    assert.deepEqual(ids, ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'engine', 'setup']);
+    assert.deepEqual(ids, ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
     const unparsable = repoWith('{ nope')().results.map((c) => c.id);
     assert.ok(!unparsable.includes('related_repos'));
   });
@@ -166,7 +166,7 @@ describe('doctor related_setup check', () => {
     for (const [config, project] of [[{ engine: '0.2.x' }, `${MARK}\n`], [{ engine: '0.2.x', related_repos: [] }, `${MARK}\n`], [cfg, '# not finished\n']]) {
       assert.ok(!repoSetup(config, project).run().results.some((c) => c.id === 'related_setup'));
     }
-    assert.deepEqual(repoSetup({ engine: '0.2.x' }, `${MARK}\n`).run().results.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'engine', 'setup']);
+    assert.deepEqual(repoSetup({ engine: '0.2.x' }, `${MARK}\n`).run().results.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
   });
 });
 

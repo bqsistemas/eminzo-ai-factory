@@ -10,6 +10,7 @@ import { dirname, join, relative, sep } from 'node:path';
 
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
+import { removeTools } from './tools.js';
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
@@ -61,7 +62,7 @@ export function planInstall({ dist, home, force = false }) {
 }
 
 /** What install puts on this machine, shown before it does anything. */
-export function installHeader({ version, dryRun = false, mcp = true }) {
+export function installHeader({ version, dryRun = false, mcp = true, tools = [], noTools = false }) {
   return [
     `eminzo ${version} ${dryRun ? 'would install' : 'installs'} in your home folder:`,
     '  - the eminzo-factory and eminzo-product skills and the factory agents for Claude Code (~/.claude/skills, ~/.claude/agents)',
@@ -69,14 +70,16 @@ export function installHeader({ version, dryRun = false, mcp = true }) {
     mcp
       ? '  - the "eminzo" MCP server (read-only factory tools) in Claude Code and Codex'
       : '  - not the "eminzo" MCP server (--no-mcp)',
+    ...(tools.length ? [`  - the managed tools ${tools.join(', ')} (~/.eminzo/tools), pinned and checked against the checksums eminzo ships`] : []),
+    ...(noTools ? ['  - not the managed tools (--no-tools)'] : []),
     'Only eminzo\'s own files and its "eminzo" MCP entry are added or updated; nothing else is changed.',
     '',
   ].join('\n');
 }
 
 /** @returns {number} exit status: 1 when a file was skipped */
-export function install({ dist, version, home, dryRun = false, force = false, mcp = true, env = process.env, out = process.stdout }) {
-  out.write(installHeader({ version, dryRun, mcp }));
+export function install({ dist, version, home, dryRun = false, force = false, mcp = true, tools = [], noTools = false, env = process.env, out = process.stdout }) {
+  out.write(installHeader({ version, dryRun, mcp, tools, noTools }));
   const plan = planInstall({ dist, home, force });
   for (const step of plan) {
     if (step.action === 'same') continue;
@@ -122,8 +125,9 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
 /** @returns {number} exit status */
 export function uninstall({ home, dryRun = false, env = process.env, out = process.stdout }) {
   const manifest = readInstallManifest(home);
+  const hadTools = removeTools(home, { dryRun, out });
   if (!manifest) {
-    out.write('nothing to remove: eminzo has not installed anything here\n');
+    out.write(hadTools ? `${dryRun ? 'dry run: nothing was removed' : 'eminzo: managed tools removed'}\n` : 'nothing to remove: eminzo has not installed anything here\n');
     return 0;
   }
   unregisterMcp({ home, env, owned: manifest.mcp ?? {}, dryRun, out });

@@ -1,0 +1,27 @@
+{
+  "codegraph": {
+    "kind": "npm",
+    "version": "1.6.7",
+    "source": "@colbymchenry/codegraph",
+    "dir": "codegraph",
+    "platforms": ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64", "win32-arm64", "win32-x64"],
+    "entry": "node_modules/.bin/codegraph",
+    "windowsEntry": "node_modules/.bin/codegraph.cmd"
+  },
+  "engram": {
+    "kind": "github-release",
+    "version": "3.8.0",
+    "source": "Gentleman-Programming/engram",
+    "tag": "v3.8.0",
+    "assets": {
+      "darwin-x64": { "file": "engram_3.8.0_darwin_amd64.tar.gz", "sha256": "071f251b347b9ae16f41f01be37571ebaa8d1edc8909a66114af79dbfc925d56" },
+      "darwin-arm64": { "file": "engram_3.8.0_darwin_arm64.tar.gz", "sha256": "2de91724207d8db7dbcc7aee17def5d601e13e47b08472f4cd4973047643dc15" },
+      "linux-x64": { "file": "engram_3.8.0_linux_amd64.tar.gz", "sha256": "e2150199005ebb5b8177eae293497f5e9e798891b31e1a10d1ac5c68e0a57738" },
+      "linux-arm64": { "file": "engram_3.8.0_linux_arm64.tar.gz", "sha256": "adb1ddc2d89e02d15df55618f40f44cc1d919614ce9b06f0db2194afbff6230a" },
+      "win32-x64": { "file": "engram_3.8.0_windows_amd64.zip", "sha256": "89add6691c55a46f89b5f72bbecb51e57e9d221ac0ed2b3ff7d391f4ed878d27" },
+      "win32-arm64": { "file": "engram_3.8.0_windows_arm64.zip", "sha256": "073c39158ff7580b57f1e82b94846bc616da062f51734c144f0eac916c55df6c" }
+    },
+    "entry": "engram",
+    "windowsEntry": "engram.exe"
+  }
+}

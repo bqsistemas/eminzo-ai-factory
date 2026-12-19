@@ -334,7 +334,7 @@ test('doctor --json gives each check an id and the state of the repository', () 
   const out = JSON.parse(res.stdout);
   assert.equal(out.version, version);
   assert.equal(out.ok, true);
-  assert.deepEqual(out.checks.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'engine', 'setup']);
+  assert.deepEqual(out.checks.map((c) => c.id), ['node', 'sqlite', 'git', 'gh', 'path', 'adapters', 'tool_codegraph', 'tool_engram', 'engine', 'setup']);
   assert.ok(out.checks.every((c) => ['ok', 'warn', 'fail'].includes(c.level) && c.name && c.detail));
   assert.equal(out.repository.root, realpathSync(root));
   assert.equal(out.repository.enabled, true);

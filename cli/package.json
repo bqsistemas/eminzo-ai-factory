@@ -28,6 +28,7 @@
     "bin/",
     "src/",
     "dist/",
+    "tools/",
     "README.md"
   ],
   "engines": {

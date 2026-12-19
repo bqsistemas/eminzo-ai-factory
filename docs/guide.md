@@ -49,6 +49,12 @@ eminzo install --dry-run   # optional: lists what it would write and register
 eminzo install
 ```
 
+Optional managed tools (CodeGraph, Engram): `eminzo install --with codegraph,engram`. Eminzo installs them itself into
+`~/.eminzo/tools/<name>/<version>/`, outside your repositories, at the version pinned in the manifest the CLI ships
+(CodeGraph from a shipped lockfile, Engram from a sha256-checked release archive), and runs them by absolute path. Only
+`install` uses the network for them. A version changes through a pull request that updates the manifest and its lockfile.
+See the CLI README for details.
+
 It writes the `eminzo-factory` skill, the `eminzo-product` skill (the product stage, see
 [The product stage](product-stage.md)) and the eight
 factory agents for both tools: `~/.claude/skills/eminzo-factory/`, `~/.claude/skills/eminzo-product/`,
@@ -248,7 +254,7 @@ engine refuses with `engine 0.2.0 does not satisfy "0.1.x" in factory/config.jso
 
 ### Removing it
 
-`eminzo uninstall` removes only the files `eminzo install` wrote (files you changed are kept) and the `eminzo` MCP entries it registered (one you added yourself is kept), and
+`eminzo uninstall` removes only the files `eminzo install` wrote (files you changed are kept), the `eminzo` MCP entries it registered (one you added yourself is kept) and the managed tools in `~/.eminzo/tools`, and
 `npm rm -g @eminzo/factory` removes the command. To remove the factory from a repository, delete
 `factory/config.json`, `factory/checks.sh` and `factory/project.md`, the factory lines in
 `.gitignore` and `Bash(eminzo:*)` in `.claude/settings.json`.
@@ -436,8 +442,8 @@ reach the builder.
 
 | Command | What it does |
 |---|---|
-| `eminzo install [--dry-run] [--force]` | installs the skill and agents for Claude Code and Codex in your home folder |
-| `eminzo uninstall [--dry-run]` | removes what `install` wrote (files you changed are kept) |
+| `eminzo install [--dry-run] [--force] [--with <tools>] [--no-tools]` | installs the skill and agents for Claude Code and Codex in your home folder; `--with codegraph,engram` also installs those managed tools (pinned versions, sha256 or lockfile verified) in `~/.eminzo/tools`, outside your repositories |
+| `eminzo uninstall [--dry-run]` | removes what `install` wrote, managed tools included (files you changed are kept) |
 | `eminzo doctor` | checks Node, git, gh, the PATH, the installed files and, inside a repository, its engine range, setup and related repositories (and warns about related repositories that are not in setup, and about a root `CLAUDE.md` or `AGENTS.md` of more than 100 lines; counts accepted decisions without a check, as information only) |
 | `eminzo enable [--dry-run]` | the same as `/eminzo-factory enable`, from a terminal |
 | `eminzo base [--quiet]` | does the repo's `factory/checks.sh` pass on the tip of the base branch? While it runs it writes its progress on stderr, never on stdout: one line per step (the fetch, the base and commit checked, the wait for another run or for the checks slot and who holds it, the worktree, the install command, `factory/checks.sh` with its limit), a spinner with the elapsed time on a terminal or a line every 30 seconds (`base: still running factory/checks.sh · 3m 30s`, no escape codes) when stderr is not a terminal, and `base: done in <time>` at the end. `--quiet` turns the progress off (warnings and errors stay). stdout and the exit codes do not change. Ctrl+C (SIGINT) or SIGTERM stops the check and what it runs, frees the base lock and the checks slot it held, saves nothing, prints `base: stopped; nothing was saved` and exits 130 or 143, with no answer on stdout. Runs in the reused worktree `.worktrees/.base`: fetches, checks out the tip, runs the prepare step (installs the dependencies; `checks.prepare` in `config.json` overrides it, `""` turns it off) and the checks. Prints `base: PASS <sha>`, `base: FAIL <sha>: <command>` or `base: UNKNOWN <sha>: <reason>` and `report: factory/jobs/.base/<key>/checks.md`; exit 0, 1 or 3. UNKNOWN means it could not run (install failed, git error, exit 126 or 127, a signal, a busy lock): it is never a failure and nothing waits for it. The last answer is in `factory/jobs/.base/state.json`. The check runs without the machine's `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN`, `OPENAI_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `AZURE_CLIENT_SECRET` or the factory's own variables (registry tokens such as `NPM_TOKEN` stay; dropping variables is defense in depth only, because a script that runs on your machine can still read your credential files, so do not run the checks of a repository you do not trust), stops `checks.sh` after `checks.base_timeout_minutes` (30) with SIGKILL (only the direct process: a grandchild that ignores it can outlive it), and reuses a FAIL for an hour at most. A lock is taken over when its process is gone, when it is older than the prepare and checks timeouts plus ten minutes (a reused pid), or, if it is empty, after a minute. `eminzo base fix-issue` (only after a FAIL of the current tip) finds the one open `factory:base-fix` issue or creates it with the labels `factory` and `factory:base-fix`, in the repository's language: `fix: #<n> created` or `fix: #<n> open`. The issue holds the base sha, the failing command and its exit code, and how to reproduce it, never log lines. The public command comes from an allowlist and shows only what can be checked: a known check tool (`pnpm`, `go`, `cargo`...), known verbs (`run`, `test`, `lint`...), after `run` of npm, pnpm, yarn or bun a script name only when the base's `package.json` defines it, after `exec` or `npx` only one of nx, turbo, tsc, eslint, jest, vitest, prettier or biome, and after `run` of any other tool no free word; at most three words, `…` for the rest (`pnpm run lint`, `pnpm exec nx …`). A command whose program is not on the list is not shown and the issue says `factory/checks.sh exited <code>`, because a trace shows the command after the shell expanded it, so no filter can promise to catch every secret; this one shows only known words. The full command stays in the local report. A second issue created by a racing machine is closed as `Duplicate of #n` |

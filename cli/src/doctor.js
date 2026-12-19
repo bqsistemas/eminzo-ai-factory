@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { checkEngineRange, engineRangeInfo } from './engine.js';
 import { nodeSupported } from './semver.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
+import { loadManifest, toolStatus } from './tools.js';
 
 // The engine's pure helpers for related repositories: this repo's source first, the packaged engine after.
 async function engineModule(name) {
@@ -99,6 +100,15 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     if (missing.length) add('adapters', 'fail', 'adapters', `missing ${missing.join(', ')}; run: eminzo install`);
     else if (changed.length) add('adapters', 'warn', 'adapters', `changed since install: ${changed.join(', ')}`);
     else add('adapters', 'ok', 'adapters', `${manifest.files.length} files from eminzo ${version}`);
+  }
+
+  // Managed tools are optional: not installed is fine, broken is a warning (a job goes on without the capability).
+  const toolManifest = loadManifest();
+  for (const name of Object.keys(toolManifest)) {
+    const s = toolStatus(name, { home, manifest: toolManifest });
+    if (s.ok) add(`tool_${name}`, 'ok', name, `installed v${s.version} (${tilde(`.eminzo/tools/${name}/${s.version}`)})`);
+    else if (s.installed) add(`tool_${name}`, 'warn', name, `broken: ${s.problem}; run: eminzo install --with ${name}`);
+    else add(`tool_${name}`, 'ok', name, `not installed (optional; run: eminzo install --with ${name})`);
   }
 
   const root = repoRoot(cwd, env);
