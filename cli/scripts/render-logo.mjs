@@ -1,13 +1,17 @@
 #!/usr/bin/env node
-// Dev-time only: renders the Eminzo icon (PNG) into the ANSI text the installer shows (cli/assets/brand/logo.json).
-// Nothing here runs at install time: the CLI ships the generated text, never an image decoder.
-//   node cli/scripts/render-logo.mjs [cli/assets/brand/eminzo-icon.png] [--cols 30] [--out cli/assets/brand/logo.json]
-// Each text row draws two pixel rows with the upper half block (fg = top pixel, bg = bottom pixel).
-// Mostly transparent pixels get no color at all, so the rounded edges of the icon blend into the terminal.
+// Dev-time only: prepares the Eminzo mark for the installer. Nothing here runs at install time: the CLI ships the
+// generated files, never an image decoder.
+//   node cli/scripts/render-logo.mjs [cli/assets/brand/eminzo-mark.png] [--cols 18] [--rows 7] [--out cli/assets/brand/logo.json]
+//     renders the mark into the colored text the installer shows where no terminal image protocol is available (logo.json);
+//   node cli/scripts/render-logo.mjs <big-mark.png> --make-mark [--width 360]
+//     crops the mark to its visible area and writes the PNG the installer sends to terminals that show images (eminzo-mark.png).
+// The text logo packs a 2x2 block of area-averaged pixels into each cell with the quadrant blocks (one foreground and one
+// background color per cell, whichever split fits the four pixels best). Pixels that are mostly transparent get no color at
+// all, so the edges of the mark blend into whatever background the terminal has.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inflateSync } from 'node:zlib';
+import { deflateSync, inflateSync } from 'node:zlib';
 
 const SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -71,33 +75,79 @@ export function decodePng(buf) {
   return { width: header.width, height: header.height, data };
 }
 
-/** Box-filters the image to `w` x `h` pixels: color averaged over the opaque pixels, alpha averaged over all. */
-function scale(png, w, h) {
-  const out = [];
+/**
+ * Area-averages the image down to `w` x `h` pixels: every source pixel under a target pixel counts, in proportion to how
+ * much of it the target covers; colors are weighted by alpha, so transparent pixels never tint a color.
+ * @returns {{ width: number, height: number, data: Uint8Array }} RGBA
+ */
+export function resample(png, w, h) {
+  const data = new Uint8Array(w * h * 4);
+  const sx = png.width / w;
+  const sy = png.height / h;
   for (let y = 0; y < h; y += 1) {
-    const row = [];
-    const y0 = Math.floor((y * png.height) / h);
-    const y1 = Math.max(y0 + 1, Math.floor(((y + 1) * png.height) / h));
     for (let x = 0; x < w; x += 1) {
-      const x0 = Math.floor((x * png.width) / w);
-      const x1 = Math.max(x0 + 1, Math.floor(((x + 1) * png.width) / w));
-      let r = 0; let g = 0; let b = 0; let alpha = 0; let n = 0;
-      for (let yy = y0; yy < y1; yy += 1) {
-        for (let xx = x0; xx < x1; xx += 1) {
+      let r = 0; let g = 0; let b = 0; let alpha = 0; let weight = 0;
+      for (let yy = Math.floor(y * sy); yy < Math.min(png.height, Math.ceil((y + 1) * sy)); yy += 1) {
+        const wy = Math.min(yy + 1, (y + 1) * sy) - Math.max(yy, y * sy);
+        for (let xx = Math.floor(x * sx); xx < Math.min(png.width, Math.ceil((x + 1) * sx)); xx += 1) {
+          const wt = wy * (Math.min(xx + 1, (x + 1) * sx) - Math.max(xx, x * sx));
           const i = (yy * png.width + xx) * 4;
-          const al = png.data[i + 3];
-          r += png.data[i] * al; g += png.data[i + 1] * al; b += png.data[i + 2] * al; alpha += al; n += 1;
+          const a = png.data[i + 3] * wt;
+          r += png.data[i] * a; g += png.data[i + 1] * a; b += png.data[i + 2] * a; alpha += a; weight += wt;
         }
       }
-      row.push(alpha === 0 ? null : { r: Math.round(r / alpha), g: Math.round(g / alpha), b: Math.round(b / alpha), a: alpha / n / 255 });
+      const o = (y * w + x) * 4;
+      if (alpha > 0) { data[o] = Math.round(r / alpha); data[o + 1] = Math.round(g / alpha); data[o + 2] = Math.round(b / alpha); }
+      data[o + 3] = weight > 0 ? Math.round(alpha / weight) : 0;
     }
-    out.push(row);
   }
-  return out;
+  return { width: w, height: h, data };
 }
 
-const OPAQUE = 0.5;
-const solid = (px) => (px && px.a >= OPAQUE ? px : null);
+/** The image cut to the box that holds every pixel with alpha of at least `min`. */
+export function cropToAlpha(png, min = 8) {
+  let x0 = png.width; let y0 = png.height; let x1 = -1; let y1 = -1;
+  for (let y = 0; y < png.height; y += 1) {
+    for (let x = 0; x < png.width; x += 1) {
+      if (png.data[(y * png.width + x) * 4 + 3] < min) continue;
+      x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+    }
+  }
+  if (x1 < 0) throw new Error('the image is fully transparent');
+  const width = x1 - x0 + 1;
+  const height = y1 - y0 + 1;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y += 1) data.set(png.data.subarray(((y0 + y) * png.width + x0) * 4, ((y0 + y) * png.width + x0 + width) * 4), y * width * 4);
+  return { width, height, data };
+}
+
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (buf) => {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC[(c ^ b) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+function pngChunk(type, body) {
+  const head = Buffer.alloc(4); head.writeUInt32BE(body.length);
+  const tail = Buffer.alloc(4); tail.writeUInt32BE(crc32(Buffer.concat([Buffer.from(type), body])));
+  return Buffer.concat([head, Buffer.from(type), body, tail]);
+}
+
+/** An 8-bit RGBA, non-interlaced PNG. */
+export function encodePng({ width, height, data }) {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y += 1) {
+    raw[y * (width * 4 + 1)] = 0;
+    Buffer.from(data.buffer, data.byteOffset + y * width * 4, width * 4).copy(raw, y * (width * 4 + 1) + 1);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 6;
+  return Buffer.concat([SIGNATURE, pngChunk('IHDR', ihdr), pngChunk('IDAT', deflateSync(raw, { level: 9 })), pngChunk('IEND', Buffer.alloc(0))]);
+}
 
 /** The 256-color index closest to an RGB color (6x6x6 cube or the gray ramp). */
 function to256(c) {
@@ -110,55 +160,92 @@ function to256(c) {
   return dist(cube(c.r), cube(c.g), cube(c.b)) <= dist(gv, gv, gv) ? ci : 232 + gray;
 }
 
-// The teal mark against the dark square: green clearly above red and bright enough to see.
-const isMark = (c) => c.g > 60 && c.g - c.r > 40;
+// The quadrant blocks by which of the four pixels (upper left 1, upper right 2, lower left 4, lower right 8) are foreground.
+const QUADRANT = ' ▘▝▀▖▌▞▛▗▚▐▜▄▙▟█';
+// The terminal background the logo is tuned for (the installer's dark theme): transparent pixels are judged against it.
+const BG = { r: 11, g: 17, b: 23 };
+const SOLID = 0.5;
+// The teal mark against anything dark: green clearly above red and bright enough to see.
+const isMark = (p) => p.a >= SOLID && p.g > 60 && p.g - p.r > 40;
+
+const mean = (ps) => ({ r: ps.reduce((n, p) => n + p.r, 0) / ps.length, g: ps.reduce((n, p) => n + p.g, 0) / ps.length, b: ps.reduce((n, p) => n + p.b, 0) / ps.length, a: ps.reduce((n, p) => n + p.a, 0) / ps.length });
+const over = (p) => ({ r: p.r * p.a + BG.r * (1 - p.a), g: p.g * p.a + BG.g * (1 - p.a), b: p.b * p.a + BG.b * (1 - p.a) });
+const rgb = (c) => ({ r: Math.round(c.r), g: Math.round(c.g), b: Math.round(c.b) });
+
+/** The split of four pixels into foreground and background that loses the least color, as a mask into QUADRANT. */
+function bestSplit(px) {
+  const flat = px.map(over);
+  let best = 1; let bestCost = Infinity;
+  for (let mask = 1; mask < 16; mask += 1) {
+    const side = [flat.filter((_, i) => mask & (1 << i)), flat.filter((_, i) => !(mask & (1 << i)))];
+    const cost = side.reduce((total, group) => {
+      if (!group.length) return total;
+      const m = mean(group.map((c) => ({ ...c, a: 1 })));
+      return total + group.reduce((n, c) => n + (c.r - m.r) ** 2 + (c.g - m.g) ** 2 + (c.b - m.b) ** 2, 0);
+    }, 0);
+    if (cost < bestCost - 1e-9) { best = mask; bestCost = cost; }
+  }
+  return best;
+}
 
 /**
+ * @param {{ width: number, height: number, data: Uint8Array }} png the mark, RGBA
  * @returns {{ truecolor: string[], ansi256: string[], mono: string[], width: number, height: number }}
  *   one string per text row; `mono` has no escape codes (the teal mark only, for NO_COLOR)
  */
-export function renderLogo(png, { cols = 30 } = {}) {
-  const pxRows = Math.max(2, Math.round((cols * png.height) / png.width / 2) * 2);
-  const grid = scale(png, cols, pxRows);
+export function renderLogo(png, { cols = 18, rows } = {}) {
+  const height = rows ?? Math.max(1, Math.round((cols * png.height) / png.width / 2));
+  const grid = resample(png, cols * 2, height * 2);
+  const at = (x, y) => { const i = (y * grid.width + x) * 4; return { r: grid.data[i], g: grid.data[i + 1], b: grid.data[i + 2], a: grid.data[i + 3] / 255 }; };
   const truecolor = []; const ansi256 = []; const mono = [];
-  const MARK = 110; // luminance above which a pixel is part of the mark, not the dark square
-  for (let y = 0; y < pxRows; y += 2) {
+  for (let cy = 0; cy < height; cy += 1) {
     let t = ''; let a = ''; let m = '';
-    for (let x = 0; x < cols; x += 1) {
-      const top = solid(grid[y][x]);
-      const bot = solid(grid[y + 1][x]);
-      if (!top && !bot) { t += ' '; a += ' '; m += ' '; } else if (top && !bot) {
-        t += `\u001b[38;2;${top.r};${top.g};${top.b}m▀\u001b[0m`;
-        a += `\u001b[38;5;${to256(top)}m▀\u001b[0m`;
-      } else if (!top && bot) {
-        t += `\u001b[38;2;${bot.r};${bot.g};${bot.b}m▄\u001b[0m`;
-        a += `\u001b[38;5;${to256(bot)}m▄\u001b[0m`;
-      } else {
-        t += `\u001b[38;2;${top.r};${top.g};${top.b};48;2;${bot.r};${bot.g};${bot.b}m▀\u001b[0m`;
-        a += `\u001b[38;5;${to256(top)};48;5;${to256(bot)}m▀\u001b[0m`;
-      }
-      if (top || bot) {
-        const on = (top && isMark(top) ? 1 : 0) | (bot && isMark(bot) ? 2 : 0);
-        m += ' ▀▄█'[on];
-      }
+    for (let cx = 0; cx < cols; cx += 1) {
+      const px = [at(cx * 2, cy * 2), at(cx * 2 + 1, cy * 2), at(cx * 2, cy * 2 + 1), at(cx * 2 + 1, cy * 2 + 1)];
+      if (px.every((p) => p.a < 0.1)) { t += ' '; a += ' '; m += ' '; continue; }
+      let mask = bestSplit(px);
+      const side = (mk) => px.filter((_, i) => Boolean(mask & (1 << i)) === mk);
+      // The drawn side (foreground) is the more solid one; the other is the background, painted only when it is solid too.
+      if (mean(side(true)).a < mean(side(false)).a) mask = 15 ^ mask;
+      const fg = side(true); const bg = side(false);
+      const f = rgb(mean(fg.map((p) => ({ ...p })).map((p) => ({ ...p, ...over(p), a: p.a }))));
+      const solidBg = bg.length > 0 && mean(bg).a >= SOLID;
+      const b = solidBg ? rgb(mean(bg.map((p) => ({ ...p, ...over(p) })))) : null;
+      const ch = QUADRANT[mask];
+      t += `\u001b[38;2;${f.r};${f.g};${f.b}${b ? `;48;2;${b.r};${b.g};${b.b}` : ''}m${ch}\u001b[0m`;
+      a += `\u001b[38;5;${to256(f)}${b ? `;48;5;${to256(b)}` : ''}m${ch}\u001b[0m`;
+      m += QUADRANT[px.reduce((n, p, i) => n | (isMark(p) ? 1 << i : 0), 0)];
     }
     truecolor.push(t); ansi256.push(a); mono.push(m);
   }
-  return { truecolor, ansi256, mono, width: cols, height: pxRows / 2 };
+  return { truecolor, ansi256, mono, width: cols, height };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const here = dirname(fileURLToPath(import.meta.url));
+  const brand = join(here, '..', 'assets', 'brand');
   const args = process.argv.slice(2);
   const flag = (name) => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
-  const cols = Number(flag('--cols') ?? 30);
-  const out = resolve(flag('--out') ?? join(here, '..', 'assets', 'brand', 'logo.json'));
-  const input = resolve(args[0] ?? join(here, '..', 'assets', 'brand', 'eminzo-icon.png'));
+  const makeMark = args.includes('--make-mark');
+  if (makeMark) args.splice(args.indexOf('--make-mark'), 1);
+  const width = Number(flag('--width') ?? 360);
+  const cols = Number(flag('--cols') ?? 18);
+  const rows = flag('--rows');
+  const out = resolve(flag('--out') ?? join(brand, makeMark ? 'eminzo-mark.png' : 'logo.json'));
   try {
-    if (!Number.isInteger(cols) || cols < 8 || cols > 120) throw new Error('--cols must be a whole number between 8 and 120');
-    const logo = renderLogo(decodePng(readFileSync(input)), { cols });
-    writeFileSync(out, `${JSON.stringify(logo, null, 1)}\n`);
-    process.stdout.write(`${logo.mono.join('\n')}\nwrote ${out} (${logo.width}x${logo.height})\n`);
+    if (makeMark) {
+      if (!args[0]) throw new Error('--make-mark needs the source PNG: node cli/scripts/render-logo.mjs <mark.png> --make-mark');
+      const cut = cropToAlpha(decodePng(readFileSync(resolve(args[0]))));
+      const small = resample(cut, width, Math.round((width * cut.height) / cut.width));
+      writeFileSync(out, encodePng(small));
+      process.stdout.write(`wrote ${out} (${small.width}x${small.height})\n`);
+    } else {
+      if (!Number.isInteger(cols) || cols < 8 || cols > 120) throw new Error('--cols must be a whole number between 8 and 120');
+      const input = resolve(args[0] ?? join(brand, 'eminzo-mark.png'));
+      const logo = renderLogo(decodePng(readFileSync(input)), { cols, rows: rows ? Number(rows) : undefined });
+      writeFileSync(out, `${JSON.stringify(logo, null, 1)}\n`);
+      process.stdout.write(`${logo.mono.join('\n')}\nwrote ${out} (${logo.width}x${logo.height})\n`);
+    }
   } catch (err) {
     process.stderr.write(`render-logo: ${err.message}\n`);
     process.exitCode = 1;

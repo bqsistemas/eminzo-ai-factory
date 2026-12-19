@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
-import { decodePng, renderLogo } from '../cli/scripts/render-logo.mjs';
+import { cropToAlpha, decodePng, encodePng, renderLogo, resample } from '../cli/scripts/render-logo.mjs';
 
 const crcTable = Array.from({ length: 256 }, (_, n) => {
   let c = n;
@@ -83,33 +83,64 @@ test('decodePng refuses what it does not support, with a clear message', () => {
   assert.throws(() => decodePng(makePng([[[1, 2, 3]]], { colorType: 3 })), /RGB or RGBA/);
 });
 
-test('renderLogo draws two pixel rows per text row with half blocks; transparent pixels get no color', () => {
+test('resample averages every source pixel under a target pixel (area average), weighting colors by alpha', () => {
   const png = decodePng(makePng([
-    [T, TEAL],
-    [T, DARK],
-    [TEAL, T],
-    [T, T],
+    [[255, 0, 0, 255], [0, 0, 255, 255], T, T],
+    [[255, 0, 0, 255], [0, 0, 255, 255], T, T],
   ]));
-  const logo = renderLogo(png, { cols: 2 });
-  assert.equal(logo.width, 2);
-  assert.equal(logo.height, 2);
-  assert.equal(logo.truecolor.length, 2);
-  // First row: left cell empty, right cell fg teal over bg dark.
-  assert.equal(logo.truecolor[0], ' \u001b[38;2;20;184;166;48;2;10;14;20m▀\u001b[0m');
-  // Second row: left cell has only its top pixel (fg, no bg); right cell is empty.
-  assert.equal(logo.truecolor[1], '\u001b[38;2;20;184;166m▀\u001b[0m ');
-  assert.match(logo.ansi256[0], /\u001b\[38;5;\d+;48;5;\d+m▀/);
-  for (const line of logo.mono) assert.doesNotMatch(line, /\u001b/);
-  assert.equal(logo.mono[0], ' ▀');
-  assert.equal(logo.mono[1], '▀ ');
+  const half = resample(png, 2, 1);
+  assert.deepEqual([...half.data.subarray(0, 4)], [128, 0, 128, 255], 'red and blue average to purple');
+  assert.equal(half.data[7], 0, 'a fully transparent area stays transparent');
+  const faded = resample(decodePng(makePng([[[200, 100, 0, 255], [0, 255, 0, 0]]])), 1, 1);
+  assert.deepEqual([...faded.data], [200, 100, 0, 128], 'a transparent pixel does not tint the color, it only lowers alpha');
+  const odd = resample(decodePng(makePng([[[0, 0, 0, 255], [90, 90, 90, 255], [180, 180, 180, 255]]])), 2, 1);
+  assert.ok(odd.data[0] < odd.data[4], 'fractional coverage, left to right');
 });
 
-test('the shipped logo.json is the rendered icon: three variants of the same size, mono without escapes', () => {
+test('cropToAlpha cuts to the visible area and encodePng writes a PNG decodePng reads back', () => {
+  const png = decodePng(makePng([[T, T, T, T], [T, TEAL, DARK, T], [T, T, T, T]]));
+  const cut = cropToAlpha(png);
+  assert.equal(cut.width, 2);
+  assert.equal(cut.height, 1);
+  const back = decodePng(encodePng(cut));
+  assert.deepEqual([...back.data], [...cut.data]);
+  assert.equal(back.width, 2);
+});
+
+test('renderLogo packs a 2x2 block of pixels per text cell with quadrant blocks; transparent pixels get no color', () => {
+  const quad = (ul, ur, ll, lr) => decodePng(makePng([[ul, ur], [ll, lr]]));
+  // Teal on top, nothing below: upper half block, foreground only (the terminal's own background shows through).
+  const top = renderLogo(quad(TEAL, TEAL, T, T), { cols: 1, rows: 1 });
+  assert.equal(top.truecolor[0], '\u001b[38;2;20;184;166m▀\u001b[0m');
+  // One teal corner over dark pixels: a quadrant with both colors.
+  const corner = renderLogo(quad(TEAL, DARK, DARK, DARK), { cols: 1, rows: 1 });
+  assert.equal(corner.truecolor[0], '\u001b[38;2;20;184;166;48;2;10;14;20m▘\u001b[0m');
+  assert.match(corner.ansi256[0], /\u001b\[38;5;\d+(;48;5;\d+)?m▘/);
+  assert.equal(renderLogo(quad(T, T, T, T), { cols: 1, rows: 1 }).truecolor[0], ' ');
+  const left = renderLogo(quad(TEAL, T, TEAL, T), { cols: 1, rows: 1 });
+  assert.equal(left.mono[0], '▌');
+  const solid = renderLogo(quad(TEAL, TEAL, TEAL, TEAL), { cols: 1, rows: 1 });
+  assert.equal(solid.mono[0], '█');
+  for (const line of [...top.mono, ...corner.mono]) assert.doesNotMatch(line, /\u001b/);
+});
+
+test('renderLogo sizes the output in cells: cols by rows, one string per row, all variants the same shape', () => {
+  const rows = Array.from({ length: 8 }, (_, y) => Array.from({ length: 12 }, (_, x) => ((x + y) % 3 ? TEAL : T)));
+  const logo = renderLogo(decodePng(makePng(rows)), { cols: 6, rows: 4 });
+  assert.equal(logo.width, 6);
+  assert.equal(logo.height, 4);
+  for (const key of ['truecolor', 'ansi256', 'mono']) assert.equal(logo[key].length, 4, key);
+  assert.ok(logo.mono.every((l) => [...l].length === 6));
+});
+
+test('the shipped logo.json is the rendered mark: about 18x7 cells, mono without escapes, and not stale', () => {
   const logo = JSON.parse(readFileSync(fileURLToPath(new URL('../cli/assets/brand/logo.json', import.meta.url)), 'utf8'));
-  assert.ok(logo.width >= 26 && logo.width <= 34, `width ${logo.width}`);
+  assert.ok(logo.width >= 14 && logo.width <= 22, `width ${logo.width}`);
+  assert.ok(logo.height >= 5 && logo.height <= 9, `height ${logo.height}`);
   for (const key of ['truecolor', 'ansi256', 'mono']) assert.equal(logo[key].length, logo.height, key);
-  assert.ok(logo.truecolor.every((l) => l.includes('\u001b[38;2;')) || logo.truecolor.some((l) => l.includes('\u001b[38;2;')));
+  assert.ok(logo.truecolor.some((l) => l.includes('\u001b[38;2;')));
   assert.ok(logo.mono.every((l) => !l.includes('\u001b') && [...l].length === logo.width));
-  const fresh = renderLogo(decodePng(readFileSync(fileURLToPath(new URL('../cli/assets/brand/eminzo-icon.png', import.meta.url)))), { cols: logo.width });
-  assert.deepEqual(fresh, logo, 'logo.json is stale: run node cli/scripts/render-logo.mjs');
+  const mark = decodePng(readFileSync(fileURLToPath(new URL('../cli/assets/brand/eminzo-mark.png', import.meta.url))));
+  assert.deepEqual(renderLogo(mark, { cols: logo.width, rows: logo.height }), logo, 'logo.json is stale: run node cli/scripts/render-logo.mjs');
+  assert.ok(mark.width >= 200 && mark.width <= 600, 'the shipped PNG is sized for a terminal, not for a poster');
 });
