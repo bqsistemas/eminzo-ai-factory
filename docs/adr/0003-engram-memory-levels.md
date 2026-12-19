@@ -22,7 +22,7 @@ Eminzo uses Engram as its memory store, behind an interface of its own (`memory`
 Memory has three levels, each an Engram project:
 
 - **Repo** (`owner/repo`): decisions and lessons of the repository. Read by that repository's jobs. It is stored as the Engram project `repo:<owner>:<name>` (Engram refuses a `/` in a project name); because Engram also lowercases a name and collapses a run of `-` or of `_`, a slug with such a run gets `:<6 hex of its sha256>` added so two repositories never share a project.
-- **Product** (the main repository and its `related_repos`): contracts and agreements between repositories. Read by the jobs of any repository of the product. Eminzo has no product name of its own, so the Engram project is `product:<owner>:<name>` of the main repository, with the same name rules as the repo level.
+- **Product** (the main repository and its `related_repos`): contracts and agreements between repositories. Read by the jobs of any repository of the product. Eminzo has no product name of its own, so the Engram project is `product:<owner>:<name>` of the main repository, with the same name rules as the repo level. Only a repository whose own config lists related repos has a product level, each with its own product project; automatic promotion searches only the peers registered in the same workspace.
 - **Workspace** (`workspace:<id>`): decisions of the team or the organization. Read by the jobs of every repository of the workspace. The id is the active `eminzo sync` pairing of the computer, and only a repository registered in it (as the local index records) has the level.
 
 Personal preferences and the state of the job in progress go to no level.
@@ -30,7 +30,7 @@ Personal preferences and the state of the job in progress go to no level.
 ## Rules
 
 - **Only the engine writes**, and only from verified sources: lessons from `decision.md`, agreements from `clarifications.md` (answered in a clarify session by the person running the job, never from issue comments), approved specs and escalation reasons. Agents only read, through the pinned `memory.md`; no memory tool is given to agents.
-- **Everything is born at repo level.** Nothing is written straight to product or workspace level: an entry moves up when it appears in 2 or more repositories, or when a person marks it (`job memory promote`). Eminzo keeps no roles on a computer, so the command is open to whoever can run the factory and the entry records their gh login.
+- **Everything is born at repo level.** Nothing is written straight to product or workspace level: an entry moves up when it appears in 2 or more repositories, or when a person marks it (`job memory promote`). Eminzo keeps no roles on a computer, so the command is open to whoever can run the factory and the entry records their gh login. That login is self-asserted by whoever runs the command locally; the mark is not authenticated.
 - **Pinned read.** When a job starts, the engine searches the three levels for what relates to the issue and writes `memory.md` in the job folder, each result with its level and its source. Every agent reads that file, and the approver can review it.
 - **Authority:** ADRs and repository rules, then repo memory, then product memory, then workspace memory. When two levels conflict, the closest level wins and the conflict is recorded.
 - **Isolation between clients.** Every call names its project explicitly: never `--all`, never the working directory. Cross-repository memory is limited to the workspace, the same one `eminzo sync` uses.

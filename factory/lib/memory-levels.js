@@ -37,17 +37,19 @@ export function memoryScope({ config, env = process.env } = {}) {
   const repo = repoProject(config);
   if (!main || !repo) return { main: null, repo: null, product: null, workspace: null };
   const related = [...new Set(validRelatedRepos(config).map((r) => r.repo.toLowerCase()))].filter((s) => s !== main);
-  const product = related.length ? { project: projectOfSlug('product', main), peers: related.slice(0, MAX_PEERS) } : null;
   let workspace = null;
+  let registered = new Set();
   try {
     const pairing = activePairing(readPairings(env));
     const project = pairing ? workspaceProject(pairing.workspace_id) : null;
     const states = project ? repoStatesFor(pairing.workspace_id, indexPath(env)) : null;
     if (states?.get(main)?.state === 'registered') {
-      const peers = [...states].filter(([slug, s]) => s.state === 'registered' && slug !== main).map(([slug]) => slug).sort();
-      workspace = { id: pairing.workspace_id.toLowerCase(), project, peers: peers.slice(0, MAX_PEERS) };
+      registered = new Set([...states].filter(([slug, s]) => s.state === 'registered' && slug !== main).map(([slug]) => slug));
+      workspace = { id: pairing.workspace_id.toLowerCase(), project, peers: [...registered].sort().slice(0, MAX_PEERS) };
     }
   } catch { /* an unreadable link is no workspace */ }
+  // Cross-repository memory is limited to the workspace: a related repository is a peer only when it is registered there too.
+  const product = related.length ? { project: projectOfSlug('product', main), peers: related.filter((slug) => registered.has(slug)).slice(0, MAX_PEERS) } : null;
   return { main, repo, product, workspace };
 }
 
@@ -62,44 +64,54 @@ const factsKey = (content) => factsOf(content).map(lineKey).filter(Boolean).sort
 /** The topic of a title: the title without its `Label (job x):` or `Label (promoted):` prefix, in plain words. */
 const subjectKey = (title) => words(String(title).replace(/^[^:(]*\([^)]*\):\s*/, '')).join(' ');
 
-/**
- * Whether two entries say the same thing. Both are `{ kind, content }`. The rule: same kind, and either one fact line in
- * common that has at least 4 significant words (words of 4 or more letters, minus a small stop list, case and punctuation
- * ignored), or at least 5 significant words in common that make up 60% or more of the smaller entry's words.
- */
-export function equivalent(a, b) {
-  if (!a?.kind || a.kind !== b?.kind) return false;
-  const mine = factsOf(a.content).map(lineKey).filter((k) => k.split(' ').length >= 4);
-  const theirs = new Set(factsOf(b.content).map(lineKey));
-  if (mine.some((k) => theirs.has(k))) return true;
-  const wa = new Set(words(factsOf(a.content).join(' ')));
-  const wb = new Set(words(factsOf(b.content).join(' ')));
-  const shared = [...wa].filter((w) => wb.has(w)).length;
-  return shared >= 5 && shared / Math.min(wa.size, wb.size) >= 0.6;
+/** Whether one fact line of an entry says the same as one of another: one line is the same up to case and punctuation (>= 4 significant words), or they share >= 5 significant words that are 60% or more of the shorter. */
+function sameLine(x, y) {
+  const wx = words(x);
+  const wy = words(y);
+  if (wx.length >= 4 && wx.join(' ') === wy.join(' ')) return true;
+  const sy = new Set(wy);
+  const shared = new Set(wx.filter((w) => sy.has(w))).size;
+  return shared >= 5 && shared / Math.min(new Set(wx).size, new Set(wy).size) >= 0.6;
+}
+
+/** The fact lines of `a` (`{ kind, content }`) that `b` has too: same kind only. */
+export function matchingFacts(a, b) {
+  if (!a?.kind || a.kind !== b?.kind) return [];
+  const theirs = factsOf(b.content);
+  return factsOf(a.content).filter((line) => theirs.some((t) => sameLine(line, t)));
 }
 
 /**
- * Orders results closest level first, drops a repeat at the same level (same kind, topic and facts) and marks as `overridden` (by
- * the closest level that says otherwise) any entry that has the same kind and topic as a closer one but different facts.
+ * Whether two entries say the same thing: the same kind and at least one fact line in common. A line is the same when it matches
+ * up to case and punctuation with at least 4 significant words (words of 4 or more letters, minus a small stop list), or when
+ * the two share at least 5 significant words that make up 60% or more of the shorter line.
+ */
+export const equivalent = (a, b) => matchingFacts(a, b).length > 0;
+
+/**
+ * Orders results closest level first and drops an entry that repeats one already kept at the same or a closer level (same kind
+ * and topic, and its facts are all in the kept one), so a promoted entry never shows twice nor uses the cap of its level. An
+ * entry with the same kind and topic as a closer one but facts that one lacks is `overridden` by that level and counted.
  * @returns {{ results: object[], conflicts: number }}
  */
 function settle(all) {
   const ordered = LEVELS.flatMap((level) => all.filter((r) => r.level === level));
-  const seen = new Set();
-  const results = ordered.filter((r) => {
-    const key = `${r.level}|${r.kind}|${subjectKey(r.title)}|${factsKey(r.content)}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
+  const keys = (r) => new Set(factsOf(r.content).map(lineKey).filter(Boolean));
+  const kept = [];
+  for (const r of ordered) {
+    const topic = subjectKey(r.title);
+    const mine = keys(r);
+    const repeat = kept.some((c) => c.kind === r.kind && subjectKey(c.title) === topic && [...mine].every((k) => keys(c).has(k)));
+    if (!repeat) kept.push(r);
+  }
   let conflicts = 0;
-  for (const r of results) {
+  for (const r of kept) {
     const topic = subjectKey(r.title);
     if (!topic) continue;
-    const closer = results.find((c) => LEVELS.indexOf(c.level) < LEVELS.indexOf(r.level) && c.kind === r.kind && subjectKey(c.title) === topic && factsKey(c.content) !== factsKey(r.content));
+    const closer = kept.find((c) => LEVELS.indexOf(c.level) < LEVELS.indexOf(r.level) && c.kind === r.kind && subjectKey(c.title) === topic);
     if (closer) { r.overridden = closer.level; conflicts += 1; }
   }
-  return { results, conflicts };
+  return { results: kept, conflicts };
 }
 
 // --- the pinned read -------------------------------------------------------------------
@@ -126,44 +138,63 @@ export function memoryReadLevels({ query, scope, ...opts } = {}) {
 
 const kindOf = (entry) => /^job\/[^/]+\/([a-z]+)$/.exec(String(entry?.topic ?? ''))?.[1] ?? null;
 
-/** The entry as it is kept at a higher level: the same facts, a `Promoted from:` line naming each repository and job (and who marked it). */
-function raised({ entry, kind, job, sources, by }) {
+/** The entry as it is kept at a higher level: the given facts, a `Promoted from:` line naming each repository and job (and who marked it). */
+function raised({ entry, kind, job, sources, facts, by }) {
   const title = String(entry.title).replace(/\s*\(job [^)]*\)/, ' (promoted)');
   const content = [
     `Source: ${kind} of job ${job.id}`,
     `Promoted from: ${sources.slice(0, 6).map((s) => `${s.slug} job ${s.job ?? 'unknown'}`).join(', ')}`,
     ...(by ? [`Marked by: @${by}`] : []),
-    ...factsOf(entry.content).map((f) => `- ${f}`),
+    ...facts.map((f) => `- ${f}`),
   ].join('\n');
   const prefix = by ? 'marked' : 'promoted';
-  return { title, content, type: entry.type, topic: `${prefix}/${kind}/${sha256(factsKey(entry.content)).slice(0, 12)}` };
+  return { title, content, type: entry.type, topic: `${prefix}/${kind}/${sha256(facts.map(lineKey).filter(Boolean).sort().join('\n')).slice(0, 12)}` };
 }
 
+/** The whole promotion may take this long; the peers left are skipped and recorded. */
+export const PROMOTE_DEADLINE_MS = 30 * 1000;
+
 /**
- * After an entry was saved to the repo project: looks for the same entry in the repo projects of the other repositories of the
- * product, and of the workspace (each by name, at most 20, never `--all`). Found in at least one of them, so in 2 or more
- * repositories, it upserts a product (or workspace) entry that cites every repository and job. The rule is `equivalent`.
+ * After an entry was saved to the repo project: looks for the same lines in the repo projects of the peers (the related
+ * repositories registered in the same workspace for the product, the registered repositories for the workspace; each by name,
+ * each searched once, never `--all`). Found in at least one other repository, so in 2 or more, it upserts a product (or workspace)
+ * entry holding only the lines a peer also has, citing every repository and job. A level stops at its first unreadable peer, and
+ * the whole thing stops at its deadline. The rule is `matchingFacts`.
  * @returns {{ to: 'product' | 'workspace', ok: boolean, repos: number, problem?: string }[]} what was written or tried; [] when nothing matched
  */
-export function promoteEntry({ entry, job, scope, ...opts } = {}) {
+export function promoteEntry({ entry, job, scope, deadlineMs = PROMOTE_DEADLINE_MS, ...opts } = {}) {
   const kind = kindOf(entry);
   if (!entry || !kind || !scope?.main) return [];
   const out = [];
+  const started = Date.now();
+  const cache = new Map();
+  const query = searchQuery(entry.title, entry.content);
+  const readPeer = (slug) => {
+    if (!cache.has(slug)) {
+      const left = deadlineMs - (Date.now() - started);
+      if (left <= 0) cache.set(slug, { ok: false, results: [], problem: `the promotion passed its ${Math.round(deadlineMs / 1000)}s deadline; the remaining repositories were skipped` });
+      else cache.set(slug, memoryRead({ query, project: projectOfSlug('repo', slug), limit: LEVEL_LIMITS.repo, ...opts, timeoutMs: Math.min(opts.timeoutMs ?? left, left) }));
+    }
+    return cache.get(slug);
+  };
   for (const to of ['product', 'workspace']) {
     const level = scope[to];
     if (!level?.peers.length) continue;
     const sources = [{ slug: scope.main, job: job.id }];
-    let readProblem = null;
+    const facts = new Set();
+    let problem = null;
     for (const slug of level.peers) {
-      const res = memoryRead({ query: searchQuery(entry.title, entry.content), project: projectOfSlug('repo', slug), limit: LEVEL_LIMITS.repo, ...opts });
-      if (!res.ok) { readProblem = res.problem; continue; }
-      const hit = res.results.find((r) => equivalent({ kind, content: entry.content }, r));
-      if (hit) sources.push({ slug, job: hit.job });
+      const res = readPeer(slug);
+      if (!res.ok) { problem = res.problem; break; }
+      for (const r of res.results) {
+        const hit = matchingFacts({ kind, content: entry.content }, r);
+        if (hit.length) { hit.forEach((f) => facts.add(f)); if (!sources.some((x) => x.slug === slug)) sources.push({ slug, job: r.job }); }
+      }
     }
-    if (sources.length > 1) {
-      const w = memoryWrite({ entry: raised({ entry, kind, job, sources }), project: level.project, ...opts });
+    if (facts.size) {
+      const w = memoryWrite({ entry: raised({ entry, kind, job, sources, facts: factsOf(entry.content).filter((f) => facts.has(f)) }), project: level.project, ...opts });
       out.push({ to, ok: w.ok, repos: sources.length, ...(w.ok ? {} : { problem: w.problem }) });
-    } else if (readProblem) out.push({ to, ok: false, repos: 1, problem: readProblem });
+    } else if (problem) out.push({ to, ok: false, repos: 1, problem });
   }
   return out;
 }
@@ -183,6 +214,6 @@ export function promoteExplicit({ entry, job, scope, to, by, ...opts } = {}) {
   }
   const kind = kindOf(entry);
   if (!entry || !kind) return { ok: false, state: 'refused', problem: 'there is nothing to promote' };
-  const res = memoryWrite({ entry: raised({ entry, kind, job, sources: [{ slug: scope.main, job: job.id }], by }), project: level.project, ...opts });
+  const res = memoryWrite({ entry: raised({ entry, kind, job, sources: [{ slug: scope.main, job: job.id }], facts: factsOf(entry.content), by }), project: level.project, ...opts });
   return { ...res, project: level.project };
 }

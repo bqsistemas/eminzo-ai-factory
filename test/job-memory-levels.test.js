@@ -137,11 +137,12 @@ describe('job memory levels: automatic promotion', { concurrency: true }, () => 
     const fake = installedEngram({ seed: [lesson('repo:bqsistemas:api', '003-api', 'Lockfile care', 'Never edit the lockfile by hand, regenerate it.')] });
     t.env.HOME = fake.home;
     enable(t, { related_repos: RELATED });
+    link(t, fake, [{ id: WS_A, repos: [SLUG, 'bqsistemas/api', 'bqsistemas/web'] }]);
     const id = await merged(t);
     const rows = fake.store().filter((r) => r.project === PRODUCT);
     assert.equal(rows.length, 1);
     assert.match(rows[0].content, new RegExp(`^Promoted from: ${SLUG} job ${id}, bqsistemas/api job 003-api$`, 'm'));
-    assert.deepEqual(t.json(id).memory.promoted, [{ kind: 'lessons', to: 'product', ok: true, repos: 2 }]);
+    assert.deepEqual(t.json(id).memory.promoted.map((p) => [p.kind, p.to, p.ok, p.repos]), [['lessons', 'product', true, 2], ['lessons', 'workspace', true, 2]]);
     assert.deepEqual(fake.store().filter((r) => r.project === REPO).map((r) => r.topic).sort(), [`job/${id}/lessons`, `job/${id}/spec`]);
   });
 
@@ -150,8 +151,19 @@ describe('job memory levels: automatic promotion', { concurrency: true }, () => 
     const fake = installedEngram({ seed: [lesson('repo:bqsistemas:api', '003-api', 'Other', 'Pin the node version in the workflow file')] });
     t.env.HOME = fake.home;
     enable(t, { related_repos: RELATED });
+    link(t, fake, [{ id: WS_A, repos: [SLUG, 'bqsistemas/api', 'bqsistemas/web'] }]);
     const id = await merged(t);
     assert.deepEqual(fake.store().filter((r) => r.project === PRODUCT), []);
+    assert.equal(t.json(id).memory.promoted, undefined);
+  });
+
+  test('a product with no workspace pairing searches no other repository', async () => {
+    const t = setupMerged();
+    const fake = installedEngram({ seed: [lesson('repo:bqsistemas:api', '003-api', 'Lockfile care', 'Never edit the lockfile by hand, regenerate it.')] });
+    t.env.HOME = fake.home;
+    enable(t, { related_repos: RELATED });
+    const id = await merged(t);
+    assert.deepEqual(projectsOf(fake).filter((p) => p !== REPO && p !== PRODUCT), []);
     assert.equal(t.json(id).memory.promoted, undefined);
   });
 
@@ -173,16 +185,20 @@ describe('job memory promote', { concurrency: true }, () => {
     chmodSync(gh, 0o755);
     t.env.FACTORY_GH = gh;
   };
-  const fixture = async (extra = {}) => {
+  /** A job merged after an APPROVE (or with `decision`), on a machine with memory on. */
+  const fixture = async (extra = {}, decision = DECISION) => {
     const t = setupMerged();
     const fake = installedEngram();
     t.env.HOME = fake.home;
     enable(t, extra);
     const id = await jobAt(t, 'approve');
-    t.write(id, 'decision.md', DECISION);
+    t.write(id, 'decision.md', decision);
+    t.setPr(31, { state: 'MERGED', mergedAt: '2026-12-01T10:20:30.456Z' });
+    okMerged(t, await t.job(id, 'to', 'merged'));
     fakeGh(t);
     return { t, fake, id };
   };
+  const promoted = (fake) => fake.store().filter((r) => r.topic?.startsWith('marked/'));
 
   test('marks the lesson of a job for the product, recording the gh login of who ran it', async () => {
     const { t, fake, id } = await fixture({ related_repos: RELATED });
@@ -209,7 +225,7 @@ describe('job memory promote', { concurrency: true }, () => {
     const res = await t.job('memory', 'promote', id, 'lessons', '--to', 'product');
     assert.equal(res.status, 1);
     assert.match(res.stderr, /^refused: .*no product/m);
-    assert.deepEqual(fake.store(), []);
+    assert.deepEqual(promoted(fake), []);
   });
 
   test('memory switched off: refused, nothing runs', async () => {
@@ -229,8 +245,58 @@ describe('job memory promote', { concurrency: true }, () => {
     const { t, fake, id } = await fixture({ related_repos: RELATED });
     const res = await t.job('memory', 'promote', id, 'clarifications', '--to', 'product');
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /^refused: .*nothing to promote/m);
-    assert.deepEqual(fake.store(), []);
+    assert.match(res.stderr, /^refused: .*settled clarification/m);
+    assert.deepEqual(promoted(fake), []);
+  });
+
+  test('lessons and spec only from a job that merged after an APPROVE', async () => {
+    const open = setupMerged();
+    const fake = installedEngram();
+    open.env.HOME = fake.home;
+    enable(open, { related_repos: RELATED });
+    const id = await jobAt(open, 'approve');
+    open.write(id, 'decision.md', DECISION);
+    fakeGh(open);
+    for (const kind of ['lessons', 'spec']) {
+      const res = await open.job('memory', 'promote', id, kind, '--to', 'product');
+      assert.equal(res.status, 1, kind);
+      assert.match(res.stderr, /^refused: .*not merged/m);
+    }
+    const { t, fake: f2, id: id2 } = await fixture({ related_repos: RELATED }, 'ESCALATE\nNo.\n\n## Lessons\n- Never edit the lockfile by hand.\n');
+    const res = await t.job('memory', 'promote', id2, 'lessons', '--to', 'product');
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /^refused: .*APPROVE/m);
+    assert.deepEqual(promoted(fake).concat(promoted(f2)), []);
+  });
+
+  test('escalation only from a job that escalated, and then from its reason', async () => {
+    const { t, fake, id } = await fixture({ related_repos: RELATED });
+    const no = await t.job('memory', 'promote', id, 'escalation', '--to', 'product');
+    assert.equal(no.status, 1);
+    assert.match(no.stderr, /^refused: .*escalat/m);
+    const t2 = setupMerged();
+    const f2 = installedEngram();
+    t2.env.HOME = f2.home;
+    enable(t2, { related_repos: RELATED });
+    const id2 = await jobAt(t2, 'review');
+    okMerged(t2, await t2.job(id2, 'to', 'needs-human', '--note', 'the change drops the retry the Goal asks for'));
+    fakeGh(t2);
+    const yes = await t2.job('memory', 'promote', id2, 'escalation', '--to', 'product');
+    assert.equal(yes.status, 0, yes.stderr);
+    assert.match(promoted(f2)[0].content, /drops the retry/);
+    assert.deepEqual(promoted(fake), []);
+  });
+
+  test('a job that does not exist or has a corrupt job.json is refused, not a stack trace', async () => {
+    const { t, id } = await fixture({ related_repos: RELATED });
+    const none = await t.job('memory', 'promote', '999-nothing', 'lessons', '--to', 'product');
+    assert.equal(none.status, 1);
+    assert.match(none.stderr, /^refused: /m);
+    writeFileSync(join(t.root, 'factory/jobs', id, 'job.json'), '{ not json');
+    const bad = await t.job('memory', 'promote', id, 'lessons', '--to', 'product');
+    assert.equal(bad.status, 1);
+    assert.match(bad.stderr, /^refused: /m);
+    assert.doesNotMatch(bad.stderr, /\n\s+at /);
   });
 
   test('without a gh login nobody is on record, so nothing is written', async () => {
@@ -239,7 +305,7 @@ describe('job memory promote', { concurrency: true }, () => {
     const res = await t.job('memory', 'promote', id, 'lessons', '--to', 'product');
     assert.equal(res.status, 1);
     assert.match(res.stderr, /GitHub login/);
-    assert.deepEqual(fake.store(), []);
+    assert.deepEqual(promoted(fake), []);
   });
 
   test('a wrong command line is a usage error', async () => {

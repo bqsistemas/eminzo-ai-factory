@@ -638,9 +638,16 @@ function memoryCommand(c, args) {
   const [sub, id, kind, flag, to] = args;
   if (sub !== 'promote' || args.length !== 5 || !JOB_ID.test(id ?? '') || !MEMORY_KINDS.includes(kind) || flag !== '--to' || !['product', 'workspace'].includes(to)) throw new Usage(USAGE);
   if (!memoryOn(c)) throw new Refused('memory is off (memory.enabled is false), so nothing can be promoted');
-  const { job } = loadJob(c, id);
+  let job;
+  try { ({ job } = loadJob(c, id)); } catch (err) { throw new Refused(`job ${id} cannot be read (${cleanText(String(err?.message ?? err))}); nothing was promoted`); }
+  if (!job || typeof job !== 'object' || job.id !== id) throw new Refused(`job ${id} cannot be read (its job.json does not hold that job); nothing was promoted`);
+  const decision = readText(file(c, job, 'decision.md')) ?? '';
+  if ((kind === 'lessons' || kind === 'spec') && job.stage !== 'merged') throw new Refused(`job ${id} is not merged (stage ${job.stage}), so its ${kind} is not verified yet; nothing was promoted`);
+  if ((kind === 'lessons' || kind === 'spec') && !/^APPROVE\b/.test(decision)) throw new Refused(`job ${id} did not end with an APPROVE decision, so its ${kind} is not kept; nothing was promoted`);
+  if (kind === 'clarifications' && !job.clarify?.last) throw new Refused(`job ${id} has no settled clarification cycle; nothing was promoted`);
+  if (kind === 'escalation' && job.stage !== 'needs-human' && !job.parked_from) throw new Refused(`job ${id} was not escalated; nothing was promoted`);
   const entry = {
-    lessons: () => lessonsEntry({ job, decision: readText(file(c, job, 'decision.md')) ?? '' }),
+    lessons: () => lessonsEntry({ job, decision }),
     clarifications: () => clarificationsEntry({ job, text: readText(file(c, job, 'clarifications.md')) }),
     spec: () => specEntry({ job, spec: readText(file(c, job, 'spec.md')) }),
     escalation: () => escalationEntry({ job, reason: job.note }),
