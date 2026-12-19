@@ -43,7 +43,8 @@ export function renderDoctor({ results, report, version, cols = 80, color = fals
   const lines = [head + ' '.repeat(Math.max(1, width - visible(head) - visible(ver))) + ver, th.border('─'.repeat(width))];
 
   for (const section of SECTIONS) {
-    const items = report.filter((c) => c.group === section.id);
+    // path_bin is the `path` check under its earlier id: it is in the report and the JSON, drawn once.
+    const items = report.filter((c) => c.group === section.id && c.id !== 'path_bin');
     if (!items.length) continue;
     const body = [];
     for (const c of items) {

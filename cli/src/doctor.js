@@ -2,13 +2,13 @@
 // repository, that the repository can run this engine. Each check is ok, warn, error or info; every one that is not ok carries the
 // command that fixes it. The report is drawn by doctor-render.js; exits 1 only when a check is an error (ADR 0005).
 import { createHash } from 'node:crypto';
-import { accessSync, constants, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { accessSync, constants, existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { renderDoctor, summarize } from './doctor-render.js';
 import { checkEngineRange, engineRangeInfo } from './engine.js';
-import { cliDir, launcherPath } from './launcher.js';
+import { binDir, cliDir, launcherPath } from './launcher.js';
 import { MCP_TOOLS, findOnPath, readEntry } from './mcp-register.js';
 import { PARTIAL, hasCommittedEngine, readInstallManifest, repoRoot, tilde } from './paths.js';
 import { binOnPath, detectShell, pathLine } from './path-setup.js';
@@ -78,12 +78,12 @@ function addRelatedRepos(add, configFile) {
 const GROUPS = {
   environment: ['node', 'node_launcher', 'sqlite', 'git', 'gh', 'gh_scopes'],
   runtimes: ['runtime_claude', 'runtime_codex', 'runtimes'],
-  install: ['cli_copy', 'launcher', 'path_bin', 'path', 'shadow', 'adapters', 'mcp_claude', 'mcp_codex'],
+  install: ['cli_copy', 'launcher', 'path_bin', 'path', 'shadow', 'permissions', 'adapters', 'mcp_claude', 'mcp_codex'],
 };
 const groupOf = (id) => Object.entries(GROUPS).find(([, ids]) => ids.includes(id))?.[0] ?? (id.startsWith('tool_') ? 'tools' : 'repository');
 const LABELS = {
   node: 'Node', node_launcher: 'Launcher Node', sqlite: 'node:sqlite', git: 'Git', gh: 'GitHub CLI', gh_scopes: 'Token scopes', runtimes: 'Runtimes',
-  cli_copy: 'CLI copy', launcher: 'Launcher', path_bin: '~/.eminzo/bin', path: 'eminzo on PATH', shadow: 'Other copies', adapters: 'Skills, agents',
+  cli_copy: 'CLI copy', launcher: 'Launcher', path_bin: '~/.eminzo/bin', path: 'eminzo on PATH', shadow: 'Other copies', permissions: 'Permissions', adapters: 'Skills, agents',
   mcp_claude: 'MCP, Claude Code', mcp_codex: 'MCP, Codex', engine: 'Engine range', setup: 'Setup', related_repos: 'Related repos', related_setup: 'Related setup',
   root_guides: 'Root guides', adr_checks: 'Decisions', repository: 'Repository',
 };
@@ -92,9 +92,14 @@ const REQUIRED_SCOPES = ['repo', 'read:org'];
 
 /** The scopes `gh auth status` lists ("Token scopes: 'gist', 'repo'"), or null when it lists none. */
 const scopesOf = (text) => {
-  const line = String(text).match(/Token scopes:\s*(.+)/i)?.[1];
-  return line ? [...line.matchAll(/[\w:.-]+/g)].map((m) => m[0]) : null;
+  const line = String(text).match(/Token scopes:[ \t]*(.*)/i)?.[1] ?? '';
+  const quoted = [...line.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+  const items = (quoted.length ? quoted : line.split(/[,\s]+/)).filter((x) => x && x.toLowerCase() !== 'none');
+  return items.length ? items : null;
 };
+/** `read:org` is also satisfied by the scopes that include it. */
+const SATISFIED_BY = { 'read:org': ['read:org', 'write:org', 'admin:org'] };
+const hasScope = (scopes, need) => (SATISFIED_BY[need] ?? [need]).some((x) => scopes.includes(x));
 
 /**
  * Every check, with a stable `id` for tools that read `eminzo doctor --json` (node, sqlite, git, gh, path, adapters, repository,
@@ -105,7 +110,7 @@ const scopesOf = (text) => {
  *   report: { id: string, status: 'ok'|'warn'|'error'|'info', group: string, label: string, fix: string | null }[],
  *   repository: { root: string, enabled: boolean, committedEngine: boolean, engine: string | null, engineOk: boolean | null, setup: boolean } | null }}
  */
-export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite, nodeVersion = process.versions.node, platform = process.platform }) {
+export function checks({ version, home, env = process.env, cwd = process.cwd(), probe = probeSqlite, nodeVersion = process.versions.node, platform = process.platform, ghTimeout = 10_000 }) {
   const out = [];
   const report = [];
   const add = (id, status, name, detail, { fix, label, ...extra } = {}) => {
@@ -144,8 +149,9 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
 
   const gh = env.FACTORY_GH || 'gh';
   const via = env.FACTORY_GH ? ' (FACTORY_GH)' : '';
-  const auth = runProbe(gh, ['auth', 'status'], { env: probeEnv, timeout: 10_000 });
-  if (auth.missing || (!auth.ok && auth.status === null)) add('gh', 'fail', 'gh', 'not found; install the GitHub CLI (https://cli.github.com)', { fix: 'install the GitHub CLI: https://cli.github.com' });
+  const auth = runProbe(gh, ['auth', 'status'], { env: probeEnv, timeout: ghTimeout });
+  if (auth.timedOut) add('gh', 'fail', 'gh', `timed out after ${Math.round(ghTimeout / 1000) || '<1'} s; gh did not answer`, { fix: 'gh auth status' });
+  else if (auth.missing || (!auth.ok && auth.status === null)) add('gh', 'fail', 'gh', 'not found; install the GitHub CLI (https://cli.github.com)', { fix: 'install the GitHub CLI: https://cli.github.com' });
   else {
     const ghVersion = versionOf(runProbe(gh, ['--version'], { env: probeEnv, timeout: 5000 }).stdout);
     const who = auth.stdout.concat(auth.stderr).match(/account (\S+)/)?.[1];
@@ -153,7 +159,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     if (auth.ok) {
       add('gh', 'ok', 'gh', `${label}, signed in${who ? ` as ${who}` : ''}`);
       const scopes = scopesOf(auth.stdout.concat('\n', auth.stderr));
-      const missing = scopes ? REQUIRED_SCOPES.filter((sc) => !scopes.includes(sc)) : [];
+      const missing = scopes ? REQUIRED_SCOPES.filter((sc) => !hasScope(scopes, sc)) : [];
       if (!scopes) add('gh_scopes', 'info', 'gh scopes', 'the token lists no scopes (a fine-grained or SSO token); the factory needs repo and read:org');
       else if (missing.length) add('gh_scopes', 'warn', 'gh scopes', `missing ${missing.join(' and ')} (has ${scopes.join(', ') || 'none'})`, { fix: `gh auth refresh -s ${missing.join(',')}` });
       else add('gh_scopes', 'ok', 'gh scopes', REQUIRED_SCOPES.join(', '));
@@ -189,12 +195,17 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     if (res.ok && versionOf(res.stdout)) add('launcher', 'ok', 'launcher', `runs eminzo ${versionOf(res.stdout)} (${tilde('.eminzo/bin/eminzo')})`);
     else add('launcher', 'error', 'launcher', `does not start: ${firstLine(res.stderr || res.stdout) || (res.timedOut ? 'timed out' : `exit ${res.status}`)}`, { fix: res.stderr.includes('needs Node') ? 'install Node.js 22.13 or newer (https://nodejs.org), then run: eminzo install' : 'eminzo install' });
   }
+  // The skills and agents call `eminzo` (the MCP entries use the launcher's absolute path), so a session that cannot find it on its
+  // PATH fails: nothing resolving is an error. Resolving through another copy only (an npm global) works but is the fragile setup
+  // this install replaces: a warning. `path_bin` is the same check under its earlier id.
   const shell = detectShell(env);
-  if (binOnPath(home, env)) add('path_bin', 'ok', '~/.eminzo/bin', 'is on the PATH');
-  else add('path_bin', 'warn', '~/.eminzo/bin', 'is not on the PATH; run eminzo install --path, or add the line yourself', { fix: pathLine(shell) });
-
   const found = onPath('eminzo', env);
-  add('path', found ? 'ok' : 'fail', 'eminzo on PATH', found ?? 'not found; Claude Code and Codex call `eminzo`, so its folder must be on the PATH they start with', { fix: found ? undefined : (shell ? pathLine(shell) : 'eminzo install --path') });
+  const lineFix = shell ? pathLine(shell) : 'eminzo install --path';
+  for (const id of ['path', 'path_bin']) {
+    if (binOnPath(home, env)) add(id, 'ok', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is on the PATH`);
+    else if (found) add(id, 'warn', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is not on the PATH; the skills and agents call \`eminzo\`, which resolves to ${found} (it runs with whichever Node is active)`, { fix: lineFix });
+    else add(id, id === 'path' ? 'fail' : 'error', id === 'path' ? 'eminzo on PATH' : '~/.eminzo/bin', `${tilde('.eminzo/bin')} is not on the PATH and \`eminzo\` was not found; the skills and agents call \`eminzo\`, so it must be on the PATH of the terminal where you start Claude Code or Codex`, { fix: lineFix });
+  }
 
   const copies = [...new Map(allOnPath('eminzo', env).map((f) => [real(f), f])).entries()];
   const mine = real(launcher);
@@ -202,6 +213,12 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
   if (others.length && existsSync(launcher)) {
     if (copies[0][0] !== mine) add('shadow', 'warn', 'other copies', `${copies[0][1]} comes first on the PATH and wins over the launcher; it runs with whichever Node is active`, { fix: 'npm uninstall -g @eminzo/factory' });
     else add('shadow', 'info', 'other copies', `the launcher wins; ${others.map(([, f]) => f).join(', ')} is shadowed`);
+  }
+
+  // What runs when `eminzo` is typed must not be rewritable by other users: a group- or world-writable folder or record is a warning.
+  if (platform !== 'win32') {
+    const loose = [binDir(home), cliDir(home), join(cliDir(home), 'current.json')].filter((f) => { try { return (statSync(f).mode & 0o022) !== 0; } catch { return false; } });
+    if (loose.length) add('permissions', 'warn', 'permissions', `${loose.map((f) => tilde(f.slice(home.length + 1))).join(', ')} can be written by other users`, { fix: `chmod go-w ${loose.map((f) => tilde(f.slice(home.length + 1))).join(' ')}` });
   }
 
   const manifest = readInstallManifest(home);
@@ -241,7 +258,7 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
     const label = TOOL_LABELS[name] ?? name;
     if (s.ok) add(`tool_${name}`, 'ok', name, `installed v${s.version} (${tilde(`.eminzo/tools/${name}/${s.version}`)})`, { label });
     else if (s.installed) add(`tool_${name}`, 'warn', name, `broken: ${s.problem}; run: eminzo install --with ${name}`, { label });
-    else add(`tool_${name}`, 'ok', name, `not installed (optional; run: eminzo install --with ${name})`, { label });
+    else add(`tool_${name}`, 'info', name, `not installed (optional; run: eminzo install --with ${name})`, { label });
   }
 
   const root = repoRoot(cwd, env);

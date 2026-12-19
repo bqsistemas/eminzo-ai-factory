@@ -6,6 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { CliError } from '../cli/src/paths.js';
 import { launcherCmd, launcherScript, writeLaunchers } from '../cli/src/launcher.js';
 import { tempDir } from './helpers/tmp.js';
 
@@ -92,4 +93,23 @@ test('the script is POSIX sh, and the Windows one covers the recorded node and t
   assert.match(cmd, /where node/);
   assert.match(cmd, /eminzo needs Node 22\.13 or newer/);
   assert.match(cmd, /exit \/b %ERRORLEVEL%/);
+});
+
+test('an entry with .. or an absolute path is refused with a clear error', () => {
+  for (const entry of ['../../evil.js', '1.0.0/../../evil.js', '/etc/evil.js']) {
+    const t = setup({ recorded: '22.14.0' });
+    writeFileSync(join(t.base, 'current.json'), `${JSON.stringify({ entry, node: t.node }, null, 2)}\n`);
+    const res = t.go('x');
+    assert.equal(res.status, 1, entry);
+    assert.match(res.stderr, /entry .* is not inside/);
+    assert.equal(res.stdout, '');
+  }
+});
+
+test('on Windows a home or node path with % or ! is refused, because cmd would expand it', () => {
+  const home = tempDir('eminzo-win-');
+  for (const node of ['C:\\a%b\\node.exe', 'C:\\a!b\\node.exe']) {
+    assert.throws(() => writeLaunchers({ home, entry: 'C:\\h\\e.js', node, platform: 'win32' }), (e) => e instanceof CliError && /%|!/.test(e.message) && /cmd/.test(e.message));
+  }
+  assert.throws(() => writeLaunchers({ home: 'C:\\Users\\50%', entry: 'C:\\h\\e.js', node: 'C:\\n\\node.exe', platform: 'win32' }), CliError);
 });

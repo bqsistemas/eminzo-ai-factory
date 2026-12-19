@@ -872,3 +872,29 @@ test('the loop does not touch the rc when the person unchecks the PATH offer', a
   t.stdin.write('x');
   await done;
 });
+
+test('--path through the TUI checks the offer even when the folder is on the PATH; --no-path hides it and writes nothing', async () => {
+  const env = { HOME: '/nowhere', SHELL: '/bin/zsh', PATH: '/nowhere/.eminzo/bin:/usr/bin' };
+  const add = fakeTerm();
+  const addDeps = fakeDeps();
+  addDeps.pathStep = ({ mode }) => { addDeps.log.push(`path ${mode}`); };
+  const done = runInstallTui(base(add, addDeps, { env, path: 'add' }));
+  await settle();
+  await send(add, ...INSTALL_BASE);
+  await settle();
+  assert.deepEqual(addDeps.log, ['base', 'path add']);
+  add.stdin.write('x');
+  await done;
+
+  const skip = fakeTerm();
+  const skipDeps = fakeDeps();
+  skipDeps.pathStep = () => { skipDeps.log.push('path'); };
+  const done2 = runInstallTui(base(skip, skipDeps, { env: { ...env, PATH: '/usr/bin' }, path: 'skip' }));
+  await settle();
+  await send(skip, ...INSTALL_BASE);
+  await settle();
+  assert.doesNotMatch(strip(skip.text()), /PATH/);
+  assert.deepEqual(skipDeps.log, ['base']);
+  skip.stdin.write('x');
+  await done2;
+});

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { selfInstall, readCurrent } from '../cli/src/self-install.js';
@@ -106,4 +106,40 @@ test('on Windows it also writes eminzo.cmd', () => {
   const h = home();
   run(h, pkg('1.0.0'), '1.0.0', { platform: 'win32' });
   assert.ok(existsSync(join(h, '.eminzo/bin/eminzo.cmd')));
+});
+
+test('only stage folders older than ten minutes are pruned; a fresh one may be another install running', () => {
+  const h = home();
+  run(h, pkg('1.0.0'), '1.0.0');
+  const old = join(h, '.eminzo/cli/.stage-1-old');
+  const fresh = join(h, '.eminzo/cli/.stage-2-fresh');
+  mkdirSync(old);
+  mkdirSync(fresh);
+  const past = new Date(Date.now() - 20 * 60_000);
+  utimesSync(old, past, past);
+  run(h, pkg('1.1.0'), '1.1.0');
+  assert.equal(existsSync(old), false);
+  assert.equal(existsSync(fresh), true);
+});
+
+test('the folder the running CLI lives in is never pruned, even when it is neither current nor previous', () => {
+  const h = home();
+  run(h, pkg('1.0.0'), '1.0.0');
+  const running = join(h, '.eminzo/cli/1.0.0');
+  run(h, pkg('1.1.0'), '1.1.0');
+  run(h, running, '1.2.0', { dist: join(running, 'dist') });
+  assert.deepEqual(readdirSync(join(h, '.eminzo/cli')).sort(), ['1.0.0', '1.1.0', '1.2.0', 'current.json']);
+});
+
+test('install sets the folders to 0755 and current.json to 0644', () => {
+  const h = home();
+  mkdirSync(join(h, '.eminzo/bin'), { recursive: true });
+  chmodSync(join(h, '.eminzo/bin'), 0o777);
+  run(h, pkg('1.0.0'), '1.0.0');
+  chmodSync(join(h, '.eminzo/cli/current.json'), 0o666);
+  chmodSync(join(h, '.eminzo/cli'), 0o775);
+  run(h, pkg('1.0.0'), '1.0.0');
+  assert.equal(statSync(join(h, '.eminzo/bin')).mode & 0o777, 0o755);
+  assert.equal(statSync(join(h, '.eminzo/cli')).mode & 0o777, 0o755);
+  assert.equal(statSync(join(h, '.eminzo/cli/current.json')).mode & 0o777, 0o644);
 });

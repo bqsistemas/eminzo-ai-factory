@@ -26,7 +26,7 @@ export function initialState({ version, welcome = {}, mcp, tools, env = null, pa
     screen: 'welcome', version, welcome, mcp, env: null, items, cursor: 0, error: null, touched: false,
     runtimes: RUNTIME_IDS.map((id) => ({ id, label: RUNTIME_LABELS[id], found: false, version: null, checked: false })),
     // The PATH offer of the Review step: checked unless ~/.eminzo/bin is already on the PATH; null when no rc file is known.
-    path: path?.files?.length ? { shell: path.shell, files: path.files, onPath: path.onPath === true, checked: path.onPath !== true } : null,
+    path: path?.files?.length ? { shell: path.shell, files: path.files, onPath: path.onPath === true, checked: path.checked ?? path.onPath !== true } : null,
     rows: [], tick: 0, exit: null,
   };
   return env ? applyEnv(state, env) : state;

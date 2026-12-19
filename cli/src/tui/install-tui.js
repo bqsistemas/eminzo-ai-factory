@@ -38,7 +38,7 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 }
 
 /** @returns {Promise<number>} the exit status */
-export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, deps = {} }) {
+export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, path = null, deps = {} }) {
   const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
   if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
   // What the install would do per runtime, to show what is new and what is already there.
@@ -55,7 +55,8 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
     version,
     mcp,
     welcome: { files },
-    path: { shell, files: rcFiles, onPath: binOnPath(home, env) },
+    // --no-path ('skip') hides the offer; --path ('add') checks it, even when the folder is already on the PATH.
+    path: path === 'skip' ? null : { shell, files: rcFiles, onPath: binOnPath(home, env), ...(path === 'add' ? { checked: true } : {}) },
     tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: false })),
   });
 

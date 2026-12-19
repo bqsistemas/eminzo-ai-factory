@@ -3,11 +3,11 @@
 // (launcher.js) runs it with any Node of 22.13 or newer. Same pattern as the managed tools (ADR 0004): stage next to the final
 // folder, rename, write the record last. The current version and the one before it are kept; older ones are pruned (ADR 0005).
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 
 import { writeAtomic } from './fs-atomic.js';
-import { cliDir, writeLaunchers } from './launcher.js';
+import { binDir, cliDir, writeLaunchers } from './launcher.js';
 import { CLI_ROOT, CliError, VERSION } from './paths.js';
 import { nodeSupported } from './semver.js';
 
@@ -83,11 +83,16 @@ export function selfInstall({ home, root = CLI_ROOT, dist = join(root, 'dist'), 
   const launchers = writeLaunchers({ home, entry: entryFile, node, platform, dryRun: true });
   let action = same && !launchers.changed ? 'same' : copy ? (cur?.version === version ? 'update' : 'install') : 'repair';
   if (cur?.version !== version) action = 'install';
+  if (!dryRun && platform !== 'win32') fixPermissions(home);
   if (dryRun || action === 'same') return { action, version, node, previous };
 
   writeLaunchers({ home, entry: entryFile, node, platform });
   if (!same || copy) writeAtomic(currentFile(home), `${JSON.stringify({ ...record, installedAt: new Date().toISOString() }, null, 2)}\n`);
-  prune(base, new Set([version, previous].filter(Boolean)));
+  if (platform !== 'win32') fixPermissions(home);
+  // The folder the running CLI lives in is never pruned, even when it is neither the current nor the previous version.
+  const keep = new Set([version, previous].filter(Boolean));
+  if (sameFolder(dirname(root), base)) keep.add(basename(root));
+  prune(base, keep);
   return { action, version, node, previous };
 }
 
@@ -105,12 +110,29 @@ function swap(staged, dest, rename) {
   rmSync(old, { recursive: true, force: true });
 }
 
-/** Removes every version folder but the kept ones, and any stage a stopped install left. */
+const realOf = (p) => { try { return realpathSync(p); } catch { return p; } };
+const sameFolder = (a, b) => realOf(a) === realOf(b);
+const STAGE_MAX_AGE_MS = 10 * 60_000;
+
+/** The folders are 0755 and current.json 0644: a launcher that others can rewrite is a way to run their code as this person. POSIX only. */
+export function fixPermissions(home) {
+  for (const [file, mode] of [[binDir(home), 0o755], [cliDir(home), 0o755], [currentFile(home), 0o644]]) {
+    try { if ((statSync(file).mode & 0o777) !== mode) chmodSync(file, mode); } catch { /* not there */ }
+  }
+}
+
+/** Removes every version folder but the kept ones, and any stage a stopped install left (a stage younger than ten minutes may be a running install). */
 function prune(base, keep) {
   let names = [];
   try { names = readdirSync(base, { withFileTypes: true }); } catch { return; }
   for (const e of names) {
     if (!e.isDirectory() || keep.has(e.name)) continue;
-    if (SAFE_VERSION.test(e.name) || e.name.startsWith('.stage-')) rmSync(join(base, e.name), { recursive: true, force: true });
+    const stage = e.name.startsWith('.stage-');
+    if (stage) {
+      let age = Infinity;
+      try { age = Date.now() - statSync(join(base, e.name)).mtimeMs; } catch { /* gone */ }
+      if (age < STAGE_MAX_AGE_MS) continue;
+    }
+    if (SAFE_VERSION.test(e.name) || stage) rmSync(join(base, e.name), { recursive: true, force: true });
   }
 }

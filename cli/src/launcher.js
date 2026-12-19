@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 
 import { writeAtomic } from './fs-atomic.js';
+import { CliError } from './paths.js';
 
 export const MIN_NODE_TEXT = '22.13';
 export const binDir = (home) => join(home, '.eminzo', 'bin');
@@ -26,6 +27,9 @@ if [ -z "$entry" ]; then
   echo "eminzo: no installed version found ($cur is missing or unreadable); run: eminzo install" >&2
   exit 1
 fi
+case "$entry" in
+  /*|*..*) echo "eminzo: the entry \"$entry\" in $cur is not inside $base; run: eminzo install --force" >&2; exit 1 ;;
+esac
 entry="$base/$entry"
 found=
 node_ok() {
@@ -77,6 +81,11 @@ export function launcherCmd({ entry, node }) {
 /** Writes the launcher(s) atomically and reports what changed: `{ changed }`. `entry` and `node` are only used by the Windows one. */
 export function writeLaunchers({ home, entry, node, platform = process.platform, dryRun = false }) {
   const files = [[shLauncherPath(home), launcherScript({ cliDir: cliDir(home) })]];
+  if (platform === 'win32') {
+    // cmd expands %VAR% and !VAR! inside the script, so a path with either cannot be written into it safely.
+    const bad = [home, entry, node].find((p) => /[%!]/.test(String(p)));
+    if (bad) throw new CliError(`cannot write eminzo.cmd: the path ${bad} contains % or !, which cmd would expand; use a home folder and a Node path without them`);
+  }
   if (platform === 'win32') files.push([join(binDir(home), 'eminzo.cmd'), launcherCmd({ entry: win32.normalize(entry), node: win32.normalize(node) })]);
   let changed = false;
   for (const [file, text] of files) {

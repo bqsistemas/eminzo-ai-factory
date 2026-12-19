@@ -26,7 +26,7 @@ const AUTH = (scopes) => `github.com\n  ✓ Logged in to github.com account octo
 /** A fake `gh`: `--version` prints a version, `auth status` prints `auth` and exits with `code`. */
 function fakeGh(dir, { code = 0, scopes = `'gist', 'read:org', 'repo'`, versionText = 'gh version 2.62.0 (2026-01-01)' } = {}) {
   const file = join(dir, 'gh');
-  writeFileSync(file, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '${versionText}'; exit 0; fi\nif [ "$1" = "auth" ]; then ${code === 0 ? `printf '%s' ${JSON.stringify(AUTH(scopes))}` : `echo 'You are not logged into any GitHub hosts.' >&2`}; exit ${code}; fi\nexit 0\n`);
+  writeFileSync(file, `#!/bin/sh\nif [ "$1" = "--version" ]; then echo '${versionText}'; exit 0; fi\nif [ "$1" = "auth" ]; then ${code === 0 ? `printf '%b' ${JSON.stringify(AUTH(scopes))}` : `echo 'You are not logged into any GitHub hosts.' >&2`}; exit ${code}; fi\nexit 0\n`);
   chmodSync(file, 0o755);
   return file;
 }
@@ -91,6 +91,36 @@ test('token scopes without repo or read:org are a warning with gh auth refresh',
   assert.equal(m.report(r, 'gh_scopes').fix, 'gh auth refresh -s repo,read:org');
   const only = machine({ gh: { scopes: `'repo'` } });
   assert.equal(only.report(only.run(), 'gh_scopes').fix, 'gh auth refresh -s read:org');
+});
+
+test('scopes: none, an empty list or no line is information, not a missing scope; write:org and admin:org satisfy read:org', () => {
+  for (const scopes of ['none', '', `'none'`]) {
+    const m = machine({ gh: { scopes } });
+    assert.equal(m.report(m.run(), 'gh_scopes').status, 'info', JSON.stringify(scopes));
+  }
+  for (const org of ['write:org', 'admin:org']) {
+    const m = machine({ gh: { scopes: `'repo', '${org}'` } });
+    assert.equal(m.report(m.run(), 'gh_scopes').status, 'ok', org);
+  }
+  const only = machine({ gh: { scopes: `'write:org'` } });
+  assert.equal(only.report(only.run(), 'gh_scopes').fix, 'gh auth refresh -s repo');
+});
+
+test('a gh that does not answer in time is "timed out", not "not found"', () => {
+  const m = machine();
+  writeFileSync(m.gh, '#!/bin/sh\nsleep 5\n');
+  const r = m.run({ ghTimeout: 200 });
+  assert.match(m.byId(r, 'gh').detail, /timed out/);
+  assert.doesNotMatch(m.byId(r, 'gh').detail, /not found/);
+  assert.equal(m.report(r, 'gh').status, 'error');
+});
+
+test('optional tools that are not installed are information (·), not ok', () => {
+  const m = machine();
+  const r = m.run();
+  assert.equal(m.report(r, 'tool_codegraph').status, 'info');
+  assert.equal(m.byId(r, 'tool_codegraph').level, 'ok');
+  assert.match(renderDoctor({ ...r, version, cols: 100, color: false }), /· CodeGraph/);
 });
 
 test('an old Node is an error, and the launcher\'s recorded node is checked against 22.13 too', () => {
@@ -164,11 +194,28 @@ test('the launcher: missing or not executable is an error once the copy exists; 
   assert.match(n.byId(noNode, 'launcher').detail, /needs Node 22\.13 or newer/);
 });
 
-test('~/.eminzo/bin off the PATH is a warning with the line to add', () => {
+test('the PATH is one check (ids path and path_bin, same status): ok on the PATH, warn when only another copy resolves, error when nothing does', () => {
   const m = machine();
-  const r = m.run({ env: { PATH: '/usr/bin:/bin' } });
-  assert.equal(m.report(r, 'path_bin').status, 'warn');
-  assert.match(m.report(r, 'path_bin').fix, /export PATH="\$HOME\/\.eminzo\/bin:\$PATH"|eminzo install --path/);
+  const ok = m.run();
+  assert.equal(m.report(ok, 'path').status, 'ok');
+  assert.equal(m.report(ok, 'path_bin').status, 'ok');
+  const none = m.run({ env: { PATH: '/usr/bin:/bin', SHELL: '/bin/zsh', HOME: m.home } });
+  for (const id of ['path', 'path_bin']) {
+    assert.equal(m.report(none, id).status, 'error', id);
+    assert.equal(m.report(none, id).fix, 'export PATH="$HOME/.eminzo/bin:$PATH"');
+  }
+  assert.equal(m.byId(none, 'path').level, 'fail');
+  assert.match(m.byId(none, 'path').detail, /skills and agents call `eminzo`/);
+  assert.doesNotMatch(m.byId(none, 'path').detail, /MCP|Claude Code and Codex call/);
+  const npm = join(m.dir, 'npmbin');
+  mkdirSync(npm);
+  writeFileSync(join(npm, 'eminzo'), '#!/bin/sh\nexit 0\n');
+  chmodSync(join(npm, 'eminzo'), 0o755);
+  const other = m.run({ env: { PATH: `${npm}:/usr/bin:/bin` } });
+  assert.equal(m.report(other, 'path').status, 'warn');
+  assert.equal(m.report(other, 'path_bin').status, 'warn');
+  const text = renderDoctor({ ...none, version, cols: 100, color: false });
+  assert.equal(text.split('\n').filter((l) => /eminzo on PATH/.test(l)).length, 1, 'the alias is not drawn twice');
 });
 
 test('MCP: a registration that runs the launcher is ok; a launcher that is gone, a bare eminzo that does not resolve and a missing path are errors or warnings with the fix', () => {
@@ -278,4 +325,14 @@ test('doctor() prints the report, exits 1 only on errors, and --json keeps its s
   assert.equal(doctor({ version, home: broken.home, env: broken.env, cwd: broken.dir, out: { write() {} } }), 1);
   const warnOnly = machine({ gh: { scopes: `'gist'` } });
   assert.equal(doctor({ version, home: warnOnly.home, env: warnOnly.env, cwd: warnOnly.dir, out: { write() {} } }), 0, 'a warning never fails the command');
+});
+
+test('a launcher folder, CLI folder or record that others can write to is a warning with the chmod', () => {
+  const m = machine();
+  assert.equal(m.byId(m.run(), 'permissions'), undefined, 'nothing to say when they are fine');
+  chmodSync(join(m.home, '.eminzo/bin'), 0o775);
+  chmodSync(join(m.home, '.eminzo/cli/current.json'), 0o666);
+  const r = m.run();
+  assert.equal(m.report(r, 'permissions').status, 'warn');
+  assert.equal(m.report(r, 'permissions').fix, 'chmod go-w ~/.eminzo/bin ~/.eminzo/cli/current.json');
 });
