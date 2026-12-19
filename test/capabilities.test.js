@@ -21,14 +21,21 @@ const lean = ({ sources, ...rest }) => rest; // the per-leaf sources have their 
 const read = (root, home) => readCapabilities({ root, env: { HOME: home } });
 
 describe('capabilities', { concurrency: true }, () => {
-  test('everything is off by default, with source default, when no file says anything', () => {
+  test('Clarify is on by default and the code index and memory are off, with source default, when no file says anything', () => {
     const got = read(plainRoot(), homeWith());
     assert.deepEqual(Object.fromEntries(Object.entries(got).map(([k, v]) => [k, lean(v)])), {
-      clarify: { enabled: false, source: 'default' },
+      clarify: { enabled: true, source: 'default' },
       code_index: { enabled: false, source: 'default' },
       memory: { enabled: false, source: 'default' },
       issue_comments: { from: 'author', answers_needs_info: 'author', source: 'default' },
     });
+  });
+
+  test('Clarify can still be turned off by a layer, for baseline measurements', () => {
+    const off = resolveCapabilities({ home: { clarify: { enabled: false } } });
+    assert.deepEqual(lean(off.clarify), { enabled: false, source: 'home' });
+    const local = resolveCapabilities({ home: { clarify: { enabled: false } }, local: { clarify: { enabled: true } } });
+    assert.equal(local.clarify.enabled, true);
   });
 
   test('each layer wins over the one below it', () => {
@@ -125,7 +132,7 @@ describe('capabilities', { concurrency: true }, () => {
   test('capabilitiesText prints each value with its source', () => {
     const text = capabilitiesText(resolveCapabilities({ home: { memory: { enabled: true } }, team: null, local: null }));
     assert.match(text, /^memory\.enabled true home$/m);
-    assert.match(text, /^clarify\.enabled false default$/m);
+    assert.match(text, /^clarify\.enabled true default$/m);
     assert.match(text, /^issue_comments\.from author default$/m);
   });
 

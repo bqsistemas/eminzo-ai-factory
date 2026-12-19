@@ -14,9 +14,9 @@ const LAYERS = ['home', 'team', 'local']; // lowest to highest, above the defaul
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** The default of every leaf: capabilities off, issue comments from the issue's author only. */
+/** The default of every leaf: Clarify on, the code index and memory off, issue comments from the issue's author only. */
 const DEFAULTS = Object.freeze({
-  clarify: { enabled: false },
+  clarify: { enabled: true },
   code_index: { enabled: false },
   memory: { enabled: false },
   issue_comments: { from: ISSUE_COMMENT_SOURCES[0], answers_needs_info: ISSUE_COMMENT_SOURCES[0] },

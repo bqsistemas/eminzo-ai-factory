@@ -143,14 +143,16 @@ describe('clarify cycle', { concurrency: true }, () => {
     await fails(t, id, /refused: .*xs.*intake must decide/s, 'clarify', 'next');
   });
 
-  test('with the switch off the prompt is byte-identical to a repository without the key, and CLARIFY is refused', async () => {
+  test('a repository without the key has Clarify on, like an explicit true; with the switch off the Clarify line is gone and CLARIFY is refused', async () => {
     const off = fixture({ enabled: false });
     const none = fixture({ enabled: null });
+    const on = fixture({ enabled: true });
     const a = await newJob(off);
     const b = await newJob(none);
-    assert.equal(a, b);
+    const c = await newJob(on);
+    assert.equal(b, c);
     const normal = (text, t) => text.replaceAll(t.root, '<root>');
-    assert.equal(normal(await prompt(off, a), off), normal(await prompt(none, b), none));
+    assert.equal(normal(await prompt(none, b), none), normal(await prompt(on, c), on));
     assert.doesNotMatch(await prompt(off, a), /^Clarify/m);
     off.write(a, 'intake.md', CLARIFY(1));
     await fails(off, a, /refused: .*clarify\.enabled.*intake must decide/s, 'clarify', 'next');
