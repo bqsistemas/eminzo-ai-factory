@@ -33,7 +33,7 @@ Eminzo uses CodeGraph as its code index, behind an interface of its own (`code-i
 - `eminzo uninstall` removes what Eminzo added and never touches a CodeGraph the person installed separately.
 - The desktop app shows the index status of each repository, a switch and the measured savings.
 - Only savings measured by Eminzo's own benchmark are published.
-- Switch: `code_index.enabled: false` by default, read through the layers of ADR 0004.
+- Switch: `code_index.enabled` is on when CodeGraph was installed through the installer (which writes it), otherwise off; read through the layers of ADR 0004 and changed with `eminzo capabilities on|off`.
 
 ## Consequences
 

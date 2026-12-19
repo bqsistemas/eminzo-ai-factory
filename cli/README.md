@@ -91,9 +91,9 @@ first one:
 2. **Runtimes**: Claude Code and Codex. The detected ones (on the `PATH`, or with a config folder) are pre-checked; one that was not
    found can still be checked (its files are written; the MCP server is registered when the tool exists) and shows a warning.
    At least one runtime is required to continue. Only the checked runtimes get skills, agents and MCP registration.
-3. **Tools**: CodeGraph and Engram, both **checked** by default (uncheck what you do not want), each with what it does, its size and whether it is already
-   installed. Installing never switches a capability on: they stay off until you enable them in `~/.eminzo/config.json`
-   (see Capability switches in the guide).
+3. **Capabilities**: CodeGraph and Engram, both **checked** by default (uncheck what you do not want), each with what it gives, its size and whether it is already
+   installed. A checked one is installed if needed **and turned on** in `~/.eminzo/config.json` (the installer merges only `code_index.enabled` and `memory.enabled`);
+   an unchecked one is not downloaded and is turned off. Clarify is always on and is not offered. A re-run starts from that file (see Capability switches in the guide).
 4. **Review**: exactly what will be written and downloaded, and where. `Enter` installs; progress per item (download, checksum,
    unpack or `npm ci`) and a summary with what failed, the command to retry it and the next steps follow.
 
@@ -266,12 +266,12 @@ that is not in `related_repos` is ignored. It is not an override of a team value
 
 ### Capability switches
 
-Optional capabilities (`clarify`, `code_index`, `memory`) are all off until you turn them on, and turning one on needs no
-commit in your repository. Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
+Capabilities (`clarify`, `code_index`, `memory`): Clarify is on by default (you can turn it off, for baseline measurements); the code index and memory are on when you installed CodeGraph and Engram with `eminzo install` (it writes the switch in `~/.eminzo/config.json`) and off otherwise. Changing one needs no
+commit in your repository: `eminzo capabilities` shows them and `eminzo capabilities on|off <clarify|codegraph|engram>` changes them (`--repo` for this repository only). Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
 `"author"` (default) or `"team"`. The same keys are read in layers, lowest to highest, and a layer without a key falls
 through to the one below, per value:
 
-1. the engine default: everything off;
+1. the engine default: Clarify on, the code index and memory off;
 2. `~/.eminzo/config.json`: this machine, every repository (it keeps its `sync` key as it is);
 3. `factory/config.json`: the team, optional (`eminzo enable` never writes these keys);
 4. `factory/config.local.json`: you, in one repository.
@@ -406,6 +406,7 @@ reach the builder.
 | `eminzo job metrics [--last N] [--json]` | over the last N jobs (default 20): the `GATE: PASS` rate in round 1 and rounds per job (median), both over finished jobs only (`merged` or `rejected`), the `CHANGES` rate per lens, minutes per kind of work (from `time_by_kind` when a job has it) and repeated lessons, plus the team's jobs from the records merged into the base branch (a merged record with no `round 1: FAIL` line counts as a round-1 gate pass; per-lens rates and minutes stay local; the dashboard shows local jobs only); `--json` prints the same as JSON. The dashboard shows it as a collapsible table (`board.json` carries it as `metrics`) |
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | the delivery metrics (DORA), cost and work in progress of a period, from the jobs on this machine only (never GitHub): deployments per week, change lead time, failures caused by a broken base branch and their recovery, change fail rate, rework rate, first-pass rate, cost (jobs without cost data are counted apart, never as 0) and the jobs in progress now. The period is the last 30 days by default (`--days` 1 to 365, or `--from` and `--to`, a date alone meaning the whole local day), with the period before it and `--weeks` weekly blocks (default 4, 0 to 12). `--json` prints one line of JSON (schema 1); without it, a short summary. Invalid arguments exit 2. Ask Eminzo reads the same numbers with the `delivery_metrics` tool |
 | `eminzo job config [<key>]` | the effective configuration, and whether each key comes from `config.json` or `config.local.json` |
+| `eminzo capabilities [on\|off <names>] [--repo] [--json]` | the switches (Clarify, CodeGraph, Engram): on or off, installed or not, and the layer that set each (`default`, `machine`, `repo`); `on`/`off` writes `~/.eminzo/config.json`, `--repo` writes this repository's `factory/config.local.json`; `on` for a tool that is not installed changes nothing and prints `eminzo install --with <tool>` |
 | `eminzo job capabilities [--json]` | each capability switch and the layer that set it (`default`, `home`, `team`, `local`); a read, nothing is written |
 | `eminzo profile <job-id>` | where the builder's time went in a job (checks, waits, git, other) from its Claude transcripts; stored in `job.json` and shown on the dashboard's build stage. A repository adds its own check commands in `config.json` `profile.patterns` (`{ "check": ["run e2e"] }`) |
 | `eminzo selfcheck <job-id>` | what the builder runs before `STATUS: READY`: no protected test changed and nothing is uncommitted (exit 1 names each problem otherwise). Warnings, never failing: a `[test]` `AC-n` with no test in the diff (see "How each criterion is verified" in `docs/how-a-round-runs.md`), a missing or incomplete `plan.md`, a stale Module map. Prints `selfcheck: ok` when there is no problem |

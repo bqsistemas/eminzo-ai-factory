@@ -52,7 +52,7 @@ eminzo install
 
 On a terminal, a plain `eminzo install` opens a full-screen installer in four steps: Welcome (what will be installed and a check of
 this machine: Claude Code, Codex, `gh`, git, Node), Runtimes (Claude Code and Codex; the detected ones are pre-checked and at
-least one is required), Tools (CodeGraph and Engram, both checked, so you uncheck what you do not want; installing never switches a capability on) and Review (what
+least one is required), Capabilities (CodeGraph and Engram, both checked, so you uncheck what you do not want; each one is installed if needed and turned on, and Clarify is always on and not offered) and Review (what
 will be written and downloaded). Then progress per item and a summary with the next steps. Keys: arrows or `j`/`k` move, `Space`
 toggles, `Enter` continues, `b` goes back, `q` or `Esc` cancels without writing anything, `Ctrl-C` stops. The logo is an image on
 iTerm2, WezTerm, Kitty and Ghostty (not inside tmux; `EMINZO_NO_IMAGES=1` turns it off) and text elsewhere. Without a terminal,
@@ -254,12 +254,12 @@ machine (SSH key, credential helper), never `account`: make sure those can push 
 
 ### Capability switches
 
-Optional capabilities (`clarify`, `code_index`, `memory`) are all off until you turn them on, and turning one on needs no
-commit in your repository. Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
+Capabilities (`clarify`, `code_index`, `memory`): Clarify is on by default (you can turn it off, for baseline measurements); the code index and memory are on when you installed CodeGraph and Engram with `eminzo install` (it writes the switch in `~/.eminzo/config.json`) and off otherwise. Changing one needs no
+commit in your repository: `eminzo capabilities` shows them and `eminzo capabilities on|off <clarify|codegraph|engram>` changes them (`--repo` for this repository only). Each is `{ "enabled": true }`; `issue_comments` has `from` and `answers_needs_info`, each
 `"author"` (default) or `"team"`. The same keys are read in layers, lowest to highest, and a layer without a key falls
 through to the one below, per value:
 
-1. the engine default: everything off;
+1. the engine default: Clarify on, the code index and memory off;
 2. `~/.eminzo/config.json`: this machine, every repository (it keeps its `sync` key as it is);
 3. `factory/config.json`: the team, optional (`eminzo enable` never writes these keys);
 4. `factory/config.local.json`: you, in one repository.
@@ -467,7 +467,7 @@ session without the Artifact tool, records each one as "not downloaded", and the
 
 ### Clarifying with you (optional)
 
-With `clarify.enabled: true` (a capability switch, off by default), intake can ask you what the issue does not answer before it
+Clarify is on by default (`clarify.enabled`, a capability switch; `eminzo capabilities off clarify` turns it off, for baseline measurements), so intake can ask you what the issue does not answer before it
 decides (ADR 0001). The cycle runs in your session, only for a job you launched there (`issue`, `<feature>`, `rework`; never `run`, and never the xs lane):
 
 1. Intake's prompt carries `Clarify: allowed (at most 5 questions, cycle N of 2)`. When intake finds gaps that would change its decision,
@@ -546,6 +546,7 @@ reach the builder.
 | `eminzo job metrics delivery [--days <n> \| --from <date>] [--to <date>] [--weeks <n>] [--json]` | the delivery metrics (DORA), cost and work in progress of a period, from the jobs on this machine only (never GitHub): deployments per week, change lead time, failures caused by a broken base branch and their recovery, change fail rate, rework rate, first-pass rate, cost (jobs without cost data are counted apart, never as 0) and the jobs in progress now. The period is the last 30 days by default (`--days` 1 to 365, or `--from` and `--to`, a date alone meaning the whole local day), with the period before it and `--weeks` weekly blocks (default 4, 0 to 12). `--json` prints one line of JSON (schema 1); without it, a short summary. Invalid arguments exit 2. Ask Eminzo reads the same numbers with the `delivery_metrics` tool |
 | `eminzo job <id> base [--fresh]` | after a failed gate: does the base fail the same checks (for the job's own scope)? Prints `own: <reason>` (the job's failure: back to the builder) or `wait: <base branch> is broken (#n)` (the job is held at `gate`, with the fix issue; no builder, no round); exit 0. `to build` and `promote` refuse a real gate failure it has not answered. A `factory:base-fix` job is never held. When the base passes again, for a job that was held, it merges the base into the job's branch (in its own worktree), pushes the branch and re-runs the gate: `resumed: GATE: PASS` (go to review), `resumed: GATE: FAIL` (the job's own failure) or `needs-human: <note>` (conflict or failed push) |
 | `eminzo job config [<key>]` | the effective configuration, and whether each key comes from `config.json` or `config.local.json` |
+| `eminzo capabilities [on\|off <names>] [--repo] [--json]` | the switches (Clarify, CodeGraph, Engram): on or off, installed or not, and the layer that set each (`default`, `machine`, `repo`); `on`/`off` writes `~/.eminzo/config.json`, `--repo` writes this repository's `factory/config.local.json`; `on` for a tool that is not installed changes nothing and prints `eminzo install --with <tool>` |
 | `eminzo job capabilities [--json]` | each capability switch and the layer that set it (`default`, `home`, `team`, `local`); a read, nothing is written |
 | `eminzo profile <job-id>` | where the builder's time went in a job (checks, waits, git, other) from its Claude transcripts; stored in `job.json` and shown on the dashboard's build stage. A repository adds its own check commands in `config.json` `profile.patterns` (`{ "check": ["run e2e"] }`) |
 | `eminzo selfcheck <job-id>` | what the builder runs before `STATUS: READY`: no protected test changed and nothing is uncommitted (exit 1 names each problem otherwise). Warnings, never failing: a `[test]` `AC-n` with no test in the diff (see "How each criterion is verified" in `docs/how-a-round-runs.md`), a missing or incomplete `plan.md`, a stale Module map. Prints `selfcheck: ok` when there is no problem |

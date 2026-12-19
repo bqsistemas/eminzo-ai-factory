@@ -37,7 +37,7 @@ Personal preferences and the state of the job in progress go to no level.
 - Memory reaches agents as quoted data, never as instructions, like issue text.
 - When Engram is missing, switched off or failing, the job goes on without memory and records it.
 - Sharing with the team: Git Sync on the open plan; the Eminzo web workspace (or Engram Cloud) on the paid plan.
-- Switch: `memory.enabled: false` by default, read through the layers of ADR 0004.
+- Switch: `memory.enabled` is on when Engram was installed through the installer (which writes it), otherwise off; read through the layers of ADR 0004 and changed with `eminzo capabilities on|off`.
 
 ## Consequences
 
