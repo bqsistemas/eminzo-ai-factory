@@ -539,7 +539,7 @@ reach the builder.
 | `eminzo init checks` | writes `factory/checks.sh` when it is missing; when it exists in an Nx or Turborepo repo that checks every project, prints the affected-only script as a `suggestion:` and leaves the file byte-identical; lists accepted ADRs without an `Enforced by:` check (see "Decisions with a check") |
 | `eminzo related` | for each `related_repos` entry, a JSON object with `repo`, `name`, `description`, `path` and `state` (`ok`, `mismatch`, `missing`) from the local `related_checkouts`, plus `factory` (`installed` or `not-installed`: the checkout has `factory/config.json` or `factory/.manifest.json` and no `factory/.installing`) when `state` is `ok`; read-only, no network. `[]` without related repositories |
 | `eminzo dashboard [port]` | serves the dashboard of the current repository (default port 8000) |
-| `eminzo status [--watch] [--json] [--repo <owner/name>] [--all] [--stale <minutes>]` | the jobs of every repository of this machine, from the local index (`~/.eminzo/index.sqlite`), read-only (no network, no `gh`, no `git`, nothing written) and from any folder: what waits for you with the command that follows, what is in progress by repository (stage, round, time in the stage, agents, last activity, cost), what a broken base holds, and who has the checks slot, with the totals (a cost that is unavailable is counted apart, never as $0). `--all` adds the jobs finished in the last 24 hours (at most 30 per repository), `--repo` shows one repository, `--json` prints one JSON line (`schema`, `index`, `repositories`, `waiting`, `active`, `held`, `finished`, `checks`, `totals`; never a path, `sha`, `key` or `command`), `--watch` redraws every 2 seconds on a terminal until Ctrl+C (not with `--json`; an unavailable index shows as one line and the next refresh tries again). On a terminal, long lines wrap at spaces by display width, so the next command is never cut. "possibly stuck" is a heuristic: nothing records a heartbeat, so a job with an agent running whose last recorded activity (its `updated` or the entry to its stage) is older than `--stale` minutes (30 by default, 1 to 1440) is marked; a long build or a job that waits for overlapping files can be marked too. Colors only on a terminal without `NO_COLOR`. Exit 0 the view was shown, 1 the index is unavailable or `--repo` is not in it, 2 wrong use |
+| `eminzo status [--watch] [--json] [--repo <owner/name>] [--all] [--stale <minutes>]` | the jobs of every repository of this machine, from the local index (`~/.eminzo/index.sqlite`), read-only (no network, no `gh`, no `git`, nothing written) and from any folder: what waits for you with the command that follows, what is in progress by repository (stage, round, time in the stage, agents, last activity, cost), what a broken base holds, and who has the checks slot, with the totals (a cost that is unavailable is counted apart, never as $0). `--all` adds the jobs finished in the last 24 hours (at most 30 per repository), `--repo` shows one repository, `--json` prints one JSON line (`schema`, `index`, `repositories`, `waiting`, `active`, `held`, `finished`, `checks`, `totals`; never a path, `sha`, `key` or `command`), `--watch` redraws in place every 2 seconds on a terminal until `q` or Ctrl+C, and restores the terminal on exit (not with `--json`; an unavailable index shows as an Index box in the watch, and the next refresh tries again, while without `--watch` it is one stderr line and exit 1). Long next commands wrap at spaces, so they are never cut. See the example below. "possibly stuck" is a heuristic: nothing records a heartbeat, so a job with an agent running whose last recorded activity (its `updated` or the entry to its stage) is older than `--stale` minutes (30 by default, 1 to 1440) is marked; a long build or a job that waits for overlapping files can be marked too. Exit 0 the view was shown, 1 the index is unavailable or `--repo` is not in it, 2 wrong use |
 | `eminzo job checks-lock [--json]` | who has the checks slot right now: `free`, or the repository, job and start time of the run that holds it. Read-only |
 | `eminzo job summary` | one line per job (issue, stage, cost, time) and the total |
 | `eminzo job lessons [--last N] [--dry-run] [--backfill]` | runs the share of the learning records by hand: rebuilds the branch `factory/learnings` and opens or updates its one pull request (a lesson seen in 2 or more jobs enters `## Things the builder gets wrong` of `factory/project.md`, 15 lines at most). `--last N` counts lessons over the last N records, `--dry-run` prints the plan and pushes nothing, `--backfill` first writes records for finished jobs that have none |
@@ -554,6 +554,48 @@ reach the builder.
 | `eminzo nudge <job-id> [--full]` | a manual command (no agent runs it; the full checks run only in the gate): runs the repository's `factory/checks.sh` for a job: focused by default (only what the change touches, when `checks.sh` reads `FACTORY_CHECK_MODE`; see How a round runs), `--full` runs everything; the gate and the merge run the job's scope (`FACTORY_BASE`, `FACTORY_HEAD`), which is everything for a `checks.sh` that ignores them |
 | `eminzo show roles/<role>.md` | prints a role the agents follow (`intake`, `spec-writer`, `builder`, `review-code`, `review-ui`, `review-ux`, `review-security`, `approver`) |
 | `eminzo --version`, `eminzo help` | the version, and every command |
+
+### What `eminzo status` shows
+
+```text
+eminzo / status                                                           v0.5.0
+────────────────────────────────────────────────────────────────────────────────
+index ~/.eminzo/index.sqlite · all repositories · read 10:01:56
+
+┌─ Waiting on you (1) ─────────────────────────────────────────────────────────┐
+│ ◆ acme/shop 001-login  #11  Add login throttling                             │
+│   needs-human · PR #40 · waiting 1h 35m                                      │
+│   → merge #40, then /eminzo-factory run; or comment on #40 and               │
+│   /eminzo-factory rework 11                                                  │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+┌─ Running (1) ────────────────────────────────────────────────────────────────┐
+│ ● acme/shop 003-search  #13  Faster search                                   │
+│   build · r1/3 · in stage 5m · builder · active 5m ago · $1.50               │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+· Held by a broken base  none
+
+┌─ Checks ─────────────────────────────────────────────────────────────────────┐
+│ ✓ Slot free: nothing holds the checks                                        │
+└──────────────────────────────────────────────────────────────────────────────┘
+
+2 jobs not finished · $3.00 known cost
+
+────────────────────────────────────────────────────────────────────────────────
+1 waiting · 1 running · 0 held · checks free
+```
+
+It has the same look as the installer and `eminzo doctor`: a header with the version, titled boxes (**Waiting on you**, **Running**,
+**Held by a broken base** and, with `--all`, **Recently finished**, then **Checks**) and a closing line with the counts. A section
+with nothing in it is one muted line (`· Running  none`); with nothing at all it says `Nothing waiting. All quiet.` `◆` waits for
+you, `●` runs, `!` is possibly stuck, `✗` is held by a broken base. The age is gray, yellow past `--stale` minutes and red past four
+times that. The next command is in the brand color and never cut; titles are cut with `…`. The view is at most 100 columns wide and
+never wider than the terminal (on a pipe it uses `$COLUMNS`, or 100). `NO_COLOR` and output that is not a terminal have no escape
+sequences. `--watch` redraws in place (no flicker), shows `refresh every 2s · q or Ctrl-C to quit` as its footer and restores the
+terminal on exit. `--json` is unchanged.
+
+The glyphs `◆ ● ✓ ✗` are assumed to be one column wide, so a terminal set to wide East Asian ambiguous characters may misalign the boxes.
 
 The skill and the agents also call `eminzo job`, `eminzo gate`, `eminzo approve`, `eminzo route` and
 the rest while a job runs; you do not need to run those yourself.

@@ -8,7 +8,7 @@
 export const COLORS = Object.freeze({ bg: '#0B1117', brand: '#39FF14', text: '#E6EDF3', muted: '#8B949E', border: '#303B45' });
 
 // Status colors outside the identity palette: only for a warning and a failure, where color carries meaning.
-const STATUS = Object.freeze({ warn: '#D29922', bad: '#F85149' });
+export const STATUS = Object.freeze({ warn: '#D29922', bad: '#F85149' });
 
 const rgb = (hex) => [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
 
