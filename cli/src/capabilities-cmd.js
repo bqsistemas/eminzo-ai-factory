@@ -22,6 +22,8 @@ async function engineModule(name) {
   return import(found);
 }
 
+const { readCapabilities } = await engineModule('capabilities.js');
+
 /** `home`/`team`/`local` as a person reads them. */
 export const LAYER_NAMES = Object.freeze({ default: 'default', home: 'machine', team: 'repo', local: 'repo' });
 const ALIASES = { code_index: 'codegraph', memory: 'engram' };
@@ -30,8 +32,7 @@ const ALIASES = { code_index: 'codegraph', memory: 'engram' };
  * The state of the three switches, read through the engine's resolver.
  * @returns {Promise<{ name: string, key: string, label: string, enabled: boolean, installed: boolean | null, version: string | null, source: string, layer: string }[]>}
  */
-export async function capabilityRows({ home, env, root = null, toolStatus = realToolStatus, manifest = null }) {
-  const { readCapabilities } = await engineModule('capabilities.js');
+export function capabilityRows({ home, env, root = null, toolStatus = realToolStatus, manifest = null }) {
   let caps;
   try { caps = readCapabilities({ root, env: { ...env, HOME: home } }); } catch (err) { throw new CliError(String(err?.message ?? err)); }
   const tools = manifest ?? loadManifest();
@@ -96,7 +97,7 @@ export async function capabilitiesCommand({ args, home, env, cwd, out = process.
       if (json) return;
       out.write(`${renderCapabilities(rows, { cols: out.columns ?? 80, color: Boolean(out.isTTY) && !env.NO_COLOR, truecolor: /truecolor|24bit/i.test(env.COLORTERM ?? ''), notes })}\n`);
     };
-    const rows = await capabilityRows({ home, env, root: local, toolStatus });
+    const rows = capabilityRows({ home, env, root: local, toolStatus });
     if (verb === 'list') {
       if (json) out.write(`${JSON.stringify({ capabilities: rows })}\n`);
       else show(rows);
@@ -113,7 +114,7 @@ export async function capabilitiesCommand({ args, home, env, cwd, out = process.
     const file = repo ? join(local, 'factory', 'config.local.json') : homeConfigPath(home);
     const res = writeSwitchesTo(file, Object.fromEntries(names.map((n) => [SWITCHES[n].key, verb === 'on'])));
     if (res.action === 'refuse') throw new CliError(res.reason, 1);
-    const after = await capabilityRows({ home, env, root: local, toolStatus });
+    const after = capabilityRows({ home, env, root: local, toolStatus });
     const notes = names.flatMap((n) => {
       const row = after.find((r) => r.name === n);
       return row.enabled !== (verb === 'on') && row.layer === 'repo' ? [`this repository sets ${n}, which wins here: ${row.enabled ? 'on' : 'off'} (change it with --repo)`] : [];

@@ -400,3 +400,25 @@ test('Other copies: with the block present but not loaded, the npm copy wins onl
   assert.match(m.report(r, 'shadow').fix, /npm uninstall -g @eminzo\/factory/);
   assert.match(m.byId(r, 'path').detail, /added to ~\/\.zshrc, but this terminal started before it/);
 });
+
+// ---------- capabilities ----------
+
+test('Capabilities section: three rows with the exact command to change each, ids cap_*, and a tool that is on but missing is a warning', () => {
+  const m = machine();
+  const r = m.run();
+  const ids = ['cap_clarify', 'cap_code_index', 'cap_memory'];
+  for (const id of ids) { assert.ok(m.byId(r, id), id); assert.equal(m.report(r, id).group, 'capabilities'); }
+  assert.equal(m.report(r, 'cap_clarify').status, 'ok');
+  assert.match(m.byId(r, 'cap_clarify').detail, /on \(default\).*eminzo capabilities off clarify/);
+  assert.equal(m.report(r, 'cap_code_index').status, 'info');
+  assert.match(m.byId(r, 'cap_code_index').detail, /off \(default\).*eminzo capabilities on codegraph/);
+  assert.match(m.byId(r, 'cap_memory').detail, /eminzo capabilities on engram/);
+  writeFileSync(join(m.home, '.eminzo/config.json'), JSON.stringify({ memory: { enabled: true } }));
+  const on = m.run();
+  assert.equal(m.report(on, 'cap_memory').status, 'warn', 'on, but Engram is not installed');
+  assert.equal(m.report(on, 'cap_memory').fix, 'eminzo install --with engram');
+  assert.match(m.byId(on, 'cap_memory').detail, /on \(machine\)/);
+  const text = renderDoctor({ ...on, version, cols: 100, color: false });
+  assert.match(text, /┌─ Capabilities ─+┐/);
+  assert.match(text, /Memory \(Engram\)/);
+});
