@@ -817,3 +817,58 @@ test('render: git and gh read Checking… while the check runs and Unknown once 
   assert.match(after, /Git\s+—\s+Unknown/);
   assert.doesNotMatch(after, /Not installed/);
 });
+
+// ---------- PATH offer (ADR 0005) ----------
+
+const withPath = (path = { shell: 'zsh', files: ['~/.zshrc'], onPath: false }) => initialState({ ...catalog(), path });
+
+test('review: the PATH offer is checked by default when the folder is not on the PATH, and p or space toggles it', () => {
+  let s = toReview(withPath());
+  assert.equal(s.path.checked, true);
+  s = press(s, 'p');
+  assert.equal(s.path.checked, false);
+  s = press(s, 'space');
+  assert.equal(s.path.checked, true);
+  assert.equal(withPath({ shell: 'zsh', files: ['~/.zshrc'], onPath: true }).path.checked, false, 'already on the PATH: nothing to offer');
+  assert.equal(withPath({ shell: null, files: [], onPath: false }).path, null, 'no known rc file: nothing to offer');
+  assert.equal(fresh().path, null);
+});
+
+test('review: the rows include PATH only when it is checked; the screen names the file that will change', () => {
+  const on = press(toReview(withPath()), 'return');
+  assert.deepEqual(on.rows.map((r) => r.id), ['base', 'path']);
+  const off = press(toReview(withPath()), 'p', 'return');
+  assert.deepEqual(off.rows.map((r) => r.id), ['base']);
+  const text = frameAt(toReview(withPath()), 120, 36);
+  assert.match(text, /PATH\s+~\/\.zshrc/);
+  assert.match(text, /p PATH/);
+  assert.match(frameAt(press(toReview(withPath()), 'p'), 120, 36), /PATH\s+not changed/);
+  assert.doesNotMatch(frameAt(toReview(), 120, 36), /PATH/, 'no offer, no line');
+});
+
+test('the loop writes the PATH block when checked and tells the person to open a new terminal', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps();
+  deps.pathStep = ({ mode, out }) => { deps.log.push(`path ${mode}`); out.write('add ~/.zshrc\n'); };
+  const done = runInstallTui(base(t, deps, { env: { HOME: '/nowhere', SHELL: '/bin/zsh', PATH: '/usr/bin' } }));
+  await settle();
+  await send(t, ...INSTALL_BASE);
+  await settle();
+  assert.deepEqual(deps.log, ['base', 'path add']);
+  assert.match(strip(t.text()), /new terminal/i);
+  t.stdin.write('x');
+  assert.equal(await done, 0);
+});
+
+test('the loop does not touch the rc when the person unchecks the PATH offer', async () => {
+  const t = fakeTerm();
+  const deps = fakeDeps();
+  deps.pathStep = () => { deps.log.push('path'); };
+  const done = runInstallTui(base(t, deps, { env: { HOME: '/nowhere', SHELL: '/bin/zsh', PATH: '/usr/bin' } }));
+  await settle();
+  await send(t, '\r', '\r', '\r', 'p', '\r');
+  await settle();
+  assert.deepEqual(deps.log, ['base']);
+  t.stdin.write('x');
+  await done;
+});

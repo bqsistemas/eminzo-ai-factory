@@ -1,7 +1,8 @@
 // `eminzo install` on a terminal: the full-screen installer (ADR 0004). The decision to use it, the data it shows, and the loop that
 // connects keys (state.js), frames (render.js) and the terminal (terminal.js) to the real install. Everything it needs from the
 // outside (the base install, the tools, the plan) comes in as `deps`, so a test drives the whole loop with fake streams.
-import { install as installBase, planInstall } from '../install.js';
+import { install as installBase, pathStep, planInstall } from '../install.js';
+import { binOnPath, detectShell, rcTargets } from '../path-setup.js';
 import { RUNTIME_IDS } from '../runtimes.js';
 import { TOOL_SIZES, installTool, loadManifest, toolStatus } from '../tools.js';
 import { detectEnvironment, filesSummary } from './detect.js';
@@ -38,19 +39,23 @@ function statusText(name, { toolStatus: status, manifest, home }) {
 
 /** @returns {Promise<number>} the exit status */
 export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = process, env = process.env, version, dist, home, mcp = true, force = false, deps = {} }) {
-  const d = { planInstall, installBase, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
+  const d = { planInstall, installBase, pathStep, toolStatus, installTool, layout, detect: detectEnvironment, mark: loadMark, manifest: loadManifest(), ...deps };
   if (deps.render) d.layout = (state, options) => ({ text: deps.render(state, options), logo: null });
   // What the install would do per runtime, to show what is new and what is already there.
   const files = {};
   for (const id of RUNTIME_IDS) {
     try { files[id] = filesSummary(d.planInstall({ dist, home, force, runtimes: [id] })); } catch { /* shown as unknown; the install itself reports the real error */ }
   }
+  // The Review step offers to put ~/.eminzo/bin on the PATH, in the rc file of the person's shell.
+  const shell = detectShell(env);
+  const rcFiles = rcTargets({ shell, home, env }).map((f) => (f.startsWith(`${home}/`) ? `~/${f.slice(home.length + 1)}` : f));
   const names = Object.keys(TOOLS).filter((n) => Object.hasOwn(d.manifest, n));
   // Both tools start unchecked: nothing is downloaded unless the person asks.
   let state = initialState({
     version,
     mcp,
     welcome: { files },
+    path: { shell, files: rcFiles, onPath: binOnPath(home, env) },
     tools: names.map((n) => ({ tool: n, ...TOOLS[n], status: statusText(n, { toolStatus: d.toolStatus, manifest: d.manifest, home }), checked: false })),
   });
 
@@ -139,6 +144,16 @@ export function runInstallTui({ stdin, stdout, stderr = process.stderr, proc = p
         step('base', code ? 'warn' : 'done', code ? `${skipped} file(s) skipped (eminzo install --force overwrites them)` : 'installed');
       } catch (err) {
         step('base', 'failed', err.message);
+      }
+      if (state.path?.checked) {
+        step('path', 'running', 'writing the PATH block');
+        try {
+          let log = '';
+          d.pathStep({ home, env, mode: 'add', dryRun: false, out: { write: (s) => { log += s; } } });
+          step('path', log.includes('skip PATH') ? 'warn' : 'done', log.includes('skip PATH') ? 'your shell is not supported; run eminzo doctor for the line to add' : state.path.files.join(', '));
+        } catch (err) {
+          step('path', 'failed', err.message);
+        }
       }
       for (const name of chosen) {
         if (aborted) return;
