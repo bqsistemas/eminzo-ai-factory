@@ -3024,6 +3024,11 @@ function clarifyNext(c, id, json) {
   const text = readText(file(c, job, 'intake.md'));
   if (text === null) throw new Refused('intake.md is missing');
   const source = sha256Of(text);
+  const closed = job.clarifying?.source === source && job.clarifying.closed;
+  // A repeat of `next` on a finished cycle says done; the same CLARIFY written again after it (a newer file) is no way out.
+  if (closed && statSync(file(c, job, 'intake.md')).mtimeMs > Date.parse(job.clarifying.closed_at ?? 0)) {
+    throw new Refused('intake wrote the same CLARIFY again: intake must decide, or change its questions');
+  }
   if (job.clarifying?.source !== source) {
     if (!startsWithClarify(text)) throw new Refused(`intake.md does not start with CLARIFY (its first line is ${JSON.stringify(oneLine(text.split('\n', 1)[0], 40))}), so there is nothing to ask`);
     const gate = clarifyGate(c, job);
@@ -3038,6 +3043,7 @@ function clarifyNext(c, id, json) {
     saveJob(c, job);
   }
   const st = job.clarifying;
+  settleClarify(c, job);
   const q = st.closed ? null : st.questions.find((x) => !st.answers.some((a) => a.n === x.n));
   if (!q) return json ? JSON.stringify({ done: true }) : 'done';
   return json
@@ -3045,13 +3051,30 @@ function clarifyNext(c, id, json) {
     : questionText(q, st.questions.length);
 }
 
+/** A cycle with nothing left to ask that never got closed (the process died after the last answer was saved): close it now. */
+function settleClarify(c, job) {
+  const st = job.clarifying;
+  if (st.closed || !(st.stopped || st.questions.every((x) => st.answers.some((a) => a.n === x.n)))) return;
+  finishClarify(c, job);
+  saveJob(c, job);
+}
+
 /** The agreements comment, once. A failure is recorded (`comment: failed`) and never loses an answer; `job <id> to intake` posts it later. */
 function postClarify(c, job) {
   const st = job.clarifying;
   if (st.comment === 'posted') return true;
   if (!st.answers.length) { st.comment = 'none'; return true; } // nothing was agreed: no comment
+  const body = githubBody(c.lang, 'clarify', { id: job.id, list: sessionLines(st.questions, st.answers) });
   try {
-    ghWithBody(c, ['issue', 'comment', String(job.issue)], githubBody(c.lang, 'clarify', { id: job.id, list: sessionLines(st.questions, st.answers) }));
+    // Posted already, then the process died before job.json said so? Only the factory's own comment counts: anyone can paste the marker.
+    // The same text, not just the marker: a second cycle's comment carries the same marker as the first one's.
+    if ((fetchIssue(c, job.issue).comments ?? []).some((cm) => cm.viewerDidAuthor === true && String(cm.body ?? '').replace(/\r/g, '').trim() === body.trim())) {
+      st.comment = 'posted';
+      return true;
+    }
+  } catch { /* cannot tell: post it */ }
+  try {
+    ghWithBody(c, ['issue', 'comment', String(job.issue)], body);
     st.comment = 'posted';
     return true;
   } catch (err) {
@@ -3071,6 +3094,7 @@ function finishClarify(c, job) {
     st.file = true;
   }
   st.closed = true;
+  st.closed_at = now();
   job.clarify = { cycles: st.cycle, last: day };
   postClarify(c, job);
 }
@@ -3082,6 +3106,7 @@ function clarifyAnswer(c, id, args) {
   const st = job.clarifying;
   const text = readText(file(c, job, 'intake.md'));
   if (!st || text === null || st.source !== sha256Of(text)) throw new Refused(`no question was shown for this intake.md; run: ${engineCommand('job')} ${id} clarify next`);
+  settleClarify(c, job);
   if (st.closed) throw new Refused('this clarification cycle is done (the person answered or said done); run intake again so it decides');
   const q = st.questions.find((x) => !st.answers.some((a) => a.n === x.n));
   const arg = args.join(' ').trim();

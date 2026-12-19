@@ -465,7 +465,7 @@ document.addEventListener('keydown', e => {
 
 const TONE = {
   PASS: 'good', APPROVE: 'good', READY: 'good', ACCEPT: 'good',
-  CHANGES: 'warn', 'NEEDS-INFO': 'warn', ESCALATE: 'bad', BLOCKED: 'bad', FAIL: 'bad', REJECT: 'bad',
+  CHANGES: 'warn', 'NEEDS-INFO': 'warn', CLARIFY: 'warn', ESCALATE: 'bad', BLOCKED: 'bad', FAIL: 'bad', REJECT: 'bad',
 };
 
 function inline(s) {
@@ -490,7 +490,7 @@ function md(src) {
   const LIST = /^\s*([-*]|\d+\.)\s+/;
   const START = /^(```|#{1,4}\s|\s*\||>|-{3,}\s*$)/;
   let i = 0;
-  const first = (lines[0] || '').match(/^(?:(VERDICT|STATUS|GATE):\s*)?(PASS|FAIL|CHANGES|APPROVE|ESCALATE|READY|BLOCKED|ACCEPT|NEEDS-INFO|REJECT)(?![\w-])/);
+  const first = (lines[0] || '').match(/^(?:(VERDICT|STATUS|GATE):\s*)?(PASS|FAIL|CHANGES|APPROVE|ESCALATE|READY|BLOCKED|ACCEPT|NEEDS-INFO|REJECT|CLARIFY)(?![\w-])/);
   if (first) { out.push(`<span class="verdict ${TONE[first[2]]}">${esc(lines[0])}</span>`); i = 1; }
   while (i < lines.length) {
     const l = lines[i];

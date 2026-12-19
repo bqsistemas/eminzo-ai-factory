@@ -397,7 +397,7 @@ decides (ADR 0001). The cycle runs in your session, only for a job you launched 
    `factory/bin/job <id> clarify answer <option number | text | --recommended | --done>` records your answer with your gh user and the time.
    `--done` (or the word `done`) stops: the questions left are not asked.
 3. When every question is answered or you stop, the engine writes `clarifications.md` in the job folder (`## Clarifications`, then a
-   `### Session <date>` with one `- Q: ... -> A: ... (@user)` line per question; a second cycle adds a second session), posts one agreements
+   `### Session <date>` with one `- Q: ... → A: ... (@user)` line per question; a second cycle adds a second session), posts one agreements
    comment on the issue (marker `<!-- factory:clarify <id> -->`, in the configured `language`, saying that comments written after the build
    starts are read on the pull request), keeps the job in `intake` and records `clarify: { cycles, last }` in `job.json`. If the comment
    cannot be posted, the file and the answers stay, and `factory/bin/job <id> to intake` posts it later.

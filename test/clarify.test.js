@@ -7,6 +7,7 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, ok, refused, INTAKE } from './helpers/job-harness.js';
 import { tempDir } from './helpers/tmp.js';
+import { jobDetail } from '../factory/lib/state/jobs.js';
 
 // The harness's fake gh plus `gh api user` (the person answering) and a switch to make issue comments fail.
 const wrapGh = (real, stateFile) => `#!${process.execPath}
@@ -45,6 +46,12 @@ function fixture({ enabled = true, labels = [{ name: 'factory' }] } = {}) {
     const file = join(t.root, 'factory/config.json');
     writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), clarify: { enabled } }));
   }
+  t.setComments = (n, comments) => {
+    const f = join(t.dir, 'gh-state.json');
+    const st = JSON.parse(readFileSync(f, 'utf8'));
+    st.issues[n].comments = comments;
+    writeFileSync(f, JSON.stringify(st));
+  };
   t.issue(7, { labels });
   t.clarifyComments = () => t.calls().filter((c) => c.args[0] === 'issue' && c.args[1] === 'comment' && String(c.body).includes('<!-- factory:clarify '));
   return t;
@@ -278,6 +285,80 @@ describe('clarify cycle', { concurrency: true }, () => {
     assert.match((await t.job(id, 'to', 'spec')).stderr, /CLARIFY/);
     ok(t, await t.job(id, 'clarify', 'answer', '--done'));
     assert.deepEqual(JSON.parse(ok(t, await t.job(id, 'clarify', 'next', '--json'))), { done: true });
+  });
+
+  test('a cycle whose last answer was saved but never closed is closed by the next command', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', CLARIFY(1));
+    ok(t, await t.job(id, 'clarify', 'next'));
+    // The process died after the answer was saved and before finishClarify ran.
+    const job = t.json(id);
+    job.clarifying.answers.push({ n: 1, text: 'Option two: wide scope', by: 'pat', at: new Date().toISOString() });
+    writeFileSync(join(t.root, 'factory/jobs', id, 'job.json'), JSON.stringify(job));
+    assert.equal(ok(t, await t.job(id, 'clarify', 'next')), 'done');
+    assert.match(t.read(id, 'clarifications.md'), /Option two: wide scope \(@pat\)/);
+    assert.equal(t.clarifyComments().length, 1);
+    assert.equal(t.json(id).clarify.cycles, 1);
+  });
+
+  test('answering a cycle with nothing left to ask is a clean refusal, never a crash', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', CLARIFY(1));
+    ok(t, await t.job(id, 'clarify', 'next'));
+    const job = t.json(id);
+    job.clarifying.answers.push({ n: 1, text: 'x', by: 'pat', at: new Date().toISOString() });
+    writeFileSync(join(t.root, 'factory/jobs', id, 'job.json'), JSON.stringify(job));
+    const res = await t.job(id, 'clarify', 'answer', '1');
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /^refused: /m);
+    assert.doesNotMatch(res.stderr, /TypeError/);
+  });
+
+  test('intake writing the same CLARIFY again after a finished cycle is refused: it must decide or change its questions', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', CLARIFY(1));
+    ok(t, await t.job(id, 'clarify', 'next'));
+    ok(t, await t.job(id, 'clarify', 'answer', '--recommended'));
+    assert.equal(ok(t, await t.job(id, 'clarify', 'next')), 'done', 'asking again is just done');
+    await new Promise((r) => setTimeout(r, 20));
+    t.write(id, 'intake.md', CLARIFY(1)); // intake ran again and wrote the very same questions
+    await fails(t, id, /refused: intake wrote the same CLARIFY again.*intake must decide/s, 'clarify', 'next');
+    t.write(id, 'intake.md', CLARIFY(1, { text: 'A different question?' }));
+    assert.match(ok(t, await t.job(id, 'clarify', 'next')), /A different question\?/);
+  });
+
+  test('an agreements comment that GitHub already has is not posted twice', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', CLARIFY(1));
+    ok(t, await t.job(id, 'clarify', 'next'));
+    ok(t, await t.job(id, 'clarify', 'answer', '--recommended'));
+    assert.equal(t.clarifyComments().length, 1);
+    // gh posted it, then the process died before job.json said so.
+    const job = t.json(id);
+    delete job.clarifying.comment;
+    writeFileSync(join(t.root, 'factory/jobs', id, 'job.json'), JSON.stringify(job));
+    ok(t, await t.job(id, 'to', 'intake'));
+    assert.equal(t.clarifyComments().length, 1, 'no second comment');
+    assert.equal(t.json(id).clarifying.comment, 'posted');
+    // Someone else pasting the marker does not count.
+    const u = fixture();
+    const id2 = await newJob(u);
+    u.write(id2, 'intake.md', CLARIFY(1));
+    ok(u, await u.job(id2, 'clarify', 'next'));
+    u.setComments(7, [{ author: { login: 'eve' }, body: `<!-- factory:clarify ${id2} -->`, viewerDidAuthor: false, createdAt: new Date().toISOString() }]);
+    ok(u, await u.job(id2, 'clarify', 'answer', '--recommended'));
+    assert.equal(u.clarifyComments().length, 1);
+  });
+
+  test('the job detail names a CLARIFY intake as clarify', async () => {
+    const t = fixture();
+    const id = await newJob(t);
+    t.write(id, 'intake.md', CLARIFY(1));
+    assert.equal(jobDetail(t.root, t.json(id)).intake.decision, 'clarify');
   });
 
   test('the pipeline graph shows intake → intake as "clarify"', async () => {
