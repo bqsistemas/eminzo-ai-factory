@@ -306,7 +306,7 @@ export function doctor({ version, home, env, cwd, json = false, out = process.st
     out.write(`${JSON.stringify({ version, ok: !failed, checks: results, repository, report: { summary: counts, checks: report } })}\n`);
   } else {
     const color = Boolean(out.isTTY) && !env?.NO_COLOR;
-    out.write(`${renderDoctor({ results, report, version, cols: columnsOf(out, env), color, truecolor: /truecolor|24bit/i.test(env?.COLORTERM ?? '') })}\n`);
+    out.write(`${renderDoctor({ results, report, version, home, cols: columnsOf(out, env), color, truecolor: /truecolor|24bit/i.test(env?.COLORTERM ?? '') })}\n`);
   }
   return failed ? 1 : 0;
 }

@@ -12,7 +12,7 @@ export const SECTIONS = [
   { id: 'repository', title: 'Repository' },
 ];
 const MAX_WIDTH = 100;
-const LABEL = 17;
+const LABEL = 18;
 const GLYPH = { ok: '✓', warn: '!', error: '✗', info: '·' };
 
 /** `{ ok, warn, error, info }` counts of a report. */
@@ -25,14 +25,17 @@ export function summaryLine(counts) {
 }
 
 /**
+ * `home` (optional) is shortened to `~` in what is shown.
  * @param {{ results: { id: string, detail: string }[], report: { id: string, status: string, group: string, label: string, fix: string | null }[],
  *   version: string, cols?: number, color?: boolean, truecolor?: boolean }} input
  */
-export function renderDoctor({ results, report, version, cols = 80, color = false, truecolor = false }) {
+export function renderDoctor({ results, report, version, cols = 80, color = false, truecolor = false, home = null }) {
   const th = makeTheme({ color, truecolor });
   const width = Math.max(40, Math.min(cols, MAX_WIDTH));
   const inner = width - 4;
   const detailOf = new Map(results.map((r) => [r.id, r.detail]));
+  // The person's home folder reads as ~, so a long path does not fill the box.
+  const short = (text) => (home ? text.split(`${home}/`).join('~/') : text);
   const paint = { ok: th.ok, warn: th.warn, error: th.bad, info: th.muted };
 
   const head = `${th.brand(th.bold('eminzo'))} ${th.muted('/')} doctor`;
@@ -45,12 +48,12 @@ export function renderDoctor({ results, report, version, cols = 80, color = fals
     const body = [];
     for (const c of items) {
       // A fix is shown on its own line, so the "; run: <command>" a detail carries is not repeated.
-      const detail = c.fix && c.status !== 'ok' ? clean(detailOf.get(c.id)).replace(/;?\s*run: .*$/, '') : clean(detailOf.get(c.id));
+      const detail = c.fix && c.status !== 'ok' ? short(clean(detailOf.get(c.id))).replace(/;?\s*run: .*$/, '') : short(clean(detailOf.get(c.id)));
       const room = Math.max(16, inner - 2 - LABEL);
       const text = wrap(detail || '-', room);
       body.push(`${paint[c.status](GLYPH[c.status])} ${padEnd(th.bold(clean(c.label)), LABEL)}${text[0]}`);
       for (const more of text.slice(1)) body.push(`${' '.repeat(2 + LABEL)}${more}`);
-      if (c.fix && c.status !== 'ok') for (const fix of wrap(`→ ${clean(c.fix)}`, room)) body.push(`${' '.repeat(2 + LABEL)}${th.brand(fix)}`);
+      if (c.fix && c.status !== 'ok') for (const fix of wrap(`→ ${short(clean(c.fix))}`, room)) body.push(`${' '.repeat(2 + LABEL)}${th.brand(fix)}`);
     }
     lines.push('', ...box(section.title, body, width, th));
   }
