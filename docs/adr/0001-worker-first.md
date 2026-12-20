@@ -8,6 +8,8 @@ Date: 2026-12-19
 
 Enforced by: `test/stage-contracts.test.js`, `test/runtimes.test.js`, `test/provider-parity.test.js`, `test/size-limits.test.js`
 
+Validation: `docs/worker-first/validation.md`
+
 ## Context
 
 - Today intake, the spec writer and the builder are three agents. Each starts cold and re-reads what the previous one already learned, so every handoff costs tokens and loses detail.
