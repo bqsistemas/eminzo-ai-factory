@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { shellQuote } from '../factory/lib/sandbox.js';
@@ -273,8 +273,8 @@ test('build Bash: the config authorizes caches expressly, and only absolute or ~
 
 test('build Bash: cwd outside the worktree and the full suite are still denied; no sandbox, or one that does not work, means no shell and no way to turn it off', () => {
   const s = buildSetup();
-  assert.match(bashAt(s, 'git status', s.other).deny, /another job|not in it/);
-  assert.match(bashAt(s, 'git status', s.outside).deny, /not in it|another job|outside/);
+  assert.match(bashAt(s, 'git status', s.other).deny, /another job's worktree or a folder of worktrees/);
+  assert.match(bashAt(s, 'git status', s.outside).deny, /which is not in it/);
   assert.match(bashAt(s, 'git status', join(s.root, 'nope')).deny, /session cwd/);
   assert.match(bashAt(s, 'npm test').deny, /guard-tests/);
   for (const [platform, tool] of [['win32', { reason: 'no OS sandbox is available on win32' }], ['darwin', { reason: '/usr/bin/sandbox-exec is not installed' }], ['linux', { reason: 'bwrap (bubblewrap) is not installed' }]]) {
@@ -357,14 +357,23 @@ test('build Bash: when the worktree cannot be determined the call is denied, nev
   assert.match(bashAt(nope, 'make', nope.root).deny, /active repository/, 'a repository that is not the job\'s');
   const merged = multiSetup('api');
   writeFileSync(join(merged.job, 'job.json'), JSON.stringify({ id: ID, stage: 'build', repos: [{ name: 'web', main: true }, { name: 'api', merged: true }], building: { repo: 'api' } }));
-  assert.match(bashAt(merged, 'make', merged.root).deny, /active repository/);
+  assert.equal(bashAt(merged, 'make', merged.root).allow, true, 'a stale building naming a merged repo, with one live repo left: that one');
+  assert.ok(bashAt(merged, 'make', merged.root).updatedInput.command.startsWith(`(cd ${shellQuote(realpathSync(merged.worktree))} && `));
+  const staleMany = multiSetup('api');
+  writeFileSync(join(staleMany.job, 'job.json'), JSON.stringify({ id: ID, stage: 'build', repos: [{ name: 'web', main: true }, { name: 'api', merged: true }, { name: 'db' }], building: { repo: 'api' } }));
+  mkdirSync(join(staleMany.root, '.worktrees/repos/db', ID), { recursive: true });
+  assert.match(bashAt(staleMany, 'make', staleMany.root).deny, /no valid active repository; run `job .* building <name>`/, 'several live repos: the worker must name one');
+  const foreign = multiSetup('api');
+  writeFileSync(join(foreign.job, 'job.json'), JSON.stringify({ id: ID, stage: 'build', repos: [{ name: 'web', main: true }], building: { repo: 'ghost' } }));
+  assert.match(bashAt(foreign, 'make', foreign.root).deny, /no valid active repository/, 'a repo that was never the job\'s is not merged: deny');
   const gone = buildSetup();
   rmSync(gone.worktree, { recursive: true, force: true });
   assert.match(bashAt(gone, 'git status', gone.root).deny, /worktree.*does not exist|missing/);
   const s = buildSetup();
   for (const cwd of [null, 'relative/dir', join(s.root, 'nope')]) assert.match(bashAt(s, 'ls', cwd).deny, /session cwd/, String(cwd));
-  assert.match(bashAt(s, 'ls', s.outside).deny, /not in it|outside/, 'a cwd outside the main checkout is not redirected');
-  assert.match(bashAt(s, 'ls', s.other).deny, /another job/, 'another job\'s worktree is not redirected');
+  assert.match(bashAt(s, 'ls', s.outside).deny, /which is not in it/, 'a cwd outside the main checkout is not redirected');
+  assert.match(bashAt(s, 'ls', s.other).deny, /another job's worktree or a folder of worktrees/, 'another job\'s worktree is not redirected');
+  assert.match(bashAt(s, 'ls', join(s.root, '.worktrees')).deny, /the worktrees folder itself/, 'the folder of worktrees is not a worktree');
   const noJob = s.call('Bash', { command: 'ls' }, { agent_transcript_path: undefined });
   assert.ok(noJob.deny || noJob.updatedInput === undefined, 'no job context never gets a sandboxed shell');
 });
@@ -380,6 +389,16 @@ test('build Bash: the other guards use the EFFECTIVE directory, and the engine c
   mkdirSync(join(multi.root, 'factory/lib'), { recursive: true });
   writeFileSync(join(multi.root, 'factory/lib/job.js'), '// engine\n');
   assert.match(bashAt(multi, `factory/bin/job ${ID} building api`, multi.root).updatedInput.command, /^FACTORY_ROOT=.* building api$/, 'the worker can name the active repo before it has one');
+});
+
+test('the sandbox probe runs in the effective directory, so it exercises the cd it authorizes', () => {
+  const s = buildSetup();
+  const rec = join(tempDir('stage-guard-probe-'), 'pwd.txt');
+  const script = join(dirname(rec), 'fake-sandbox');
+  writeFileSync(script, `#!/bin/sh\npwd > ${shellQuote(rec)}\nexit 1\n`, { mode: 0o755 });
+  const v = bashAt(s, 'ls', s.root, { platform: 'darwin', tool: { kind: 'sandbox-exec', path: script } });
+  assert.match(v.deny, /must run in an OS sandbox and cannot/);
+  assert.equal(readFileSync(rec, 'utf8').trim(), realpathSync(s.worktree));
 });
 
 test('build Bash: a missing sandbox still means no shell when the cwd is the main checkout', () => {

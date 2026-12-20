@@ -48,7 +48,7 @@ describe('build isolation with the real OS sandbox', { skip }, () => {
     assert.equal(readFileSync(join(s.job, 'build.md'), 'utf8'), 'STATUS: READY\n');
   });
 
-  test('a shell that starts in the MAIN checkout runs in the job worktree; `cd ..` and writes to the main checkout stay denied', () => {
+  test('a shell that starts in the MAIN checkout runs in the job worktree; `cd ..` and writes to the main checkout stay denied (sandbox-exec on macOS, bwrap on Linux: whichever this machine has)', () => {
     const s = buildSetup();
     const fromMain = (command) => {
       const v = decide({ tool_name: 'Bash', tool_input: { command }, cwd: s.root, agent_transcript_path: s.transcript }, s.env, { probe: true });

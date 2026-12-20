@@ -156,11 +156,16 @@ function executionDir(ctx, p, input) {
   const cwd = realResolve('/', input.cwd);
   if (p.dirs.some((d) => inside(cwd, d))) return { cwd, redirected: false };
   if (!inside(cwd, p.main)) return denied(`the shell starts in ${input.cwd}, which is not in it`);
-  if (inside(cwd, join(p.main, '.worktrees'))) return denied(`the shell starts in ${input.cwd}, a worktree of another job, which is not this job's`);
+  const worktrees = join(p.main, '.worktrees');
+  if (cwd === worktrees) return denied(`the shell starts in ${input.cwd}, the worktrees folder itself, which is not a worktree`);
+  if (inside(cwd, worktrees)) return denied(`the shell starts in ${input.cwd}, another job's worktree or a folder of worktrees, which is not this job's`);
   let dir = p.dirs[0];
   const named = ctx.job.building?.repo;
-  const active = typeof named === 'string' ? p.byName.get(named.toLowerCase()) : undefined;
-  // A named active repository must resolve (a merged or foreign one is refused); with several repositories one must be named.
+  let active = typeof named === 'string' ? p.byName.get(named.toLowerCase()) : undefined;
+  // A stale `building` naming a repository that has since merged is deterministic when exactly one live repository remains.
+  const merged = typeof named === 'string' && (ctx.job.repos ?? []).some((r) => r?.merged && String(r.name).toLowerCase() === named.toLowerCase());
+  if (!active && merged && p.dirs.length === 1) active = p.dirs[0];
+  // A named active repository must resolve (a foreign one is refused); with several live repositories one must be named.
   if ((named !== undefined && !active) || (p.dirs.length > 1 && !active)) {
     return denied(`the job has no valid active repository; run \`job ${ctx.jobRel.split('/').pop()} building <name>\` first`);
   }

@@ -101,7 +101,7 @@ export function probe(plan, cwd, tool) {
   const run = (command) => {
     const wrapped = wrapCommand(command, plan, cwd, tool);
     if (wrapped.deny) return { reason: wrapped.deny };
-    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000 });
+    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000, cwd: existsSync(cwd) ? cwd : undefined });
   };
   const noop = run('exit 0');
   if (noop.reason) return noop;
@@ -115,7 +115,7 @@ export function probe(plan, cwd, tool) {
   return { ok: true };
 }
 
-/** The probe of this OS's sandbox for a policy, the way the build hook runs it (plan from the policy, the main checkout as cwd). */
+/** The probe of this OS's sandbox for a policy, the way the build hook runs it (plan from the policy, the main checkout as cwd); the probe runs in `cwd`, as the real command will. */
 export function checkSandbox(policy, main, { platform = process.platform, tool = sandboxTool(platform) } = {}) {
   return probe(planOf(policy, main, platform), main, tool);
 }
