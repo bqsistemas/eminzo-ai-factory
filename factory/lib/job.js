@@ -27,7 +27,7 @@
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
 //   job <id> provider <name>           rebind to another provider (not while merging or finished); re-routes agents/models
-//   job <id> selfcheck                 the builder's check before READY: protected tests and uncommitted changes fail it (exit 1 lists each problem); AC tests, plan.md and the Module map are warnings; "selfcheck: ok" when nothing fails
+//   job <id> selfcheck                 the builder's check before READY: protected tests, uncommitted changes and a build.md claim git does not back fail it (exit 1 lists each problem); AC tests, plan.md and the Module map are warnings; "selfcheck: ok" when nothing fails
 //   job <id> promote                   xs lane only: lane becomes normal, stage spec, the XS round counts as round 1
 //   job <id> approve-spec              at spec-review: records the gh user's approval of the posted spec.md (its SHA-256);
 //                                      the stage does not change: run `job <id> to build` next
@@ -117,6 +117,8 @@ import {
   clarificationsEntry, escalationEntry, lessonsEntry, memoryAfterWrite, memoryStatus, memoryWrite, renderMemory, repoProject, searchQuery, specEntry, memoryPromptLines,
 } from './memory.js';
 import { memoryReadLevels, memoryScope, promoteEntry, promoteExplicit } from './memory-levels.js';
+import { attemptRecord, citedPaths, deltaFindings } from './round-delta.js';
+export { citedPaths };
 import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
@@ -1181,6 +1183,7 @@ function nextRound(c, job) {
   job.reviews = {};
   delete job.carried;
   delete job.gated;
+  delete job.attempt;
 }
 
 // --- incremental review ---------------------------------------------------------
@@ -1240,18 +1243,6 @@ function repoChangedSince(job, entry) {
 function touchesLensRepos(job, lens) {
   const scope = job.review_scope?.[lens];
   return jobRepos(job).filter((r) => !r.merged && (!Array.isArray(scope) || scope.includes(r.name))).some((r) => repoChangedSince(job, r));
-}
-
-/** The `path` of every `path:line` reference in a review file; absolute paths are made relative to `root`. */
-export function citedPaths(text, root = '') {
-  const out = new Set();
-  const prefix = root ? `${root.replace(/\/+$/, '')}/` : null;
-  for (const m of String(text ?? '').matchAll(/(?:^|[\s`*"'[(])((?:\/|\.\/)?(?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z0-9]+):\d+/g)) {
-    let path = m[1];
-    if (prefix && path.startsWith(prefix)) path = path.slice(prefix.length);
-    out.add(path.replace(/^\.\//, ''));
-  }
-  return out;
 }
 
 // Paths that never need a UI or UX re-look by default: documentation and tests.
@@ -3431,6 +3422,10 @@ export const TRANSITIONS = {
   },
   'build>gate'(c, job) {
     if (!firstLine(file(c, job, 'build.md'))?.startsWith('STATUS: READY')) throw new Refused('build.md does not start with STATUS: READY');
+    // What build.md claims must match what git says the round changed; an empty round that claims nothing is allowed.
+    const found = deltaFindings(c.root, c.config, job);
+    if (found.problems.length) throw new Refused(found.problems.join('; '));
+    for (const note of found.notes) process.stderr.write(`warning: ${note}\n`);
     if (job.lane === 'xs') assertXsLimits(c, job);
     let pr = openPr(c, job);
     // One repository: the builder opened the PR. Several: the builder only pushed, the engine opens every PR, the main one too.
@@ -3438,6 +3433,7 @@ export const TRANSITIONS = {
     else if (!pr) throw new Refused(`no open PR for factory/${job.id}`);
     job.pr = pr;
     job.gate = 'pending';
+    job.attempt = attemptRecord(c.config, job, found.notes); // the head the gate checks, for the retry note of the next attempt
     recordTests(c, job);
     if (isMultiRepo(job)) { resetRepoGates(job); routeRepos(c, job, { widen: false }); }
     delete job.gate_fail;
@@ -3840,6 +3836,7 @@ function transition(c, id, to, note) {
   }
   if (['review', 'approve', 'needs-human'].includes(job.stage)) updatePrRecord(c, job);
   if (job.stage !== 'gate') endWait(job, now()); // a job that leaves the gate is no longer held
+  if (job.stage === 'merged' || job.stage === 'rejected') delete job.attempt;
   saveJob(c, job);
   return `${job.id} ${job.stage}`;
 }

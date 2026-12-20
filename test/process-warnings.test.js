@@ -7,6 +7,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { git, setup, ok, building } from './helpers/check-reuse-harness.js';
+import { push } from './helpers/ship.js';
 
 const PLAN = '# Plan\n\n## Files that change\n- feature.txt\n\n## Order of work\n1. test\n\n## Risks\nnone\n\n## Proof\n- AC-1: test/feature.test.js\n';
 
@@ -51,6 +52,7 @@ async function gated(t, { tidy = false } = {}) {
   }
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   assert.equal(t.read(id, 'round-1/checks.md').split('\n')[0], 'GATE: PASS');
@@ -127,6 +129,7 @@ async function secondRound(t, id, worktree, { files }) {
   git(worktree, 'add', '-A');
   git(worktree, 'commit', '-q', '-m', 'fix: round 2');
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   assert.equal(t.read(id, 'round-2/checks.md').split('\n')[0], 'GATE: PASS');
@@ -154,6 +157,7 @@ test('the same warnings are posted once across rounds; a changed list is posted 
   git(worktree, 'add', '-A');
   git(worktree, 'commit', '-q', '-m', 'fix: round 3');
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   ok(await t.job(id, 'to', 'review'));

@@ -10,6 +10,7 @@ import { checksInputs } from '../../factory/lib/check-stamp.js';
 import { LOCAL_CONFIG } from '../../factory/lib/util.js';
 import { tempDir } from './tmp.js';
 import { tempHomeEnv } from './temp-home.js';
+import { push } from './ship.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -197,6 +198,7 @@ async function approvedWithRealGate(t) {
   git(worktree, 'commit', '-q', '-m', 'feat: branch work');
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   ok(await t.job(id, 'to', 'review'));

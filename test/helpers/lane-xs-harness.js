@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
 import { tempHomeEnv } from './temp-home.js';
+import { push } from './ship.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -197,6 +198,7 @@ async function xsToBuild(t, opts = {}) {
 async function xsToGate(t, id, pr = 31, build = 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n') {
   t.write(id, 'build.md', build);
   t.pr(pr, `factory/${id}`);
+  push(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
 }
 

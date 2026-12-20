@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { push } from './helpers/ship.js';
 import { git, setup, ok, refused, INTAKE } from './helpers/job-harness.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
@@ -162,6 +163,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     git(wt, 'commit', '-q', '-m', 'round two work');
     assert.match(await prompt(t, id), new RegExp(`^Previous round head: ${head1}$`, 'm'));
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(t.json(id).round_heads, { 1: head1, 2: git(wt, 'rev-parse', 'HEAD') });

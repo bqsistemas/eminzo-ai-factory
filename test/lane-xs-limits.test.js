@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decideLane } from '../factory/lib/route.js';
+import { push } from './helpers/ship.js';
 import { git, setup, ok, refused, config, xsToBuild, xsToGate, commitInWorktree } from './helpers/lane-xs-harness.js';
 
 describe('review fixes: the script enforces the xs limits at build to gate', { concurrency: true }, () => {
@@ -37,6 +38,7 @@ describe('review fixes: the script enforces the xs limits at build to gate', { c
       }
       t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
       t.pr(31, `factory/${id}`);
+      push(t, id);
       await refused(t, id, 'to', 'gate');
       const err = (await t.job(id, 'to', 'gate')).stderr;
       assert.match(err, why);

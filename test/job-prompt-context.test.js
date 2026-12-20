@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { push } from './helpers/ship.js';
 import { git, setup, ok, refused, INTAKE } from './helpers/job-harness.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
@@ -127,6 +128,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     commitIn(t, id, 'src/a.css'); // cited by ux in round 1
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 3);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui', 'ux'], 'ux reruns because src/a.css changed');
@@ -145,6 +147,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     commitIn(t, id, 'pages/sub/y.html'); // `pages/*.html` does not match a nested path
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 3);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui']);
@@ -261,6 +264,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     commitIn(t, id, 'src/unrelated.js');
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 3);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui', 'ux'], 'a code file wakes ux when the adapter has no review_paths');
