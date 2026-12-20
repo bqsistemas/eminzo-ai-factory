@@ -1,6 +1,6 @@
 # Worker-first audit: how main runs a job today
 
-Read on 2026-12-19 from `main` at 1a712c7. This is the baseline that worker-first replaces. File references are approximate; re-check them before editing. `J` = `factory/lib/job.js`.
+Read on 2026-12-19 from `main` at 1a712c7. This is the baseline that worker-first replaces. File references are approximate; re-check them before editing. `J` = `factory/lib/job.js`. What was verified on the worker-first branch is in `docs/worker-first/validation.md`.
 
 ## Normal path
 
