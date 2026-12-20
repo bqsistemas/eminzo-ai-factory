@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 
 import { codexJobCost, jobCost, jobCostBreakdown, orchestratorCost, readAgentTranscripts } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
-import { isolatedHomeEnv } from './helpers/temp-home.js';
+import { homeConfigEnv, writeHomeConfig } from './helpers/temp-home.js';
 
 const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-12, `${a} != ${b}`);
 const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
@@ -161,16 +161,18 @@ test('an unavailable Codex cost carries no breakdown', () => {
 });
 
 // ---- job sync -----------------------------------------------------------------------
-function syncFixture(job, config) {
+// `prices` is the general config (~/.eminzo/config.json): `{ prices }` for Claude, `{ codex_prices }` for Codex.
+function syncFixture(job, prices) {
+  const home = homeConfigEnv(prices);
   const base = tempDir('cost-sync-');
   const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
   const jobFile = join(base, 'factory/jobs', job.id, 'job.json');
   put(jobFile, JSON.stringify({ stage: 'build', round: 1, reviews: {}, ...job, worktree: join(base, '.worktrees', job.id) }));
-  put(join(base, 'factory/config.json'), JSON.stringify(config));
+  put(join(base, 'factory/config.json'), '{}'); // a repository config carries no prices
   const run = (env) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), [job.id, 'sync'], {
-    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...home, FACTORY_ROOT: base, ...env },
   });
-  return { base, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
+  return { base, home, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
 }
 
 test('job sync persists cost_by_agent for a Claude job and keeps the existing fields', () => {
@@ -192,7 +194,7 @@ test('job sync persists cost_by_agent for a Claude job and keeps the existing fi
 });
 
 test('job sync persists cost_by_agent for a Codex job and drops it when the cost turns unavailable', () => {
-  const fx = syncFixture({ id: ID, provider: 'codex' }, { providers: { codex: { prices: CPRICES } } });
+  const fx = syncFixture({ id: ID, provider: 'codex' }, { codex_prices: CPRICES });
   const sessions = join(fx.base, 'sessions');
   const wt = join(fx.base, '.worktrees', ID);
   const rows = (cwd, extra = []) => session('s-build', [prompt(contract(1, 'builder')), ev('turn_context', { cwd, model: 'model' }), snap(1000, 100), ...extra])
@@ -203,7 +205,7 @@ test('job sync persists cost_by_agent for a Codex job and drops it when the cost
   assert.equal(job.cost_status, 'available');
   close(job.cost_by_agent.by_role.builder, 12000 / 1e6);
   // The price disappears: unavailable, and the stale breakdown must go with it.
-  fx.put(join(fx.base, 'factory/config.json'), JSON.stringify({ providers: { codex: { prices: {} } } }));
+  writeHomeConfig(fx.home, {});
   assert.equal(fx.run({ FACTORY_CODEX_SESSIONS: sessions }).status, 0);
   job = fx.read();
   assert.equal(job.cost_status, 'unavailable');
@@ -243,7 +245,7 @@ test('job summary --orchestrator prints the orchestrator line, and the plain sum
   const fx = syncFixture({ id: ID, provider: 'claude', title: 'T', issue: 9 }, { prices: PRICES });
   const env = { FACTORY_TRANSCRIPTS: orchestratorFixture() };
   const run = (...args) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), args, {
-    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: fx.base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...fx.home, FACTORY_ROOT: fx.base, ...env },
   });
   const plain = run('summary');
   assert.equal(plain.status, 0, plain.stderr);

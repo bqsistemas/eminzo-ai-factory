@@ -167,7 +167,7 @@ export const COST_TEXT_EN = Object.freeze({
   costUnavailable: 'Cost unavailable',
   costUnavailableCount: '{n} unavailable',
   costHintDefault: 'Sync this job to check cost availability.',
-  costHint_missing_price: 'Configure exact-model Codex prices in factory/config.json, then sync.',
+  costHint_missing_price: 'Configure exact-model Codex prices in ~/.eminzo/config.json (codex_prices), then sync.',
   costHint_missing_model: 'Check the rollout model metadata, then sync.',
   costHint_no_associated_usage: 'Run a dedicated job worker, then sync after usage is recorded.',
   costHint_ambiguous_session: 'Use a dedicated, unforked session for this job; shared usage cannot be priced safely.',

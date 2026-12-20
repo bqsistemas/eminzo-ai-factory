@@ -267,6 +267,17 @@ through to the one below, per value:
 A wrong type or value is refused, naming the file and the key. `eminzo job capabilities [--json]` prints each value and
 the layer that set it (`default`, `home`, `team` or `local`), one line per value, so two values of `issue_comments` can come from different layers; with `--json`, each capability also has `sources` (the layer of each value) next to `source` (the highest one). It changes nothing. With `code_index.enabled` on, it adds one line, `code_index.installed true <version>` or `code_index.installed false <why>`; with `memory.enabled` on, `memory.installed true <version>` or `memory.installed false <why>` likewise.
 
+### Cost and model prices
+
+The cost of a job is computed from the agents' transcripts, with prices in USD per million tokens that belong to the machine, not to a repository. They come from two places, lowest to highest:
+
+1. the engine's defaults, built in and versioned with each release (`factory/lib/prices.js`): `fable-5-2` (also `mythos-5-2`), `fable-5-1`, `fable-5`, `opus-5-5`, `opus-5`, `sonnet-5-5`, `sonnet-5`, `haiku-5-5`, and the bare aliases `fable`, `opus`, `sonnet`, `haiku` as fallbacks equal to the latest version, plus the Codex models `gpt-6-luna` and `gpt-6.1-sol`;
+2. `~/.eminzo/config.json` (this machine; `HOME` or `USERPROFILE`): `prices` for Claude and `codex_prices` for Codex override or extend the defaults per key, each entry `{ "input", "output", "cache_write", "cache_read" }` and optionally `"cache_write_1h"` (the 1 hour cache rate; without it the 1 hour tokens are billed at `cache_write`). A malformed entry is ignored with a warning and never stops the cost.
+
+A Claude key is matched inside the transcript's model id, must end at a version boundary, and the longest key wins, so `opus-5-5` beats `opus-5` beats `opus`; a model of a version the table does not name (`opus-5-6`) has no price and its cost stays unknown, not an older price (a bare alias still covers older generations, such as `claude-opus-4-5`). An override that sets `cache_write` without `cache_write_1h` bills 1 hour tokens at that `cache_write`. When the transcript splits cache writes by lifetime (`cache_creation.ephemeral_5m_input_tokens` and `ephemeral_1h_input_tokens`) each part is priced at its own rate; otherwise all cache writes use the 5 minute rate. `haiku-5-5` is priced for prompts up to 100k tokens; the dearer tier of longer prompts is not modelled. Codex prices are exact model ids. A model with no price keeps its cost unknown (never $0).
+
+`factory/config.json` carries no prices. A repository that still has `prices` or `providers.codex.prices` has them ignored, and `eminzo doctor` and `job sync` warn that they moved to the general config.
+
 ### The code index (optional)
 
 `code_index.enabled: true` makes the engine keep a [CodeGraph](https://github.com/colbymchenry/codegraph) symbol index of each job's worktree (ADR 0002). To turn it on:

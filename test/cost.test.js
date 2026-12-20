@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { jobCost } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
-import { isolatedHomeEnv } from './helpers/temp-home.js';
+import { homeConfigEnv, isolatedHomeEnv } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 
@@ -73,13 +73,14 @@ function setupRoot() {
   const root = join(dir, 'root');
   const transcripts = join(dir, 'transcripts');
   const write = (path, text) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, text); };
-  write(join(root, 'factory/config.json'), JSON.stringify({ repo: 'https://github.com/example/app', prices: PRICES }));
+  write(join(root, 'factory/config.json'), JSON.stringify({ repo: 'https://github.com/example/app' }));
   write(join(transcripts, 'session-1/subagents/agent-a.jsonl'), BUILDER);
   write(join(transcripts, 'session-1/subagents/agent-b.jsonl'), REVIEWER);
   write(join(transcripts, 'session-2/subagents/agent-c.jsonl'), OTHER);
   // The orchestrator's own transcript sits outside subagents/ and is ignored.
   write(join(transcripts, 'session-1.jsonl'), BUILDER.replaceAll('msg_', 'main_'));
-  return { root, transcripts, write };
+  // Prices are general: the synthetic rates sit in the (throwaway) home config, not in the repository.
+  return { root, transcripts, write, home: homeConfigEnv({ prices: PRICES }) };
 }
 
 const jobJson = (fields) => JSON.stringify({
@@ -88,14 +89,14 @@ const jobJson = (fields) => JSON.stringify({
 }, null, 2);
 
 test('AC-6: job sync writes cost_usd from FACTORY_TRANSCRIPTS and refreshes reviews from round files', () => {
-  const { root, transcripts, write } = setupRoot();
+  const { root, transcripts, write, home } = setupRoot();
   const dir = join(root, 'factory/jobs/004-dark-mode');
   write(join(dir, 'job.json'), jobJson({ id: '004-dark-mode', stage: 'review', reviews: { code: 'pending', ui: 'pending' } }));
   write(join(dir, 'round-1/review-code.md'), 'VERDICT: PASS\n');
   write(join(dir, 'round-1/review-ui.md'), 'not a verdict\n');
 
   const res = spawnSync(join(repo, 'factory/bin/job'), ['004-dark-mode', 'sync'], {
-    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts },
+    encoding: 'utf8', env: { ...process.env, ...home, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts },
   });
   assert.equal(res.status, 0, res.stderr);
   const job = JSON.parse(readFileSync(join(dir, 'job.json'), 'utf8'));

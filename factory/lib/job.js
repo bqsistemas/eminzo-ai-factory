@@ -80,6 +80,7 @@ import { STAGE_COLUMNS, formatDuration, costAvailable, costLabel } from '../acti
 import { isLegacyCrossRepo, isMultiRepo, jobRepos, mergeOrder } from '../job-repos.js';
 import { crossGh, crossGhWithBody, repoArgs } from './cross-gh.js';
 import { baselineText, computeBaseline } from './baseline.js';
+import { pricesFor } from './prices.js';
 import { codexAccounting, jobCostBreakdown, jobUsageBreakdown, orchestratorCost, readAgentTranscripts, readCodexRollouts } from './cost.js';
 import { KINDS, jobProfile } from './profile.js';
 import { checksInputs, mergeBase, testedBy } from './check-stamp.js';
@@ -3905,17 +3906,17 @@ function sync(c, id) {
   delete job.usage_by_agent; // same rule: tokens and tool calls follow the cost
   if (job.provider === 'codex') {
     const rollouts = readCodexRollouts(codexSessionsDir(), c.root);
-    const prices = c.config.providers?.codex?.prices ?? {};
-    const { cost, usage } = codexAccounting(rollouts, job, prices, c.root);
+    const { cost, usage } = codexAccounting(rollouts, job, pricesFor(c.config).codex, c.root);
     Object.assign(job, cost);
     if (usage) job.usage_by_agent = usage;
   } else {
     const transcripts = readAgentTranscripts(transcriptsDir(c.root));
-    const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, c.config.prices ?? {});
+    const prices = pricesFor(c.config).claude;
+    const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, prices);
     if (Object.keys(byAgent.by_role ?? {}).length) {
       job.cost_usd = cost_usd;
       job.cost_by_agent = byAgent;
-      job.usage_by_agent = jobUsageBreakdown(transcripts, job.id, c.config.prices ?? {});
+      job.usage_by_agent = jobUsageBreakdown(transcripts, job.id, prices);
       job.cost_status = 'available';
       job.cost_reason = null;
     } else if (before.cost_status === 'available') {
@@ -3980,7 +3981,7 @@ function summary(c, withOrchestrator = false) {
   const amount = unknown && total === 0 ? 'Cost unavailable' : money(total);
   lines.push(`total: ${jobs.length} job${jobs.length === 1 ? '' : 's'}, ${amount}${unknown ? ` (known subtotal; ${unknown} cost unavailable)` : ''}`);
   if (withOrchestrator) {
-    const orch = orchestratorCost(transcriptsDir(c.root), c.config.prices ?? {});
+    const orch = orchestratorCost(transcriptsDir(c.root), pricesFor(c.config).claude);
     lines.push(`orchestrator sessions: ${orch.sessions}, ${money(orch.cost_usd)} (Claude only, whole sessions that ran factory agents; not attributed to any job and not in the totals above)`);
   }
   return lines.join('\n');
@@ -4275,7 +4276,7 @@ function main(args) {
     }
   } else if (first === 'metrics' && second === 'baseline' && (args.length === 2 || (args.length === 3 && third === '--json'))) {
     const c = context();
-    const b = computeBaseline(c.root, { orchestrator: { claude: orchestratorCost(transcriptsDir(c.root), c.config.prices ?? {}), codex: 'not reported' } });
+    const b = computeBaseline(c.root, { orchestrator: { claude: orchestratorCost(transcriptsDir(c.root), pricesFor(c.config).claude), codex: 'not reported' } });
     out = args.length === 3 ? JSON.stringify(b, null, 2) : baselineText(b);
   } else if (first === 'metrics') {
     const json = args.includes('--json');

@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { AGENTS } from '../factory/activity.js';
 import { AVATARS } from '../factory/avatars.js';
+import { DEFAULT_PRICES } from '../factory/lib/prices.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -37,7 +38,7 @@ test('AC-8: eight agents; intake runs on fable without Bash, Edit or WebFetch; b
   assert.equal(AGENTS.intake.label, 'Intake');
 });
 
-test('AC-8: config.json runs 3 jobs at a time and protects the spine tests; prices cover every alias', () => {
+test('AC-8: config.json runs 3 jobs at a time and protects the spine tests; the repo config carries no prices', () => {
   const config = JSON.parse(read('factory/config.json'));
   assert.equal(config.concurrency, 3);
   assert.equal(config.max_rounds, 3);
@@ -47,11 +48,12 @@ test('AC-8: config.json runs 3 jobs at a time and protects the spine tests; pric
     assert.ok(config.protected_tests.includes(file), `${file} is protected`);
     assert.ok(existsSync(join(repo, file)), `${file} exists`);
   }
+  assert.equal(Object.hasOwn(config, 'prices'), false, 'prices are general (engine defaults, ~/.eminzo/config.json)');
   for (const alias of ['fable', 'opus', 'sonnet', 'haiku']) {
-    const price = config.prices[alias];
-    assert.ok(price, `price for ${alias}`);
+    const price = DEFAULT_PRICES[alias];
+    assert.ok(price, `default price for ${alias}`);
     for (const k of ['input', 'output', 'cache_write', 'cache_read']) {
-      assert.ok(Number.isFinite(price[k]) && price[k] >= 0, `${alias}.${k} is a non-negative number`);
+      assert.ok(Number.isFinite(price[k]) && price[k] > 0, `${alias}.${k} is a positive number`);
     }
   }
   assert.equal(config.models.intake, 'fable');

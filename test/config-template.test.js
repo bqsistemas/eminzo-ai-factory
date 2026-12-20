@@ -21,12 +21,18 @@ test('factory/templates/config.json has the same keys as factory/config.json (no
   assert.equal('visual' in template, false);
 });
 
-test('the template keeps models, lanes, routing and prices identical to this repo', () => {
+test('the template keeps models, lanes, routing and providers identical to this repo', () => {
   const own = read('factory/config.json');
   const template = read('factory/templates/config.json');
-  for (const key of ['models', 'lanes', 'routing', 'providers', 'prices', 'concurrency', 'max_rounds', 'auto_merge', 'language', 'default_provider']) {
+  for (const key of ['models', 'lanes', 'routing', 'providers', 'concurrency', 'max_rounds', 'auto_merge', 'language', 'default_provider']) {
     assert.deepEqual(template[key], own[key], key);
   }
+});
+
+test('the template carries no prices: they are general (engine defaults, ~/.eminzo/config.json)', () => {
+  const template = read('factory/templates/config.json');
+  assert.equal(Object.hasOwn(template, 'prices'), false);
+  assert.equal(Object.hasOwn(template.providers.codex, 'prices'), false);
 });
 
 test('the template carries placeholders and nothing repo-specific', () => {
