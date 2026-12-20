@@ -152,7 +152,7 @@ Review and approval follow the method: `review-code` asks `CHANGES` for a `[test
 - **What it can set.** A cap on `[minor]` findings per lens, paths and kinds of findings not to report, and the repository's own checks. The four review lenses read the main checkout's copy.
 - **What it can never hide.** A `[blocker]`, a security finding or a failed acceptance criterion.
 - **Branch edits.** A branch that changes `factory/review.md` makes the script approver inconclusive, as a change to `checks.sh` or `config.json` does.
-- **Proof for blockers.** Every `[blocker]` carries an indented `Proof:` line: the `path:line`, why it is wrong and how to reproduce it.
+- **Proof for blockers.** Every `[blocker]` carries an indented `Proof:` line: the `path:line`, why it is wrong and how to reproduce it. The builder re-runs that proof after its fix and records the result in `## Review responses` (a fix whose proof still fails is not done), and a reviewer's suggested fix has to pass its own proof before it is written.
   - The approver lists each open blocker as proven or not proven for the human.
   - A lens with `CHANGES` is always an escalation.
 
