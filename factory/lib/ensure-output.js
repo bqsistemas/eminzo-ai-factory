@@ -57,6 +57,9 @@ const CONTRACTS = new Map([
   ['^(APPROVE|ESCALATE)\\b', /^(APPROVE|ESCALATE)\b/],
 ]);
 
+/** Whether `pattern` is one of the fixed first-line contracts this hook executes. */
+export const isKnownContract = (pattern) => CONTRACTS.has(pattern);
+
 function counterPath(transcript) {
   try {
     const root = factoryRoot();
