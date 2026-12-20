@@ -13,4 +13,4 @@ Write only your own file (`{{file}}`){{also-claude}} and reply with its first li
 
 {{language}}
 
-{{finish}}
+{{finish}}{{stage-roles}}

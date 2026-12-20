@@ -16,7 +16,9 @@ export function generate(root) {
   const read = (rel) => readFileSync(join(root, rel), 'utf8').replace(/\r\n/g, '\n'); // a CRLF checkout must not drift
   const meta = JSON.parse(read('factory/templates/agents.json'));
   for (const role of Object.keys(meta)) if (!existsSync(join(root, `factory/roles/${role}.md`))) throw new Error(`agents.json lists "${role}" but factory/roles/${role}.md does not exist`);
+  const stageRoles = [...new Set(Object.values(meta).flatMap((m) => Object.values(m.stages ?? {}).map((st) => st.role)))];
   const files = repoAgents({
+    roles: Object.fromEntries(stageRoles.map((r) => [r, read(`factory/roles/${r}.md`)])),
     meta,
     claude: read('factory/templates/agent-claude.md'),
     codex: read('factory/templates/agent-codex.toml'),

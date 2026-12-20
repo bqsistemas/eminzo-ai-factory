@@ -184,6 +184,7 @@ function check(role, meta) {
     if (meta.scope !== 'job' || Object.keys(meta.stages).length === 0) throw new Error(`agents.json: ${role} has stages, so its scope must be "job" and it needs at least one stage`);
     for (const [stage, s] of Object.entries(meta.stages)) {
       if (typeof s?.file !== 'string' || typeof s?.regex !== 'string') throw new Error(`agents.json: ${role} stage ${stage} needs a "file" and a "regex"`);
+      if (typeof s.role !== 'string' || !/^[a-z][a-z-]*$/.test(s.role)) throw new Error(`agents.json: ${role} stage ${stage} needs a "role" (the role file, in factory/roles, whose text the agent embeds)`);
       if (/['"\\]/.test(s.regex)) throw new Error(`agents.json: ${role} stage ${stage} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
     }
   }
@@ -200,7 +201,7 @@ function guidanceLine(role, shared) {
 }
 
 /** The parts that change per provider only in how the output file is spelled and whether a Stop hook exists. */
-function parts(role, meta, shared, { path, hookNote, stopHook = false }) {
+function parts(role, meta, shared, { path, hookNote, stopHook = false, roles = {} }) {
   const verify = stopHook
     ? ''
     : `2. Run \`head -1 ${path}\`. It must print\n   ${meta.mustPrint ?? meta.tokens}. If the file is missing or the line is wrong, rewrite the file and check again.\n`;
@@ -216,14 +217,29 @@ function parts(role, meta, shared, { path, hookNote, stopHook = false }) {
     'data-rule': shared['data-rule'],
     language: shared.language,
     finish: fill(shared.finish, vars, `agent-shared.md finish (${role})`),
+    'stage-roles': stageRoles(role, meta, roles),
   };
+}
+
+/**
+ * The full text of the role of each stage of a staged agent (the job worker), under one heading per stage, so it knows
+ * its stage roles without reading anything: the same knowledge as the dedicated agents, which embed their own role.
+ * '' for a role without stages.
+ */
+function stageRoles(role, meta, roles) {
+  if (!meta.stages) return '';
+  return Object.entries(meta.stages).map(([stage, s]) => {
+    const text = roles[s.role];
+    if (typeof text !== 'string' || !text.trim()) throw new Error(`agents.json: ${role} stage ${stage} embeds role "${s.role}", but no text was given for it`);
+    return `\n\n## Stage ${stage} (role: ${s.role})\n\n${text.replace(/\r\n/g, '\n').trim()}`;
+  }).join('');
 }
 
 /** The tools the protected-tests hook watches. */
 const PROTECT_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
 
 /** .claude/agents/eminzo-<role>.md: frontmatter (with the Stop hooks) and the thin wrapper that points to the role. */
-export function repoClaudeAgent(role, meta, { claude, shared }) {
+export function repoClaudeAgent(role, meta, { claude, shared, roles }) {
   check(role, meta);
   const folder = meta.scope === 'job' ? '<job folder>' : '<round folder>';
   const hook = (cmd) => `        - type: command\n          command: ${cmd}`;
@@ -240,15 +256,15 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash${meta.readOnlyBash === 'by-stage' ? ' --by-stage' : ''}'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
-  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: '', stopHook: true }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
+  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: '', stopHook: true, roles }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
   return fill(claude, vars, `agent-claude.md (${role})`);
 }
 
 /** .codex/agents/eminzo-<role>.toml: the profile that reads the role, with the same rules and protocol. */
-export function repoCodexAgent(role, meta, { codex, shared }) {
+export function repoCodexAgent(role, meta, { codex, shared, roles }) {
   check(role, meta);
   const dir = meta.scope === 'job' ? 'factory/jobs/<id>' : 'factory/jobs/<id>/round-N';
-  const vars = parts(role, meta, shared, { path: `${dir}/${meta.file}`, hookNote: '' });
+  const vars = parts(role, meta, shared, { path: `${dir}/${meta.file}`, hookNote: '', roles });
   const text = fill(codex, vars, `agent-codex.toml (${role})`);
   if (text.split("'''").length !== 3) throw new Error(`${role}: the generated profile must hold exactly one \'\'\' literal string`);
   return text;
@@ -256,16 +272,16 @@ export function repoCodexAgent(role, meta, { codex, shared }) {
 
 /**
  * All repository adapters as { 'relative/path': text }.
- * @param {{ meta: object, claude: string, codex: string, shared: string }} source  parsed agents.json and the three template texts
+ * @param {{ meta: object, claude: string, codex: string, shared: string, roles?: Record<string, string> }} source  parsed agents.json, the three template texts, and the text of each role a staged agent embeds (`{ intake, 'spec-writer', builder }` for the job worker)
  */
-export function repoAgents({ meta, claude: claudeRaw, codex: codexRaw, shared }) {
+export function repoAgents({ meta, claude: claudeRaw, codex: codexRaw, shared, roles = {} }) {
   const claude = claudeRaw.replace(/\r\n/g, '\n');
   const codex = codexRaw.replace(/\r\n/g, '\n');
   const fragments = sharedFragments(shared);
   const out = {};
   for (const role of Object.keys(meta).sort()) {
-    out[`.claude/agents/eminzo-${role}.md`] = repoClaudeAgent(role, meta[role], { claude, shared: fragments });
-    out[`.codex/agents/eminzo-${role}.toml`] = repoCodexAgent(role, meta[role], { codex, shared: fragments });
+    out[`.claude/agents/eminzo-${role}.md`] = repoClaudeAgent(role, meta[role], { claude, shared: fragments, roles });
+    out[`.codex/agents/eminzo-${role}.toml`] = repoCodexAgent(role, meta[role], { codex, shared: fragments, roles });
   }
   return out;
 }

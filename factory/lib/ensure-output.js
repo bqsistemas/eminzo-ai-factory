@@ -20,7 +20,10 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import { startsWithClarify } from './clarify.js';
+import { parseIntake } from './intake.js';
 import { WORKER_STAGES, jobStageOf, workerStageOf } from './job-stage.js';
+import { specCriteriaRefusal } from './selfcheck.js';
 import { Usage, factoryRoot, firstLine, isMain, readText, runCli } from './util.js';
 
 const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input)\n'
@@ -60,6 +63,23 @@ const CONTRACTS = new Map([
   ['^VERDICT: (PASS|CHANGES)\\b', /^VERDICT: (PASS|CHANGES)\b/],
   ['^(APPROVE|ESCALATE)\\b', /^(APPROVE|ESCALATE)\b/],
 ]);
+
+/**
+ * What the engine would refuse in a worker stage's file beyond its first line, or null. It runs the engine's own checks, so the
+ * hook never disagrees with the transition: intake.md goes through parseIntake (RISK, SURFACES, RESCOPED and the optional SIZE lines;
+ * a CLARIFY is a question, not a decision, and has no header), spec.md must hold at least one readable acceptance criterion
+ * (specCriteriaRefusal), and build.md has nothing beyond its first line (the engine reads only STATUS). What needs the job or its
+ * config (the repositories intake names, the plan of a spec) is left to the transition.
+ */
+export function stageProblem(stage, text) {
+  try {
+    if (stage === 'intake' && !startsWithClarify(text)) parseIntake(text);
+    if (stage === 'spec') return specCriteriaRefusal(text);
+  } catch (err) {
+    return err.message;
+  }
+  return null;
+}
 
 function counterPath(transcript) {
   try {
@@ -137,6 +157,7 @@ function main(args) {
   const byStage = args.length === 1 && args[0] === '--by-stage';
   if (!byStage && args.length !== 2) throw new Usage(USAGE);
   let [template, pattern] = args;
+  let stage = null;
 
   const input = hookInput();
   // Only the agent's own transcript identifies its job; the main session's never does.
@@ -160,7 +181,7 @@ function main(args) {
     // Without a job or a worker stage (a stage the worker has no work in) this is not a worker run: skip, like no job context.
     if (!counter) return 0;
     const job = folders(transcript).job;
-    const stage = job ? workerStageOf(jobStageOf(job)) : null;
+    stage = job ? workerStageOf(jobStageOf(job)) : null;
     if (!stage) return 0;
     ({ file: template, pattern } = WORKER_STAGES[stage]);
     template = `${job}/${template}`;
@@ -189,6 +210,12 @@ function main(args) {
 
   const line = firstLine(path);
   if (line !== null && regex.test(line)) {
+    // The job worker's stage file is also read the way the engine reads it, so a wrong layout is fixed in this session.
+    const problem = stage ? stageProblem(stage, readText(path) ?? '') : null;
+    if (problem) {
+      return fail(`factory output contract: ${path} would be refused by the engine: ${problem}. `
+        + 'Rewrite the file with the exact layout of your stage role, then check it again before you finish.\n');
+    }
     if (counter) rmSync(counter, { force: true });
     return 0;
   }

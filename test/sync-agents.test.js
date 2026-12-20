@@ -25,6 +25,7 @@ const source = () => ({
   claude: read('factory/templates/agent-claude.md'),
   codex: read('factory/templates/agent-codex.toml'),
   shared: read('factory/templates/agent-shared.md'),
+  roles: Object.fromEntries(['intake', 'spec-writer', 'builder'].map((r) => [r, read(`factory/roles/${r}.md`)])),
 });
 
 /** A copy of what the generator reads and writes, to tamper with. */
@@ -148,7 +149,7 @@ const RULES = {
   'review-ux': ['`interaction` surface', ...STOP_COMMANDS],
   'review-security': ['the `Base:` line of your prompt', ...STOP_COMMANDS],
   approver: ['the factory script does the merge', ...STOP_COMMANDS],
-  worker: ['`Stage:` line of your prompt', '`Resume:` line in your prompt', 'roles/spec-writer.md'],
+  worker: ['`Stage:` line of your prompt', '`Resume:` line in your prompt', '## Stage spec (role: spec-writer)'],
 };
 // Safety rules: they must be in the generated wrapper or profile itself, the role is not enough.
 const READ_ONLY = 'Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.';

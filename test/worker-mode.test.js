@@ -8,7 +8,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { repoAgents } from '../cli/src/adapters.js';
+import { claudeAgent, codexAgent, repoAgents } from '../cli/src/adapters.js';
+import { stageProblem } from '../factory/lib/ensure-output.js';
 import { generate } from '../cli/scripts/sync-agents.mjs';
 import { jobCostBreakdown, transcriptRole } from '../factory/lib/cost.js';
 import { jobStageOf, workerStageOf } from '../factory/lib/job-stage.js';
@@ -203,11 +204,47 @@ describe('the worker agent definition', () => {
     assert.deepEqual(['intake', 'spec', 'build'].map((s) => meta.worker.stages[s].file), ['intake.md', 'spec.md', 'build.md']);
   });
 
-  test('the thin role names the three stage roles and does not rewrite them', () => {
+  test('the thin role says its stage roles are in the definition, and tells the worker to read nothing', () => {
     const role = read('factory/roles/worker.md');
-    for (const name of ['roles/intake.md', 'roles/spec-writer.md', 'roles/builder.md']) assert.ok(role.includes(name), name);
+    for (const heading of ['## Stage intake (role: intake)', '## Stage spec (role: spec-writer)', '## Stage build (role: builder)']) assert.ok(role.includes(heading), heading);
     assert.match(role, /`Stage:` line/);
+    assert.doesNotMatch(role, /eminzo show|factory\/roles/, 'no instruction to fetch a role');
     assert.ok(role.split('\n').length < 40, 'thin');
+  });
+
+  const STAGE_ROLES = [['intake', 'intake'], ['spec', 'spec-writer'], ['build', 'builder']];
+
+  test('the generated worker definitions embed the full text of the three stage roles, in both providers', () => {
+    for (const rel of ['.claude/agents/eminzo-worker.md', '.codex/agents/eminzo-worker.toml']) {
+      const text = read(rel);
+      let from = 0;
+      for (const [stage, role] of STAGE_ROLES) {
+        const heading = `\n## Stage ${stage} (role: ${role})\n\n`;
+        const at = text.indexOf(heading, from);
+        assert.ok(at >= 0, `${rel}: no heading for ${stage}, or out of order`);
+        assert.ok(text.indexOf(read(`factory/roles/${role}.md`).trim(), at) === at + heading.length, `${rel}: the text of ${role} is not whole under its heading`);
+        from = at + heading.length;
+      }
+    }
+  });
+
+  test('the installed worker definitions embed them too, and name no engine path', () => {
+    for (const [name, make, rel] of [['Claude', claudeAgent, '.claude/agents/eminzo-worker.md'], ['Codex', codexAgent, '.codex/agents/eminzo-worker.toml']]) {
+      const text = make(read(rel), { role: read('factory/roles/worker.md'), roleName: 'worker', version: '9.9.9' });
+      for (const [stage, role] of STAGE_ROLES) {
+        assert.ok(text.includes(`## Stage ${stage} (role: ${role})`), `${name}: ${stage}`);
+        const first = read(`factory/roles/${role}.md`).trim().split('\n')[0];
+        assert.ok(text.includes(first.replace(/factory\/bin\/([a-z][a-z-]*)/g, 'eminzo $1')), `${name}: the text of ${role}`);
+      }
+      assert.doesNotMatch(text, /factory\/(bin|lib|roles|skill|templates)\//, `${name}: an engine path`);
+    }
+  });
+
+  test('a stage that embeds a role needs the text of that role', () => {
+    const source = { meta: structuredClone(meta), claude: read('factory/templates/agent-claude.md'), codex: read('factory/templates/agent-codex.toml'), shared: read('factory/templates/agent-shared.md') };
+    assert.throws(() => repoAgents(source), /worker stage intake embeds role "intake", but no text was given/);
+    delete source.meta.worker.stages.build.role;
+    assert.throws(() => repoAgents({ ...source, roles: {} }), /worker stage build needs a "role"/);
   });
 
   test('sync-agents generates the Claude and Codex adapters, committed and in sync', () => {
@@ -229,6 +266,7 @@ describe('the worker agent definition', () => {
 
   test('the generator needs a file and a regex for each stage of a staged role', () => {
     const source = { meta: structuredClone(meta), claude: read('factory/templates/agent-claude.md'), codex: read('factory/templates/agent-codex.toml'), shared: read('factory/templates/agent-shared.md') };
+    source.roles = Object.fromEntries(['intake', 'spec-writer', 'builder'].map((r) => [r, read(`factory/roles/${r}.md`)]));
     assert.doesNotThrow(() => repoAgents(source));
     delete source.meta.worker.stages.spec.regex;
     assert.throws(() => repoAgents(source), /worker stage spec needs a "file" and a "regex"/);
@@ -274,7 +312,7 @@ describe('the stage-aware hooks', () => {
     const missing = ensure(intake);
     assert.equal(missing.status, 2);
     assert.match(missing.stderr, /intake\.md is missing/);
-    writeFileSync(join(intake.job, 'intake.md'), 'ACCEPT\n');
+    writeFileSync(join(intake.job, 'intake.md'), 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n');
     assert.equal(ensure(intake).status, 0);
     writeFileSync(join(intake.job, 'intake.md'), 'MAYBE\n');
     assert.equal(ensure(intake).status, 2);
@@ -284,7 +322,7 @@ describe('the stage-aware hooks', () => {
     const noSpec = ensure(spec);
     assert.equal(noSpec.status, 2);
     assert.match(noSpec.stderr, /spec\.md is missing/);
-    writeFileSync(join(spec.job, 'spec.md'), '# Spec: Dark mode\n');
+    writeFileSync(join(spec.job, 'spec.md'), '# Spec: Dark mode\n\n## Acceptance criteria\n\n- AC-1 [test]: the toggle switches the theme\n');
     assert.equal(ensure(spec).status, 0);
 
     const review = fixture('spec-review');
@@ -296,6 +334,46 @@ describe('the stage-aware hooks', () => {
     assert.equal(ensure(build).status, 0);
     writeFileSync(join(build.job, 'build.md'), 'STATUS: BLOCKED reason\n');
     assert.equal(ensure(build).status, 0);
+  });
+
+  const SPEC_OK = '# Spec: Dark mode\n\n## Acceptance criteria\n\n- AC-1 [test]: the toggle switches the theme\n';
+
+  test('ensure-output --by-stage blocks an intake.md the engine would refuse, with the engine\'s message, and passes a valid one', () => {
+    const fx = fixture('intake');
+    writeFileSync(join(fx.job, 'intake.md'), 'ACCEPT\n\nRISK: low\nSURFACES: none\nRESCOPED: no\n');
+    const blank = ensure(fx);
+    assert.equal(blank.status, 2);
+    assert.match(blank.stderr, /intake\.md line 2: expected RISK: low\|medium\|high/);
+    writeFileSync(join(fx.job, 'intake.md'), 'ACCEPT\nRISK: low\nSURFACES: nowhere\nRESCOPED: no\n');
+    assert.match(ensure(fx).stderr, /intake\.md line 3: unknown surface/);
+    writeFileSync(join(fx.job, 'intake.md'), 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\nThe body.\n');
+    assert.equal(ensure(fx).status, 0);
+    writeFileSync(join(fx.job, 'intake.md'), 'CLARIFY\n1. Which page?\n');
+    assert.equal(ensure(fx).status, 0, 'a CLARIFY is a question: it has no header');
+  });
+
+  test('ensure-output --by-stage blocks a spec.md with no readable acceptance criterion, and passes one with criteria', () => {
+    const fx = fixture('spec');
+    writeFileSync(join(fx.job, 'spec.md'), '# Spec: Dark mode\n\nNo criteria here.\n');
+    const bad = ensure(fx);
+    assert.equal(bad.status, 2);
+    assert.match(bad.stderr, /the acceptance criteria in spec\.md are not valid/);
+    writeFileSync(join(fx.job, 'spec.md'), SPEC_OK);
+    assert.equal(ensure(fx).status, 0);
+  });
+
+  test('stageProblem is the engine\'s own check: build.md has nothing beyond its first line, and other stages are unknown', () => {
+    assert.equal(stageProblem('build', 'STATUS: READY\nanything'), null);
+    assert.equal(stageProblem('build', 'STATUS: BLOCKED why'), null);
+    assert.match(stageProblem('intake', 'ACCEPT\n\nRISK: low'), /line 2: expected RISK/);
+    assert.equal(stageProblem('review', 'x'), null);
+  });
+
+  test('the other agents\' ensure-output keeps checking only the first line', () => {
+    const fx = fixture('intake');
+    writeFileSync(join(fx.job, 'intake.md'), 'ACCEPT\n\nno header at all\n');
+    const plain = spawnSync(ensureOutput, ['{job}/intake.md', '^(ACCEPT|NEEDS-INFO|REJECT)( |$)'], { encoding: 'utf8', input: JSON.stringify({ agent_transcript_path: fx.transcript }), env: env(fx) });
+    assert.equal(plain.status, 0, plain.stderr);
   });
 
   test('ensure-output --by-stage skips a stage the worker has no work in, and a run without a job', () => {
