@@ -103,6 +103,8 @@ function setup({ viewer = 'factory-owner' } = {}) {
 
   const env = {
     ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
+    // Tests of codex's own behavior (routing, cost, ...) run as if its sandbox were verified; the refusal tests clear this.
+    EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox',
   };
   const jobsDir = join(root, 'factory/jobs');
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));

@@ -87,8 +87,8 @@ test('AC-3: possibly stuck only for a job with an agent and old activity; --stal
   const stuck = (v) => v.active.filter((j) => j.possibly_stuck).map((j) => j.id);
   assert.deepEqual(stuck(view(f)), ['001-a']);
   assert.deepEqual(stuck(view(f, { staleMinutes: 5 })), ['001-a', '002-b']);
-  assert.equal(view(f).active.find((j) => j.id === '001-a').agents[0], 'builder');
-  assert.match(renderText(view(f)), /builder +last activity 45m ago[^\n]*\n +!! possibly stuck/);
+  assert.equal(view(f).active.find((j) => j.id === '001-a').agents[0], 'worker');
+  assert.match(renderText(view(f)), /worker +last activity 45m ago[^\n]*\n +!! possibly stuck/);
   assert.equal(view(f).held.length + view(f).waiting.length, 2);
 });
 

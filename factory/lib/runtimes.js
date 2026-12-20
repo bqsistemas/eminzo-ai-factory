@@ -14,6 +14,10 @@
 //   the shell when it does not work. Codex: its own `workspace-write` sandbox honors the policy (verified with `codex sandbox`,
 //   2026-12-20), but applying it to one subagent per job from an agent profile could not be verified without a model run: unverified.
 
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { sep } from 'node:path';
+
 export const CAPABILITIES = Object.freeze([
   'continueSession', 'continueSubagent', 'parallel', 'preToolHooks', 'stopHooks', 'toolRestrictions', 'metrics', 'osSandbox',
 ]);
@@ -36,10 +40,28 @@ function runtime(name) {
   return RUNTIMES[name];
 }
 
-/** The capabilities a runtime really has: an unverified one is false. */
+/** A test fixture: under `node --test` (NODE_TEST_CONTEXT) and with the factory root inside the OS temp dir, never a real repository. */
+function testFixture() {
+  // The engine's root is FACTORY_ROOT (or the git common dir), never the cwd: a missing FACTORY_ROOT is never a fixture.
+  if (!process.env.NODE_TEST_CONTEXT || !process.env.FACTORY_ROOT) return false;
+  try {
+    const tmp = realpathSync(tmpdir());
+    if (tmp.split(sep).filter(Boolean).length < 2) return false; // a temp dir of `/` or one segment would cover real repositories
+    const root = realpathSync(process.env.FACTORY_ROOT);
+    return root.startsWith(tmp + sep);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The capabilities a runtime really has: an unverified one is false. In a test fixture only (see testFixture), the variable
+ * EMINZO_TEST_RUNTIME_CAPS ("codex:osSandbox,...") grants a capability, so tests of a runtime's own behavior can run without its sandbox.
+ */
 export function capabilities(name) {
   const declared = runtime(name).capabilities;
-  return Object.fromEntries(CAPABILITIES.map((cap) => [cap, declared[cap] === true]));
+  const granted = testFixture() ? String(process.env.EMINZO_TEST_RUNTIME_CAPS ?? '').split(',') : [];
+  return Object.fromEntries(CAPABILITIES.map((cap) => [cap, declared[cap] === true || granted.includes(`${name}:${cap}`)]));
 }
 
 // The critical restrictions a preventive hook enforces in Claude Code, and what replaces each

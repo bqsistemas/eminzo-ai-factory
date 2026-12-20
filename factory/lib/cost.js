@@ -52,13 +52,16 @@ function roleFromFile(path) {
   return /^review-[a-z]+\.md$/.test(name) ? name.slice(0, -3) : null;
 }
 
+/** The job worker runs intake, spec and build in one transcript: it is one role, whatever file it wrote first (per-stage split comes later). */
+const roleName = (name) => (/^(?:eminzo-)?worker$/.test(name) ? 'worker' : name);
+
 /** Agent role of one transcript: metadata, then the SubagentStart hook, then the file it wrote. */
 export function transcriptRole(agentType, lines) {
-  if (typeof agentType === 'string' && ROLE.test(agentType)) return agentType;
+  if (typeof agentType === 'string' && ROLE.test(agentType)) return roleName(agentType);
   for (const e of lines) {
     const hook = e?.attachment?.hookName;
     const named = typeof hook === 'string' ? /^SubagentStart:([a-z][a-z0-9-]*)$/.exec(hook)?.[1] : null;
-    if (named) return named;
+    if (named) return roleName(named);
   }
   for (const e of lines) {
     const blocks = e?.type === 'assistant' && Array.isArray(e.message?.content) ? e.message.content : [];

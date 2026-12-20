@@ -2,7 +2,7 @@
 // truth: the orchestrator, the hooks and every runtime adapter read this table instead of
 // keeping their own copy. It reads no file: a kit install ships neither agents.json nor the
 // generator templates. test/stage-contracts.test.js fails when the output file or the first
-// line drifts from factory/templates/agents.json, which still declares each role once.
+// line drifts from factory/templates/agents.json (`worker.stages`) and the stage roles in factory/roles/.
 //
 // permission: 'read' = read the code, write only the stage's output file;
 //             'worktree' = write in the job's worktree plus the stage's output files.

@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 
+import { RETIRED_AGENTS } from './installer/kit.js';
 import { planMcp, registerMcp, unregisterMcp } from './mcp-register.js';
 import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './paths.js';
 
@@ -57,6 +58,10 @@ export function planInstall({ dist, home, force = false }) {
     if (current === null) continue;
     plan.push(sha256(current) === hash ? { path, action: 'remove' } : { path, action: 'keep', reason: 'changed since eminzo installed it' });
   }
+  // A retired agent that is there but was never recorded (written by hand, or by an install that lost its record): named, never touched.
+  for (const path of RETIRED_AGENTS) {
+    if (!recorded.has(path) && readOrNull(join(home, path)) !== null) plan.push({ path, action: 'keep', reason: 'not written by eminzo' });
+  }
   return plan;
 }
 
@@ -81,6 +86,9 @@ export function install({ dist, version, home, dryRun = false, force = false, mc
   for (const step of plan) {
     if (step.action === 'same') continue;
     out.write(`${step.action} ${tilde(step.path)}${step.reason ? ` (${step.reason})` : ''}\n`);
+    if (step.action === 'keep' && RETIRED_AGENTS.includes(step.path)) {
+      out.write(`warning: ${tilde(step.path)} is a retired factory agent (the job worker, eminzo-worker, replaced it) eminzo will not delete; delete it by hand if you do not use it\n`);
+    }
   }
   const skipped = plan.filter((s) => s.action === 'skip');
   const changed = plan.filter((s) => ['create', 'update', 'overwrite', 'remove'].includes(s.action));

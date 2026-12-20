@@ -97,11 +97,14 @@ describe('the skills and the builder role describe the move', () => {
   const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
   const skills = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
-  test('a fresh builder resumes from round-<round - 1>/build.md, never from a root build.md', () => {
+  test('a fresh worker resumes through the engine Resume line (round-<round - 1>/build.md), never from a root build.md', () => {
     for (const p of skills) {
       const text = read(p);
-      assert.match(text, /Resume: read round-<round - 1>\/build\.md \(## Notes for the next round\) and the rest of round-<round - 1>\/ first\./, p);
+      assert.match(text, /--with-role/, p);
+      assert.match(text, /--resume/, p);
+      assert.match(text, /`Resume:` line/, p);
       assert.doesNotMatch(text, /Resume: read build\.md/, p);
+      assert.doesNotMatch(text, /Resume: read round-<round - 1>\/build\.md/, `${p} leaves the Resume text to the engine`);
     }
     assert.match(read('factory/roles/builder.md'), /start with your own `round-<N-1>\/build\.md`/);
   });

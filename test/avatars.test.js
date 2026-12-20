@@ -20,9 +20,12 @@ async function agentNames() {
 }
 
 test('AC-1: AVATARS matches .claude/agents/ with distinct colors and accessories; OCTOPUS has the shared shape', async () => {
+  // The three classic stage agents are gone (the job worker does their stages); their characters stay for old jobs' history
+  // and the stage cards of the dashboard.
+  const LEGACY = ['eminzo-intake', 'eminzo-spec-writer', 'eminzo-builder'];
   const fromFiles = (await agentNames()).sort();
-  assert.equal(fromFiles.length, 9, 'nine agent files');
-  assert.deepEqual(Object.keys(AVATARS).sort(), fromFiles);
+  assert.equal(fromFiles.length, 6, 'six agent files: the worker, four reviewers and the approver');
+  assert.deepEqual(Object.keys(AVATARS).sort(), [...fromFiles, ...LEGACY].sort());
 
   for (const [name, { color, accessory }] of Object.entries(AVATARS)) {
     assert.match(color, /^#[0-9a-f]{6}$/i, `${name} color is #rrggbb`);

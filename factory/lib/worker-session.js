@@ -3,8 +3,8 @@
 // rewritten. The orchestrator asks `job <id> worker` before every stage and records every fresh worker with `worker started`.
 import { providerConfig } from './route.js';
 
-/** Why a fresh worker was started; anything else is refused. */
-export const SESSION_REASONS = Object.freeze(['first', 'lost-session', 'runtime', 'model-escalation', 'isolation', 'recovery']);
+/** Why a fresh worker was started; anything else is refused. `stage`: the runtime cannot continue a subagent, so each stage and round starts a fresh worker (allowed any time). */
+export const SESSION_REASONS = Object.freeze(['first', 'lost-session', 'runtime', 'model-escalation', 'isolation', 'recovery', 'stage']);
 
 const sessionsOf = (job) => (Array.isArray(job.worker_sessions) ? job.worker_sessions.filter((s) => s && typeof s === 'object') : []);
 

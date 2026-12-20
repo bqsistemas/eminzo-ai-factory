@@ -324,8 +324,9 @@ describe('job 020: language', { concurrency: true }, () => {
   test('AC-7: every agent file states the language rule and SKILL.md documents it', () => {
     const sentence = 'Write prose in the configured language; keep technical terms and protocol tokens in English.';
     // The language paragraph is generated into every agent (factory/templates/agent-shared.md), not written in the roles.
-    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
-    assert.equal(files.length, 18);
+    const stageRoles = ['intake.md', 'spec-writer.md', 'builder.md']; // delivered through the worker: no agent of their own
+    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md') && !stageRoles.includes(f)).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
+    assert.equal(files.length, 12);
     for (const f of files) {
       const text = readFileSync(join(repo, f), 'utf8');
       assert.ok(text.includes(sentence), `${f} sentence`);

@@ -32,13 +32,13 @@ test('P2 AC-4: the builder role holds the plan rule, and the review-code role ch
   assert.match(read('factory/roles/review-code.md'), /plan\.md/);
 });
 
-test('P2: both providers let the builder write plan.md next to build.md, and nothing else says build.md alone', () => {
-  for (const f of ['.claude/agents/eminzo-builder.md', '.codex/agents/eminzo-builder.toml']) {
+test('P2: both providers let the worker write plan.md next to build.md, and nothing else says build.md alone', () => {
+  for (const f of ['.claude/agents/eminzo-worker.md', '.codex/agents/eminzo-worker.toml']) {
     const text = read(f);
-    assert.match(text, /Write only `build\.md` and `plan\.md` in the main checkout\./, f);
+    assert.match(text, /Write only the output file of your current stage \(and `plan\.md` at build\) in the main checkout/, f);
     assert.doesNotMatch(text, /Write only `build\.md` in the main checkout/, f);
     assert.match(text, /`plan\.md`/, f);
   }
-  assert.match(read('.claude/agents/eminzo-builder.md'), /Write only your own file \(`build\.md`\) and `plan\.md` in the same folder/);
-  assert.match(read('.codex/agents/eminzo-builder.toml'), /Write only `factory\/jobs\/<id>\/build\.md` and `factory\/jobs\/<id>\/plan\.md`/);
+  assert.match(read('.claude/agents/eminzo-worker.md'), /build: `<job folder>\/build\.md` and `<job folder>\/plan\.md`/);
+  assert.match(read('.codex/agents/eminzo-worker.toml'), /build: `factory\/jobs\/<id>\/build\.md` and `factory\/jobs\/<id>\/plan\.md`/);
 });

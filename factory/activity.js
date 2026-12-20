@@ -52,7 +52,7 @@ export function laneTone(stage) {
   return typeof stage === 'string' && Object.hasOwn(LANE_TONES, stage) ? LANE_TONES[stage] : 'pending';
 }
 
-const SINGLE = Object.freeze({ intake: 'intake', spec: 'spec-writer', build: 'builder', approve: 'approver' });
+const SINGLE = Object.freeze({ intake: 'worker', spec: 'worker', build: 'worker', approve: 'approver' });
 const LENSES = Object.freeze(['security', 'ux', 'ui', 'code']);
 const GATE_STATES = new Set(['PASS', 'FAIL']);
 const REVIEW_STATES = new Set(['PASS', 'CHANGES', 'pending']);

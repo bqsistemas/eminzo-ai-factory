@@ -29,9 +29,9 @@ async function agentNames() {
 const agentElements = (html) => html.match(/<[a-z]+ class="agent"[^>]*>/g) ?? [];
 
 test('AC-1: intake, spec, build, and approve stages map to one agent each', () => {
-  assert.deepEqual(activeAgents({ stage: 'intake' }), ['intake']);
-  assert.deepEqual(activeAgents({ stage: 'spec' }), ['spec-writer']);
-  assert.deepEqual(activeAgents({ stage: 'build' }), ['builder']);
+  assert.deepEqual(activeAgents({ stage: 'intake' }), ['worker']);
+  assert.deepEqual(activeAgents({ stage: 'spec' }), ['worker']);
+  assert.deepEqual(activeAgents({ stage: 'build' }), ['worker']);
   assert.deepEqual(activeAgents({ stage: 'approve' }), ['approver']);
 });
 
@@ -69,9 +69,11 @@ test('AC-3: idle, unknown, and malformed jobs have no running agents', () => {
 });
 
 test('AC-4: AGENTS matches .claude/agents/ with distinct, non-empty labels and icons', async () => {
+  // The classic stage characters stay for old jobs' history and the stage cards; the agents are the worker, the reviewers and the approver.
+  const LEGACY = ['intake', 'spec-writer', 'builder'];
   const fromFiles = (await agentNames()).sort();
-  assert.equal(fromFiles.length, 9, 'nine agent files');
-  assert.deepEqual(Object.keys(AGENTS).sort(), fromFiles);
+  assert.equal(fromFiles.length, 6, 'six agent files');
+  assert.deepEqual(Object.keys(AGENTS).sort(), [...fromFiles, ...LEGACY].sort());
 
   for (const [name, { label, icon }] of Object.entries(AGENTS)) {
     assert.equal(typeof label, 'string', `${name} label is a string`);
@@ -179,9 +181,9 @@ describe('job 012: factory v2 board', () => {
   const XSS = '<img src=x onerror=alert(1)>';
 
   test('AC-7: activeAgents maps the v2 stages and is idle everywhere else', () => {
-    assert.deepEqual(activeAgents({ stage: 'intake' }), ['intake']);
-    assert.deepEqual(activeAgents({ stage: 'spec' }), ['spec-writer']);
-    assert.deepEqual(activeAgents({ stage: 'build' }), ['builder']);
+    assert.deepEqual(activeAgents({ stage: 'intake' }), ['worker']);
+    assert.deepEqual(activeAgents({ stage: 'spec' }), ['worker']);
+    assert.deepEqual(activeAgents({ stage: 'build' }), ['worker']);
     assert.deepEqual(activeAgents({ stage: 'approve' }), ['approver']);
     assert.deepEqual(
       activeAgents({ stage: 'review', reviews: { code: 'pending', ui: 'pending', ux: 'PASS', security: 'pending' } }),

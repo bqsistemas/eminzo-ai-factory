@@ -24,6 +24,11 @@ export const KIT_EXCLUDE = ['factory/bin/dashboard', 'factory/lib/dashboard.js',
  */
 export const KIT_INSTALLER_ONLY = ['factory/templates/config.json'];
 /** Lines the installer adds to the target's .gitignore. */
+// Agents an earlier engine installed that the job worker replaced. No file carries a generated-file marker, so an installer cannot
+// tell a pristine copy from an edited one: `eminzo install` removes only the ones it recorded and the user did not change, and
+// warns about the rest (install.js). The repository path (`eminzo enable`) installs no agents.
+export const RETIRED_AGENTS = Object.freeze(['intake', 'spec-writer', 'builder'].flatMap((role) => [`.claude/agents/eminzo-${role}.md`, `.codex/agents/eminzo-${role}.toml`]));
+
 export const KIT_RUNTIME_STATE = ['factory/board.json', 'factory/jobs/', '.worktrees/'];
 /** Per-developer files, also gitignored by the installer and by an update: the engine ignores a tracked config.local.json. */
 export const KIT_LOCAL_FILES = ['factory/config.local.json'];

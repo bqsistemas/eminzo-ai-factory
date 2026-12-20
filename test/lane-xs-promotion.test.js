@@ -202,12 +202,27 @@ describe('P0-6 and P1-1: roles and skills state the lane and the script approver
 
   // The Codex profiles no longer restate these rules: they read the role (generated, see sync-agents.test.js).
   test('the roles the Codex profiles read carry the lane xs rules', () => {
-    for (const role of ['builder', 'review-code']) {
-      assert.match(text(`factory/roles/${role}.md`), /Lane: xs/);
-      assert.match(text(`.codex/agents/eminzo-${role}.toml`), new RegExp(`factory/roles/${role}\\.md`));
-    }
+    for (const role of ['builder', 'review-code']) assert.match(text(`factory/roles/${role}.md`), /Lane: xs/);
+    // The builder role reaches the worker with `prompt --with-role`; only review-code has a profile of its own.
+    assert.match(text('.codex/agents/eminzo-review-code.toml'), /factory\/roles\/review-code\.md/);
+    assert.match(text('.codex/agents/eminzo-worker.toml'), /factory\/roles\/worker\.md/);
     assert.match(text('factory/roles/spec-writer.md'), /Promoted from: xs/);
     assert.match(text('factory/roles/intake.md'), /Line 5 is `xs`, `s`, `m` or `l`/);
   });
 });
 
+
+describe('an os-sandbox BLOCKED is never promoted', () => {
+  test('promote refuses when build.md says the OS sandbox denied the shell, and records the xs round otherwise', async () => {
+    const t = setup();
+    const id = await xsToBuild(t);
+    t.write(id, 'build.md', 'STATUS: BLOCKED os-sandbox: the shell was denied\n');
+    const before = t.raw(id);
+    const res = await refused(t, id, 'promote');
+    assert.match(res.stderr, /OS sandbox denied/);
+    assert.equal(t.raw(id), before);
+    t.write(id, 'build.md', 'STATUS: BLOCKED\n\nNeeds a new file.\n');
+    ok(t, await t.job(id, 'promote'));
+    assert.equal(t.json(id).promoted_round, 1);
+  });
+});

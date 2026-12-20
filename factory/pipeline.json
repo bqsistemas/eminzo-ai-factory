@@ -5,7 +5,7 @@
     {
       "id": "intake",
       "kind": "agent",
-      "agent": "intake",
+      "agent": "worker",
       "group": "active"
     },
     {
@@ -16,7 +16,7 @@
     {
       "id": "spec",
       "kind": "agent",
-      "agent": "spec-writer",
+      "agent": "worker",
       "group": "active"
     },
     {
@@ -27,7 +27,7 @@
     {
       "id": "build",
       "kind": "agent",
-      "agent": "builder",
+      "agent": "worker",
       "group": "active"
     },
     {

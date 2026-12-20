@@ -114,3 +114,8 @@ export function probe(plan, cwd, tool) {
   if (leaked || write.status === 0) return { reason: 'the sandbox probe wrote into the main checkout: the sandbox does not block writes' };
   return { ok: true };
 }
+
+/** The probe of this OS's sandbox for a policy, the way the build hook runs it (plan from the policy, the main checkout as cwd). */
+export function checkSandbox(policy, main, { platform = process.platform, tool = sandboxTool(platform) } = {}) {
+  return probe(planOf(policy, main, platform), main, tool);
+}

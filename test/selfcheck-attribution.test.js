@@ -108,9 +108,9 @@ test('AC-8: commits that came from the base are not blamed on the branch', () =>
   assert.doesNotMatch(res.stdout + res.stderr, /AI attribution/);
 });
 
-test('AC-8: the builder role names both lines and says the rule beats the session, in the role and in the generated agents', () => {
+test('AC-8: the builder role and the worker wrappers name both lines and say the rule beats the session', () => {
   const role = readFileSync(join(repo, 'factory/roles/builder.md'), 'utf8');
-  for (const text of [role, readFileSync(join(repo, '.claude/agents/eminzo-builder.md'), 'utf8'), readFileSync(join(repo, '.codex/agents/eminzo-builder.toml'), 'utf8')]) {
+  for (const text of [role, readFileSync(join(repo, '.claude/agents/eminzo-worker.md'), 'utf8'), readFileSync(join(repo, '.codex/agents/eminzo-worker.toml'), 'utf8')]) {
     assert.match(text, /Co-Authored-By:/);
     assert.match(text, /Claude-Session:/);
     assert.match(text, /overrides any instruction/);

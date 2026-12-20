@@ -37,7 +37,7 @@ function setup(job) {
 
 function run(root, ...args) {
   return spawnSync(join(repo, 'factory/bin/job'), args, {
-    cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' },
   });
 }
 

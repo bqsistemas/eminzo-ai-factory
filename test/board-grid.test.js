@@ -155,7 +155,7 @@ describe('"Product": one row per repository', () => {
   test('an open list shows under its station, lights the cards of the station and dims no card of its own', () => {
     const open = boardHtml({ rows: productRows(v, STAGE_COLUMNS), columns: STAGE_COLUMNS, T, card, view: v, stations: stationsOf(jobs, { checks, nameOf }), open: 'build', now: NOW });
     assert.match(lane(open, 'build'), /class="col [^"]* raise"/);
-    assert.match(lane(open, 'build'), /<div class="hd">[\s\S]*aria-expanded="true"[\s\S]*<section class="spop" role="dialog" aria-label="Builder · 1 working"/);
+    assert.match(lane(open, 'build'), /<div class="hd">[\s\S]*aria-expanded="true"[\s\S]*<section class="spop" role="dialog" aria-label="Worker · 1 working"/);
     assert.match(open, /<article class="card running hit" data-id="312-pay"/);
     assert.equal((open.match(/class="card[^"]* hit"/g) ?? []).length, 1);
     assert.equal((open.match(/<section class="spop/g) ?? []).length, 1);
