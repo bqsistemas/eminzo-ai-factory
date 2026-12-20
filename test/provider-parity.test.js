@@ -14,12 +14,12 @@
 //   marker may not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { acceptsFirstLine } from '../factory/lib/stage-contracts.js';
-import { readText } from './helpers/skill-text.js';
+import { WORKER_STAGES, acceptsFirstLine, stageContract } from '../factory/lib/stage-contracts.js';
+import { readText, referenceFiles } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readText(path);
@@ -190,5 +190,63 @@ test('every Codex profile carries the same before-replying instruction', () => {
     const profile = read(`.codex/agents/eminzo-${role}.toml`);
     assert.match(profile, /head -1/, `eminzo-${role}.toml lacks the head -1 check`);
     assert.match(profile, /rewrite the file/i, `eminzo-${role}.toml lacks the rewrite instruction`);
+  }
+});
+
+// --- PR 5c: contract parity between the runtimes (core SKILL.md alone, the references, the generated workers) ---------------
+const CLAUDE_SKILL = '.claude/skills/eminzo-factory/SKILL.md';
+const CODEX_SKILL = '.agents/skills/eminzo-factory/SKILL.md';
+const alone = (path) => readFileSync(join(repo, path), 'utf8'); // SKILL.md alone: `read` would append its references
+const core = (path) => alone(path).replace(/\s+/g, ' ');
+const verbs = (path) => new Set([...core(path).matchAll(/job <id> ((?:to )?[a-z-]+)/g)].map((m) => m[1]));
+const coreMarkers = (path) => new Set([...alone(path).matchAll(/<!--\s*rule:\s*([a-z0-9-]+)\s*-->/g)].map((m) => m[1]));
+const difference = (a, b) => [...a].filter((x) => !b.has(x)).sort();
+
+// Provider-only content, documented here so a difference is a decision and never an accident:
+//  - designs: only a Claude Code session downloads Claude artifacts, so Codex keeps the (short) no-tool rule inline
+//    (marker `designs` in its core) and Claude keeps the procedure in references/designs.md.
+//  - files: references/files.md (what each file under factory/ is for) is Claude-only reading.
+//  - `provider`: Codex rebinds a job on rework; `design-failed`: the Codex no-tool fallback.
+const PROVIDER_ONLY = { markers: { claude: [], codex: ['designs'] }, references: { claude: ['designs', 'files'], codex: [] }, verbs: { claude: [], codex: ['design-failed', 'provider'] } };
+
+test('both skills name the same engine commands for the worker loop and every transition', () => {
+  const worker = ['worker', 'worker started', 'prompt', 'prompt --with-role', 'check', 'publish', 'sync', 'lane', 'base', 'overlap', 'promote', 'merges'];
+  const transitions = ['to intake', 'to spec', 'to spec-review', 'to build', 'to gate', 'to review', 'to approve', 'to merging', 'to merged', 'to rejected', 'to needs-info', 'to needs-human'];
+  for (const path of [CLAUDE_SKILL, CODEX_SKILL]) {
+    const text = core(path);
+    for (const command of worker) assert.ok(text.includes(`job <id> ${command}`), `${path} lacks \`job <id> ${command}\` in SKILL.md`);
+    for (const command of transitions) assert.ok(text.includes(`job <id> ${command}`) || text.includes(`\`${command}\``), `${path} lacks \`job <id> ${command}\``);
+    assert.ok(text.includes('--with-role') && text.includes('--resume') && text.includes('Attempt:'), `${path}: the worker prompt, --resume and the Attempt line`);
+  }
+  assert.deepEqual(difference(verbs(CLAUDE_SKILL), verbs(CODEX_SKILL)), PROVIDER_ONLY.verbs.claude, 'engine commands only Claude names');
+  assert.deepEqual(difference(verbs(CODEX_SKILL), verbs(CLAUDE_SKILL)), PROVIDER_ONLY.verbs.codex, 'engine commands only Codex names');
+});
+
+test('both skills keep the same rule markers in SKILL.md itself, except the documented provider-only ones', () => {
+  const [a, b] = [coreMarkers(CLAUDE_SKILL), coreMarkers(CODEX_SKILL)];
+  assert.deepEqual(difference(a, b), PROVIDER_ONLY.markers.claude);
+  assert.deepEqual(difference(b, a), PROVIDER_ONLY.markers.codex);
+});
+
+test('both skills carry the same references, except the documented Claude-only ones', () => {
+  const [a, b] = [new Set(referenceFiles(CLAUDE_SKILL)), new Set(referenceFiles(CODEX_SKILL))];
+  assert.deepEqual(difference(a, b), PROVIDER_ONLY.references.claude);
+  assert.deepEqual(difference(b, a), PROVIDER_ONLY.references.codex);
+});
+
+test('both generated workers derive their stage contracts (output files, first-line tokens) from stage-contracts.js', () => {
+  const claude = read('.claude/agents/eminzo-worker.md');
+  const codex = read('.codex/agents/eminzo-worker.toml');
+  const stages = JSON.parse(read('factory/templates/agents.json')).worker.stages;
+  assert.deepEqual(Object.keys(stages), [...WORKER_STAGES]);
+  for (const stage of WORKER_STAGES) {
+    const contract = stageContract(stage);
+    const tokens = [...stages[stage].tokens.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    for (const [runtime, text] of [['claude', claude], ['codex', codex]]) {
+      assert.ok(text.includes(contract.output), `${runtime} worker does not name ${contract.output}`);
+      for (const extra of contract.alsoWrites) assert.ok(text.includes(extra), `${runtime} worker does not name ${extra}`);
+      for (const token of tokens) assert.ok(text.includes(token), `${runtime} worker does not name the token ${token}`);
+    }
+    for (const token of tokens) assert.equal(acceptsFirstLine(stage, token.replace('<title>', 'Title')), true, `${stage}: ${token}`);
   }
 });

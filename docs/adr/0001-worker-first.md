@@ -6,7 +6,7 @@ accepted
 
 Date: 2026-12-19
 
-Enforced by: `test/stage-contracts.test.js`, `test/runtimes.test.js`
+Enforced by: `test/stage-contracts.test.js`, `test/runtimes.test.js`, `test/provider-parity.test.js`, `test/size-limits.test.js`
 
 ## Context
 
