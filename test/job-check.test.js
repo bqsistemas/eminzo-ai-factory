@@ -5,8 +5,11 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { INTAKE, git, ok, setup, toGate } from './helpers/job-harness.js';
-import { enteredAt, outputProblems, sourceProblems } from '../factory/lib/stage-check.js';
+import { INTAKE, git, ok, refused, setup, toGate } from './helpers/job-harness.js';
+import { enteredAt, outputProblems } from '../factory/lib/stage-check.js';
+import { snapshotOf, sourceProblems } from '../factory/lib/source-state.js';
+import { tempDir } from './helpers/tmp.js';
+import { commitInWorktree, setup as xsSetup, xsToBuild, xsToGate } from './helpers/lane-xs-harness.js';
 
 async function jobAt(stage = 'intake') {
   const t = setup();
@@ -71,12 +74,12 @@ describe('job <id> check', () => {
     writeFileSync(join(worktree, 'app.txt'), 'edited\n');
     const dirty = await t.job(id, 'check');
     assert.equal(dirty.status, 1);
-    assert.match(dirty.stderr, /source changed before build.*uncommitted/);
+    assert.match(dirty.stderr, /source changed during spec: app\.txt/);
 
     git(worktree, 'commit', '-q', '-am', 'sneaky');
     const committed = await t.job(id, 'check');
     assert.equal(committed.status, 1);
-    assert.match(committed.stderr, /source changed before build.*1 commit beyond its base/);
+    assert.match(committed.stderr, /source changed during spec: .* \(a new commit\)/);
   });
 
   test('spec without a usable worktree cannot be verified and is refused; intake before acceptance has none and passes', async () => {
@@ -89,14 +92,46 @@ describe('job <id> check', () => {
     assert.match(res.stderr, /cannot verify the source: no worktree/);
   });
 
-  test('a git failure while checking the source is refused, never skipped', async () => {
+  test('no snapshot, a snapshot of another stage or round, or a git failure is refused: the source cannot be verified', async () => {
     const { t, id } = await jobAt('spec');
     t.write(id, 'spec.md', '# Spec: Cart\n');
-    const config = JSON.parse(readFileSync(join(t.root, 'factory/config.json'), 'utf8'));
-    writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify({ ...config, base: 'origin/gone' }));
-    const res = await t.job(id, 'check');
-    assert.equal(res.status, 1);
-    assert.match(res.stderr, /could not tell whether the source changed/);
+    const job = t.json(id);
+    for (const [name, change] of [
+      ['no snapshot', (j) => { delete j.stage_source; }],
+      ['another stage', (j) => { j.stage_source.stage = 'intake'; }],
+      ['another round', (j) => { j.stage_source.round = 9; }],
+      ['a checkout git cannot read', (j) => { j.stage_source.checkouts[0].path = join(t.root, 'not-a-repo'); }],
+    ]) {
+      const edited = structuredClone(job);
+      change(edited);
+      t.write(id, 'job.json', JSON.stringify(edited));
+      const res = await t.job(id, 'check');
+      assert.equal(res.status, 1, name);
+      assert.match(res.stderr, /cannot verify the source/, name);
+    }
+  });
+
+  test('an xs job promoted to spec passes with the xs round commits in its worktree, and refuses a change made during spec', async () => {
+    const t = xsSetup();
+    const id = await xsToBuild(t);
+    commitInWorktree(t, id, { 'app.txt': 'xs round\n' });
+    await xsToGate(t, id);
+    t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
+    ok(t, await t.job(id, 'to', 'review'));
+    t.write(id, 'round-1/review-code.md', 'VERDICT: CHANGES\n\n- [blocker] x.js:1 wrong\n');
+    ok(t, await t.job(id, 'promote'));
+    t.write(id, 'spec.md', '# Spec: Rename cost\n');
+    const clean = await t.job(id, 'check');
+    assert.equal(clean.status, 0, clean.stderr);
+    const worktree = t.json(id).worktree;
+    writeFileSync(join(worktree, 'app.txt'), 'changed during spec\n');
+    assert.match((await t.job(id, 'check')).stderr, /source changed during spec: app\.txt/);
+    git(worktree, 'checkout', '-q', 'app.txt');
+    writeFileSync(join(worktree, 'untracked.js'), 'x\n');
+    assert.match((await t.job(id, 'check')).stderr, /source changed during spec: untracked\.js/);
+    rmSync(join(worktree, 'untracked.js'));
+    commitInWorktree(t, id, { 'y.js': 'a commit during spec\n' });
+    assert.match((await t.job(id, 'check')).stderr, /\(a new commit\)/);
   });
 
   test('a job whose stage entry time is unknown is refused: freshness cannot be verified', async () => {
@@ -135,7 +170,7 @@ describe('job <id> check', () => {
     writeFileSync(join(t.json(id).worktree, 'new.txt'), 'x\n');
     const res = await t.job(id, 'check');
     assert.equal(res.status, 1);
-    assert.match(res.stderr, /first line of spec\.md[\s\S]*source changed before build/);
+    assert.match(res.stderr, /first line of spec\.md[\s\S]*source changed during spec: new\.txt/);
   });
 
   test('build: a fresh build.md passes and the worktree is free to change', async () => {
@@ -164,6 +199,74 @@ describe('job <id> check', () => {
   });
 });
 
+describe('transitions run the same check, whatever the runtime', () => {
+  test('intake: a stale output or a missing file refuse every way out and change nothing', async () => {
+    const { t, id } = await jobAt('intake');
+    await refused(t, id, 'to', 'spec'); // no intake.md yet
+    t.write(id, 'intake.md', INTAKE('ACCEPT'));
+    past(t, id, 'intake.md', 3600_000);
+    for (const to of ['spec', 'build', 'needs-info', 'rejected']) await refused(t, id, 'to', to);
+    t.write(id, 'intake.md', INTAKE('ACCEPT'));
+    assert.equal(t.json(id).stage, 'intake');
+  });
+
+  test('spec: a source change refuses spec>build and spec>spec-review before any side effect', async () => {
+    const { t, id } = await jobAt('spec');
+    t.write(id, 'spec.md', '# Spec: Cart\n\n## Acceptance criteria\n- AC-1: it works.\n');
+    writeFileSync(join(t.json(id).worktree, 'app.txt'), 'edited during spec\n');
+    await refused(t, id, 'to', 'build');
+    await refused(t, id, 'to', 'spec-review');
+  });
+
+  test('a stage that follows the PR or a human is not held by the worker check', async () => {
+    const { t, id } = await jobAt('build');
+    assert.equal((await t.job(id, 'to', 'needs-human', '--note', 'stuck')).status, 0);
+  });
+});
+
+describe('job <id> rebaseline', () => {
+  test('a spec job without a snapshot is refused with the way out; rebaseline takes it again and records it', async () => {
+    const { t, id } = await jobAt('spec');
+    t.write(id, 'spec.md', '# Spec: Cart\n');
+    const job = t.json(id);
+    delete job.stage_source;
+    t.write(id, 'job.json', JSON.stringify(job));
+    const res = await t.job(id, 'check');
+    assert.equal(res.status, 1);
+    assert.match(res.stderr, /cannot verify the source[^;]*; a person can run: .*job.* rebaseline/);
+    ok(t, await t.job(id, 'rebaseline'));
+    assert.equal((await t.job(id, 'check')).status, 0);
+    const after = t.json(id);
+    assert.equal(after.rebaselines.length, 1);
+    assert.deepEqual(Object.keys(after.rebaselines[0]), ['stage', 'round', 'at']);
+    assert.equal(after.rebaselines[0].stage, 'spec');
+    // the snapshot is of the worktree as it is now: a later change is seen again
+    writeFileSync(join(after.worktree, 'app.txt'), 'changed after the rebaseline\n');
+    assert.match((await t.job(id, 'check')).stderr, /source changed during spec: app\.txt/);
+  });
+
+  test('a snapshot that stored a git error is fixed by rebaseline; build has no snapshot to take', async () => {
+    const { t, id } = await jobAt('spec');
+    t.write(id, 'spec.md', '# Spec: Cart\n');
+    const job = t.json(id);
+    job.stage_source.checkouts = [{ path: job.worktree, error: 'git status failed in x' }];
+    t.write(id, 'job.json', JSON.stringify(job));
+    assert.match((await t.job(id, 'check')).stderr, /git status failed in x.*rebaseline/);
+    ok(t, await t.job(id, 'rebaseline'));
+    assert.equal((await t.job(id, 'check')).status, 0);
+    const build = await jobAt('build');
+    await refused(build.t, build.id, 'rebaseline');
+  });
+
+  test('build keeps no source snapshot: the main checkout is not compared, the sandbox isolates it', async () => {
+    const { t, id } = await jobAt('build');
+    assert.equal(t.json(id).stage_source, undefined);
+    t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n');
+    writeFileSync(join(t.root, 'app.txt'), 'a person works in main\n');
+    assert.equal((await t.job(id, 'check')).status, 0);
+  });
+});
+
 describe('stage-check helpers', () => {
   const entered = Date.parse('2026-12-19T10:00:00Z');
   test('enteredAt takes the last entry of the current stage and round', () => {
@@ -181,10 +284,21 @@ describe('stage-check helpers', () => {
     assert.match(outputProblems('intake', { line: 'ACCEPT', mtimeMs: NaN, entered })[0], /cannot verify freshness/);
     assert.deepEqual(outputProblems('intake', { line: null }), ['intake.md is missing']);
   });
-  test('sourceProblems only applies to the read-only stages', () => {
-    assert.deepEqual(sourceProblems('build', { dirty: true, ahead: 3 }), []);
-    assert.equal(sourceProblems('spec', { dirty: true, ahead: 2 }).length, 2);
-    assert.deepEqual(sourceProblems('intake', { dirty: false, ahead: 0 }), []);
-    assert.match(sourceProblems('spec', { dirty: false, ahead: NaN })[0], /cannot verify/);
+  test('editing a file that was already dirty when the stage began is seen', () => {
+    const dir = tempDir('source-state-');
+    git(dir, 'init', '-q', '-b', 'main');
+    writeFileSync(join(dir, 'a.txt'), 'v1\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'init');
+    writeFileSync(join(dir, 'a.txt'), 'dirty\n');
+    const snapshot = snapshotOf('spec', 1, new Date().toISOString(), [{ path: dir }]);
+    assert.deepEqual(sourceProblems(snapshot, 'spec', 1), []);
+    writeFileSync(join(dir, 'a.txt'), 'dirty, then more\n');
+    assert.match(sourceProblems(snapshot, 'spec', 1)[0], /source changed during spec: a\.txt/);
+  });
+  test('sourceProblems needs a snapshot of this stage and round', () => {
+    assert.match(sourceProblems(undefined, 'spec', 1)[0], /cannot verify the source/);
+    assert.match(sourceProblems({ stage: 'spec', round: 1, checkouts: [] }, 'spec', 1)[0], /no checkout/);
+    assert.match(sourceProblems({ stage: 'spec', round: 2, checkouts: [{ path: '/x', head: 'a', hash: 'b' }] }, 'spec', 1)[0], /no snapshot/);
   });
 });

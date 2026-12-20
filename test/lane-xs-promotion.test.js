@@ -74,7 +74,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     await triggers['gate FAIL'](t, id);
     ok(t, await t.job(id, 'promote'));
     await refused(t, id, 'to', 'build'); // spec.md is still missing
-    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+    t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     assert.equal(t.json(id).round, 2, 'the round counter continued');
     assert.match(ok(t, await t.job(id, 'prompt')), /^Promoted from: xs$/m);
@@ -134,10 +134,13 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     writeFileSync(join(worktree, 'app.txt'), 'branch\n');
     git(worktree, 'add', '.');
     git(worktree, 'commit', '-q', '-m', 'feat: branch');
-    writeFileSync(join(t.root, 'app.txt'), 'main\n');
-    git(t.root, 'add', '.');
-    git(t.root, 'commit', '-q', '-m', 'feat: main');
-    git(t.root, 'push', '-q', 'origin', 'main');
+    // The base moves from another clone: the main checkout of the job must not change while it builds.
+    const other = join(t.dir, 'other-clone');
+    git(t.dir, 'clone', '-q', t.origin, other);
+    writeFileSync(join(other, 'app.txt'), 'main\n');
+    git(other, 'commit', '-q', '-am', 'feat: main');
+    git(other, 'push', '-q', 'origin', 'main');
+    git(t.root, 'fetch', '-q', 'origin');
     await toApprove(t, id);
     const res = await approveScript(t, id);
     assert.match(res.stdout, /^escalate: .*conflict/);

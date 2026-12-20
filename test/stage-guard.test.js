@@ -5,42 +5,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { linkSync, mkdirSync, readFileSync, realpathSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { shellQuote } from '../factory/lib/sandbox.js';
 
 import { decide } from '../factory/lib/stage-guard.js';
+import { GIT_ENV, ID, buildSetup, git, setup } from './helpers/guard-job.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const hook = join(repo, 'factory/bin/stage-guard');
-const GIT_ENV = {
-  GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1',
-  GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 'test@example.com', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 'test@example.com',
-};
-const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const ID = '001-add-export';
-
-/** A main checkout with one job at `stage`, its worktree, a protected test, and the agent transcript naming the job. */
-function setup(stage = 'intake', { jobJson } = {}) {
-  const root = realpathSync(tempDir('stage-guard-'));
-  mkdirSync(join(root, 'factory/jobs', ID), { recursive: true });
-  writeFileSync(join(root, 'factory/config.json'), JSON.stringify({ base: 'origin/main', protected_tests: ['test/protected.test.js'], checks: { suite_commands: ['npm test'] } }));
-  git(root, 'init', '-q', '-b', 'main');
-  mkdirSync(join(root, 'src'));
-  writeFileSync(join(root, 'src/app.js'), 'x\n');
-  git(root, 'add', '.');
-  git(root, 'commit', '-q', '-m', 'init');
-  const worktree = join(root, '.worktrees', ID);
-  git(root, 'worktree', 'add', '-q', worktree, '-b', `factory/${ID}`, 'HEAD');
-  writeFileSync(join(root, 'factory/jobs', ID, 'job.json'), jobJson ?? JSON.stringify({ id: ID, stage }));
-  const transcript = join(root, 'agent.jsonl');
-  writeFileSync(transcript, `${JSON.stringify({ type: 'user', message: { content: `Stage: ${stage}\nJob folder: ${join(root, 'factory/jobs', ID)}\n` } })}\n`);
-  process.env.FACTORY_ROOT = root;
-  const env = { ...process.env, CLAUDE_PROJECT_DIR: root };
-  const call = (tool_name, tool_input, extra = {}) => decide({ tool_name, tool_input, cwd: root, agent_transcript_path: transcript, ...extra }, env);
-  return { root, worktree, transcript, call, env, job: join(root, 'factory/jobs', ID) };
-}
 
 for (const [stage, output, other] of [['intake', 'intake.md', 'spec.md'], ['spec', 'spec.md', 'intake.md']]) {
   test(`${stage}: only its own output may be written, in the job folder of the main checkout`, () => {
@@ -88,7 +64,6 @@ test('build: the edit family is the builder protect-tests decision', () => {
 test('build: Bash is the builder guard-tests decision (no full suite, other commands run)', () => {
   const { call, worktree } = setup('build');
   assert.equal(call('Bash', { command: 'git commit -am x && echo done' }, { cwd: worktree }).allow, true);
-  assert.equal(call('Bash', { command: 'echo x > src/app.js' }, { cwd: worktree }).allow, true);
   assert.match(call('Bash', { command: 'npm test' }, { cwd: worktree }).deny, /guard-tests/);
 });
 
@@ -219,4 +194,163 @@ test('build from a related-repo worktree: the hook cwd is not the main checkout,
   assert.equal(edit.status, 0, edit.stderr);
   assert.equal(run({ tool_name: 'Write', tool_input: { file_path: join(root, 'src/app.js') } }).status, 2);
   assert.equal(run({ tool_name: 'Write', tool_input: { file_path: join(job, 'build.md') } }).status, 0);
+});
+
+// --- build isolation ------------------------------------------------------------------------------------------------------
+test('build: an edit is allowed only in this job\'s worktree and its own build.md and plan.md', () => {
+  const { call, worktree, other, outside, root, job } = buildSetup();
+  assert.equal(call('Write', { file_path: join(worktree, 'src/app.js') }).allow, true);
+  assert.equal(call('Write', { file_path: 'src/new.js' }, { cwd: worktree }).allow, true, 'a relative path from the worktree');
+  assert.equal(call('Write', { file_path: join(job, 'build.md') }).allow, true);
+  assert.equal(call('Write', { file_path: join(job, 'plan.md') }).allow, true);
+  for (const target of [join(other, 'src/app.js'), join(outside, 'x.txt'), join(root, 'factory/jobs/002-other/build.md'),
+    join(root, 'src/app.js'), join(worktree, '..', '002-other', 'src/app.js'), join(tmpdir(), 'stage-guard-edit-outside.txt')]) {
+    assert.match(call('Write', { file_path: target }).deny ?? '', /stage-guard|protected|read-only/, target);
+  }
+  assert.match(call('Edit', { file_path: join(other, 'src/app.js') }).deny, /stage-guard: the build stage writes only in this job's worktree/);
+  assert.ok(call('Write', { file_path: 'x.js' }, { cwd: undefined }).deny);
+});
+
+test('build: the edit family never writes the git metadata of an authorized worktree, file or folder', () => {
+  const { call, worktree } = buildSetup();
+  for (const target of [join(worktree, '.git'), join(worktree, '.git/hooks/pre-commit'), join(worktree, '.git/config'), join(worktree, 'sub/../.git')]) {
+    assert.match(call('Write', { file_path: target }).deny ?? '', /git metadata of a worktree/, target);
+  }
+  assert.equal(call('Write', { file_path: join(worktree, '.gitignore') }).allow, true);
+  assert.equal(call('Write', { file_path: join(worktree, 'src/.github/x.yml') }).allow, true);
+});
+
+test('the worker\'s tools are only ones this hook covers: no shell-capable tool beyond Bash without a guard', () => {
+  const worker = JSON.parse(readFileSync(join(repo, 'factory/templates/agents.json'), 'utf8')).worker;
+  const tools = worker.tools.split(',').map((t) => t.trim());
+  // Read, Grep, Glob and TodoWrite write nothing and run nothing; Edit and Write are path-guarded; Bash is sandboxed at build.
+  const covered = new Set(['Read', 'Grep', 'Glob', 'TodoWrite', 'Bash', 'Edit', 'Write']);
+  assert.deepEqual(tools.filter((t) => !covered.has(t)), [], 'a new tool needs a stage-guard decision before it is listed here and in agents.json');
+  assert.ok(tools.includes('Bash'));
+});
+
+
+// --- build shell: the OS sandbox ---------------------------------------------------------------------------------------
+const bashAt = (s, command, cwd = s.worktree, opts = s.opts) => decide({ tool_name: 'Bash', tool_input: { command, description: 'd', timeout: 5000 }, cwd, agent_transcript_path: s.transcript }, s.env, opts);
+
+test('build Bash is rewritten into the sandbox wrapper, the original command byte for byte, and the rest of the input is kept', () => {
+  const s = buildSetup();
+  for (const command of ['git status', `echo 'a"b' "c\\d" $(x) \`y\` ; echo it's`, '-x', 'printf "%s\n" héllo\nline2']) {
+    const v = bashAt(s, command);
+    assert.equal(v.allow, true, command);
+    assert.deepEqual(Object.keys(v.updatedInput), ['command', 'description', 'timeout']);
+    assert.equal(v.updatedInput.description, 'd');
+    assert.ok(v.updatedInput.command.startsWith("/usr/bin/sandbox-exec -p '(version 1)(allow default)(deny file-write*)"));
+    assert.ok(v.updatedInput.command.endsWith(` /bin/bash -c ${shellQuote(command)}`), command);
+    assert.equal(v.permissionDecision, undefined, 'no permissionDecision: the user permission rules still apply');
+  }
+});
+
+test('build Bash: the profile is the job\'s policy: its worktree, build.md and plan.md, tmp; no git dir, no home cache, nothing of another job', () => {
+  const s = buildSetup();
+  const profile = bashAt(s, 'true').updatedInput.command;
+  const real = realpathSync;
+  assert.ok(profile.includes(`(deny file-write* (subpath "${real(s.root)}"))`), 'the main checkout is denied even inside a temp folder');
+  const allowed = profile.slice(profile.indexOf(`(deny file-write* (subpath "${real(s.root)}"))`));
+  assert.ok(allowed.includes(`(subpath "${real(s.worktree)}")`));
+  assert.ok(allowed.includes(`(literal "${join(real(s.root), 'factory/jobs', ID, 'build.md')}")`));
+  assert.ok(allowed.includes(`(literal "${join(real(s.root), 'factory/jobs', ID, 'plan.md')}")`));
+  assert.ok(allowed.includes(`(deny file-write* (literal "${join(real(s.worktree), '.git')}"))`), 'the worktree .git pointer is read-only');
+  assert.equal(profile.includes(join(real(s.root), '.git')), false, 'no write on the shared git metadata');
+  assert.equal(profile.includes(real(s.other)), false);
+  assert.equal(/\.npm|\.cache|Library\/Caches/.test(profile), false, 'no implicit home cache');
+});
+
+test('build Bash: the config authorizes caches expressly, and only absolute or ~/ paths', () => {
+  const s = buildSetup();
+  const cache = realpathSync(tempDir('stage-guard-cache-'));
+  writeFileSync(join(s.root, 'factory/config.json'), JSON.stringify({ base: 'origin/main', sandbox: { writable: [cache, 'relative/dir', '/'] }, protected_tests: [], checks: { suite_commands: ['npm test'] } }));
+  const profile = bashAt(s, 'true').updatedInput.command;
+  assert.ok(profile.includes(`(subpath "${cache}")`));
+  assert.equal(profile.includes('relative/dir'), false);
+  assert.equal(profile.includes('(subpath "/")'), false);
+});
+
+test('build Bash: cwd outside the worktree and the full suite are still denied; no sandbox, or one that does not work, means no shell and no way to turn it off', () => {
+  const s = buildSetup();
+  assert.match(bashAt(s, 'git status', s.root).deny, /not in it/);
+  assert.match(bashAt(s, 'git status', s.other).deny, /not in it/);
+  assert.match(bashAt(s, 'npm test').deny, /guard-tests/);
+  for (const [platform, tool] of [['win32', { reason: 'no OS sandbox is available on win32' }], ['darwin', { reason: '/usr/bin/sandbox-exec is not installed' }], ['linux', { reason: 'bwrap (bubblewrap) is not installed' }]]) {
+    const v = bashAt(s, 'git status', s.worktree, { platform, tool, probe: false });
+    assert.match(v.deny, /must run in an OS sandbox and cannot/, platform);
+    assert.match(v.deny, new RegExp(tool.reason.replace(/[()/.]/g, '\\$&')), platform);
+    assert.equal(v.updatedInput, undefined);
+  }
+  writeFileSync(join(s.root, 'factory/config.json'), JSON.stringify({ base: 'origin/main', sandbox: 'off', protected_tests: [], checks: { suite_commands: ['npm test'] } }));
+  const off = bashAt(s, 'git status', s.worktree, { platform: 'win32', tool: { reason: 'none' }, probe: false });
+  assert.match(off.deny, /must run in an OS sandbox/, '"off" in the config is not an opt-out');
+  // A sandbox tool that cannot run a command (as when it is nested inside another sandbox) fails the probe.
+  const broken = bashAt(s, 'git status', s.worktree, { platform: 'darwin', tool: { kind: 'sandbox-exec', path: '/usr/bin/false' } });
+  assert.match(broken.deny, /must run in an OS sandbox and cannot \(the sandbox probe could not run a command/);
+  // One that runs but does not block writes fails it too.
+  const open = bashAt(s, 'git status', s.worktree, { platform: 'darwin', tool: { kind: 'sandbox-exec', path: join(s.root, 'fake-sandbox') } });
+  assert.match(open.deny, /must run in an OS sandbox and cannot/);
+});
+
+test('the engine publish call of THIS job runs outside the sandbox, as the main checkout\'s own engine; nothing else does', () => {
+  const s = buildSetup();
+  mkdirSync(join(s.root, 'factory/lib'), { recursive: true });
+  writeFileSync(join(s.root, 'factory/lib/job.js'), '// engine\n');
+  const entry = join(s.root, 'factory/lib/job.js');
+  for (const command of [`factory/bin/job ${ID} publish`, `"$CLAUDE_PROJECT_DIR"/factory/bin/job ${ID} publish 'feat(x): add it; not $(a)'`, `factory/bin/job ${ID} building api`]) {
+    const v = bashAt(s, command);
+    assert.equal(v.allow, true, command);
+    assert.match(v.updatedInput.command, new RegExp(`^FACTORY_ROOT='${s.root}' '[^']*node[^']*' '${entry}' ${ID} (publish|building)`), command);
+    assert.equal(v.updatedInput.command.includes('sandbox-exec'), false, command);
+  }
+  // The installed spelling is pinned to the installed engine too: its folder from EMINZO_ENGINE, or the call is refused.
+  const engine = join(s.root, 'installed-engine');
+  mkdirSync(join(engine, 'lib'), { recursive: true });
+  writeFileSync(join(engine, 'lib/job.js'), '// installed engine\n');
+  process.env.EMINZO_ENGINE = engine;
+  try {
+    const installed = bashAt(s, `eminzo job ${ID} publish 'feat: x'`);
+    assert.match(installed.updatedInput.command, new RegExp(`^FACTORY_ROOT='${s.root}' EMINZO_ENGINE='${engine}' '[^']*' '${join(engine, 'lib/job.js')}' ${ID} publish 'feat: x'$`));
+    rmSync(join(engine, 'lib/job.js'));
+    rmSync(entry);
+    assert.match(bashAt(s, `eminzo job ${ID} publish`).deny, /cannot be resolved/);
+  } finally {
+    delete process.env.EMINZO_ENGINE;
+  }
+  writeFileSync(entry, '// engine\n');
+  // Any other spelling, another job, or shell syntax is an ordinary command: wrapped.
+  for (const command of [`factory/bin/job 002-other publish`, `factory/bin/job ${ID} publish; touch x`, `factory/bin/job ${ID} publish && ls`, `factory/bin/job ${ID} publish $(id)`,
+    `factory/bin/job ${ID} publish "m"`, `factory/bin/job ${ID} publish 'a'b'`, `./factory/bin/job ${ID} publish`, `factory/bin/job ${ID} to gate`, `cd x && factory/bin/job ${ID} publish`,
+    `factory/bin/job ${ID} publish | cat`, `factory/bin/job ${ID} building a;b`, `factory/bin/job ${ID} building ..`, `factory/bin/job ${ID} building -x`, `factory/bin/job ${ID} building a.b`, `factory/bin/job ${ID} building a/b`, `eminzo job ${ID} publish\nls`.replace('\\n', '\n'), `PATH=. factory/bin/job ${ID} publish`]) {
+    assert.ok(bashAt(s, command).updatedInput.command.startsWith('/usr/bin/sandbox-exec'), command);
+  }
+  rmSync(entry);
+  assert.match(bashAt(s, `factory/bin/job ${ID} publish`).deny, /cannot be resolved/);
+});
+
+test('the Linux wrapper binds the root read-only, then what the job may write, and runs the original command', () => {
+  const s = buildSetup();
+  const v = bashAt(s, 'echo "$HOME"', s.worktree, { ...s.opts, platform: 'linux', tool: { kind: 'bwrap', path: '/usr/bin/bwrap' } });
+  const command = v.updatedInput.command;
+  assert.ok(command.startsWith("/usr/bin/bwrap '--ro-bind' '/' '/' '--dev' '/dev' '--proc' '/proc'"));
+  assert.ok(command.includes(`'--bind' '${realpathSync(s.worktree)}' '${realpathSync(s.worktree)}'`));
+  assert.ok(command.includes(`'--ro-bind' '${realpathSync(s.root)}' '${realpathSync(s.root)}'`), 'the main checkout is read-only');
+  assert.ok(command.indexOf(`'--ro-bind' '${realpathSync(s.root)}'`) < command.indexOf(`'--bind' '${realpathSync(s.worktree)}'`), 'the worktree is bound after it');
+  assert.ok(command.includes(`'--ro-bind' '${join(realpathSync(s.worktree), '.git')}'`));
+  assert.ok(command.includes("'--share-net' '--die-with-parent' '--new-session' '--chdir'"));
+  assert.ok(command.endsWith(` /bin/bash -c ${shellQuote('echo "$HOME"')}`));
+});
+
+test('the hook binary prints updatedInput as JSON and leaves the decision to the permission rules', { skip: !(process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec')) && 'needs macOS sandbox-exec' }, () => {
+  const s = buildSetup();
+  const input = { tool_name: 'Bash', tool_input: { command: 'echo hi', timeout: 100 }, cwd: s.worktree, agent_transcript_path: s.transcript };
+  const r = spawnSync('sh', [hook], { cwd: s.root, input: JSON.stringify(input), encoding: 'utf8', env: { ...process.env, ...GIT_ENV, FACTORY_ROOT: s.root, CLAUDE_PROJECT_DIR: s.root } });
+  assert.equal(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepEqual(Object.keys(out), ['hookSpecificOutput']);
+  assert.equal(out.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.equal(out.hookSpecificOutput.permissionDecision, undefined);
+  assert.equal(out.hookSpecificOutput.updatedInput.timeout, 100);
+  assert.match(out.hookSpecificOutput.updatedInput.command, /^\/usr\/bin\/sandbox-exec /);
 });

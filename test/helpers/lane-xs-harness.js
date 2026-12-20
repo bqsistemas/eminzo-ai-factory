@@ -170,6 +170,7 @@ async function refused(t, id, ...args) {
   assert.equal(res.status, 1, `expected refusal for ${args.join(' ')}, got ${res.status}: ${res.stdout}${res.stderr}`);
   assert.match(res.stderr, /^refused: /m);
   assert.equal(t.raw(id), before, `job.json byte-identical after ${args.join(' ')}`);
+  return res;
 }
 
 

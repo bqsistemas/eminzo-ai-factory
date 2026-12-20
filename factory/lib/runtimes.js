@@ -9,9 +9,13 @@
 // - Codex CLI 0.177.4: `hooks` is a stable feature and this repo uses session hooks, but no factory
 //   guard runs as a Codex hook yet; `multi_agent` subagents run in parallel; continuing a subagent
 //   and per-agent tool lists are not used here. Rollouts give tokens.
+// - osSandbox: a write sandbox per job at build (isolation.js). Claude: the stage-guard hook wraps each build Bash call in the OS
+//   sandbox (macOS sandbox-exec verified; Linux bwrap implemented, not run here); the hook probes it before every call and denies
+//   the shell when it does not work. Codex: its own `workspace-write` sandbox honors the policy (verified with `codex sandbox`,
+//   2026-12-20), but applying it to one subagent per job from an agent profile could not be verified without a model run: unverified.
 
 export const CAPABILITIES = Object.freeze([
-  'continueSession', 'continueSubagent', 'parallel', 'preToolHooks', 'stopHooks', 'toolRestrictions', 'metrics',
+  'continueSession', 'continueSubagent', 'parallel', 'preToolHooks', 'stopHooks', 'toolRestrictions', 'metrics', 'osSandbox',
 ]);
 
 const declare = (capabilities) => Object.freeze({ capabilities: Object.freeze(capabilities) });
@@ -19,11 +23,11 @@ const declare = (capabilities) => Object.freeze({ capabilities: Object.freeze(ca
 export const RUNTIMES = Object.freeze({
   claude: declare({
     continueSession: true, continueSubagent: true, parallel: true,
-    preToolHooks: true, stopHooks: true, toolRestrictions: true, metrics: true,
+    preToolHooks: true, stopHooks: true, toolRestrictions: true, metrics: true, osSandbox: true,
   }),
   codex: declare({
     continueSession: 'unverified', continueSubagent: 'unverified', parallel: true,
-    preToolHooks: 'unverified', stopHooks: 'unverified', toolRestrictions: false, metrics: true,
+    preToolHooks: 'unverified', stopHooks: 'unverified', toolRestrictions: false, metrics: true, osSandbox: 'unverified',
   }),
 });
 

@@ -8,6 +8,7 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './helpers/tmp.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -69,6 +70,7 @@ function setup({ team = {}, local, risk = 'low', stage = 'spec', spec = SPEC + P
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify(job, null, 2));
   if (spec !== null) writeFileSync(join(jobDir, 'spec.md'), spec);
   if (intake) writeFileSync(join(jobDir, 'intake.md'), intake);
+  enterStage(root, ID);
   const stateFile = join(dir, 'gh-state.json');
   const logFile = join(dir, 'gh-log.jsonl');
   const gh = join(dir, 'gh');

@@ -223,6 +223,12 @@ function decideInner(input, env) {
   return { ...rest, lockNote };
 }
 
+/** The protected-test rule of the branch guard, as a function of a repository-relative path: normalized, case-insensitive, no globs. */
+export function protectedMatcher(list) {
+  const guarded = (Array.isArray(list) ? list : []).filter((p) => typeof p === 'string').map((p) => normalize(p).toLowerCase());
+  return (rel) => guarded.includes(normalize(rel).toLowerCase());
+}
+
 function decideRest(input, repo, file) {
   let config;
   try {
@@ -232,9 +238,7 @@ function decideRest(input, repo, file) {
   }
   const rel = slashes(relative(repo.top, file));
   if (rel.startsWith('..')) return { allow: true };
-  const guarded = (Array.isArray(config?.protected_tests) ? config.protected_tests : [])
-    .filter((p) => typeof p === 'string').map((p) => normalize(p).toLowerCase());
-  if (guarded.includes(rel.toLowerCase())) return { deny: REASON };
+  if (protectedMatcher(config?.protected_tests)(rel)) return { deny: REASON };
   if (repo.top === repo.main) {
     const own = JOB_FILE.exec(rel);
     const jobId = jobIdAt(input.cwd, repo.main);

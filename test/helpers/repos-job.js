@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 import { fakeGhRepos } from './fake-gh-repos.js';
 import { GIT_ENV, git, relatedCheckout } from './related-checkout.js';
+import { enterStage } from './stage-entry.js';
 import { tempDir } from './tmp.js';
 
 export { git };
@@ -77,6 +78,7 @@ export function setup({ related = [{ name: 'api', options: { factory: true } }, 
     ...(stage === 'spec-review' ? { spec_posted: { sha256, at: new Date().toISOString() }, ...(approved ? { spec_approval: { sha256, by: 'alice', at: new Date().toISOString() } } : {}) } : {}),
   };
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify(job, null, 2));
+  if (['intake', 'spec', 'build'].includes(stage)) enterStage(root, ID);
   const fake = ghState ? fakeGhRepos(join(dir, 'gh-fake'), { main: `acme/${MAIN}`, ...ghState, repos: { [`acme/${MAIN}`]: { labels: ['factory'], issues: [], prs: [] }, ...ghState.repos } }) : null;
   const gh = fake ? fake.gh : join(dir, 'gh');
   if (!fake) writeFileSync(gh, `#!${process.execPath}
@@ -95,7 +97,13 @@ else { process.stderr.write('unexpected gh call: ' + process.argv.slice(2).join(
     jobWith: (extra, ...args) => spawnSync('sh', [join(repo, 'factory/bin/job'), ...args], { encoding: 'utf8', cwd: root, env: { ...env, ...extra } }),
     raw: () => readFileSync(jobPath, 'utf8'),
     json: () => JSON.parse(readFileSync(jobPath, 'utf8')),
-    patch(fn) { const j = JSON.parse(readFileSync(jobPath, 'utf8')); fn(j); writeFileSync(jobPath, JSON.stringify(j, null, 2)); },
+    patch(fn) {
+      const j = JSON.parse(readFileSync(jobPath, 'utf8'));
+      const before = j.stage;
+      fn(j);
+      writeFileSync(jobPath, JSON.stringify(j, null, 2));
+      if (j.stage !== before && ['intake', 'spec', 'build'].includes(j.stage)) enterStage(root, ID); // as the engine does when a stage changes
+    },
     wt: (name) => join(root, '.worktrees/repos', name, ID),
     checkout: (name) => checkouts[`acme/${name}`]?.path,
     exists: existsSync,

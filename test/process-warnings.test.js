@@ -167,7 +167,7 @@ test('an item with @user and a factory marker in a branch path cannot notify any
   const t = setup();
   const posted = logGh(t);
   const id = await gated(t);
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1 [demo]: it looks right.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1 [demo]: it looks right.\n');
   const worktree = t.json(id).worktree;
   const name = 'src/@someone <!-- factory:x -->.js';
   mkdirSync(join(worktree, 'src'), { recursive: true });
