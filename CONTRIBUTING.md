@@ -50,7 +50,7 @@ Releases follow [docs/releasing.md](docs/releasing.md). The one rule to remember
 - Agents get context from files, not the conversation; each writes only its own file
   and replies with that file's first line.
 - No reviewer runs before the gate passes. A round ends only when every routed review
-  file exists (WAIT FOR ALL). The same named worker (`eminzo-worker-<id>`) is resumed for
+  file exists (WAIT FOR ALL). The same worker (`eminzo-worker-<id>`, kept by its agent id) is resumed for
   each round, up to `max_rounds` review rounds (a failed gate goes back to build inside the same round, up to `checks.max_gate_retries`).
 - Push only `factory/*` branches, merge only with `gh pr merge` after syncing with
   the base branch (`config.base`) and gating again, never deploy. One PR per issue.

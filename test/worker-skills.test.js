@@ -47,11 +47,16 @@ describe('both skills', () => {
 
 describe('Claude skill', () => {
   const text = read(SKILLS.claude);
-  test('one named worker per job, continued with SendMessage, routed model and background', () => {
+  test('one worker per job, spawned with parameters the Agent tool has, continued with SendMessage, routed model', () => {
     const rule = loop(text);
     assert.match(rule, /`eminzo-worker-<id>`/);
     assert.match(rule, /subagent_type: "eminzo-worker"/);
-    assert.match(rule, /run_in_background: true/);
+    assert.match(rule, /description: "eminzo-worker-<id>"/);
+    assert.doesNotMatch(rule, /run_in_background/, 'subagents already run in the background; the parameter does not exist');
+    assert.doesNotMatch(rule, /`name: "eminzo-worker-<id>"`,/, 'name is optional: only when the Agent tool offers it');
+    assert.match(rule, /only if the Agent tool offers a `name`/);
+    assert.match(rule, /agent id/);
+    assert.doesNotMatch(text, /run_in_background/);
     assert.match(rule, /SendMessage/);
     assert.match(rule, /session: new/);
   });
