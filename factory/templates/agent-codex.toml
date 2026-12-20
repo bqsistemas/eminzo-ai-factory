@@ -8,5 +8,5 @@ Write only `{{path}}`{{also-codex}} and reply with its first line: {{tokens}}.
 
 {{language}}
 
-{{finish}}
+{{finish}}{{stage-roles}}
 '''

@@ -119,7 +119,7 @@ import {
 import { memoryReadLevels, memoryScope, promoteEntry, promoteExplicit } from './memory-levels.js';
 import { attemptRecord, citedPaths, deltaFindings } from './round-delta.js';
 export { citedPaths };
-import { acCriteria, acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems } from './selfcheck.js';
+import { acNumbers, jobTestCounts, selfcheckFindings, specCriteriaGroups, specCriteriaLines, specCriteriaProblems, specCriteriaRefusal } from './selfcheck.js';
 import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
 import { markOnSave, syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
@@ -2489,11 +2489,9 @@ function specPlan(c, text, job) {
  * because the engine routes each AC to a repository by it.
  */
 function assertSpecCriteria(text) {
-  const problems = specCriteriaProblems(text);
-  if (!acCriteria(specCriteriaLines(text)).length) {
-    throw new Refused(`the acceptance criteria in spec.md are not valid: ${problems.join('; ')}; the spec writer fixes them`);
-  }
-  for (const problem of problems) process.stderr.write(`warning: spec.md criteria: ${problem}\n`);
+  const refusal = specCriteriaRefusal(text);
+  if (refusal) throw new Refused(refusal);
+  for (const problem of specCriteriaProblems(text)) process.stderr.write(`warning: spec.md criteria: ${problem}\n`);
 }
 
 /**

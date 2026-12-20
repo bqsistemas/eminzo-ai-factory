@@ -155,14 +155,17 @@
     "stages": {
       "intake": {
         "file": "intake.md",
+        "role": "intake",
         "regex": "^(ACCEPT|NEEDS-INFO|REJECT|CLARIFY)( |$)"
       },
       "spec": {
         "file": "spec.md",
+        "role": "spec-writer",
         "regex": "^# Spec: "
       },
       "build": {
         "file": "build.md",
+        "role": "builder",
         "regex": "^STATUS: (READY|BLOCKED)( |$)"
       }
     },

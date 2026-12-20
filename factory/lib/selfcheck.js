@@ -180,6 +180,15 @@ export function specCriteriaProblems(text) {
   return problems;
 }
 
+/**
+ * Why the engine refuses spec.md outright, or null: it cannot read ANY acceptance criterion. The job engine (assertSpecCriteria)
+ * and the job worker's Stop hook both use this, so the hook blocks exactly what the transition would refuse.
+ */
+export function specCriteriaRefusal(text) {
+  if (acCriteria(specCriteriaLines(text)).length) return null;
+  return `the acceptance criteria in spec.md are not valid: ${specCriteriaProblems(text).join('; ')}; the spec writer fixes them`;
+}
+
 /** The AC numbers of a spec, in order of first appearance. */
 export const acNumbers = (lines) => acCriteria(lines).map((c) => c.n);
 

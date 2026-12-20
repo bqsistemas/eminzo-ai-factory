@@ -16,6 +16,7 @@ const source = () => ({
   claude: read('factory/templates/agent-claude.md'),
   codex: read('factory/templates/agent-codex.toml'),
   shared: read('factory/templates/agent-shared.md'),
+  roles: Object.fromEntries(['intake', 'spec-writer', 'builder'].map((r) => [r, read(`factory/roles/${r}.md`)])),
 });
 const count = (text, part) => text.split(part).length - 1;
 

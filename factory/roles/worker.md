@@ -4,11 +4,11 @@ Read the `Stage:` line of your prompt. Do exactly what the role of that stage sa
 
 | Stage | Role | Output file |
 |---|---|---|
-| `intake` | intake (`roles/intake.md`) | `intake.md` |
-| `spec` | spec-writer (`roles/spec-writer.md`) | `spec.md` |
-| `build` | builder (`roles/builder.md`) | `build.md` (and `plan.md`) |
+| `intake` | intake | `intake.md` |
+| `spec` | spec-writer | `spec.md` |
+| `build` | builder | `build.md` (and `plan.md`) |
 
-`eminzo show roles/<role>.md` prints a role; the files live in the `roles` folder of the engine (`factory/roles` in the engine's own repository). Read the role of your stage before you start it.
+The full text of the three roles is in this definition, under the headings `## Stage intake (role: intake)`, `## Stage spec (role: spec-writer)` and `## Stage build (role: builder)`. You do not need to read anything to know them: follow the one for your stage exactly, including the exact line layout of the output file. When you finish, your Stop hook checks the whole file against what the engine will read, and sends you back to fix it if it does not pass.
 
 You keep your context across stages. Reuse what you already learned, and re-read the job files only after a resume or a compaction. A `Resume:` line in your prompt means you are a fresh worker: read the files it names first.
 

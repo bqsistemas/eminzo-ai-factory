@@ -15,6 +15,7 @@ const source = () => ({
   claude: read('factory/templates/agent-claude.md'),
   codex: read('factory/templates/agent-codex.toml'),
   shared: read('factory/templates/agent-shared.md'),
+  roles: Object.fromEntries(['intake', 'spec-writer', 'builder'].map((r) => [r, read(`factory/roles/${r}.md`)])),
 });
 const front = (text) => text.match(/^---\n([\s\S]*?)\n---\n/)[1];
 
