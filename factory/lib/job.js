@@ -124,7 +124,8 @@ import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
 import { markOnSave, syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
 import { sectionLines } from './section.js';
-import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
+import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels, workerModel } from './route.js';
+import { workerStageOf } from './job-stage.js';
 import {
   JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, learningsShare, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
@@ -2356,6 +2357,20 @@ function removeContextWorktrees(c, job) {
   for (const name of names) removeContextWorktree({ worktree: contextWorktree(c.root, name, job.id), checkout: usableCheckout(known, name)?.path }, warnLine, c.root);
 }
 
+/**
+ * Worker mode: one model for the whole job, chosen by the routed risk (intake ran before the risk was known, on the
+ * `medium` model). It is recorded as `agents.worker` and under the three roles it replaces, so the board shows the right
+ * model per role. When it differs from the model that ran intake, `worker_respawn` tells the orchestrator to end the
+ * current worker and start a fresh one on it (the new worker reads intake.md).
+ */
+function applyWorkerModel(c, job, provider, risk) {
+  const model = workerModel(c.config, provider, risk);
+  job.agents = { ...job.agents, worker: model, builder: model };
+  Object.assign(job.models, { intake: model, 'spec-writer': model, builder: model });
+  if (model !== workerModel(c.config, provider, 'medium')) job.worker_respawn = true;
+  else delete job.worker_respawn;
+}
+
 function acceptIntake(c, job, wanted) {
   const { intake, text } = readIntake(c, job, 'ACCEPT');
   const decision = 'ACCEPT';
@@ -2374,6 +2389,7 @@ function acceptIntake(c, job, wanted) {
   job.agents = agents;
   job.provider = provider;
   job.models = { ...stageModels(c.config, provider, intake.risk), ...agents };
+  if (job.worker_mode === true) applyWorkerModel(c, job, provider, intake.risk);
   job.lane = lane;
   if (reason) job.lane_reason = reason;
   else delete job.lane_reason;
@@ -3827,6 +3843,7 @@ function transition(c, id, to, note) {
     job.note = ''; // in memory only; a refusal never saves
     const result = handler(c, job); // may set its own note, or (merging) its final stage
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
+    if (from !== 'intake') delete job.worker_respawn; // only meaningful between intake and the next stage
     if (note && job.stage !== 'needs-human') job.note = note;
   }
   if (INDEXED_STAGES.includes(job.stage) && from !== job.stage) refreshCodeIndex(c, job);
@@ -3883,11 +3900,14 @@ function newJob(c, n, requestedProvider) {
     id, issue: n, title, pr: null, branch: `factory/${id}`, worktree: join(c.root, '.worktrees', id),
     engine_version: engineVersion(), port, stage: 'intake', round: 0, max_rounds: c.config.max_rounds ?? 3,
     provider, intake: null, agents: null, models: stageModels(c.config, provider), gate: null, reviews: {}, history: [],
+    worker_mode: c.config.worker_mode === true,
     ...(xsRequested(issue) ? { xs_requested: true } : {}),
     ...(baseFixRequested(issue) ? { base_fix: true } : {}),
     decision: null, note: '', parked_from: null, cost_usd: null,
     ...(provider === 'codex' ? { cost_status: 'unavailable', cost_reason: 'no_associated_usage' } : { cost_status: 'pending' }), started: now(), finished: null, updated: now(),
   };
+  // Worker mode: intake runs before the risk is known, on the worker's `medium` model.
+  if (job.worker_mode) job.models.intake = workerModel(c.config, provider, 'medium');
   writeIssue(c, job, issue);
   refreshMemory(c, job, issue.body);
   saveJob(c, job);
@@ -4050,6 +4070,26 @@ function memoryEntryLines(c, job) {
   try { return memoryPromptLines(readFileSync(file(c, job, 'memory.md'), 'utf8'), `${join(c.root, 'factory/jobs', job.id)}/memory.md`); } catch { return []; }
 }
 
+/**
+ * Worker mode only: the `Stage:` line (spec-review counts as spec) and the `Resume:` line a FRESH worker reads first, which
+ * files its stage needs. A worker that already holds the context ignores it. Nothing when the job is not in worker mode.
+ */
+function workerLines(job, folder) {
+  const stage = job.worker_mode === true ? workerStageOf(job.stage) : null;
+  if (!stage) return [];
+  const last = job.round >= 2 ? `${folder}round-${job.round - 1}/` : null;
+  const files = {
+    intake: [`${folder}issue.md`, `${folder}clarifications.md (when it exists)`],
+    spec: [`${folder}intake.md`, `${folder}issue.md`],
+    build: [
+      job.lane === 'xs' ? `${folder}intake.md (its ## Scope is the spec)` : `${folder}intake.md`,
+      ...(job.lane === 'xs' ? [] : [`${folder}spec.md`]),
+      ...(last ? [`${last}build.md (## Notes for the next round), then the rest of ${last}`] : []),
+    ],
+  }[stage];
+  return [`Stage: ${stage}`, `Resume: a fresh worker reads first ${files.join(', ')}`];
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
 function workerPrompt(c, id) {
   const { job } = loadJob(c, id);
@@ -4065,6 +4105,7 @@ function workerPrompt(c, id) {
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
+    ...workerLines(job, folder),
     ...(job.lane === 'xs' ? ['Lane: xs', `Spec: ${folder}intake.md (## Scope)`] : []),
     ...clarifyLines(c, job),
     ...codeIndexLine(job),

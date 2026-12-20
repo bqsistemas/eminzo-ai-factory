@@ -8,6 +8,7 @@
   "lessons": { "required": false },
   "auto_merge": true,
   "spec_review": false,
+  "worker_mode": false,
   "notifications": { "enabled": false, "events": [] },
   "language": "es",
   "default_provider": "claude",
@@ -15,7 +16,8 @@
     "intake": "fable",
     "spec-writer": { "low": "sonnet", "medium": "opus", "high": "opus" },
     "approver": { "low": "script", "medium": "script", "high": "opus" },
-    "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
+    "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" },
+    "worker": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
   },
   "lanes": { "xs": { "reviewers": ["code"], "spec": false, "approver": "script", "max_lines": 80 } },
   "routing": {
@@ -33,7 +35,8 @@
         "intake": "fable",
         "spec-writer": { "low": "sonnet", "medium": "opus", "high": "opus" },
         "approver": { "low": "script", "medium": "script", "high": "opus" },
-        "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
+        "approver-llm": { "low": "sonnet", "medium": "sonnet", "high": "opus" },
+        "worker": { "low": "sonnet", "medium": "sonnet", "high": "opus" }
       },
       "lanes": { "xs": { "builder": "sonnet", "reviewer": "haiku" } },
       "routing": {
@@ -51,7 +54,8 @@
         "intake": "gpt-6-luna",
         "spec-writer": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" },
         "approver": { "low": "script", "medium": "script", "high": "gpt-6.1-sol" },
-        "approver-llm": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" }
+        "approver-llm": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" },
+        "worker": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" }
       },
       "lanes": { "xs": { "builder": "gpt-6-luna", "reviewer": "gpt-6-luna" } },
       "routing": {

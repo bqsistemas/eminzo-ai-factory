@@ -44,6 +44,8 @@ export const AVATARS = Object.freeze({
   'eminzo-review-code': Object.freeze({ color: '#3b82f6', accessory: 'M23 12.5h8v6h-8zM21.5 19.5H32V21H21.5z' }),
   // Check mark badge.
   'eminzo-approver': Object.freeze({ color: '#16a34a', accessory: 'M22.5 6l2-2 2.2 2.2L30.5 2l1.5 1.5-5.3 5.8z' }),
+  // Two stacked diamonds on the right: one worker, several stages (worker mode).
+  'eminzo-worker': Object.freeze({ color: '#84cc16', accessory: 'M22 9l4-4 4 4-4 4zM22 17l4-4 4 4-4 4z' }),
 });
 
 /**

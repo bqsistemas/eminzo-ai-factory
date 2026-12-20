@@ -173,15 +173,24 @@ export function sharedFragments(text) {
   return out;
 }
 
+// A role with `stages` (the job worker) has one output file per stage, `{ <stage>: { file, regex } }`, chosen at run time from job.json:
+// its Stop hook is `ensure-output --by-stage`, its top-level `regex` is not required, and `readOnlyBash: "by-stage"` makes the shell read-only only at intake and spec.
 // Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect, guardTests and readOnlyBash (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
 const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'file', 'regex', 'tokens', 'inputs', 'rules'];
 
 function check(role, meta) {
-  for (const f of FIELDS) if (meta[f] === undefined) throw new Error(`agents.json: ${role} has no "${f}"`);
+  for (const f of FIELDS) if (meta[f] === undefined && !(f === 'regex' && meta.stages)) throw new Error(`agents.json: ${role} has no "${f}"`);
+  if (meta.stages) {
+    if (meta.scope !== 'job' || Object.keys(meta.stages).length === 0) throw new Error(`agents.json: ${role} has stages, so its scope must be "job" and it needs at least one stage`);
+    for (const [stage, s] of Object.entries(meta.stages)) {
+      if (typeof s?.file !== 'string' || typeof s?.regex !== 'string') throw new Error(`agents.json: ${role} stage ${stage} needs a "file" and a "regex"`);
+      if (/['"\\]/.test(s.regex)) throw new Error(`agents.json: ${role} stage ${stage} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
+    }
+  }
   if (!['job', 'round'].includes(meta.scope)) throw new Error(`agents.json: ${role} scope must be "job" or "round"`);
   if (/\n|: | #|^[\s'"|>&*!%@`#-]|\s$/.test(meta.description)) throw new Error(`agents.json: ${role} description cannot contain a newline, ": " or " #", or start or end with a YAML indicator or space (it is written as a plain YAML scalar)`);
   if (/\n|["\\]/.test(meta.codexDescription)) throw new Error(`agents.json: ${role} codexDescription cannot contain a newline, a double quote or a backslash (it is written unescaped into a TOML string)`);
-  if (/['"\\]/.test(meta.regex)) throw new Error(`agents.json: ${role} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
+  if (meta.regex !== undefined && /['"\\]/.test(meta.regex)) throw new Error(`agents.json: ${role} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
 }
 
 /** The shared guidance paragraph (one line) a guided role carries; the roles themselves only add their own lines. */
@@ -219,14 +228,16 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   const folder = meta.scope === 'job' ? '<job folder>' : '<round folder>';
   const hook = (cmd) => `        - type: command\n          command: ${cmd}`;
   const stop = [];
-  stop.push(hook(`"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output '{${meta.scope}}/${meta.file}' '${meta.regex}'"`));
+  stop.push(hook(meta.stages
+    ? `"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output --by-stage"`
+    : `"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output '{${meta.scope}}/${meta.file}' '${meta.regex}'"`));
   // A role with `protect` also gets a PreToolUse hook that denies edits of protected tests (Codex has no hooks).
   // A role with `guardTests` also gets a Bash PreToolUse hook that refuses the full suite (the gate runs it once per round).
   const matchers = [];
   if (meta.protect) matchers.push(`    - matcher: ${PROTECT_MATCHER}\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/protect-tests'`)}`);
   if (meta.guardTests) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'`)}`);
   // A role with `readOnlyBash` gets a shell to explore the code, and a Bash PreToolUse hook that refuses anything that writes.
-  if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash'`)}`);
+  if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash${meta.readOnlyBash === 'by-stage' ? ' --by-stage' : ''}'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
   const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: '', stopHook: true }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };

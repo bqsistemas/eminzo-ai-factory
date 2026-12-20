@@ -602,6 +602,17 @@ the exact action from this table, in the person's language (the commands stay as
 | awaiting-merge | A person merges PR #<pr> (with several repositories, in the order `job <id> merges` prints), then `/eminzo-factory run` marks the job merged. |
 | merged, rejected | Nothing. A changed request is a new issue. |
 
+## Worker mode
+<!-- rule: worker-mode -->
+Active only when `job.json` has `worker_mode: true` (`"worker_mode": true` in `factory/config.json`, read when the job is created; its prompt then has a `Stage:` line). One long-lived worker per job does intake, spec and every build round in one context, with the code index and memory tools. Reviewers and the approver are unchanged: fresh, isolated agents spawned by you. `concurrency` still counts jobs. With the switch off, ignore this section.
+
+- Spawn `eminzo-worker` with `name: "eminzo-worker-<id>"`, `run_in_background: true`, `model` = `models.intake` of `job.json` (the start model) and the intake prompt, instead of `eminzo-intake`.
+- After each valid output file (`intake.md`, `spec.md`, `build.md`, checked with `head -1` as always), run the same `job <id> ...` transitions as today. Then CONTINUE THE SAME WORKER with SendMessage, passing the new `factory/bin/job <id> prompt` output (spec, then build), instead of spawning `eminzo-spec-writer` or `eminzo-builder`. Gate failures and review rounds go by SendMessage to the same worker, as builder rounds do today.
+- After `intake>spec` or `intake>build`, when `job.json` has `worker_respawn: true` (the routed risk needs another model), end the worker and spawn a fresh `eminzo-worker-<id>` with `model` = `agents.worker` and the current prompt. It reads `intake.md` (its `Resume:` line says so).
+- Human parks (clarify questions, needs-info, spec-review, needs-human) end the worker. Exception: a clarify asked in this same session may resume the same worker by SendMessage after the answers, as intake does today.
+- A later resume, or a new session, spawns a fresh `eminzo-worker-<id>` with the current prompt: its `Stage:` and `Resume:` lines say where it is and what to read.
+- Every other rule (overlap, delete stale output, output contract, the one-line reply) applies to the worker's file of the current stage.
+
 ## Resume
 
 State is the job files, so a new `/eminzo-factory run` continues every non-terminal local job

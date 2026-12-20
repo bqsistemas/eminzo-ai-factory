@@ -390,6 +390,14 @@ Codex has no required `Stop` hook in this adapter; the deterministic gate remain
 the authority. `job sync` may not include Codex usage in the dashboard yet, so
 never interpret a displayed `$0.00` as verified Codex cost.
 
+## Worker mode
+<!-- rule: worker-mode -->
+Active only when `job.json` has `worker_mode: true` (`"worker_mode": true` in `factory/config.json`, read when the job is created; its prompt then has `Stage:` and `Resume:` lines). The `eminzo-worker` profile does intake, spec or build as the `Stage:` line says. Reviewers and the approver are unchanged. `concurrency` still counts jobs. With the switch off, ignore this section.
+
+- Codex has no resume: spawn a fresh `eminzo-worker` for every stage and every build round (gate retry or review round) with `factory/bin/job <id> prompt`, whose `Stage:` and `Resume:` lines say what to read. Use `models.intake` of `job.json` for the intake stage and `agents.worker` after it.
+- After each valid output file (`head -1` as always), run the same `job <id> ...` transitions as today, then spawn the next worker instead of `eminzo-spec-writer` or `eminzo-builder`.
+- When `job.json` has `worker_respawn: true`, nothing else changes: the next worker already starts on `agents.worker`.
+
 ## Command details
 
 <!-- rule: setup-command -->

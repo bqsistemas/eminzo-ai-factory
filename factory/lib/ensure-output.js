@@ -20,9 +20,11 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import { WORKER_STAGES, jobStageOf, workerStageOf } from './job-stage.js';
 import { Usage, factoryRoot, firstLine, isMain, readText, runCli } from './util.js';
 
-const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input)';
+const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input)\n'
+  + '       ensure-output --by-stage   (the job worker: the file and first line of the stage in job.json)';
 // Blocks per agent transcript before the hook lets go.
 const MAX_BLOCKS = 2;
 const JOB_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -104,7 +106,7 @@ function promptText(content) {
 }
 
 /** Job and round folders from the first user prompt of a transcript. */
-function folders(transcriptPath) {
+export function folders(transcriptPath) {
   const text = typeof transcriptPath === 'string' ? readText(transcriptPath) : null;
   if (!text) return {};
   for (const line of text.split('\n')) {
@@ -132,8 +134,9 @@ function folders(transcriptPath) {
 }
 
 function main(args) {
-  if (args.length !== 2) throw new Usage(USAGE);
-  const [template, pattern] = args;
+  const byStage = args.length === 1 && args[0] === '--by-stage';
+  if (!byStage && args.length !== 2) throw new Usage(USAGE);
+  let [template, pattern] = args;
 
   const input = hookInput();
   // Only the agent's own transcript identifies its job; the main session's never does.
@@ -152,6 +155,16 @@ function main(args) {
     process.stderr.write(message);
     return 2;
   };
+  if (byStage) {
+    // The job worker does intake, spec and build in one session: the stage in job.json, read now, picks the contract.
+    // Without a job or a worker stage (a stage the worker has no work in) this is not a worker run: skip, like no job context.
+    if (!counter) return 0;
+    const job = folders(transcript).job;
+    const stage = job ? workerStageOf(jobStageOf(job)) : null;
+    if (!stage) return 0;
+    ({ file: template, pattern } = WORKER_STAGES[stage]);
+    template = `${job}/${template}`;
+  }
   const regex = CONTRACTS.get(pattern);
   if (!regex) return fail(`factory output contract: unsupported first-line regex ${JSON.stringify(pattern)}.\n`);
 

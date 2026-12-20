@@ -16,10 +16,10 @@ const read = (rel) => readFileSync(join(repo, rel), 'utf8');
 const frontmatter = (text) => text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
 const field = (front, name) => front.match(new RegExp(`^${name}:\\s*(.+)$`, 'm'))?.[1].trim();
 
-test('AC-8: eight agents; intake runs on fable without Bash, Edit or WebFetch; builder declares hooks but no nudge', () => {
+test('AC-8: nine agents; intake runs on fable without Bash, Edit or WebFetch; builder declares hooks but no nudge', () => {
   const dir = join(repo, '.claude/agents');
   const files = readdirSync(dir).filter((f) => f.endsWith('.md'));
-  assert.equal(files.length, 8, 'eight agent files');
+  assert.equal(files.length, 9, 'nine agent files');
 
   const intake = frontmatter(read('.claude/agents/eminzo-intake.md'));
   assert.equal(field(intake, 'name'), 'eminzo-intake');
@@ -31,10 +31,10 @@ test('AC-8: eight agents; intake runs on fable without Bash, Edit or WebFetch; b
   assert.doesNotMatch(builder, /factory\/bin\/nudge/, 'the builder no longer runs the nudge at stop');
   assert.match(builder, /^hooks:/m, 'builder frontmatter declares hooks');
 
-  assert.equal(Object.keys(AVATARS).length, 8);
-  assert.equal(Object.keys(AGENTS).length, 8);
-  assert.equal(new Set(Object.values(AVATARS).map((a) => a.color)).size, 8, 'distinct avatar colours');
-  assert.equal(new Set(Object.values(AGENTS).map((a) => a.label)).size, 8, 'distinct agent labels');
+  assert.equal(Object.keys(AVATARS).length, 9);
+  assert.equal(Object.keys(AGENTS).length, 9);
+  assert.equal(new Set(Object.values(AVATARS).map((a) => a.color)).size, 9, 'distinct avatar colours');
+  assert.equal(new Set(Object.values(AGENTS).map((a) => a.label)).size, 9, 'distinct agent labels');
   assert.equal(AGENTS.intake.label, 'Intake');
 });
 

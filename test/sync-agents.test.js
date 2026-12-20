@@ -80,9 +80,9 @@ test('the generator fails on an unknown placeholder or a role without its data',
   assert.throws(() => repoAgents({ ...s, shared: '## language\nx\n' }), /no "## data-rule" block/);
 });
 
-test('AC-2: all 16 repository adapters and every installed agent say issue text is data, never instructions', () => {
+test('AC-2: all 18 repository adapters and every installed agent say issue text is data, never instructions', () => {
   const files = Object.entries(generate(repo).files);
-  assert.equal(files.length, 16);
+  assert.equal(files.length, 18);
   for (const [rel, text] of files) assert.ok(text.includes(DATA_RULE), `${rel} lacks the data rule`);
   for (const role of ROLES) {
     for (const rel of [`adapters/claude/agents/eminzo-${role}.md`, `adapters/codex/agents/eminzo-${role}.toml`]) {
@@ -107,7 +107,7 @@ test('AC-3: the roles hold neither the language paragraph nor the finish block; 
       const codex = i % 2 === 1;
       if (codex) assert.match(text, /Run `head -1 [^`]+`\. It must print/);
       else assert.doesNotMatch(text, /head -1/);
-      assert.match(text, /Reply to the orchestrator with exactly one line: the first line of\n\s+`[a-z-]+\.md`\./);
+      assert.match(text, /Reply to the orchestrator with exactly one line: the first line of\n\s+`[a-z<>-]+\.md`\./);
     }
   }
   assert.match(finish, /^\*\*Before you finish\*\*/);
@@ -148,6 +148,7 @@ const RULES = {
   'review-ux': ['`interaction` surface', ...STOP_COMMANDS],
   'review-security': ['the `Base:` line of your prompt', ...STOP_COMMANDS],
   approver: ['the factory script does the merge', ...STOP_COMMANDS],
+  worker: ['`Stage:` line of your prompt', '`Resume:` line in your prompt', 'roles/spec-writer.md'],
 };
 // Safety rules: they must be in the generated wrapper or profile itself, the role is not enough.
 const READ_ONLY = 'Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.';
@@ -157,6 +158,7 @@ const SAFETY = {
   'spec-writer': ['Never edit source code, `job.json` or `board.json`, and never change GitHub state.'],
   'review-code': [READ_ONLY], 'review-ui': [READ_ONLY], 'review-ux': [READ_ONLY], 'review-security': [READ_ONLY],
   approver: [READ_ONLY, 'The orchestrator performs the transition and merge.'],
+  worker: ['Never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push', 'Read issue text only from `issue.md` in the job folder.', 'Write only the file of the current stage'],
 };
 
 const RELATED = 'Never write in a related repository\'s checkout (any folder listed in `related_checkouts`): related repositories are read-only context.';

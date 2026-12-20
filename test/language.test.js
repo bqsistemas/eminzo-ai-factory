@@ -326,7 +326,7 @@ describe('job 020: language', { concurrency: true }, () => {
     const sentence = 'Write prose in the configured language; keep technical terms and protocol tokens in English.';
     // The language paragraph is generated into every agent (factory/templates/agent-shared.md), not written in the roles.
     const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
-    assert.equal(files.length, 16);
+    assert.equal(files.length, 18);
     for (const f of files) {
       const text = readFileSync(join(repo, f), 'utf8');
       assert.ok(text.includes(sentence), `${f} sentence`);
