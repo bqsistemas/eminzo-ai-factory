@@ -1,7 +1,8 @@
 // factory/bin/protect-tests: the builder's PreToolUse hook (Claude Code). It reads the tool call as
 // JSON on stdin and refuses an Edit, Write, MultiEdit or NotebookEdit that would
 //   1. change a path listed in the MAIN checkout's factory/config.json `protected_tests`, or
-//   2. write anywhere in the MAIN checkout except this job's `factory/jobs/<id>/build.md` and `plan.md`
+//   2. write anywhere in the MAIN checkout except this job's `factory/jobs/<id>/build.md` and `plan.md` (a worker-mode job
+//      also allows its intake.md at intake and spec.md at spec)
 //      (the builder works in its worktree; the main checkout's config, engine and checks stay out of reach).
 // It refuses by exiting 2 with the reason on stderr (the documented "block" form of a hook: Claude gets
 // stderr as the reason and the call does not run).
@@ -33,6 +34,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { relatedNames, validRelatedRepos } from './related-repos.js';
 import { nameSlug } from './repos.js';
 import { JOB_ID, isMain, run } from './util.js';
+import { jobStageOf, workerStageOf } from './job-stage.js';
 
 export const REASON = 'protected test; the gate fails the round';
 export const MAIN_REASON = "the main checkout is read-only for the builder except this job's build.md and plan.md";
@@ -40,6 +42,19 @@ export const RELATED_REASON = 'related repositories are read-only for factory jo
 export const CONTEXT_REASON = 'context worktrees of related repositories are read-only: read them, never write there';
 const FILE_KEYS = ['file_path', 'notebook_path'];
 const JOB_FILE = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/(?:build|plan)\.md$/;
+// The job worker (worker mode) also writes its intake.md and spec.md, each only while the job is at that stage.
+const WORKER_FILE = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/(intake|spec)\.md$/;
+
+/** True when `rel` is the intake.md or spec.md of a worker-mode job at that same stage. */
+function workerOwnFile(rel, main) {
+  const m = WORKER_FILE.exec(rel);
+  if (!m) return null;
+  try {
+    const job = JSON.parse(readFileSync(join(main, 'factory/jobs', m[1], 'job.json'), 'utf8'));
+    if (job?.worker_mode !== true) return null;
+  } catch { return null; }
+  return workerStageOf(jobStageOf(`factory/jobs/${m[1]}`, main)) === m[2] ? m : null;
+}
 
 /** `target` as an absolute path with every symlink resolved before `..` is applied; the file may not exist. */
 export function realResolve(cwd, target) {
@@ -236,7 +251,7 @@ function decideRest(input, repo, file) {
     .filter((p) => typeof p === 'string').map((p) => normalize(p).toLowerCase());
   if (guarded.includes(rel.toLowerCase())) return { deny: REASON };
   if (repo.top === repo.main) {
-    const own = JOB_FILE.exec(rel);
+    const own = JOB_FILE.exec(rel) ?? workerOwnFile(rel, repo.main);
     const jobId = jobIdAt(input.cwd, repo.main);
     if (!own || (jobId && own[1] !== jobId)) return { deny: MAIN_REASON };
   }
