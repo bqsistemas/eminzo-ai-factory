@@ -174,7 +174,7 @@ export function sharedFragments(text) {
 
 // A role with `stages` (an object: stage -> { file, tokens, alsoWrites? }) is stage-driven: one agent for several stages, so it has
 // no single `file` or `regex`; the engine delivers each stage's role and its Stop hook (`ensure-output --stage`) reads the stage.
-// Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect, guardTests and readOnlyBash (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
+// Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect, guardTests, readOnlyBash and stageGuard (Claude PreToolUse hooks; stageGuard is the job worker's single stage-aware hook), alsoWrites (extra files it may write), mustPrint.
 const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'inputs', 'rules'];
 const SINGLE_FIELDS = ['file', 'regex', 'tokens'];
 
@@ -250,6 +250,8 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   if (meta.guardTests) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'`)}`);
   // A role with `readOnlyBash` gets a shell to explore the code, and a Bash PreToolUse hook that refuses anything that writes.
   if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash'`)}`);
+  // A role with `stageGuard` (the job worker) gets ONE hook for the edit family and Bash that applies the policy of the job's real stage.
+  if (meta.stageGuard) matchers.push(`    - matcher: ${PROTECT_MATCHER}|Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/stage-guard'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
   const vars = { ...parts(role, meta, shared, { path: meta.stages ? folder : `${folder}/${meta.file}`, hookNote: '', stopHook: true, provider: 'claude' }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
