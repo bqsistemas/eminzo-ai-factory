@@ -9,7 +9,7 @@ import { aggregateReport, gateTimeoutMinutes } from '../factory/lib/gate.js';
 import { gateExtras, summarySentence } from '../factory/lib/report.js';
 import { building, ok, setup } from './helpers/check-reuse-harness.js';
 import { gateFixture } from './helpers/gate-fixture.js';
-import { ready } from './helpers/ship.js';
+import { push } from './helpers/ship.js';
 
 // `exec` so the kill reaches the sleep itself: a grandchild would keep the output pipe open.
 const HANGS = '#!/bin/sh\necho run >> "$FACTORY_ROOT/../count"\nexec sleep 30\n';
@@ -54,7 +54,7 @@ test('a real failure followed by a hang: both facts are in the report, to build 
   const { id } = await building(t);
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
 
   const res = await t.bin('gate', [id]);

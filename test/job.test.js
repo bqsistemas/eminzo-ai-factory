@@ -9,7 +9,6 @@ import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, git, setup, ok, refused, INTAKE, toGate, gateToApprove, assertNoIssueTextEdits } from './helpers/job-harness.js';
-import { ready as shipReady } from './helpers/ship.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
 describe('factory/bin/job', { concurrency: true }, () => {
@@ -117,7 +116,6 @@ describe('factory/bin/job', { concurrency: true }, () => {
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
     await refused(t, id, 'to', 'gate'); // no open PR
     t.pr(32, `factory/${id}`);
-    shipReady(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     assert.equal(t.json(id).pr, 32);
 
@@ -133,7 +131,6 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.match(t.read(id, 'round-1/gate-fail-1.md'), /^GATE: FAIL/);
 
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
-    shipReady(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));
@@ -152,7 +149,6 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.deepEqual(job.history[0], { gate: 'PASS', reviews: { code: 'CHANGES' } });
 
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
-    shipReady(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-2/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));
@@ -163,7 +159,6 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.deepEqual(job.history[1], { gate: 'PASS', reviews: { code: 'CHANGES' } });
 
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
-    shipReady(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-3/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));
@@ -224,7 +219,6 @@ describe('factory/bin/job', { concurrency: true }, () => {
     t.write(id, 'round-1/checks.md', 'GATE: FAIL\n');
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
-    shipReady(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await gateToApprove(t, id); // still round 1: the failed gate did not start a round
 

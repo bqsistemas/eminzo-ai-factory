@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CHECKS, git, setup, ok, building, approvedWithRealGate } from './helpers/check-reuse-harness.js';
-import { ready } from './helpers/ship.js';
+import { push } from './helpers/ship.js';
 
 describe('check reuse', { concurrency: true }, () => {
   test('the gate records the head and the checks inputs it tested', async () => {
@@ -15,7 +15,7 @@ describe('check reuse', { concurrency: true }, () => {
     const { id, worktree } = await building(t);
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
-    ready(t, id);
+    push(t, id);
     ok(await t.job(id, 'to', 'gate'));
     ok(await t.bin('gate', [id]));
     const checks = t.read(id, 'round-1/checks.md');
@@ -72,7 +72,7 @@ describe('check reuse', { concurrency: true }, () => {
     const { id } = await building(t);
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
-    ready(t, id);
+    push(t, id);
     ok(await t.job(id, 'to', 'gate'));
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
     ok(await t.job(id, 'to', 'review'));

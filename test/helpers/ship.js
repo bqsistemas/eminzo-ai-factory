@@ -1,5 +1,4 @@
-// What a builder does before `to gate`: one new commit on the job's branch, pushed to its remote. The engine reads the round's change
-// from git, so a fixture that moves build>gate (or runs selfcheck) must make real work first. Every harness shares this one.
+// A builder's work for a test: one new commit on the job's branch, pushed to its remote.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -25,20 +24,7 @@ export function ship(t, id, name = 'work') {
   git(wt, 'push', '-q', 'origin', `factory/${id}`);
 }
 
-/** Pushes `factory/<id>` of job `id` as it is: for a fixture that already committed its work in the worktree. */
+/** Pushes `factory/<id>` of job `id` as it is: for a fixture that already committed its work in the worktree, the way the builder pushes. */
 export function push(t, id) {
   git(t.json(id).worktree, 'push', '-q', 'origin', `factory/${id}`);
-}
-
-/**
- * Makes the job's branch ready for `to gate` whatever the fixture did before: when the worktree already holds a commit past the head the
- * engine last gated or reviewed (the failed attempt, the previous round, or the base in round 1) it only pushes; otherwise it ships one.
- */
-export function ready(t, id) {
-  const job = t.json(id);
-  const wt = job.worktree;
-  const last = job.attempt?.round === job.round ? job.attempt.repos?.main?.head : job.round > 1 ? job.round_heads?.[job.round - 1] : null;
-  const from = last ?? git(wt, 'merge-base', 'origin/main', 'HEAD');
-  if (Number(git(wt, 'rev-list', '--count', `${from}..HEAD`)) === 0) ship(t, id);
-  else push(t, id);
 }

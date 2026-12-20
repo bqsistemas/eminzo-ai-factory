@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, configText, git, setup, ok, refused, config, LABELED, intaken, xsToBuild, xsToGate, approveScript, toApprove } from './helpers/lane-xs-harness.js';
-import { ready } from './helpers/ship.js';
+import { push } from './helpers/ship.js';
 
 describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
   // Each trigger leaves the job at a different stage; promote is the only way forward.
@@ -82,7 +82,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     assert.doesNotMatch(ok(t, await t.job(id, 'prompt')), /^Lane: xs$/m);
     // normal-lane rounds from here
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
-    ready(t, id);
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-2/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));
@@ -90,7 +90,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     assert.equal(t.json(id).round, 3);
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
-    ready(t, id);
+    push(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-3/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));

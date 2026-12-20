@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ID, MAIN, SPEC, ok, refused, setup, ship } from './helpers/repos-job.js';
+import { ID, MAIN, SPEC, ok, refused, setup } from './helpers/repos-job.js';
 
 const lines = (text) => text.split('\n');
 
@@ -100,7 +100,7 @@ test('building is cleared when the build moves to the gate', () => {
   const t = built();
   ok(t.job(ID, 'building', 'docs'));
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n## Spec deviations\nnone\n');
-  for (const name of ['api', 'docs']) ship(t, t.wt(name));
+  for (const name of ['api', 'docs']) assert.equal(spawnSync('git', ['push', '-q', '-u', 'origin', `factory/${ID}`], { cwd: t.wt(name), env: t.env }).status, 0);
   const list = JSON.stringify([{ number: 5, isCrossRepository: false, headRepositoryOwner: { login: 'acme' }, headRefName: `factory/${ID}` }]);
   ok(t.jobWith({ FAKE_PR_LIST: list }, ID, 'to', 'gate'));
   const job = t.json();

@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { git, setup, ok, refused, toGate, gateToApprove } from './helpers/job-harness.js';
 import { approveScript, commitInWorktree } from './helpers/lane-xs-harness.js';
 import { TRANSITIONS, buildGraph } from '../factory/lib/job.js';
-import { ready } from './helpers/ship.js';
 
 const PROJECT = 'factory/project.md';
 const entry = (text) => `# Project\n\n- base entry\n- ${text}\n`;
@@ -51,7 +50,6 @@ describe('approve>build', { concurrency: true }, () => {
     await approveScript(t, id);
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
-    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-2/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));

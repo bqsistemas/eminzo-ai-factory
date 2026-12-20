@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { tempDir } from './helpers/tmp.js';
 import { isolatedHomeEnv } from './helpers/temp-home.js';
-import { ready } from './helpers/ship.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -183,7 +182,6 @@ async function toGate(t, id, pr = 31) {
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);
-  ready(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
 }
 
@@ -254,7 +252,6 @@ describe('job 020: language', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Cambios\n- Listo.\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
-    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
     ok(t, await t.job(id, 'to', 'review'));

@@ -157,7 +157,7 @@ import { applyRecord, commentKinds, githubBody } from '../factory/lib/job.js';
 import { engineVersion } from '../factory/lib/util.js';
 import { parseFacts } from '../factory/lib/record-facts.js';
 import { tempDir } from './helpers/tmp.js';
-import { ready } from './helpers/ship.js';
+import { push } from './helpers/ship.js';
 
 const SPEC = '# Spec: toggle\n\n## Acceptance criteria\n- AC-1: it toggles\n- AC-2: it persists\n';
 
@@ -179,7 +179,7 @@ const gateAndReview = async (t, id) => {
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.write(id, 'plan.md', '## Approach\nx\n');
   t.pr(31, `factory/${id}`);
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   ok(await t.job(id, 'to', 'review'));
@@ -193,7 +193,7 @@ test('engine_version is recorded at job creation and refreshed when a round star
   assert.equal(t.json(id).engine_version, '7.7.7');
   t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   writeFileSync(join(t.json(id).worktree, 'BROKEN'), 'x\n');
   git(t.json(id).worktree, 'add', '.');
@@ -308,7 +308,7 @@ test('a body with a stray marker is left byte for byte, with a warning', async (
   const id = await building(t);
   t.pr(31, `factory/${id}`, `Human\n<!-- factory:record-start ${id} -->\nlone\n`);
   t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   const res = await t.job(id, 'to', 'review');
@@ -323,7 +323,7 @@ test('an oversized body is skipped with a warning', async () => {
   const big = `${'x'.repeat(65000)}\n`;
   t.pr(31, `factory/${id}`, big);
   t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   const res = await t.job(id, 'to', 'review');
@@ -337,7 +337,7 @@ test('a failed gh pr view is a warning, not silence', async () => {
   const id = await building(t);
   t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
-  ready(t, id);
+  push(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   t.env.FAKE_VIEW_FAIL = '1';

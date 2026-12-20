@@ -3,7 +3,7 @@
 // The engine runs for real (`factory/bin/job`); gh is a stub that answers nothing the build entry needs.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -108,19 +108,3 @@ export const refused = (res, pattern) => {
   if (res.status !== 1) throw new Error(`expected a refusal, got ${res.status}:\n${res.stdout}\n${res.stderr}`);
   if (pattern && !pattern.test(res.stderr)) throw new Error(`refusal does not match ${pattern}:\n${res.stderr}`);
 };
-
-let shipped = 0;
-/**
- * What a builder does before `to gate`: one new commit in a worktree of the job (the main one by default), pushed to its remote. The
- * engine reads the round's change from git, so a fixture that moves build>gate has to make real work first.
- */
-export function ship(t, dir = t.worktree) {
-  shipped += 1;
-  // A change to the file the main repository has (no added file, so an xs job stays inside its limits); a new file elsewhere.
-  if (existsSync(join(dir, 'app.txt'))) appendFileSync(join(dir, 'app.txt'), `work ${shipped}\n`);
-  else writeFileSync(join(dir, `work-${shipped}.txt`), `${shipped}\n`);
-  git(dir, 'add', '-A');
-  git(dir, 'commit', '-q', '-m', `feat: work ${shipped}`);
-  const res = spawnSync('git', ['push', '-q', '-u', 'origin', `factory/${ID}`], { cwd: dir, env: t.env, encoding: 'utf8' });
-  if (res.status !== 0) throw new Error(res.stderr);
-}

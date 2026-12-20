@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ID, MAIN, git, ok, setup, ship } from './helpers/repos-job.js';
+import { ID, MAIN, git, ok, setup } from './helpers/repos-job.js';
 import { issue, pr } from './helpers/fake-gh-repos.js';
 import { BRANCH, MAIN_SLUG, atApprove } from './helpers/repos-merge.js';
 import { PR_LABEL, ENGINE_LABELS } from '../factory/lib/labels.js';
@@ -23,7 +23,6 @@ function single({ labels = ['factory', PR_LABEL], lane, failLabels } = {}) {
   ok(t.job(ID, 'to', 'build'));
   if (lane) t.patch((j) => { j.lane = lane; });
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
-  ship(t);
   return t;
 }
 
@@ -39,7 +38,6 @@ for (const lane of ['normal', 'xs']) {
     assert.equal(t.fake.state().repos[MAIN_SLUG].prs[0].body, 'Closes #312', 'the body is untouched');
     // another round: back to build and to gate again, no second call
     t.patch((j) => { j.stage = 'build'; });
-    ship(t);
     ok(t.job(ID, 'to', 'gate'));
     assert.equal(labelEdits(t).length, 1);
   });

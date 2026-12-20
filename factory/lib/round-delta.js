@@ -1,19 +1,28 @@
-// The real change of a build attempt, computed from git. What git can say, the engine says itself and never takes from the agent's
-// report (build.md): a failed edit, a wrong path, a failed push or a wrong worktree show up here as "no new commits" or "not pushed"
-// whatever the builder wrote. `build>gate` and `selfcheck` refuse an empty or unpushed attempt with the facts below, and the gate
-// writes the delta into round-N/context.md for the reviewers and the approver.
+// The real change of a build round, computed from git. What git can say, the engine says itself and never takes from the agent's
+// report (build.md): a failed edit, a wrong path, a failed push or a wrong worktree show up as a claim the delta does not back.
+// The invariant is "the builder's claims match git", not "every round has commits": a round may legitimately change nothing (a
+// builder disputing every finding, a gate retry after a flaky test or an environment fix, a rework note that needs no code), so an
+// empty delta is allowed when build.md claims no file change. `build>gate` and `selfcheck` refuse when build.md `## Changes` names a
+// file the round's delta does not touch, and `build>gate` refuses a repository whose new commits are not on its remote.
 //
-// The reference head is the head the engine last gated or reviewed for the job, per repository:
-//   - a gate retry in the same round: the head of the failed gate attempt (`job.attempt`, recorded at build>gate);
-//   - round N > 1: the head recorded at review in round N-1 (`job.round_heads`, a repository's `heads`);
-//   - round 1: the merge base of the repository's base and its HEAD.
-// The head compared is the worktree's HEAD: it is what the gate checks out (the checks run in the worktree) and what the reviewers diff.
+// The round's delta runs from the round reference, per repository:
+//   - round 1: the merge base of the repository's base and its HEAD;
+//   - round N > 1: the head recorded when round N-1 went to review (`job.round_heads`, a repository's `heads`).
+// A gate retry inside the round keeps that reference and adds a note measured from the head of the failed attempt (`job.attempt`).
+// The head compared is the worktree's HEAD: it is what the gate checks out (the checks run in the worktree) and what the reviewers
+// diff. The push remote is the repository's `push` remote of its Repo line (its base's remote; the main one's is the base's).
+// Anything git cannot answer (no reference, an unreachable remote, a bad base) is unknown: it never refuses, and a remote that cannot
+// be asked is a visible note instead.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { jobRepos, isMultiRepo } from '../job-repos.js';
-import { baseRef, run } from './util.js';
+import { baseRef, jobDir, run } from './util.js';
 import { repoBase } from './repos.js';
 
 const SHA = /^[0-9a-f]{7,64}$/;
 const short = (sha) => String(sha).slice(0, 7);
+const GIT_TIMEOUT_MS = 20000;
 
 /** The `path` of every `path:line` reference in a review file; absolute paths are made relative to `root`. */
 export function citedPaths(text, root = '') {
@@ -31,12 +40,16 @@ export function citedPaths(text, root = '') {
  * The `{ repo, path }` of every `path:line` reference of `text`; in a job with several repositories a reference may be
  * `<repository>:path:line` (repo is then that name), otherwise repo is null (the main repository).
  */
-export function citedRefs(text, names = []) {
+export function citedRefs(text, names = [], roots = []) {
   const out = [];
   const seen = new Set();
+  const prefixes = roots.filter((r) => typeof r === 'string' && r).map((r) => `${r.replace(/\/+$/, '')}/`);
   for (const m of String(text ?? '').matchAll(/(?:^|[\s`*"'[(])(?:([\w.-]+):)?((?:\/|\.\/)?(?:[\w.@-]+\/)*[\w.@-]+\.[A-Za-z0-9]+):\d+/g)) {
     const repo = m[1] && names.includes(m[1]) ? m[1] : null;
-    const path = m[2].replace(/^\.\//, '');
+    let path = m[2];
+    const root = prefixes.find((p) => path.startsWith(p));
+    if (root) path = path.slice(root.length);
+    path = path.replace(/^\.\//, '');
     const key = `${repo}\0${path}`;
     if (!seen.has(key)) { seen.add(key); out.push({ repo, path }); }
   }
@@ -52,28 +65,27 @@ function previousRound(job, heads) {
   return rounds.length ? { round: rounds[0], sha: heads[String(rounds[0])] } : null;
 }
 
-const git = (cwd, args) => run('git', args, { cwd });
+// A git that never prompts and never hangs: the remote may be offline or ask for a login.
+const git = (cwd, args) => run('git', args, { cwd, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeout: GIT_TIMEOUT_MS, killSignal: 'SIGKILL' });
 const out = (cwd, args) => { const res = git(cwd, args); return res.status === 0 ? res.stdout.trim() : null; };
 
 /**
- * Where this attempt's delta starts, for one repository: `{ sha, label }`; `{ unknown: true }` when no reference can be known (a round
- * after the first with no recorded head, or no merge base): nothing is then refused.
- * `settled` (the context the gate writes, after the attempt was recorded) reads the reference recorded with the attempt.
+ * Where the round's delta starts, for one repository: `{ sha, label }`; `{ unknown: true }` when no reference can be known (a round
+ * after the first with no recorded head, no merge base, a base that cannot be read).
  */
-export function referenceOf(config, job, entry, { settled = false } = {}) {
-  const attempt = job.attempt?.round === job.round ? job.attempt.repos?.[keyOf(entry)] : null;
-  if (settled && typeof attempt?.from === 'string') return { sha: attempt.from, label: attempt.label ?? 'the previous attempt' };
-  if (!settled && typeof attempt?.head === 'string') return { sha: attempt.head, label: 'the failed gate attempt' };
-  const heads = entry.heads ?? {};
+export function referenceOf(config, job, entry) {
   if (job.round > 1) {
-    const prev = previousRound(job, heads);
+    const prev = previousRound(job, entry.heads ?? {});
     return typeof prev?.sha === 'string' ? { sha: prev.sha, label: `round ${prev.round}` } : { unknown: true };
   }
   let base;
   try { base = repoBase(config, entry).base; } catch { return { unknown: true }; }
   const mb = out(entry.worktree, ['merge-base', base, 'HEAD']);
-  return mb && SHA.test(mb) ? { sha: mb, label: 'the base', base } : { unknown: true };
+  return mb && SHA.test(mb) ? { sha: mb, label: 'the base' } : { unknown: true };
 }
+
+/** `the base (merge base abc1234)` or `round 2 (head ab9b323)`: how a reference reads in a sentence. */
+const refText = (from) => (from.label === 'the base' ? `the base (merge base ${short(from.sha)})` : `${from.label} (head ${short(from.sha)})`);
 
 /** Files of `from..HEAD` with their added and deleted lines (`-` counts of a binary file are 0). */
 function filesBetween(cwd, from) {
@@ -91,27 +103,27 @@ export function pathsSince(cwd, from) {
   return files ? new Set(files.map((f) => f.path)) : null;
 }
 
-/** Whether `factory/<id>` on the remote is the worktree's HEAD: `{ pushed: true }`, `{ pushed: false, remoteHead }` or `{ error }`. */
+/** Whether `factory/<id>` on `remote` is the worktree's HEAD: `{ pushed: true }`, `{ pushed: false, remoteHead }` or `{ error }`. */
 function pushState(cwd, remote, branch, head) {
   const res = git(cwd, ['ls-remote', '--heads', remote, `refs/heads/${branch}`]);
-  if (res.status !== 0) return { error: String(res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n')[0] };
+  if (res.status !== 0) return { error: String(res.stderr || res.error?.message || `exit ${res.status}`).trim().split('\n')[0] || 'no answer' };
   const remoteHead = res.stdout.split(/\s+/)[0] || null;
   return remoteHead === head ? { pushed: true } : { pushed: false, remoteHead };
 }
 
 /**
- * The real change of one repository's attempt: its reference, the commits and files since it, and (with `pushed`) whether the branch
- * on the remote is the worktree's HEAD. `delta.empty` is true when there is no new commit or the commits change no file.
- * `delta.unknown` is true when no reference exists or git could not answer; it never counts as empty.
+ * The real change of one repository's round: its reference, the commits and files since it, the retry's own delta (from the failed
+ * gate attempt, when there was one) and, with `pushed`, whether the branch on the repository's push remote is the worktree's HEAD.
+ * `delta.empty` is true when the round has no new commit. `delta.unknown` is true when no reference exists or git could not answer.
  */
-export function repoDelta(config, job, entry, { pushed = false, settled = false } = {}) {
+export function repoDelta(config, job, entry, { pushed = false } = {}) {
   const name = entry.name ?? null;
   const cwd = entry.worktree;
-  const base = { name, worktree: cwd, from: null, head: null, commits: [], files: [], added: 0, deleted: 0, empty: false, unknown: true, push: null };
+  const base = { name, main: Boolean(entry.main), worktree: cwd, from: null, head: null, commits: [], files: [], added: 0, deleted: 0, empty: false, unknown: true, push: null, retry: null };
   if (typeof cwd !== 'string' || !cwd) return base;
   const head = out(cwd, ['rev-parse', 'HEAD']);
   if (!head || !SHA.test(head)) return base;
-  const from = referenceOf(config, job, entry, { settled });
+  const from = referenceOf(config, job, entry);
   if (from.unknown) return { ...base, head };
   const log = git(cwd, ['log', '--format=%H%x09%s', `${from.sha}..HEAD`]);
   const files = filesBetween(cwd, from.sha);
@@ -120,12 +132,17 @@ export function repoDelta(config, job, entry, { pushed = false, settled = false 
   const result = {
     ...base, head, from, commits, files,
     added: files.reduce((n, f) => n + f.added, 0), deleted: files.reduce((n, f) => n + f.deleted, 0),
-    empty: commits.length === 0 || files.length === 0, unknown: false,
+    empty: commits.length === 0, unknown: false,
   };
-  if (pushed && !result.empty) {
-    const remote = (entry.main ? baseRef(config) : repoBase(config, entry)).remote;
-    result.push = pushState(cwd, remote, `factory/${job.id}`, head);
-    result.push.remote = remote;
+  const earlier = job.attempt?.round === job.round ? job.attempt.repos?.[keyOf(entry)]?.retry_from : null;
+  if (typeof earlier === 'string') {
+    const n = out(cwd, ['rev-list', '--count', `${earlier}..HEAD`]);
+    result.retry = { from: earlier, commits: n === null ? null : Number(n) };
+  }
+  if (pushed && commits.length) {
+    let remote = null;
+    try { remote = repoBase(config, entry).remote; } catch { /* an unreadable base: the remote stays unknown */ }
+    result.push = remote ? { ...pushState(cwd, remote, `factory/${job.id}`, head), remote } : { error: 'the push remote is not known', remote: '?' };
   }
   return result;
 }
@@ -137,51 +154,84 @@ export function jobDeltas(config, job, options = {}) {
 
 const where = (d, multi) => (multi && d.name ? `${d.name}: ` : '');
 
-/** The plain fact for an empty delta: what the reference was and the head the work should have moved. */
-function emptyFact(d, multi) {
-  const ref = d.from.label === 'the base' ? `the base (merge base ${short(d.from.sha)})` : `${d.from.label} (head ${short(d.from.sha)})`;
-  const what = d.commits.length ? `${d.commits.length} ${d.commits.length === 1 ? 'commit' : 'commits'} since ${ref} change no file` : `no new commits since ${ref}`;
-  return `${where(d, multi)}${what}: the round is not ready`;
+/**
+ * The files `## Changes` of build.md names, as `{ repo, path }`: a backticked path at the start of a list item (`- \`src/a.js\`: ...`),
+ * `repo:path` in a job with several repositories, or a path under a `### <name>` sub-heading. `:line` suffixes are dropped. Anything
+ * that does not look like a path (no `/` and no `.`) is ignored.
+ */
+export function claimedFiles(root, job) {
+  let text;
+  try { text = readFileSync(join(jobDir(root, job.id), 'build.md'), 'utf8'); } catch { return []; }
+  const names = jobRepos(job).map((r) => r.name).filter(Boolean);
+  const out = [];
+  let inChanges = false;
+  let sub = null;
+  for (const line of text.split('\n')) {
+    const h = line.match(/^(#{2,3})\s+(.*?)\s*$/);
+    if (h) {
+      if (h[1] === '##') { inChanges = /^Changes\b/i.test(h[2]); sub = null; } else if (inChanges) sub = names.find((n) => n === h[2].replace(/[`*]/g, '').trim()) ?? null;
+      continue;
+    }
+    if (!inChanges) continue;
+    const m = line.match(/^\s*(?:[-*]|\d+\.)\s*`([^`\s]+)`/);
+    if (!m) continue;
+    let token = m[1].replace(/:\d+(?:-\d+)?$/, '').replace(/^\.\//, '');
+    let repo = sub;
+    const colon = token.indexOf(':');
+    if (colon > 0 && names.includes(token.slice(0, colon))) { repo = token.slice(0, colon); token = token.slice(colon + 1); }
+    if (!/[/.]/.test(token) || token.includes(':')) continue;
+    out.push({ repo, path: token });
+  }
+  return out;
 }
 
+/** True when the round's delta touches `path` (a file, or a directory named with a trailing `/`). */
+const touches = (d, path) => d.files.some((f) => f.path === path || (path.endsWith('/') && f.path.startsWith(path)));
+
 /**
- * What stops an attempt from being ready, as plain facts the orchestrator can pass to the builder; empty when nothing does.
- * With several repositories the attempt is empty only when no repository changed (a fix may live in one of them); a repository
- * that changed must be pushed. `pushed: false` (selfcheck, which runs before the builder pushes) does not look at the remote.
- * What git cannot answer is never a problem here.
+ * What stops a round from being ready, as plain facts the orchestrator can pass to the builder, and notes for what could not be
+ * checked. An empty delta is fine when build.md claims no file; a claim the delta does not touch is the problem, and so are new
+ * commits that are not on the remote (`pushed: false` for selfcheck, which runs before the builder pushes). What git cannot answer
+ * never refuses: an unreachable remote is a note.
+ * @returns {{ problems: string[], notes: string[] }}
  */
-export function deltaProblems(config, job, { pushed = true } = {}) {
-  const deltas = jobDeltas(config, job, { pushed });
-  const known = deltas.filter((d) => !d.unknown);
-  if (!known.length) return [];
+export function deltaFindings(root, config, job, { pushed = true } = {}) {
   const multi = isMultiRepo(job);
-  const changed = known.filter((d) => !d.empty);
-  if (!changed.length) return known.map((d) => emptyFact(d, multi));
+  const deltas = jobDeltas(config, job, { pushed });
+  const claims = claimedFiles(root, job);
   const problems = [];
-  for (const d of changed) {
+  const notes = [];
+  for (const d of deltas) {
+    if (d.unknown) continue;
+    const mine = claims.filter((c) => (c.repo ? c.repo === d.name : d.main));
+    const missing = [...new Set(mine.map((c) => c.path))].filter((path) => !touches(d, path));
+    for (const path of missing.slice(0, 10)) {
+      problems.push(`${where(d, multi)}build.md says ${path} changed, but no commit since ${refText(d.from)} touches it: the round is not ready`);
+    }
     const push = d.push;
     if (!push) continue;
-    if (push.error) problems.push(`${where(d, multi)}could not check the remote ${push.remote} for factory/${job.id} (${push.error}): the round is not ready`);
+    if (push.error) notes.push(`${where(d, multi)}could not check ${push.remote} for factory/${job.id} (${push.error}); the push was not verified`);
     // A repository of a job with several whose branch is not on its remote at all is named by openRepoPrs, with the first push command.
     else if (!push.pushed && !(multi && !push.remoteHead)) {
       problems.push(`${where(d, multi)}not pushed: local head ${short(d.head)}, ${push.remote}/factory/${job.id} ${push.remoteHead ? `is at ${short(push.remoteHead)}` : 'does not exist'}; push it: git -C ${d.worktree} push ${push.remote} factory/${job.id}`);
     }
   }
-  return problems;
+  return { problems, notes };
 }
 
 /**
- * The record `build>gate` keeps in `job.attempt` once an attempt passes: per repository the head the gate will check and where its
- * delta started. The next attempt of the same round starts from that head; the context reads `from`.
+ * The record `build>gate` keeps in `job.attempt` once a round passes: per repository the head the gate will check, and `retry_from`,
+ * the head of the failed gate attempt this one follows (a retry inside the round), plus the notes of what could not be verified.
  */
-export function attemptRecord(config, job) {
+export function attemptRecord(config, job, notes = []) {
   const repos = {};
   for (const entry of jobRepos(job).filter((r) => !r.merged)) {
-    const d = repoDelta(config, job, entry);
-    if (typeof d.head !== 'string') continue;
-    repos[keyOf(entry)] = { head: d.head, ...(d.from && !d.from.unknown ? { from: d.from.sha, label: d.from.label } : {}) };
+    const head = out(entry.worktree, ['rev-parse', 'HEAD']);
+    if (!head || !SHA.test(head)) continue;
+    const before = job.attempt?.round === job.round ? job.attempt.repos?.[keyOf(entry)]?.head : null;
+    repos[keyOf(entry)] = { head, ...(typeof before === 'string' ? { retry_from: before } : {}) };
   }
-  return { round: job.round, repos };
+  return { round: job.round, repos, ...(notes.length ? { notes } : {}) };
 }
 
 const CAP = 20;
@@ -192,28 +242,37 @@ function deltaLines(d) {
   if (d.files.length > CAP) files.push(`  - ... ${d.files.length - CAP} more files`);
   const commits = d.commits.slice(0, CAP).map((c) => `  - ${short(c.sha)} ${c.subject}`);
   if (d.commits.length > CAP) commits.push(`  - ... ${d.commits.length - CAP} more commits`);
-  return [`  Commits:`, ...commits, `  Files:`, ...files];
+  return ['  Commits:', ...commits, '  Files:', ...files];
 }
 
 /**
- * The `## Round delta` section of round-N/context.md: this attempt's commits and files (+/-) from git, then each open blocker of
- * round N-1 that cites a file this round has not touched (a plain fact: a fix may live elsewhere, so nothing is refused).
+ * The `## Round delta` section of round-N/context.md: the whole round's commits and files (+/-) from git, a note for a gate retry, what
+ * could not be verified, then each open blocker of round N-1 that cites a file this round has not touched (a plain fact: a fix may live
+ * elsewhere, so nothing is refused). A round with no new commit says so plainly: a dispute or a retry reads as what it is.
  * `blockers` is `[{ lens, text }]`, the `[blocker]` lines of the previous round's reviews that asked for CHANGES.
  */
 export function deltaSection(config, job, blockers = []) {
   const multi = isMultiRepo(job);
-  const deltas = jobDeltas(config, job, { settled: true });
+  const deltas = jobDeltas(config, job);
   const lines = ['## Round delta', '', 'Computed by the engine from git, not from build.md: what the builder says it changed is not evidence.', ''];
   for (const d of deltas) {
     const label = d.name ?? 'this repository';
     if (d.unknown) { lines.push(`- ${label}: unknown (git could not say what changed; review the full change)`); continue; }
-    const since = d.from.label === 'the base' ? `the base (merge base ${short(d.from.sha)})` : `${d.from.label} (head ${short(d.from.sha)})`;
-    lines.push(`- ${label}: since ${since}, now ${short(d.head)}: ${d.commits.length === 1 ? '1 commit' : `${d.commits.length} commits`}, ${d.files.length === 1 ? '1 file' : `${d.files.length} files`}, +${d.added} -${d.deleted}${d.empty ? ' (empty)' : ''}`);
-    if (!d.empty) lines.push(...deltaLines(d));
+    if (d.empty) {
+      lines.push(`- ${label}: No new commits this round (head ${short(d.head)}), since ${refText(d.from)}.`);
+    } else {
+      lines.push(`- ${label}: since ${refText(d.from)}, now ${short(d.head)}: ${d.commits.length === 1 ? '1 commit' : `${d.commits.length} commits`}, ${d.files.length === 1 ? '1 file' : `${d.files.length} files`}, +${d.added} -${d.deleted}`);
+      lines.push(...deltaLines(d));
+    }
+    if (d.retry) lines.push(`  Gate retry: ${d.retry.commits === 0 ? 'no new commits' : `${d.retry.commits ?? 'unknown number of'} new commit${d.retry.commits === 1 ? '' : 's'}`} since the failed gate attempt (head ${short(d.retry.from)}).`);
   }
+  for (const note of job.attempt?.round === job.round ? job.attempt.notes ?? [] : []) lines.push(`- Note: ${note}`);
   lines.push('');
   if (job.round > 1 && blockers.length) {
     const names = multi ? jobRepos(job).map((r) => r.name).filter(Boolean) : [];
+    const entries = jobRepos(job).filter((r) => !r.merged);
+    const roots = entries.map((r) => r.worktree);
+    const mainEntry = entries.find((r) => r.main) ?? entries[0];
     const touched = new Map();
     const touchedIn = (entry) => {
       const key = keyOf(entry);
@@ -223,11 +282,9 @@ export function deltaSection(config, job, blockers = []) {
       }
       return touched.get(key);
     };
-    const entries = jobRepos(job).filter((r) => !r.merged);
-    const mainEntry = entries.find((r) => r.main) ?? entries[0];
     const untouched = [];
     for (const b of blockers) {
-      for (const ref of citedRefs(b.text, names)) {
+      for (const ref of citedRefs(b.text, names, roots)) {
         const entry = ref.repo ? entries.find((r) => r.name === ref.repo) : mainEntry;
         const set = entry ? touchedIn(entry) : null;
         if (set && !set.has(ref.path)) untouched.push(`- ${b.lens}: ${ref.repo ? `${ref.repo}:` : ''}${ref.path} untouched since round ${job.round - 1}: ${b.text.replace(/^\[blocker\]\s*/i, '').slice(0, 160)}`);

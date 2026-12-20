@@ -5,7 +5,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setup, ok, refused, INTAKE, gateToApprove, noMerge, branchBehindMain } from './helpers/job-merge-harness.js';
-import { ready } from './helpers/ship.js';
 
 const FOR_HUMAN = 'APPROVE\nEvery check holds; a person should accept the new dependency.\n\n## Checks\n- [x] Merges cleanly\n\n'
   + '## Lessons\nNone\n\n## For the human\n- Adds the runtime dependency left-pad 1.0.0; accept it before merging.\n';
@@ -20,7 +19,6 @@ async function approvedWith(t, { risk = 'low', surfaces = 'none', decision = 'AP
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
-  ready(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
   branchBehindMain(t, id, ['main.txt', 'main\n']);
   await gateToApprove(t, id);
