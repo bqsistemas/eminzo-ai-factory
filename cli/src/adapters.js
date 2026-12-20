@@ -164,7 +164,7 @@ export function sharedFragments(text) {
     const nl = block.indexOf('\n');
     const name = (nl < 0 ? block : block.slice(0, nl)).trim();
     const body = nl < 0 ? '' : block.slice(nl + 1).trim();
-    if (!['data-rule', 'language', 'finish', 'guidance'].includes(name)) throw new Error(`agent-shared.md: unexpected "## ${name}" (a fragment cannot contain a "## " line)`);
+    if (!['data-rule', 'language', 'finish', 'finish-stage', 'guidance'].includes(name)) throw new Error(`agent-shared.md: unexpected "## ${name}" (a fragment cannot contain a "## " line)`);
     if (name in out) throw new Error(`agent-shared.md: "## ${name}" appears twice`);
     out[name] = body;
   }
@@ -172,15 +172,23 @@ export function sharedFragments(text) {
   return out;
 }
 
+// A role with `stages` (an object: stage -> { file, tokens, alsoWrites? }) is stage-driven: one agent for several stages, so it has
+// no single `file` or `regex`; the engine delivers each stage's role and its Stop hook (`ensure-output --stage`) reads the stage.
 // Optional per role: guidance (true: the shared "## guidance" paragraph is added after the rules), protect, guardTests and readOnlyBash (Claude PreToolUse hooks), alsoWrites (extra files it may write), mustPrint.
-const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'file', 'regex', 'tokens', 'inputs', 'rules'];
+const FIELDS = ['description', 'codexDescription', 'tools', 'model', 'scope', 'inputs', 'rules'];
+const SINGLE_FIELDS = ['file', 'regex', 'tokens'];
 
 function check(role, meta) {
-  for (const f of FIELDS) if (meta[f] === undefined) throw new Error(`agents.json: ${role} has no "${f}"`);
+  for (const f of [...FIELDS, ...(meta.stages ? [] : SINGLE_FIELDS)]) if (meta[f] === undefined) throw new Error(`agents.json: ${role} has no "${f}"`);
+  if (meta.stages) {
+    const entries = Object.entries(meta.stages);
+    if (!entries.length) throw new Error(`agents.json: ${role} stages cannot be empty`);
+    for (const [stage, s] of entries) for (const f of ['file', 'tokens']) if (typeof s?.[f] !== 'string') throw new Error(`agents.json: ${role} stage ${stage} has no "${f}"`);
+  }
   if (!['job', 'round'].includes(meta.scope)) throw new Error(`agents.json: ${role} scope must be "job" or "round"`);
   if (/\n|: | #|^[\s'"|>&*!%@`#-]|\s$/.test(meta.description)) throw new Error(`agents.json: ${role} description cannot contain a newline, ": " or " #", or start or end with a YAML indicator or space (it is written as a plain YAML scalar)`);
   if (/\n|["\\]/.test(meta.codexDescription)) throw new Error(`agents.json: ${role} codexDescription cannot contain a newline, a double quote or a backslash (it is written unescaped into a TOML string)`);
-  if (/['"\\]/.test(meta.regex)) throw new Error(`agents.json: ${role} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
+  if (meta.regex !== undefined && /['"\\]/.test(meta.regex)) throw new Error(`agents.json: ${role} regex cannot contain quotes or backslashes (it sits in a YAML hook command)`);
 }
 
 /** The shared guidance paragraph (one line) a guided role carries; the roles themselves only add their own lines. */
@@ -189,23 +197,37 @@ function guidanceLine(role, shared) {
   return shared.guidance.replace(/\s*\n\s*/g, ' ');
 }
 
+/** The lines a stage-driven role needs: what it writes per stage (`write`), where (`outputs`) and what each stage's first line is (`verify`). */
+function stageParts(meta, dir, stopHook) {
+  const stages = Object.entries(meta.stages);
+  const files = (s) => [s.file, ...(s.alsoWrites ?? [])].map((f) => `\`${dir}/${f}\``).join(' and ');
+  const list = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items.at(-1)}` : items[0]);
+  return {
+    write: `Write only the output file of the stage named in your prompt: ${stages.map(([stage, s]) => `${stage}: ${files(s)} (first line ${s.tokens})`).join('; ')}. Reply with its first line.`,
+    outputs: list(stages.map(([, s]) => `\`${dir}/${s.file}\``)),
+    verify: stopHook ? '' : `2. Run \`head -1\` on that file. It must print ${stages.map(([stage, s]) => `${s.tokens} (${stage})`).join(', ')}. If the file is missing or the line is wrong, rewrite the file and check again.\n`,
+  };
+}
+
 /** The parts that change per provider only in how the output file is spelled and whether a Stop hook exists. */
-function parts(role, meta, shared, { path, hookNote, stopHook = false }) {
-  const verify = stopHook
+function parts(role, meta, shared, { path, hookNote, stopHook = false, provider }) {
+  const stage = meta.stages ? stageParts(meta, path, stopHook) : null;
+  const verify = stage ? stage.verify : stopHook
     ? ''
     : `2. Run \`head -1 ${path}\`. It must print\n   ${meta.mustPrint ?? meta.tokens}. If the file is missing or the line is wrong, rewrite the file and check again.\n`;
-  const vars = { path, file: meta.file, mustPrint: meta.mustPrint ?? meta.tokens, hookNote, verify, 'reply-step': stopHook ? '2' : '3' };
+  const vars = { path, file: meta.file, mustPrint: meta.mustPrint ?? meta.tokens, hookNote, verify, 'reply-step': stopHook ? '2' : '3', outputs: stage?.outputs };
+  const also = (meta.alsoWrites ?? []).map((f) => (provider === 'claude' ? ` and \`${f}\` in the same folder` : ` and \`${path.slice(0, path.length - meta.file.length)}${f}\``)).join('');
+  const write = stage ? stage.write : provider === 'claude'
+    ? `Write only your own file (\`${meta.file}\`)${also} and reply with its first line: ${meta.tokens}.`
+    : `Write only \`${path}\`${also} and reply with its first line: ${meta.tokens}.`;
   return {
     role,
     description: meta.description, codexDescription: meta.codexDescription, tools: meta.tools, model: meta.model,
-    tokens: meta.tokens, inputs: meta.inputs, file: meta.file, path,
+    inputs: meta.inputs, write,
     rules: [...meta.rules, ...(meta.guidance ? [guidanceLine(role, shared)] : [])].join('\n'),
-    // Extra files a role may write next to its own (the builder's plan.md), spelled for each provider.
-    'also-claude': (meta.alsoWrites ?? []).map((f) => ` and \`${f}\` in the same folder`).join(''),
-    'also-codex': (meta.alsoWrites ?? []).map((f) => ` and \`${path.slice(0, path.length - meta.file.length)}${f}\``).join(''),
     'data-rule': shared['data-rule'],
     language: shared.language,
-    finish: fill(shared.finish, vars, `agent-shared.md finish (${role})`),
+    finish: fill(stage ? shared['finish-stage'] : shared.finish, vars, `agent-shared.md finish (${role})`),
   };
 }
 
@@ -218,7 +240,9 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   const folder = meta.scope === 'job' ? '<job folder>' : '<round folder>';
   const hook = (cmd) => `        - type: command\n          command: ${cmd}`;
   const stop = [];
-  stop.push(hook(`"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output '{${meta.scope}}/${meta.file}' '${meta.regex}'"`));
+  stop.push(hook(meta.stages
+    ? '"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output --stage"'
+    : `"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output '{${meta.scope}}/${meta.file}' '${meta.regex}'"`));
   // A role with `protect` also gets a PreToolUse hook that denies edits of protected tests (Codex has no hooks).
   // A role with `guardTests` also gets a Bash PreToolUse hook that refuses the full suite (the gate runs it once per round).
   const matchers = [];
@@ -228,7 +252,7 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash'`)}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
-  const vars = { ...parts(role, meta, shared, { path: `${folder}/${meta.file}`, hookNote: '', stopHook: true }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
+  const vars = { ...parts(role, meta, shared, { path: meta.stages ? folder : `${folder}/${meta.file}`, hookNote: '', stopHook: true, provider: 'claude' }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };
   return fill(claude, vars, `agent-claude.md (${role})`);
 }
 
@@ -236,7 +260,7 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
 export function repoCodexAgent(role, meta, { codex, shared }) {
   check(role, meta);
   const dir = meta.scope === 'job' ? 'factory/jobs/<id>' : 'factory/jobs/<id>/round-N';
-  const vars = parts(role, meta, shared, { path: `${dir}/${meta.file}`, hookNote: '' });
+  const vars = parts(role, meta, shared, { path: meta.stages ? dir : `${dir}/${meta.file}`, hookNote: '', provider: 'codex' });
   const text = fill(codex, vars, `agent-codex.toml (${role})`);
   if (text.split("'''").length !== 3) throw new Error(`${role}: the generated profile must hold exactly one \'\'\' literal string`);
   return text;

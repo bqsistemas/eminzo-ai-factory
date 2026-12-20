@@ -42,6 +42,8 @@ export const AVATARS = Object.freeze({
   'eminzo-review-ui': Object.freeze({ color: '#0d9488', accessory: 'M11.5 18.5l4.5 2 4.5-2v4.5l-4.5-2-4.5 2z' }),
   // Laptop on the right.
   'eminzo-review-code': Object.freeze({ color: '#3b82f6', accessory: 'M23 12.5h8v6h-8zM21.5 19.5H32V21H21.5z' }),
+  // Plus badge: one worker that does the intake, the spec and the build.
+  'eminzo-worker': Object.freeze({ color: '#0891b2', accessory: 'M25 6.5h3v4h4v3h-4v4h-3v-4h-4v-3h4z' }),
   // Check mark badge.
   'eminzo-approver': Object.freeze({ color: '#16a34a', accessory: 'M22.5 6l2-2 2.2 2.2L30.5 2l1.5 1.5-5.3 5.8z' }),
 });

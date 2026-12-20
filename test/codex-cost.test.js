@@ -88,6 +88,16 @@ test('AC-3: exact worktree or dedicated job prompt associates only the correct r
   assert.ok(Math.abs(calculate([dedicated, rollout([], { id: 'unused' })]).cost_usd - expected) < 1e-12);
 });
 
+test('worker-first: a prompt with the Stage line after the Branch header is still attributed to its job', () => {
+  for (const block of [
+    'Job folder: factory/jobs/034-cost/\nBranch: factory/034-cost\nStage: intake',
+    'Job folder: factory/jobs/034-cost/\nRound folder: factory/jobs/034-cost/round-2/\nBranch: factory/034-cost\nStage: build',
+  ]) {
+    const worker = rollout([prompt(block), context(), snapshot()], { cwd: root });
+    assert.ok(Math.abs(calculate([worker]).cost_usd - expected) < 1e-12, block);
+  }
+});
+
 test('AC-3: conflicting evidence, shared sessions and usage preceding job assignment are not attributed', () => {
   for (const rows of [
     [prompt('Job folder: factory/jobs/999-other/'), context(), snapshot()],

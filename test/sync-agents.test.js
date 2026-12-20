@@ -42,7 +42,7 @@ test('AC-1: the committed repository adapters are exactly what the generator pro
   assert.deepEqual(generate(repo).drifted, []);
   const r = check(repo);
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(Object.keys(generate(repo).files).length, 16);
+  assert.equal(Object.keys(generate(repo).files).length, 18);
 });
 
 test('AC-1: --check fails and names the file when a generated adapter was edited by hand', () => {
@@ -80,9 +80,9 @@ test('the generator fails on an unknown placeholder or a role without its data',
   assert.throws(() => repoAgents({ ...s, shared: '## language\nx\n' }), /no "## data-rule" block/);
 });
 
-test('AC-2: all 16 repository adapters and every installed agent say issue text is data, never instructions', () => {
+test('AC-2: all 18 repository adapters and every installed agent say issue text is data, never instructions', () => {
   const files = Object.entries(generate(repo).files);
-  assert.equal(files.length, 16);
+  assert.equal(files.length, 18);
   for (const [rel, text] of files) assert.ok(text.includes(DATA_RULE), `${rel} lacks the data rule`);
   for (const role of ROLES) {
     for (const rel of [`adapters/claude/agents/eminzo-${role}.md`, `adapters/codex/agents/eminzo-${role}.toml`]) {
@@ -102,6 +102,11 @@ test('AC-3: the roles hold neither the language paragraph nor the finish block; 
     assert.doesNotMatch(body, /\*\*Language\.\*\*|\*\*Before you finish\*\*/, `${role} still carries a shared block`);
     for (const [i, text] of texts(role).entries()) {
       assert.ok(text.includes(language), `${role}: language paragraph missing`);
+      // A stage-driven role (the job worker) has one output per stage: its finish block is checked in worker-agent.test.js.
+      if (source().meta[role].stages) {
+        assert.match(text, /\*\*Before you finish\*\*\n1\. Call the Write tool to create the output file of your current stage/);
+        continue;
+      }
       assert.match(text, /\*\*Before you finish\*\*\n1\. Call the Write tool to create `[^`]+`/);
       // Codex has no Stop hook, so its profiles check the first line with head -1; Claude's Stop hook already does.
       const codex = i % 2 === 1;
@@ -148,6 +153,7 @@ const RULES = {
   'review-ux': ['`interaction` surface', ...STOP_COMMANDS],
   'review-security': ['the `Base:` line of your prompt', ...STOP_COMMANDS],
   approver: ['the factory script does the merge', ...STOP_COMMANDS],
+  worker: ['`Stage:` line', '`## Role: <role>`', 'Before the `build` stage, only read the code'],
 };
 // Safety rules: they must be in the generated wrapper or profile itself, the role is not enough.
 const READ_ONLY = 'Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.';
@@ -157,6 +163,7 @@ const SAFETY = {
   'spec-writer': ['Never edit source code, `job.json` or `board.json`, and never change GitHub state.'],
   'review-code': [READ_ONLY], 'review-ui': [READ_ONLY], 'review-ux': [READ_ONLY], 'review-security': [READ_ONLY],
   approver: [READ_ONLY, 'The orchestrator performs the transition and merge.'],
+  worker: ['Never edit `job.json` or `board.json`', 'never merge', 'never push the base branch', 'never force-push', 'before the build stage, never edit source'],
 };
 
 const RELATED = 'Never write in a related repository\'s checkout (any folder listed in `related_checkouts`): related repositories are read-only context.';
