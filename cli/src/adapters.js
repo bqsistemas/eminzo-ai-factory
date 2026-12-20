@@ -93,6 +93,9 @@ function skill(source, { version, cmd, where }) {
   return assertNoEnginePath(rewriteSkillPaths(text), where);
 }
 
+/** references/<case>.md of an orchestrator skill -> the installed one: the same path rewrite, and no engine path may survive. */
+export const skillReference = (source, { where }) => assertNoEnginePath(rewriteSkillPaths(source), where);
+
 /** .claude/skills/eminzo-factory/SKILL.md -> the installed Claude skill. */
 export const claudeSkill = (source, { version }) => skill(source, { version, cmd: '/eminzo-factory', where: 'Claude skill' });
 

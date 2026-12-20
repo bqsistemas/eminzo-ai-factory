@@ -3,9 +3,10 @@
 // Part of the job-pr-rejection scenarios, split by scenario (D2).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, setup, ok, refused, noMerge, approved, awaiting, review, has } from './helpers/job-pr-rejection-harness.js';
+import { readReference, readText } from './helpers/skill-text.js';
 
 describe('job 015: human rejects the PR', { concurrency: true }, () => {
   test('AC-2: a dismissed review clears an earlier changes-requested one', async () => {
@@ -83,12 +84,14 @@ describe('job 015: human rejects the PR', { concurrency: true }, () => {
   });
 
   test('AC-7: SKILL.md describes the new parked-jobs order', () => {
-    const skill = readFileSync(join(repo, '.claude/skills/eminzo-factory/SKILL.md'), 'utf8');
+    const skill = readText('.claude/skills/eminzo-factory/SKILL.md');
     const run = skill.slice(skill.indexOf('## /eminzo-factory run'), skill.indexOf('## Spawning agents'));
     assert.match(run, /to rejected/);
     assert.match(run, /to needs-human/);
     assert.match(run, /Request changes/);
-    const rework = skill.slice(skill.indexOf('- `/eminzo-factory rework'), skill.indexOf('## Preflight'));
+    // the rework bullet moved to references/rework.md; SKILL.md keeps its trigger line
+    assert.match(skill, /Read `references\/rework\.md` when the command is `rework`/);
+    const rework = readReference('.claude/skills/eminzo-factory/SKILL.md', 'rework');
     assert.match(rework, /changes requested/);
   });
 });

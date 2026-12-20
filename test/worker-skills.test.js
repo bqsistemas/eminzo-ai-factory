@@ -2,12 +2,12 @@
 // check before every worker transition. No classic intake, spec-writer or builder agent is left in either skill.
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (rel) => readFileSync(join(repo, rel), 'utf8');
+const read = (rel) => readText(rel);
 const SKILLS = { claude: '.claude/skills/eminzo-factory/SKILL.md', codex: '.agents/skills/eminzo-factory/SKILL.md' };
 const loop = (text) => text.slice(text.indexOf('<!-- rule: worker-loop -->'), text.indexOf('<!-- rule: worker-loop -->') + 2600);
 

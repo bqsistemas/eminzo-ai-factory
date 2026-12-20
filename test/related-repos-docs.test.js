@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readText } from './helpers/skill-text.js';
 
 for (const file of ['docs/guide.md', 'cli/README.md']) {
   test(`AC-8: ${file} documents related_repos, related_checkouts and the doctor check`, () => {
@@ -50,7 +51,7 @@ test('the guide says related checkouts are read-only for jobs and that eminzo re
 });
 
 test('roles and both orchestrator skills carry the related repositories read-only rule', () => {
-  const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const text = (f) => readText(f);
   assert.match(text('factory/roles/builder.md'), /\*\*Related repositories\.\*\*[^]*never create, edit, delete or move a file there[^]*Codex has no such hook/);
   for (const role of ['intake', 'spec-writer']) {
     assert.match(text(`factory/roles/${role}.md`), /\*\*Related repositories\.\*\* When your prompt lists[^]*Never write there/, role);

@@ -3,11 +3,11 @@
 //   dist/adapters/   the Claude and Codex skills and agents `eminzo install` copies to the home folder
 //   dist/build.json  the version
 // The source files are only read. Run: node cli/build.mjs (npm pack runs it through prepack).
-import { chmodSync, cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { claudeAgent, claudeSkill, codexAgent, codexSkill, productSkill } from './src/adapters.js';
+import { claudeAgent, claudeSkill, codexAgent, codexSkill, productSkill, skillReference } from './src/adapters.js';
 
 const CLI = dirname(fileURLToPath(import.meta.url));
 const REPO = resolve(CLI, '..');
@@ -40,6 +40,12 @@ export function build({ repoRoot = REPO, out = join(CLI, 'dist'), version } = {}
   const src = (rel) => readFileSync(join(repoRoot, rel), 'utf8');
   emit('claude/skills/eminzo-factory/SKILL.md', claudeSkill(src('.claude/skills/eminzo-factory/SKILL.md'), { version }));
   emit('agents/skills/eminzo-factory/SKILL.md', codexSkill(src('.agents/skills/eminzo-factory/SKILL.md'), { version }));
+  for (const [from, to, label] of [['.claude/skills/eminzo-factory', 'claude/skills/eminzo-factory', 'Claude'], ['.agents/skills/eminzo-factory', 'agents/skills/eminzo-factory', 'Codex']]) {
+    const refs = join(repoRoot, from, 'references');
+    for (const file of existsSync(refs) ? readdirSync(refs).filter((f) => f.endsWith('.md')).sort() : []) {
+      emit(`${to}/references/${file}`, skillReference(src(`${from}/references/${file}`), { where: `${label} skill references/${file}` }));
+    }
+  }
   emit('claude/skills/eminzo-product/SKILL.md', productSkill(src('.claude/skills/eminzo-product/SKILL.md'), { version, provider: 'claude' }));
   emit('agents/skills/eminzo-product/SKILL.md', productSkill(src('.claude/skills/eminzo-product/SKILL.md'), { version, provider: 'codex' }));
   for (const file of readdirSync(join(repoRoot, '.claude/agents')).filter((f) => /^eminzo-.*\.md$/.test(f)).sort()) {

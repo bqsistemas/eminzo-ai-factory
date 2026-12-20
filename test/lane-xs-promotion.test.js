@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, configText, git, setup, ok, refused, config, LABELED, intaken, xsToBuild, xsToGate, approveScript, toApprove } from './helpers/lane-xs-harness.js';
+import { readText } from './helpers/skill-text.js';
 
 describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
   // Each trigger leaves the job at a different stage; promote is the only way forward.
@@ -160,7 +161,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
 });
 
 describe('P0-6 and P1-1: roles and skills state the lane and the script approver', { concurrency: true }, () => {
-  const text = (path) => readFileSync(join(repo, path), 'utf8').replace(/\s+/g, ' ');
+  const text = (path) => readText(path).replace(/\s+/g, ' ');
   const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
   for (const file of SKILLS) {

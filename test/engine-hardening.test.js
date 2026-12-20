@@ -14,9 +14,10 @@ import { wrapperLineCap } from './helpers/wrapper-lines.js';
 import { addedOrMovedPaths, uncoveredPaths } from '../factory/lib/project-map.js';
 import { baseRef } from '../factory/lib/util.js';
 import { tempDir } from './helpers/tmp.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (path) => readFileSync(join(repo, path), 'utf8');
+const read = (path) => readText(path);
 const GIT_ENV = { GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@e.x', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@e.x' };
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...GIT_ENV }, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
