@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { DEFAULT_PRICES, DEFAULT_CODEX_PRICES, legacyRepoPrices, resolvePrices } from '../factory/lib/prices.js';
+import { DEFAULT_PRICES, DEFAULT_CODEX_PRICES, claudePriceKey, legacyRepoPrices, pricesFor, resolvePrices } from '../factory/lib/prices.js';
 import { jobCostBreakdown } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
 import { tempHomeEnv } from './helpers/temp-home.js';
@@ -39,7 +39,7 @@ test('the most specific key wins: opus-5-5 beats opus-5 beats opus', () => {
   const usage = { input_tokens: 1_000_000, output_tokens: 0 };
   close(usd('claude-opus-5-5-20260101', usage), 4);
   close(usd('claude-opus-5-20260101', usage), 5);
-  close(usd('claude-opus-9', usage), 4); // only the bare alias matches: the latest version
+  close(usd('claude-opus-4-1', usage), 4); // an older generation falls back to the bare alias: the latest version
   close(usd('claude-fable-5-2', usage), 8);
   close(usd('claude-fable-5-1', usage), 10);
 });
@@ -101,4 +101,46 @@ test('legacyRepoPrices names what a repository config still carries', () => {
   assert.deepEqual(legacyRepoPrices({ prices: { opus: {} }, providers: { codex: { prices: {}, models: {} } } }), ['prices', 'providers.codex.prices']);
   assert.deepEqual(legacyRepoPrices({ providers: { codex: { models: {} } } }), []);
   assert.deepEqual(legacyRepoPrices(null), []);
+});
+
+test('a key ends at a version boundary: an unknown version is unknown, never an older price', () => {
+  const keys = Object.keys(DEFAULT_PRICES);
+  for (const model of ['claude-opus-5-6', 'claude-opus-50', 'claude-sonnet-5-6', 'claude-fable-5-3', 'claude-opus-6']) {
+    assert.equal(claudePriceKey(model, keys), null, model);
+  }
+  assert.equal(claudePriceKey('claude-opus-5-5', keys), 'opus-5-5');
+  assert.equal(claudePriceKey('claude-opus-5-5-20261201', keys), 'opus-5-5');
+  assert.equal(claudePriceKey('claude-opus-5-20261201', keys), 'opus-5');
+  assert.equal(claudePriceKey('claude-opus-5', keys), 'opus-5');
+  assert.equal(claudePriceKey('claude-opus-4-5-20251101', keys), 'opus'); // an older generation keeps the alias fallback
+  assert.equal(usd('claude-opus-5-6', { input_tokens: 1_000_000, output_tokens: 0 }), 0);
+  assert.deepEqual(jobCostBreakdown([transcript('claude-opus-5-6', { input_tokens: 5, output_tokens: 5 })], ID, DEFAULT_PRICES).by_role, {});
+});
+
+test('an override of cache_write alone drops the inherited 1 hour rate', () => {
+  const { claude } = resolvePrices({ env: homeWith({ prices: { 'opus-5-5': { cache_write: 1 } } }) });
+  assert.equal(claude['opus-5-5'].cache_write, 1);
+  assert.equal(Object.hasOwn(claude['opus-5-5'], 'cache_write_1h'), false);
+  const keep = resolvePrices({ env: homeWith({ prices: { 'opus-5-5': { cache_write: 1, cache_write_1h: 3 } } }) }).claude;
+  assert.equal(keep['opus-5-5'].cache_write_1h, 3);
+});
+
+test('a home config that is valid JSON but not an object warns', () => {
+  const warnings = [];
+  resolvePrices({ env: homeWith('[1]'), warn: (m) => warnings.push(m) });
+  resolvePrices({ env: homeWith('"x"'), warn: (m) => warnings.push(m) });
+  assert.equal(warnings.length, 2);
+  assert.match(warnings[0], /not a JSON object/);
+});
+
+test('pricesFor warns once about legacy repository prices and still returns the general prices', () => {
+  const messages = [];
+  const write = process.stderr.write;
+  process.stderr.write = (m) => { messages.push(String(m)); return true; };
+  try {
+    const found = pricesFor({ prices: { opus: { input: 0 } } }, { env: homeWith() });
+    pricesFor({ prices: {} }, { env: homeWith() });
+    assert.deepEqual(found.claude, DEFAULT_PRICES);
+  } finally { process.stderr.write = write; }
+  assert.equal(messages.filter((m) => /still has prices/.test(m)).length, 1);
 });

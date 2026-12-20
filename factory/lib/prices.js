@@ -46,14 +46,31 @@ const nonNegative = (n) => Number.isFinite(n) && n >= 0;
 const CLAUDE_FIELDS = ['input', 'output', 'cache_write', 'cache_read'];
 const CODEX_FIELDS = ['input', 'output', 'cache_write', 'cache_read'];
 
-/** The Claude key whose text is in `model`, the longest first, or null. */
+const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The Claude key that names `model`, the longest first, or null. A key must end at a version boundary, so an unknown
+ * `opus-5-6` or `opus-50` is unknown (null), not priced as `opus-5`. A date suffix (`-20261201`, 3 or more digits) or any
+ * non-digit after the key is fine. A bare alias (`opus`, no digit in the key) is the fallback for older generations too, as
+ * before (`claude-opus-4-5`), but not for generation 5 or later, which the table either names or does not know.
+ */
 export function claudePriceKey(model, keys) {
   const id = typeof model === 'string' ? model : '';
-  return [...keys].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).find((k) => id.includes(k)) ?? null;
+  const named = (k) => {
+    const alias = !/\d/.test(k);
+    const re = new RegExp(`${escape(k)}(?:-?(\\d+))?`, 'g');
+    for (const m of id.matchAll(re)) {
+      const version = m[1];
+      if (version === undefined || version.length >= 3 && m[0].includes('-')) return true; // nothing follows, or a date
+      if (alias && Number(version) < 5 && m[0].includes('-')) return true;
+    }
+    return false;
+  };
+  return [...keys].sort((a, b) => b.length - a.length || (a < b ? -1 : 1)).find(named) ?? null;
 }
 
 const warned = new Set();
-const warnOnce = (message) => {
+export const warnOnce = (message) => {
   if (warned.has(message)) return;
   warned.add(message);
   process.stderr.write(`warning: ${message}\n`);
@@ -69,6 +86,8 @@ function overlay(defaults, overrides, fields, where, warn) {
   }
   for (const [key, value] of Object.entries(overrides)) {
     const merged = isObject(value) ? { ...(defaults[key] ?? {}), ...value } : null;
+    // An overridden cache_write without its own 1 hour rate must not keep the default's: 1 hour falls back to the new cache_write.
+    if (merged && Object.hasOwn(value, 'cache_write') && !Object.hasOwn(value, 'cache_write_1h')) delete merged.cache_write_1h;
     const optional = merged && Object.hasOwn(merged, 'cache_write_1h') ? ['cache_write_1h'] : [];
     if (!merged || ![...fields, ...optional].every((f) => nonNegative(merged[f]))) {
       warn(`${where}.${key}: needs non-negative numbers for ${fields.join(', ')}; ignored`);
@@ -90,6 +109,7 @@ export function resolvePrices({ env = process.env, warn = warnOnce } = {}) {
   if (existsSync(file)) {
     try { home = JSON.parse(readFileSync(file, 'utf8')); } catch { warn('~/.eminzo/config.json is not valid JSON; its prices are ignored'); }
   }
+  if (home !== null && !isObject(home)) warn('~/.eminzo/config.json is not a JSON object; its prices are ignored');
   const data = isObject(home) ? home : {};
   return {
     claude: overlay(DEFAULT_PRICES, data.prices, CLAUDE_FIELDS, '~/.eminzo/config.json prices', warn),
@@ -103,4 +123,14 @@ export function legacyRepoPrices(config) {
   if (isObject(config) && Object.hasOwn(config, 'prices')) found.push('prices');
   if (isObject(config?.providers?.codex) && Object.hasOwn(config.providers.codex, 'prices')) found.push('providers.codex.prices');
   return found;
+}
+
+/** The one warning for a repository config that still carries prices; `found` is legacyRepoPrices' answer. */
+export const legacyPricesMessage = (found) => `factory/config.json still has ${found.join(', ')}; the engine ignores them. Prices come from the engine defaults and ~/.eminzo/config.json (prices, codex_prices); remove them from the repository`;
+
+/** `resolvePrices`, after warning once when this repository's config still has prices. Call it once per command. */
+export function pricesFor(config, options) {
+  const found = legacyRepoPrices(config);
+  if (found.length) warnOnce(legacyPricesMessage(found));
+  return resolvePrices(options);
 }

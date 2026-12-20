@@ -27,3 +27,20 @@ test('doctor: legacy prices in the repository config warn once and say where the
 test('doctor: a repository config without prices adds no check', () => {
   assert.deepEqual(doctorFor({}), []);
 });
+
+test('job sync warns once on stderr when the repository config still has prices, and ignores them', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const { tempHomeEnv } = await import('./helpers/temp-home.js');
+  const base = tempDir('legacy-sync-');
+  const job = '001-legacy';
+  mkdirSync(join(base, 'factory/jobs', job), { recursive: true });
+  writeFileSync(join(base, 'factory/config.json'), JSON.stringify({ prices: { opus: { input: 0, output: 0, cache_write: 0, cache_read: 0 } } }));
+  writeFileSync(join(base, 'factory/jobs', job, 'job.json'), JSON.stringify({ id: job, stage: 'build', round: 1, reviews: {}, provider: 'claude', worktree: join(base, '.worktrees', job) }));
+  const res = spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), [job, 'sync'], {
+    encoding: 'utf8', env: { ...process.env, ...tempHomeEnv(base), FACTORY_ROOT: base, FACTORY_TRANSCRIPTS: join(base, 'none') },
+  });
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stderr.split('still has prices').length - 1, 1, res.stderr);
+  assert.match(res.stderr, /ignores them/);
+});
