@@ -55,6 +55,6 @@ test('job new persists the selected provider for Codex before intake routing', (
   const job = JSON.parse(readFileSync(join(root, 'factory/jobs', id, 'job.json'), 'utf8'));
   assert.equal(job.provider, 'codex');
   assert.deepEqual(job.models, {
-    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
+    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna', worker: 'gpt-6-luna',
   });
 });

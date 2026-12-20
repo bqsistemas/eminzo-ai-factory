@@ -52,14 +52,14 @@ test('the first-line tokens the worker is told to write are the ones the Stop ho
   }
 });
 
-test('Claude: the Stop hook is stage-driven, tests are protected and guarded, Bash is not read-only', () => {
+test('Claude: the Stop hook is stage-driven and one stage-guard hook replaces protect-tests and guard-tests', () => {
   const text = read(CLAUDE);
   const stop = /Stop:\n[\s\S]*?command: (.+)\n/.exec(text)[1];
   assert.match(stop, /factory\/bin\/ensure-output --stage"$/);
   assert.doesNotMatch(stop, /\{job\}|\^/, 'no file or regex in the hook');
-  assert.match(text, /matcher: Edit\|Write\|MultiEdit\|NotebookEdit\n\s+hooks:\n\s+- type: command\n\s+command: .*protect-tests/);
-  assert.match(text, /matcher: Bash\n\s+hooks:\n\s+- type: command\n\s+command: .*guard-tests/);
-  assert.doesNotMatch(text, /read-only-bash/);
+  const pre = /PreToolUse:\n([\s\S]*?)\nomitClaudeMd/.exec(text)[1];
+  assert.equal(pre, "    - matcher: Edit|Write|MultiEdit|NotebookEdit|Bash\n      hooks:\n        - type: command\n          command: '\"$CLAUDE_PROJECT_DIR\"/factory/bin/stage-guard'");
+  assert.doesNotMatch(text, /protect-tests|guard-tests|read-only-bash/);
   assert.match(text, /^Read `factory\/roles\/worker\.md` and follow it exactly/m);
   assert.doesNotMatch(text, /head -1/, 'the Stop hook already checks the first line');
 });
@@ -97,6 +97,8 @@ test('installed variants: the hook calls eminzo, the role is embedded and no eng
   const role = read('factory/roles/worker.md');
   const claude = claudeAgent(read(CLAUDE), { role, roleName: 'worker', version: '9.9.9' });
   assert.match(claude, /command: "?eminzo ensure-output --stage/);
+  assert.match(claude, /matcher: Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\n\s+hooks:\n\s+- type: command\n\s+command: '?eminzo stage-guard'?\n/);
+  assert.doesNotMatch(claude, /factory\/bin/);
   assert.doesNotMatch(claude, /factory\/(bin|lib|roles|templates)\//);
   assert.match(claude, /\n## Role\n\n/);
   const codex = codexAgent(read(CODEX), { role, roleName: 'worker', version: '9.9.9' });

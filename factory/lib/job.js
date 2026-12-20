@@ -18,6 +18,9 @@
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
 //   job <id> prompt [--with-role]      the worker prompt contract, with Base, Base branch and Language; a worker stage adds a first `Stage:` line, and --with-role appends that stage's role
 //   job <id> role                      the role of the job's current worker stage (intake, spec or build)
+//   job <id> check                     the engine's close check of the current worker stage: output exists, first line, fresh, and (intake, spec) the source untouched
+//   job <id> worker                    the model the worker should run on now and whether its session is kept or must be new (it only escalates, never downgrades)
+//   job <id> worker started <reason>   records a fresh worker session (first, lost-session, runtime, model-escalation, isolation, recovery)
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
@@ -87,7 +90,9 @@ import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
 import { roleSection, stageRoleText } from './stage-role.js';
-import { isWorkerStage } from './stage-contracts.js';
+import { isWorkerStage, stageContract } from './stage-contracts.js';
+import { enteredAt, outputProblems, sourceProblems } from './stage-check.js';
+import { SESSION_REASONS, reasonProblem, recordSession, sessionPlan } from './worker-session.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { engineGitTimeout, relatedRepos as relatedReposWith, remoteFor } from './related.js';
@@ -108,7 +113,7 @@ import { lifecycleEvent, notify } from './notifications.js';
 import { appendStageLog, indexJob, indexStatus, rebuildJobs, repositorySlug } from './index-db.js';
 import { markOnSave, syncOnSave, syncOnSaveEnabled } from './sync-on-save.js';
 import { sectionLines } from './section.js';
-import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels } from './route.js';
+import { DEFAULT_PROVIDER, decideLane, laneRule, providerConfig, reviewScope, route, stageModels, workerModel } from './route.js';
 import {
   JOB_ID, Refused, Usage, baseRef, codexSessionsDir, configLanguage, effectiveConfig, engineCommand, factoryRoot, firstLine, isMain, jobDir, learningsShare, loadConfig, mustRun, now,
   readText, run, runCli, specReviewFor, transcriptsDir, writeAtomic, engineVersion,
@@ -2159,7 +2164,7 @@ function acceptIntake(c, job, wanted) {
   setIntake(job, intake);
   job.agents = agents;
   job.provider = provider;
-  job.models = { ...stageModels(c.config, provider, intake.risk), ...agents };
+  job.models = { ...stageModels(c.config, provider, intake.risk), ...agents, worker: agents.builder };
   job.lane = lane;
   if (reason) job.lane_reason = reason;
   else delete job.lane_reason;
@@ -2553,7 +2558,7 @@ function promote(c, id) {
   if (job.stage === 'gate') { recordGateExit(c, job); assertBaseAnswered(c, job); }
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   job.agents = route(c.config, job.intake, provider, 'normal');
-  job.models = { ...stageModels(c.config, provider, job.intake.risk), ...job.agents };
+  job.models = { ...stageModels(c.config, provider, job.intake.risk), ...job.agents, worker: job.agents.builder };
   job.lane = 'normal';
   job.promoted_from = 'xs';
   delete job.lane_reason;
@@ -2767,9 +2772,9 @@ function switchProvider(c, id, provider) {
     providerConfig(c.config, provider);
     if (job.intake) {
       agents = route(c.config, job.intake, provider, lane);
-      models = { ...stageModels(c.config, provider, job.intake.risk), ...agents };
+      models = { ...stageModels(c.config, provider, job.intake.risk), ...agents, worker: agents.builder };
     } else {
-      models = stageModels(c.config, provider);
+      models = { ...stageModels(c.config, provider), worker: workerModel(c.config, provider) };
     }
   } catch (err) {
     throw new Refused(err.message);
@@ -3469,7 +3474,7 @@ function newJob(c, n, requestedProvider) {
   const job = {
     id, issue: n, title, pr: null, branch: `factory/${id}`, worktree: join(c.root, '.worktrees', id),
     engine_version: engineVersion(), port, stage: 'intake', round: 0, max_rounds: c.config.max_rounds ?? 3,
-    provider, intake: null, agents: null, models: stageModels(c.config, provider), gate: null, reviews: {}, history: [],
+    provider, intake: null, agents: null, models: { ...stageModels(c.config, provider), worker: workerModel(c.config, provider) }, gate: null, reviews: {}, history: [],
     ...(xsRequested(issue) ? { xs_requested: true } : {}),
     ...(baseFixRequested(issue) ? { base_fix: true } : {}),
     decision: null, note: '', parked_from: null, cost_usd: null,
@@ -3631,6 +3636,79 @@ function workerPrompt(c, id, withRole = false) {
   ].join('\n') + role;
 }
 
+/** `job <id> check`: the engine's close check of the stage the worker just finished. Refused lists every problem. */
+function checkStage(c, id) {
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  if (!isWorkerStage(job.stage)) throw new Refused(`the job is at ${job.stage}, which the worker does not own; there is no stage output to check`);
+  const stage = job.stage;
+  const path = file(c, job, stageContract(stage).output);
+  const problems = outputProblems(stage, {
+    line: firstLine(path), mtimeMs: (() => { try { return statSync(path).mtimeMs; } catch { return NaN; } })(), entered: enteredAt(job),
+  });
+  if (stageContract(stage).permission === 'read') {
+    const usable = Boolean(job.worktree) && existsSync(job.worktree);
+    if (!usable) {
+      // Intake runs before the worktree exists (acceptance creates it); a later read-only stage without one cannot be verified.
+      if (stage !== 'intake') problems.push(`cannot verify the source: no worktree for ${stage} (${job.worktree ?? 'none recorded'})`);
+    } else {
+      // The same base the gate diffs this job against.
+      const mainEntry = isMultiRepo(job) ? jobRepos(job).find((r) => r.main) : null;
+      let base;
+      try {
+        ({ base } = mainEntry ? repoBase(c.config, mainEntry) : baseRef(c.config));
+      } catch (err) {
+        throw new Refused(`cannot verify the source: ${cleanText(err.message)}`);
+      }
+      const status = run('git', ['status', '--porcelain'], { cwd: job.worktree });
+      const count = run('git', ['rev-list', '--count', `${base}..HEAD`], { cwd: job.worktree });
+      if (status.status !== 0 || count.status !== 0 || !/^\d+$/.test(count.stdout.trim())) {
+        problems.push(`could not tell whether the source changed before build (git failed in ${job.worktree} against ${base}); the engine refuses what it cannot verify`);
+      } else {
+        problems.push(...sourceProblems(stage, { dirty: status.stdout.trim() !== '', ahead: Number(count.stdout.trim()) }));
+      }
+    }
+  }
+  if (problems.length) throw new Refused(`${stage} cannot close: ${problems.join('; ')}`);
+  return `ok ${stage}: ${firstLine(path)}`;
+}
+
+/** `job <id> worker`: the model to run the worker on now and whether its session stays or must be new. */
+function workerCommand(c, id) {
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
+  let plan;
+  try {
+    plan = sessionPlan(job, c.config, provider);
+  } catch (err) {
+    throw new Refused(err.message);
+  }
+  if (!plan.model) throw new Refused(`job ${id} has no worker model; run: ${engineCommand('job')} ${id} provider ${provider} after fixing the provider config`);
+  return `model: ${plan.model}\nsession: ${plan.session === 'keep' ? 'keep' : `new (${plan.reason})`}`;
+}
+
+/** `job <id> worker started <reason>`: appends the session record the orchestrator makes each time it spawns a fresh worker. */
+function workerStarted(c, id, reason) {
+  if (!SESSION_REASONS.includes(reason)) throw new Usage(`job <id> worker started <${SESSION_REASONS.join('|')}>`);
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
+  let plan;
+  try {
+    plan = sessionPlan(job, c.config, provider);
+  } catch (err) {
+    throw new Refused(err.message);
+  }
+  if (!plan.model) throw new Refused(`job ${id} has no worker model to record a session for`);
+  const problem = reasonProblem(reason, plan);
+  if (problem) throw new Refused(problem);
+  // The model a fresh worker runs on is the one the plan names for it (escalated or the first one), never a downgrade.
+  job.worker_sessions = recordSession(job, { reason, model: plan.model, provider, at: now() });
+  saveJob(c, job);
+  return `worker session ${job.worker_sessions.length} (${reason}) recorded at ${job.stage}; recreated ${job.worker_sessions.length - 1} time${job.worker_sessions.length === 2 ? '' : 's'}`;
+}
+
 /** `job <id> role`: the full role of the stage the job is at, for a worker that lost it (after a compaction). */
 function stageRole(c, id) {
   const { job } = loadJob(c, id);
@@ -3727,7 +3805,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt [--with-role] | job <id> role | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt [--with-role] | job <id> role | job <id> check | job <id> worker [started <reason>] | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3824,6 +3902,12 @@ function main(args) {
     out = workerPrompt(context(), first, args.length === 3);
   } else if (JOB_ID.test(first ?? '') && second === 'role' && args.length === 2) {
     out = stageRole(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'check' && args.length === 2) {
+    out = checkStage(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'worker' && args.length === 2) {
+    out = workerCommand(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'worker' && third === 'started' && args.length === 4) {
+    out = workerStarted(context(), first, rest[0]);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
     out = building(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'merges' && args.length === 2) {

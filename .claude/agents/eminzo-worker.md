@@ -9,14 +9,10 @@ hooks:
         - type: command
           command: "\"$CLAUDE_PROJECT_DIR\"/factory/bin/ensure-output --stage"
   PreToolUse:
-    - matcher: Edit|Write|MultiEdit|NotebookEdit
+    - matcher: Edit|Write|MultiEdit|NotebookEdit|Bash
       hooks:
         - type: command
-          command: '"$CLAUDE_PROJECT_DIR"/factory/bin/protect-tests'
-    - matcher: Bash
-      hooks:
-        - type: command
-          command: '"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'
+          command: '"$CLAUDE_PROJECT_DIR"/factory/bin/stage-guard'
 omitClaudeMd: true
 ---
 Read `factory/roles/worker.md` and follow it exactly: it is your full role. The hooks above are the only Claude-specific part.

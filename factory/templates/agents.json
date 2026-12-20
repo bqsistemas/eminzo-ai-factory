@@ -168,8 +168,7 @@
         "tokens": "`STATUS: READY` or `STATUS: BLOCKED`"
       }
     },
-    "protect": true,
-    "guardTests": true,
+    "stageGuard": true,
     "inputs": "the files your prompt names",
     "rules": [
       "Never edit `job.json` or `board.json`, never move the job to another stage, never merge, never push the base branch, never force-push.",

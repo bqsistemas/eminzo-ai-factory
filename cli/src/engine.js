@@ -12,7 +12,7 @@ import { CliError, PARTIAL, engineFolder, hasCommittedEngine, homeDir, readInsta
 import { parseRange, parseVersion, rangeDirection, satisfies, suggestedRange } from './semver.js';
 
 /** Engine commands run by node from lib/<name>.js. */
-const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'read-only-bash', 'dashboard', 'init', 'mcp', 'base', 'related', 'sync', 'status'];
+const NODE_COMMANDS = ['job', 'gate', 'approve', 'route', 'visual', 'nudge', 'ensure-output', 'protect-tests', 'guard-tests', 'read-only-bash', 'stage-guard', 'dashboard', 'init', 'mcp', 'base', 'related', 'sync', 'status'];
 /** Engine commands that are shell scripts in bin/. */
 const SHELL_COMMANDS = ['setup'];
 /** Commands that are a `job` subcommand: `eminzo selfcheck <id>` runs `eminzo job <id> selfcheck`, `eminzo profile <id>` runs `eminzo job <id> profile`. */
@@ -122,7 +122,7 @@ export async function runEngine(command, args, { dist, version, env = process.en
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new CliError('factory/config.json must be a JSON object');
   const warning = checkEngineRange(config, version);
   // The protect-tests and guard-tests hooks' stderr is the reason Claude shows when it denies a call: keep it clean.
-  if (warning && !['protect-tests', 'guard-tests', 'read-only-bash'].includes(command)) process.stderr.write(`${warning}\n`);
+  if (warning && !['protect-tests', 'guard-tests', 'read-only-bash', 'stage-guard'].includes(command)) process.stderr.write(`${warning}\n`);
   return runPackaged(command, args, { dist, version, env, cwd });
 }
 
