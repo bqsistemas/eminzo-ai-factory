@@ -98,10 +98,11 @@ export function wrapCommand(command, plan, cwd, tool) {
  * inside another, or one that does not block, never lets a command through.)
  */
 export function probe(plan, cwd, tool) {
+  if (!existsSync(cwd)) return { reason: `the directory the command would run in does not exist (${cwd})` };
   const run = (command) => {
     const wrapped = wrapCommand(command, plan, cwd, tool);
     if (wrapped.deny) return { reason: wrapped.deny };
-    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000 });
+    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000, cwd });
   };
   const noop = run('exit 0');
   if (noop.reason) return noop;
@@ -115,7 +116,7 @@ export function probe(plan, cwd, tool) {
   return { ok: true };
 }
 
-/** The probe of this OS's sandbox for a policy, the way the build hook runs it (plan from the policy, the main checkout as cwd). */
+/** The probe of this OS's sandbox for a policy, the way the build hook runs it (plan from the policy, the main checkout as cwd); the probe runs in `cwd`, as the real command will. */
 export function checkSandbox(policy, main, { platform = process.platform, tool = sandboxTool(platform) } = {}) {
   return probe(planOf(policy, main, platform), main, tool);
 }

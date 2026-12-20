@@ -93,7 +93,7 @@ test('AC-8: checks.sh and every factory/bin script are executable; checks.sh run
 
 test('AC-8: SKILL.md documents the v2 commands and keeps the v1 rules', () => {
   const skill = read('.claude/skills/eminzo-factory/SKILL.md');
-  for (const text of ['/eminzo-factory run', '/eminzo-factory issue', '/eminzo-factory rework', 'WAIT FOR ALL', 'run_in_background', 'SendMessage']) {
+  for (const text of ['/eminzo-factory run', '/eminzo-factory issue', '/eminzo-factory rework', 'WAIT FOR ALL', 'SendMessage']) {
     assert.ok(skill.includes(text), `SKILL.md contains ${text}`);
   }
   for (const text of ['/factory approve', '/factory next', '/eminzo-factory next']) {

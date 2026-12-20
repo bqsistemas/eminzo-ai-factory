@@ -73,7 +73,7 @@ Continue every unfinished local job, `concurrency` jobs at a time.
 
 ## Spawning agents
 
-- Spawn every agent with `run_in_background: true` and the routed `model`; keep advancing other jobs meanwhile.
+- Spawn every agent with the routed `model` (subagents run in the background); advance other jobs.
 - The prompt carries paths only, never the issue text or this conversation:
   ```
   Job folder: <main checkout>/factory/jobs/<id>/
@@ -114,14 +114,14 @@ second failure, or `STATUS: BLOCKED`, run `job <id> to needs-human --note "<agen
 <!-- rule: worker-loop -->
 ## The job worker
 
-Intake, spec and build (every round) are done by ONE agent per job, `eminzo-worker`, named `eminzo-worker-<id>`, in the
-background, one stage at a time as the `Stage:` line of its prompt says. Before every stage or round:
+Intake, spec and build (every round) are done by ONE agent per job, `eminzo-worker`, labeled `eminzo-worker-<id>`, one stage at a time (its prompt's `Stage:` line). Before every stage or round:
 1. `factory/bin/job <id> worker` prints `model: <m>` and `session: keep` or `session: new (<reason>)`.
-2. **Spawn** (`subagent_type: "eminzo-worker"`, `name: "eminzo-worker-<id>"`, `model: <m>`, `run_in_background: true`) when the plan says
-   `session: new` or no such agent is alive (a new session or a compaction lost it), by first running `job <id> worker started <reason>`
-   (it starts a new attempt): the printed one (`first`, `runtime`, `model-escalation`), `lost-session` when the agent is gone, `recovery`
-   when resuming after a human park. Then pass it `job <id> prompt --with-role` (plus `--resume` unless it is the job's first worker); its
+2. **Spawn** (`subagent_type: "eminzo-worker"`, `description: "eminzo-worker-<id>"`, `model: <m>`; `name: "eminzo-worker-<id>"` only if the Agent tool offers a `name`) when the plan says
+   `session: new` or no such agent is alive (a new session or compaction lost it), by first running `job <id> worker started <reason>`
+   (a new attempt): the printed one (`first`, `runtime`, `model-escalation`), `lost-session` when the agent is gone, `recovery`
+   after a human park. Pass it `job <id> prompt --with-role` (plus `--resume` unless it is the first worker); its
    `Attempt:` line is the marker the output file must end with.
+   Keep the agent id the spawn returns (or its name) for later `SendMessage`s.
 3. **Otherwise** `SendMessage` to it: at a new stage (spec, build round 1) the output of `job <id> prompt --with-role`; for a later
    build round or a failed gate, `job <id> prompt` (no role: the worker keeps it) plus the **build** text.
 4. When it replies, run `factory/bin/job <id> check`; only on `ok <stage>: ...` run the transition. On `refused:` send the worker back
@@ -240,7 +240,7 @@ Dashboard: `factory/bin/dashboard [port]` (default 8000), then open http://local
 
 ## Resume
 
-State is the job files: a new `/eminzo-factory run` continues every non-terminal local job from its `stage`. A named worker doesn't survive a session: `SendMessage` first; if it is gone, a fresh worker with `--resume` and `lost-session`, or `recovery` after a human park.
+State is the job files: a new `/eminzo-factory run` continues every non-terminal local job from its `stage`. A worker doesn't survive a session: `SendMessage` its agent id first; if gone, a fresh worker with `--resume` and `lost-session` (`recovery` after a human park).
 
 ## Reporting
 

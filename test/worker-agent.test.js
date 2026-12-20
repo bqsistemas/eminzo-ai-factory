@@ -58,7 +58,7 @@ test('Claude: the Stop hook is stage-driven and one stage-guard hook replaces pr
   assert.match(stop, /factory\/bin\/ensure-output --stage"$/);
   assert.doesNotMatch(stop, /\{job\}|\^/, 'no file or regex in the hook');
   const pre = /PreToolUse:\n([\s\S]*?)\nomitClaudeMd/.exec(text)[1];
-  assert.equal(pre, "    - matcher: Edit|Write|MultiEdit|NotebookEdit|Bash\n      hooks:\n        - type: command\n          command: '\"$CLAUDE_PROJECT_DIR\"/factory/bin/stage-guard'");
+  assert.equal(pre, "    - matcher: Edit|Write|MultiEdit|NotebookEdit|Bash\n      hooks:\n        - type: command\n          command: '\"$CLAUDE_PROJECT_DIR\"/factory/bin/stage-guard'\n          onFailure: block");
   assert.doesNotMatch(text, /protect-tests|guard-tests|read-only-bash/);
   assert.match(text, /^Read `factory\/roles\/worker\.md` and follow it exactly/m);
   assert.doesNotMatch(text, /head -1/, 'the Stop hook already checks the first line');
@@ -97,7 +97,7 @@ test('installed variants: the hook calls eminzo, the role is embedded and no eng
   const role = read('factory/roles/worker.md');
   const claude = claudeAgent(read(CLAUDE), { role, roleName: 'worker', version: '9.9.9' });
   assert.match(claude, /command: "?eminzo ensure-output --stage/);
-  assert.match(claude, /matcher: Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\n\s+hooks:\n\s+- type: command\n\s+command: '?eminzo stage-guard'?\n/);
+  assert.match(claude, /matcher: Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\n\s+hooks:\n\s+- type: command\n\s+command: '?eminzo stage-guard'?\n\s+onFailure: block\n/);
   assert.doesNotMatch(claude, /factory\/bin/);
   assert.doesNotMatch(claude, /factory\/(bin|lib|roles|templates)\//);
   assert.match(claude, /\n## Role\n\n/);
