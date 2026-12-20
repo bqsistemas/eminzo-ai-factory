@@ -109,6 +109,11 @@ y Codex, además de `cost_usd`, que no cambia:
 
 - Las claves van ordenadas (roles alfabéticos; rondas numéricas, `unassigned` al
   final) y las dos sumas igualan `cost_usd`.
+- **Worker por etapa**: cuando el job tiene worker, `cost_by_agent` suma
+  `by_stage` (`[{stage, round, tokens:{input, output, cache_read, cache_write},
+  cost, model}]`) y `unattributed` (`{tokens, cost}`); ver
+  `docs/worker-first/audit.md`, sección Metrics. Un `cost` null es precio
+  desconocido, nunca 0. Un job viejo no tiene esas claves.
 - **Claude**: el rol sale del `agentType` del `.meta.json` de cada transcript de
   subagente; si falta, de la línea `SubagentStart:<rol>` y, en último caso, del
   archivo que el agente escribió (`intake.md`, `review-ui.md`, ...). Sin ninguna

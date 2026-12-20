@@ -110,3 +110,34 @@ test('a worker job at intake and spec shows the worker model; an old job still s
   for (const stage of ['intake', 'spec', 'build']) assert.equal(stageDetails(job, stage).agent, 'opus');
   assert.equal(stageDetails({ id: '2-b', stage: 'build', models: { builder: 'fable' } }, 'build').agent, 'fable');
 });
+
+// Worker-first metrics: the worker's cost split by stage and round (cost_by_agent.by_stage), with what was not attributed.
+const tok = { input: 1, output: 1, cache_read: 0, cache_write: 0 };
+const staged = (extra = {}) => ({
+  ...costJob, stage: 'build',
+  cost_by_agent: {
+    by_role: { worker: 1.5 }, by_round: { 1: 1.5 },
+    by_stage: [
+      { stage: 'intake', round: 0, tokens: tok, cost: 0.25, model: 'm' }, { stage: 'spec', round: 0, tokens: tok, cost: 0.3, model: 'm' },
+      { stage: 'build', round: 1, tokens: tok, cost: 0.6, model: 'm' }, { stage: 'build', round: 1, tokens: tok, cost: 0.1, model: 'm2' },
+      { stage: 'build', round: 2, tokens: tok, cost: null, model: 'm' },
+    ],
+    unattributed: { tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, cost: 0 },
+    ...extra,
+  },
+});
+
+test('the worker line splits its cost by stage and round when the job has by_stage', () => {
+  assert.equal(stageDetails(staged(), 'build').agentCost,
+    'worker $1.50 (intake $0.25, spec $0.30, build r1 $0.70, build r2 n/a)');
+});
+
+test('the worker line names the unattributed part only when there is one, and keeps the old line without by_stage', () => {
+  const un = staged({ unattributed: { tokens: tok, cost: 0.05 } });
+  assert.match(stageDetails(un, 'build').agentCost, /, unattributed \$0\.05\)$/);
+  const unknown = staged({ unattributed: { tokens: tok, cost: null } });
+  assert.match(stageDetails(unknown, 'build').agentCost, /, unattributed n\/a\)$/);
+  const old = { ...costJob, stage: 'build', cost_by_agent: { by_role: { worker: 1.5 }, by_round: { 1: 1.5 } } };
+  assert.equal(stageDetails(old, 'build').agentCost, 'worker $1.50 (intake, spec and build)');
+  assert.equal(stageDetails({ ...staged(), cost_by_agent: { by_role: { worker: 1.5 }, by_round: {}, by_stage: 'junk' } }, 'build').agentCost, 'worker $1.50 (intake, spec and build)');
+});

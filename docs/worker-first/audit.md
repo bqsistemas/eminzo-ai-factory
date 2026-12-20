@@ -127,6 +127,26 @@ gives a compacted worker its stage, role and attempt. `lost-session` and `recove
 that omits the marker is refused, but nothing stops a live worker from copying another attempt's marker (the engine binds, it does not
 authenticate).
 
+## Metrics
+
+The worker's consumption is attributed by stage and round, never estimated. `job <id> sync` writes it next to the old per-role totals (`cost_by_agent.by_role` and `by_round` keep their shape and the worker total stays); jobs from before the worker have none of the new keys.
+
+| Key | What it holds | Where it comes from |
+| --- | --- | --- |
+| `cost_by_agent.by_stage` | `[{stage, round, tokens:{input, output, cache_read, cache_write}, cost, model, runtime, worker, sessions, attempt?}]`, one entry per stage, round, model, worker and attempt. `worker` is the Claude agent id (`agent-<id>.jsonl`) or the Codex rollout id; `sessions` are the unique session ids (Claude `sessionId` of the transcript lines, Codex `session_meta.id`); `attempt` is named only when `job.attempt` and `worker_sessions` tell which attempt was running at that time (Claude only) | Claude: each assistant message of the worker transcript, by its timestamp, falls in a `stage_log` window `[entry.at, next entry.at)`. Codex: a per-stage worker's prompt names its `Stage:` (and a build round; intake and spec are round 0, as in the `stage_log`), and all its usage goes there and into `by_role.worker` |
+| `cost_by_agent.unattributed` | `{tokens, cost}` | what no worker window covers |
+| `time_by_stage` | `[{stage, round, wall_minutes, active_minutes}]` (`job <id> sync`; `profile` stores it with `time_by_kind`; also for Codex jobs) | wall: the `stage_log` windows, no transcript needed (null while the last window is open); active: the worker's busy time inside the intake, spec and build windows (null with no worker transcript) |
+| `job metrics --json` `worker_continuity` | `{jobs, recreations, by_reason}` | `attempt.n - 1` per job (a job from before attempts: its `worker_sessions` minus one) and the reasons of the retained sessions |
+
+Unattributed, not estimated:
+- a message with no or an unreadable timestamp, before the first window, or inside a stage the worker does not own (gate, review, approve, ...);
+- a message in a window whose start or end is unknown (an entry with a missing, unreadable or backwards time, or a seeded null): that window attributes nothing and the others still do; a job with no `stage_log` attributes nothing;
+- a Codex worker whose prompt has no `Stage:` line.
+
+Usage with no price at all is still stored by stage (tokens kept, cost null). An unknown price is `null` (shown as `n/a`), never `$0.00`, and Codex "not reported" stays null. The model is the one each message reports, so a model change adds an entry and never rewrites an earlier stage. Reviewers and the approver keep their roles: only the worker's own transcript is split, so nothing is counted twice, and parallel reviewers are never inside a worker window. The dashboard shows the split on the build card (`worker $1.50 (intake $0.25, spec $0.30, build r1 $0.70, unattributed $0.05)`) and the old line when a job has no `by_stage`.
+
+Limits: `worker_sessions` keeps the last 20 records, so `worker_continuity.by_reason` covers only those while `recreations` (from the attempt counter) stays exact, and the two can differ; timestamps of the transcript and `stage_log` come from the same machine and are compared as they are, with no skew margin; the job snapshot sent to the web (`job-snapshot-v1`) does not carry the new keys, because its allowlist is a contract with the web.
+
 ## Gaps the worker must close
 
 | Gap | PR |
