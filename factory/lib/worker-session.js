@@ -59,3 +59,26 @@ export function recordSession(job, { reason, model, provider, at }) {
   const record = { stage: job.stage, round: job.round ?? null, model: model ?? null, provider: provider ?? null, reason, at };
   return [...sessionsOf(job), record].slice(-SESSIONS_KEPT);
 }
+
+/**
+ * How continuous the job's worker was: `{ attempts, recreations, reasons, sessions }`, or null when the job has no worker record.
+ * Every attempt after the first is a recreation (a job from before attempts counts its sessions instead); `reasons` counts the
+ * recorded sessions that are not the first, and `sessions` are the records as stored, each with the model it ran with (never rewritten).
+ * A session id is not recorded by the engine, so none is reported.
+ */
+export function continuityOf(job) {
+  const sessions = sessionsOf(job);
+  const attempts = attemptNumber(job) ?? (sessions.length || undefined);
+  if (attempts === undefined) return null;
+  const reasons = {};
+  for (const s of sessions) if (typeof s.reason === 'string' && s.reason !== 'first') reasons[s.reason] = (reasons[s.reason] ?? 0) + 1;
+  return { attempts, recreations: Math.max(0, attempts - 1), reasons, sessions: sessions.map((s) => ({ ...s })) };
+}
+
+/** When each worker attempt started, `[{n, at}]` oldest first, from the retained session records and the attempt counter; [] when it cannot be told. */
+export function attemptStarts(job) {
+  const sessions = sessionsOf(job);
+  const n = attemptNumber(job);
+  if (n === undefined || !sessions.length || n < sessions.length) return [];
+  return sessions.map((s, i) => ({ n: n - (sessions.length - 1 - i), at: s.at }));
+}

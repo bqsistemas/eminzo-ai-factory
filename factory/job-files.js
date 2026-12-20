@@ -88,6 +88,26 @@ function workerHome(pipeline) {
   return (pipeline.find((item) => item.state !== 'skipped') || pipeline[0]).key;
 }
 
+/** The money of a cost that may be unknown: null is "n/a", never $0.00. */
+const money = (value) => (Number.isFinite(value) && value >= 0 ? `$${value.toFixed(2)}` : 'n/a');
+
+/** "intake $0.25, spec $0.30, build r1 $0.70, unattributed $0.05" from cost_by_agent.by_stage, or null (an old job has none). */
+function workerSplit(costByAgent) {
+  const rows = Array.isArray(costByAgent.by_stage) ? costByAgent.by_stage.filter((e) => isObject(e) && typeof e.stage === 'string') : [];
+  if (!rows.length) return null;
+  const groups = new Map();
+  for (const e of rows) {
+    const label = Number.isInteger(e.round) && e.round >= 1 ? `${e.stage} r${e.round}` : e.stage;
+    const known = Number.isFinite(e.cost) && e.cost >= 0 && groups.get(label) !== null;
+    groups.set(label, known ? (groups.get(label) ?? 0) + e.cost : null); // one unknown cost makes the whole group unknown
+  }
+  const parts = [...groups].map(([label, cost]) => `${label} ${money(cost)}`);
+  const lost = costByAgent.unattributed;
+  const lostTokens = isObject(lost?.tokens) && Object.values(lost.tokens).some((n) => Number.isFinite(n) && n > 0);
+  if (lostTokens || (Number.isFinite(lost?.cost) && lost.cost > 0)) parts.push(`unattributed ${money(lost?.cost)}`);
+  return parts.join(', ');
+}
+
 /** "role $x.xx, ..." for the roles of one stage, or null when job.cost_by_agent has nothing for it. */
 function agentCost(job, stageKey, pipeline) {
   if (!costAvailable(job) || !isObject(job.cost_by_agent) || !isObject(job.cost_by_agent.by_role)) return null;
@@ -96,7 +116,7 @@ function agentCost(job, stageKey, pipeline) {
     .filter((role) => Object.hasOwn(byRole, role) && Number.isFinite(byRole[role]) && byRole[role] >= 0)
     .map((role) => `${role.replace(/^review-/, '')} $${byRole[role].toFixed(2)}`);
   if (stageKey === workerHome(pipeline) && Object.hasOwn(byRole, 'worker') && Number.isFinite(byRole.worker) && byRole.worker >= 0) {
-    parts.push(`worker $${byRole.worker.toFixed(2)} (intake, spec and build)`);
+    parts.push(`worker $${byRole.worker.toFixed(2)} (${workerSplit(job.cost_by_agent) ?? 'intake, spec and build'})`);
   }
   return parts.length ? parts.join(', ') : null;
 }

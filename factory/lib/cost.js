@@ -94,14 +94,88 @@ function agentBreakdown(byRole, byRound) {
 }
 const add = (map, key, usd) => map.set(key, (map.get(key) ?? 0) + usd);
 
+// --- the job worker by stage and round -----------------------------------------------------------------------------
+// One worker transcript covers intake, spec and every build round. Its messages are split by the job's stage_log
+// windows [entry.at, next entry.at). A message no window of a worker stage covers (no or unreadable timestamp, before the
+// log, in a stage the worker does not own, an untrustworthy log) is `unattributed`: it is reported, never estimated.
+const WORKER_STAGES = ['intake', 'spec', 'build'];
+const emptyTokens = () => ({ input: 0, output: 0, cache_read: 0, cache_write: 0 });
+const claudeTokens = (u) => ({ input: count(u.input_tokens), output: count(u.output_tokens), cache_read: count(u.cache_read_input_tokens), cache_write: count(u.cache_creation_input_tokens) });
+const addTokens = (to, t) => { for (const k of Object.keys(to)) to[k] += t[k]; };
+
+/**
+ * The stage_log as windows `{stage, round, from, to}` (ms). An entry with no, unreadable or backwards time (or a seeded null)
+ * has no start; a window whose start or end is unknown is left out, so it attributes nothing. The others stay.
+ */
+export function stageWindows(log) {
+  const list = (Array.isArray(log) ? log : []).filter((e) => e && typeof e === 'object' && typeof e.stage === 'string');
+  let last = -Infinity;
+  const times = list.map((e) => {
+    const t = typeof e.at === 'string' ? Date.parse(e.at) : NaN;
+    if (!Number.isFinite(t) || t < last) return NaN;
+    last = t;
+    return t;
+  });
+  return list.flatMap((e, i) => {
+    const from = times[i], to = i === list.length - 1 ? Infinity : times[i + 1];
+    return Number.isFinite(from) && (to === Infinity || Number.isFinite(to))
+      ? [{ stage: e.stage, round: Number.isInteger(e.round) ? e.round : null, from, to }] : [];
+  });
+}
+
+/** The attempt number in force at `time` (ms) from `starts` (`[{n, at}]`, oldest first), or undefined when unknown. */
+function attemptAt(starts, time) {
+  let n;
+  for (const s of Array.isArray(starts) ? starts : []) if (Number.isFinite(Date.parse(s?.at)) && Date.parse(s.at) <= time && Number.isInteger(s.n)) n = s.n;
+  return n;
+}
+
+/** The worker window a time falls in, or null when none of a worker stage covers it. */
+function windowAt(windows, time) {
+  if (!Number.isFinite(time)) return null;
+  const w = windows.find((x) => x.from <= time && time < x.to);
+  return w && WORKER_STAGES.includes(w.stage) ? w : null;
+}
+
+/** Usage of the worker by stage, round and model; `usd` null is an unknown price, which makes that cost null, never 0. */
+class StageUsage {
+  groups = new Map();
+  lost = { tokens: emptyTokens(), cost: 0, unknown: false };
+  add(window, model, tokens, usd, who = {}) {
+    let g = this.lost;
+    if (window) {
+      const key = [window.stage, window.round, model, who.worker, who.attempt].join('\0');
+      if (!this.groups.has(key)) this.groups.set(key, { stage: window.stage, round: window.round, model, runtime: who.runtime ?? null, worker: who.worker ?? null,
+        sessions: new Set(), ...(who.attempt === undefined ? {} : { attempt: who.attempt }), tokens: emptyTokens(), cost: 0, unknown: false });
+      g = this.groups.get(key);
+      if (who.session) g.sessions.add(who.session);
+    }
+    addTokens(g.tokens, tokens);
+    if (usd === null) g.unknown = true; else g.cost += usd;
+  }
+  result() {
+    const by_stage = [...this.groups.values()]
+      .sort((a, b) => WORKER_STAGES.indexOf(a.stage) - WORKER_STAGES.indexOf(b.stage) || (a.round ?? -1) - (b.round ?? -1)
+        || String(a.model).localeCompare(String(b.model)) || String(a.worker).localeCompare(String(b.worker)) || (a.attempt ?? 0) - (b.attempt ?? 0))
+      .map(({ stage, round, model, runtime, worker, sessions, attempt, tokens, cost, unknown }) => ({ stage, round, tokens, cost: unknown ? null : cost, model,
+        runtime, worker, sessions: [...sessions].sort(), ...(attempt === undefined ? {} : { attempt }) }));
+    return { by_stage, unattributed: { tokens: this.lost.tokens, cost: this.lost.unknown ? null : this.lost.cost } };
+  }
+}
+
 /**
  * USD cost of one job with its breakdown by role and by round.
  * @param {(string | {text: string, agentType?: string})[]} transcripts JSONL contents, optionally with the agent type from the transcript's .meta.json
  * @param {string} jobId
  * @param {Record<string, {input:number, output:number, cache_write:number, cache_read:number}>} prices USD per million tokens, by model alias
- * @returns {{cost_usd: number, by_role: Record<string, number>, by_round: Record<string, number>}}
+ * @param {{stage: string, round: number|null, at: string}[]} [stageLog] the job's own stage_log; the worker's usage is split into `by_stage` and `unattributed` by its windows (no log: all unattributed)
+ * @param {{n: number, at: string}[]} [attempts] when each worker attempt started (attemptStarts), to name the attempt of each entry
+ * @returns {{cost_usd: number, by_role: Record<string, number>, by_round: Record<string, number>, by_stage?: object[], unattributed?: object}}
  */
-export function jobCostBreakdown(transcripts, jobId, prices) {
+export function jobCostBreakdown(transcripts, jobId, prices, stageLog, attempts) {
+  const windows = stageWindows(stageLog);
+  const staged = new StageUsage();
+  let workerSeen = false;
   const needle = `factory/jobs/${jobId}/`;
   const aliases = Object.keys(prices ?? {});
   const seen = new Set();
@@ -124,13 +198,21 @@ export function jobCostBreakdown(transcripts, jobId, prices) {
         seen.add(message.id);
       }
       const usd = messageUsd(message, aliases, prices);
+      if (role === 'worker') {
+        workerSeen = true;
+        const time = Date.parse(e.timestamp);
+        const window = windowAt(windows, time);
+        staged.add(window, typeof message.model === 'string' ? message.model : null, claudeTokens(message.usage), usd, {
+          runtime: 'claude', worker: typeof item?.agentId === 'string' ? item.agentId : null, session: typeof e.sessionId === 'string' ? e.sessionId : null,
+          attempt: window ? attemptAt(attempts, time) : undefined });
+      }
       if (usd === null) continue;
       total += usd;
       add(byRole, role, usd);
       add(byRound, roundKey(round), usd);
     }
   }
-  return { cost_usd: total, ...agentBreakdown(byRole, byRound) };
+  return { cost_usd: total, ...agentBreakdown(byRole, byRound), ...(workerSeen ? staged.result() : {}) };
 }
 
 /** USD cost of one job (the total of jobCostBreakdown). */
@@ -220,7 +302,7 @@ export function readAgentTranscripts(dir) {
         } catch {
           agentType = undefined;
         }
-        out.push({ text, agentType: typeof agentType === 'string' ? agentType : undefined });
+        out.push({ text, agentType: typeof agentType === 'string' ? agentType : undefined, agentId: item.name.replace(/^agent-/, '').replace(/\.jsonl$/, '') });
       }
     }
   };
@@ -230,7 +312,7 @@ export function readAgentTranscripts(dir) {
 
 // Codex rollouts are internal JSONL. Project only accounting metadata; never
 // return prompts, tool responses, base instructions, credentials or rate limits.
-function workerAssignment(text) {
+export function workerAssignment(text) {
   const lines = text.split(/\r?\n/);
   // A contract starts the message, not a fenced/quoted example or an explanation.
   const header = /^Job folder: (?:\/[^\n]*)?\/?factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/[ \t]*$/.exec(lines[0]);
@@ -251,11 +333,12 @@ function workerAssignment(text) {
     ?? new RegExp(roleFile).exec(text)?.[1] ?? null;
   // A bare header is contradictory job evidence but cannot authorize usage in
   // the shared checkout. Require the matching contiguous worker branch field.
-  return { id, round, role, assigned: lines[branchLine]?.trimEnd() === `Branch: factory/${id}` };
+  const stage = /^Stage: (intake|spec|build)[ \t]*$/.exec(lines[branchLine + 1] ?? '')?.[1] ?? null;
+  return { id, round, role, stage, assigned: lines[branchLine]?.trimEnd() === `Branch: factory/${id}` };
 }
 
 function codexRollout(text) {
-  let meta = null, model = null, usageBeforePrompt = false, role = null, round = null;
+  let meta = null, model = null, usageBeforePrompt = false, role = null, round = null, stage = null;
   const jobs = new Set(), assignments = new Set(), cwds = new Set(), snapshots = [];
   for (const e of entries(text)) {
     const p = e?.payload;
@@ -272,13 +355,14 @@ function codexRollout(text) {
       if (contract) {
         role = contract.role ?? role;
         round = contract.round;
+        stage = contract.stage;
         jobs.add(contract.id);
         if (contract.assigned) assignments.add(contract.id);
       }
     } else if (e.type === 'event_msg' && p.type === 'token_count' && p.info?.total_token_usage) {
       const u = p.info.total_token_usage;
       if (!assignments.size && (u.input_tokens > 0 || u.output_tokens > 0)) usageBeforePrompt = true;
-      snapshots.push({ model, role, round, usage: {
+      snapshots.push({ model, role, round, stage, usage: {
         input_tokens: u.input_tokens, cached_input_tokens: u.cached_input_tokens ?? 0,
         cache_write_input_tokens: u.cache_write_input_tokens ?? 0, output_tokens: u.output_tokens,
       } });
@@ -318,8 +402,10 @@ export function codexJobCost(rollouts, job, prices, root) {
   }
   let total = 0, found = false;
   const byRole = new Map(), byRound = new Map();
+  const staged = new StageUsage();
+  let workerSeen = false;
   const worktree = job.worktree || join(root, '.worktrees', job.id);
-  for (const copies of sessions.values()) {
+  for (const [sessionId, copies] of sessions) {
     const relevant = copies.some((r) => within(r.meta.cwd, worktree)
       || r.cwds.some((cwd) => within(cwd, worktree))
       || (r.jobs.includes(job.id) && [r.meta.cwd, ...r.cwds].some((cwd) => within(cwd, root))));
@@ -341,7 +427,7 @@ export function codexJobCost(rollouts, job, prices, root) {
           return unavailable('invalid_usage');
         }
         previous = snapshot.usage;
-        snapshots.push(snapshot);
+        snapshots.push({ ...snapshot, sessionId });
       }
     }
     // Copies may be truncated prefixes of a resumed rollout. Sorting cumulative
@@ -361,15 +447,25 @@ export function codexJobCost(rollouts, job, prices, root) {
         + u.cached_input_tokens * p.cache_read + u.cache_write_input_tokens * p.cache_write
         + u.output_tokens * p.output) / 1e6;
       total += usd;
-      add(byRole, snapshot.role ?? 'unknown', usd);
+      // The Stage line names the worker: it wins over a role file the prompt happens to mention.
+      const role = snapshot.stage ? 'worker' : snapshot.role ?? 'unknown';
+      add(byRole, role, usd);
       add(byRound, roundKey(snapshot.round), usd);
+      if (role === 'worker') {
+        // A stage worker's prompt names its stage and round: it attributes wholly to them. A worker that does not is unattributed.
+        workerSeen = true;
+        staged.add(snapshot.stage ? { stage: snapshot.stage, round: snapshot.round ?? 0 } : null, snapshot.model, {
+          input: u.input_tokens - u.cached_input_tokens - u.cache_write_input_tokens, output: u.output_tokens,
+          cache_read: u.cached_input_tokens, cache_write: u.cache_write_input_tokens }, usd,
+        { runtime: 'codex', worker: snapshot.sessionId, session: snapshot.sessionId });
+      }
       found = true;
       counted = true;
     }
   }
   if (!found) return unavailable('no_associated_usage');
   return Number.isFinite(total)
-    ? { cost_usd: total, cost_status: 'available', cost_reason: null, cost_by_agent: agentBreakdown(byRole, byRound) }
+    ? { cost_usd: total, cost_status: 'available', cost_reason: null, cost_by_agent: { ...agentBreakdown(byRole, byRound), ...(workerSeen ? staged.result() : {}) } }
     : unavailable('invalid_usage');
 }
 

@@ -18,6 +18,7 @@ import { MIN_MEDIAN_JOBS, gateStats, median } from './gate-runs.js';
 import { DEFAULT_LAST, collectLessons, compareJobIds } from './lessons.js';
 import { formatSpan } from './report.js';
 import { JOB_ID, readText } from './util.js';
+import { continuityOf } from './worker-session.js';
 
 const TERMINAL = new Set(['merged', 'rejected']);
 
@@ -81,7 +82,15 @@ export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {})
   const lenses = {};
   const minutes = {};
   const finished = [];
+  // Worker recreations (attempt, worker_sessions): only a job that started a worker counts; local jobs only.
+  const continuity = { jobs: 0, recreations: 0, by_reason: {} };
   for (const job of jobs) {
+    const worker = continuityOf(job);
+    if (worker && worker.attempts >= 1) {
+      continuity.jobs += 1;
+      continuity.recreations += worker.recreations;
+      for (const [reason, n] of Object.entries(worker.reasons)) continuity.by_reason[reason] = (continuity.by_reason[reason] ?? 0) + n;
+    }
     const folder = join(root, 'factory/jobs', job.id);
     // Round counts and the round-1 gate are only final for a finished job; a running one would skew both.
     if (TERMINAL.has(job.stage)) {
@@ -127,6 +136,7 @@ export function computeMetrics(root, last = DEFAULT_LAST, { records = [] } = {})
       .map(([lens, { changes, total }]) => [lens, { changes, total, rate: rate(changes, total) }])),
     minutes_by_kind: Object.fromEntries(Object.entries(minutes).sort(([a], [b]) => a.localeCompare(b))
       .map(([kind, { total, jobs: n }]) => [kind, { total: round1(total), jobs: n }])),
+    worker_continuity: { ...continuity, by_reason: Object.fromEntries(Object.entries(continuity.by_reason).sort(([a], [b]) => a.localeCompare(b))) },
     repeated_lessons: collectLessons(root, last, theirs).filter((e) => e.count >= 2)
       .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key)).map((e) => ({ text: e.text, count: e.count })),
   };
@@ -148,6 +158,8 @@ export function metricsText(m) {
   lines.push(`CHANGES rate per lens: ${lenses.length ? lenses.map(([l, v]) => `${l} ${v.changes}/${v.total} (${pct(v.rate)})`).join(', ') : 'n/a'}`);
   const kinds = Object.entries(m.minutes_by_kind);
   lines.push(`minutes per kind: ${kinds.length ? kinds.map(([k, v]) => `${k} ${v.total} (${v.jobs} job${v.jobs === 1 ? '' : 's'})`).join(', ') : 'n/a (no job has time_by_kind)'}`);
+  const wc = m.worker_continuity;
+  if (wc?.jobs) lines.push(`worker recreations: ${wc.recreations} in ${plural(wc.jobs, 'job')}${Object.keys(wc.by_reason).length ? ` (${Object.entries(wc.by_reason).map(([r, n]) => `${r} ${n}`).join(', ')})` : ''}`);
   lines.push(m.repeated_lessons.length ? 'repeated lessons:' : 'repeated lessons: none');
   for (const l of m.repeated_lessons) lines.push(`  ${l.count}x ${l.text}`);
   return lines.join('\n');

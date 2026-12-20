@@ -2,7 +2,7 @@
 // classified by pattern (wait, check, git, other) and timed from the tool call to its result. It is what
 // tells whether the checks, the waits or the model dominate a round. Pure: the caller reads the transcripts
 // (cost.js readAgentTranscripts) and stores the result in job.json through `job <id> profile`.
-import { entries, promptText, transcriptRole } from './cost.js';
+import { entries, promptText, stageWindows, transcriptRole } from './cost.js';
 
 /** The kinds, in the order a command is matched (a wait that names a check is still a wait). */
 export const KINDS = Object.freeze(['wait', 'check', 'git', 'other']);
@@ -129,6 +129,33 @@ function busySpans(times) {
   return spans;
 }
 
+const clip = (spans, from, to) => spans.map(([a, b]) => [Math.max(a, from), Math.min(b, to)]);
+
+/**
+ * Wall and active minutes per stage and round, from the job's stage_log windows. Wall time is the window itself (null while the
+ * last window is still open, so a stored profile does not change with the clock); active time is the worker's busy time inside the
+ * windows of intake, spec and build (null where no worker transcript exists, or for a stage the worker does not own).
+ */
+function stageTimes(stageLog, until, worker) {
+  const rows = new Map();
+  for (const w of stageWindows(stageLog)) {
+    const key = `${w.stage}\0${w.round}`;
+    const row = rows.get(key) ?? { stage: w.stage, round: w.round, wall: 0, active: null, spans: [] };
+    const end = Number.isFinite(w.to) ? w.to : until;
+    row.wall = row.wall === null || !Number.isFinite(end) ? null : row.wall + Math.max(0, end - w.from);
+    if (worker.found && ['intake', 'spec', 'build'].includes(w.stage)) row.spans.push(...clip(worker.spans, w.from, w.to));
+    rows.set(key, row);
+  }
+  return [...rows.values()].map((r) => ({ stage: r.stage, round: r.round, wall_minutes: r.wall === null ? null : minutes(r.wall),
+    active_minutes: worker.found && ['intake', 'spec', 'build'].includes(r.stage) ? minutes(unionMs(r.spans)) : null }))
+    .filter((r) => r.wall_minutes !== null || r.active_minutes !== null); // a window that says nothing is not a row
+}
+
+const stageTimesOf = (stageLog, until, worker) => {
+  const rows = Array.isArray(stageLog) ? stageTimes(stageLog, until, { found: worker.found, spans: [...worker.busy, ...worker.intervals] }) : [];
+  return rows.length ? { time_by_stage: rows } : {};
+};
+
 /**
  * The builder's time in `jobId`, from the transcripts of the builder whose first prompt names
  * factory/jobs/<id>/: wall minutes per kind of shell command (parallel commands of a kind counted once),
@@ -138,7 +165,7 @@ function busySpans(times) {
  * entries are idle unless a command was running; overlapping transcripts are counted once). A call and its
  * result may sit in different transcripts of the same builder (a resumed session): they are matched by id.
  */
-export function jobProfile(transcripts, jobId, patterns) {
+export function jobProfile(transcripts, jobId, patterns, stageLog, until) {
   const needle = `factory/jobs/${jobId}/`;
   const compiled = compilePatterns(patterns);
   const intervals = Object.fromEntries(KINDS.map((k) => [k, []]));
@@ -198,5 +225,6 @@ export function jobProfile(transcripts, jobId, patterns) {
     commands_by_kind: { ...count, ...(worker.found ? { worker: worker.commands } : {}) },
     background_commands: background,
     untimed_commands: untimed,
+    ...(stageTimesOf(stageLog, until, worker)),
   };
 }

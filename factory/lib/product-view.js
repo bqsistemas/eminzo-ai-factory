@@ -55,22 +55,26 @@ const SCALARS = ['id', 'issue', 'title', 'pr', 'branch', 'stage', 'round', 'max_
   'xs_requested', 'base_fix', 'parked_from', 'note', 'gate', 'cost_usd', 'cost_status', 'cost_reason', 'started', 'finished', 'updated'];
 // A string that holds an absolute path (a worktree, a transcript, a file of the job folder) is dropped: local paths carry the user name.
 
+const STAGE_ROWS = 500;
+
 /** A copy of `value` (JSON data) without any string that holds a local path. */
-function scrub(value, depth = 0) {
+function scrub(value, depth = 0, limit = 50) {
   if (typeof value === 'string') return LOCAL_PATH.test(value) ? undefined : value;
   if (value === null || typeof value === 'number' || typeof value === 'boolean') return value;
   if (depth > 6 || typeof value !== 'object') return undefined;
-  if (Array.isArray(value)) return value.slice(0, 50).map((v) => scrub(v, depth + 1)).filter((v) => v !== undefined);
-  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => { const c = scrub(v, depth + 1); return c === undefined ? [] : [[k, c]]; }));
+  if (Array.isArray(value)) return value.slice(0, limit).map((v) => scrub(v, depth + 1, limit)).filter((v) => v !== undefined);
+  return Object.fromEntries(Object.entries(value).flatMap(([k, v]) => { const c = scrub(v, depth + 1, limit); return c === undefined ? [] : [[k, c]]; }));
 }
 
 /** The fields of a job the dashboard, the office and Ask use; never the worktree, ports, bodies or any path. */
 export function publicJob(job) {
   const out = {};
   for (const key of SCALARS) if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
-  for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'models', 'person_merge']) {
-    if (job[key] !== undefined) { const v = scrub(job[key]); if (v !== undefined) out[key] = v; }
+  for (const key of ['reviews', 'carried', 'history', 'cost_by_agent', 'time_by_kind', 'time_by_stage', 'models', 'person_merge']) {
+    // The worker's per-stage rows can pass the usual 50-element cap; they get a larger one, and say so when it still cuts.
+    if (job[key] !== undefined) { const v = scrub(job[key], 0, key === 'cost_by_agent' || key === 'time_by_stage' ? STAGE_ROWS : 50); if (v !== undefined) out[key] = v; }
   }
+  if (Array.isArray(job.cost_by_agent?.by_stage) && job.cost_by_agent.by_stage.length > STAGE_ROWS && out.cost_by_agent) out.cost_by_agent.by_stage_truncated = true;
   const repos = publicRepos(job);
   if (repos.length) out.repos = repos;
   const building = typeof job.building?.repo === 'string' ? scrub(job.building.repo) : undefined;

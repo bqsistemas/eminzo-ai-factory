@@ -100,7 +100,7 @@ import { roleSection, stageRoleText } from './stage-role.js';
 import { isWorkerStage, stageContract } from './stage-contracts.js';
 import { attemptMarker, enteredAt, outputProblems, stripAttemptMarker } from './stage-check.js';
 import { snapshotOf, sourceProblems } from './source-state.js';
-import { SESSION_REASONS, attemptTag, nextAttempt, reasonProblem, recordSession, sessionPlan } from './worker-session.js';
+import { SESSION_REASONS, attemptStarts, attemptTag, continuityOf, nextAttempt, reasonProblem, recordSession, sessionPlan } from './worker-session.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { engineGitTimeout, relatedRepos as relatedReposWith, remoteFor } from './related.js';
@@ -3565,7 +3565,7 @@ function sync(c, id) {
       c.config.providers?.codex?.prices ?? {}, c.root));
   } else {
     const transcripts = readAgentTranscripts(transcriptsDir(c.root));
-    const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, c.config.prices ?? {});
+    const { cost_usd, ...byAgent } = jobCostBreakdown(transcripts, job.id, c.config.prices ?? {}, job.stage_log, attemptStarts(job));
     if (Object.keys(byAgent.by_role ?? {}).length) {
       job.cost_usd = cost_usd;
       job.cost_by_agent = byAgent;
@@ -3578,16 +3578,23 @@ function sync(c, id) {
     } else {
       Object.assign(job, { cost_usd: null, cost_status: 'pending', cost_reason: null });
     }
+    // Usage with no price at all still has its tokens: they are kept by stage, with a null cost.
+    if (byAgent.by_stage && job.cost_by_agent === undefined) job.cost_by_agent = byAgent;
     // The builder's time is refreshed with the cost. With no transcript left (pruned), the last profile stays,
     // dated by profiled_at.
-    const profile = jobProfile(transcripts, job.id, c.config.profile?.patterns);
+    const profile = jobProfile(transcripts, job.id, c.config.profile?.patterns, job.stage_log, Date.parse(job.finished ?? ''));
     if (profile.transcripts) applyProfile(job, profile);
+    else if (profile.time_by_stage) job.time_by_stage = profile.time_by_stage; // wall time needs no transcript
+  }
+  if (job.provider === 'codex') {
+    const rows = jobProfile([], job.id, undefined, job.stage_log, Date.parse(job.finished ?? '')).time_by_stage;
+    if (rows) job.time_by_stage = rows;
   }
   saveJob(c, job);
   return `${job.id} ${job.stage} ${costLabel(job)}`;
 }
 
-const PROFILE_FIELDS = ['time_by_kind', 'commands_by_kind', 'builder_minutes', 'background_commands', 'untimed_commands'];
+const PROFILE_FIELDS = ['time_by_kind', 'time_by_stage', 'commands_by_kind', 'builder_minutes', 'background_commands', 'untimed_commands'];
 
 /**
  * Puts a profile on the job with the round it was measured in (it covers every round up to then);
@@ -3606,13 +3613,16 @@ function applyProfile(job, result) {
 function profileJob(c, id) {
   const { job } = loadJob(c, id);
   if (job.provider === 'codex') return `${job.id} profile: codex not supported (the profile reads Claude transcripts)`;
-  const result = jobProfile(readAgentTranscripts(transcriptsDir(c.root)), job.id, c.config.profile?.patterns);
+  const result = jobProfile(readAgentTranscripts(transcriptsDir(c.root)), job.id, c.config.profile?.patterns, job.stage_log, Date.parse(job.finished ?? ''));
   if (!result.transcripts) return `${job.id} profile: no builder transcript found`;
   if (applyProfile(job, result)) saveJob(c, job);
   const width = Math.max(...KINDS.map((k) => k.length));
+  const continuity = continuityOf(job);
   return [
     `${job.id} profile: builder ${result.builder_minutes} active min in ${result.transcripts} transcript${result.transcripts === 1 ? '' : 's'} (round ${job.round}; ${result.background_commands} sent to the background, ${result.untimed_commands} untimed)`,
     ...KINDS.map((k) => `  ${k.padEnd(width)}  ${result.time_by_kind[k].toFixed(1)} min  (${result.commands_by_kind[k]} command${result.commands_by_kind[k] === 1 ? '' : 's'})`),
+    ...(result.time_by_stage ?? []).map((e) => `  stage ${e.stage}${e.round >= 1 ? ` r${e.round}` : ''}: ${e.wall_minutes === null ? 'open' : `${e.wall_minutes.toFixed(1)} min wall`}${e.active_minutes === null ? '' : `, ${e.active_minutes.toFixed(1)} min active`}`),
+    ...(continuity ? [`  worker: ${continuity.recreations} recreation${continuity.recreations === 1 ? '' : 's'}${Object.keys(continuity.reasons).length ? ` (${Object.entries(continuity.reasons).map(([r, n]) => `${r} ${n}`).join(', ')})` : ''}`] : []),
   ].join('\n');
 }
 
@@ -3702,7 +3712,8 @@ function workerPrompt(c, id, { withRole = false, resume = false } = {}) {
   // worktree an agent works in, where no job folder exists.
   const folder = `${join(c.root, 'factory/jobs', job.id)}/`;
   return [
-    // Job folder, Round folder and Branch stay the first contiguous lines: cost.js reads them as the header.
+    // Job folder, Round folder and Branch stay the first contiguous lines: cost.js reads them as the header, and its
+    // Stage reading (workerAssignment) needs the Stage line right after Branch (test/worker-prompt-parser.test.js).
     `Job folder: ${folder}`,
     ...(job.round >= 1 ? [`Round folder: ${folder}round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
