@@ -278,6 +278,22 @@ A Claude key is matched inside the transcript's model id, must end at a version 
 
 `factory/config.json` carries no prices. A repository that still has `prices` or `providers.codex.prices` has them ignored, and `eminzo doctor` and `job sync` warn that they moved to the general config.
 
+### Worker mode (experimental)
+
+Off by default. With it on, one long-lived "job worker" agent does intake, spec and build (every round) of a job in one context, with the code index and memory tools, instead of three agents that each start cold. Reviewers and the approver do not change: they stay fresh, isolated agents spawned by the orchestrator. Parallelism stays one worker per job, so `concurrency` still counts jobs.
+
+To switch it on, set `"worker_mode": true` in `factory/config.json`. A job records the mode when it is created (`worker_mode` in `job.json`), so changing the config does not change a job already started; with the switch off nothing changes.
+
+What changes:
+
+- The job's prompt (`job <id> prompt`) gains a `Stage:` line (`intake`, `spec` or `build`; the spec review counts as spec) and a `Resume:` line that tells a fresh worker which files to read for its stage.
+- The orchestrator spawns `eminzo-worker-<id>` once and continues it with new prompts (spec, then build, then each gate fix or review round). A question to a person (clarify, needs-info, spec review, needs-human) ends the worker, and a later resume spawns a fresh one that reads the files its `Resume:` line names. On Codex, which cannot resume an agent, every stage and round is a fresh worker.
+- The worker follows the role of its stage (`intake`, `spec-writer`, `builder`). Its hooks follow the stage in `job.json`: the output check expects `intake.md`, `spec.md` or `build.md` with the same first line as today, and the shell is read-only only while the job is at intake or spec.
+
+Models: `models.worker` (and `providers.<name>.models.worker`) is `{ "low", "medium", "high" }`; the default is `sonnet`, `sonnet`, `opus` (Codex: `gpt-6-luna`, `gpt-6-luna`, `gpt-6.1-sol`). The risk is unknown before intake, so the worker starts on the `medium` model. When intake is accepted, the model of the routed risk is recorded as `agents.worker` and under `intake`, `spec-writer` and `builder`, so the board shows the right model per role. If it differs from the one that ran intake (for example high risk means `opus`), `job.json` gets `worker_respawn: true` and the orchestrator ends the worker and starts a fresh one on the new model, which reads `intake.md`.
+
+Cost: the job total is unchanged. The worker's transcript is booked under the role `eminzo-worker`; splitting it per stage comes in a later change, so per-stage metrics (time, tokens and cost of intake, spec and build) are not available yet.
+
 ### The code index (optional)
 
 `code_index.enabled: true` makes the engine keep a [CodeGraph](https://github.com/colbymchenry/codegraph) symbol index of each job's worktree (ADR 0002). To turn it on:

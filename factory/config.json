@@ -18,6 +18,7 @@
   "lessons": { "required": false },
   "auto_merge": true,
   "spec_review": false,
+  "worker_mode": false,
   "notifications": {
     "enabled": true,
     "events": [
@@ -44,6 +45,11 @@
       "high": "opus"
     },
     "approver-llm": {
+      "low": "sonnet",
+      "medium": "sonnet",
+      "high": "opus"
+    },
+    "worker": {
       "low": "sonnet",
       "medium": "sonnet",
       "high": "opus"
@@ -104,6 +110,11 @@
           "low": "sonnet",
           "medium": "sonnet",
           "high": "opus"
+        },
+        "worker": {
+          "low": "sonnet",
+          "medium": "sonnet",
+          "high": "opus"
         }
       },
       "lanes": {
@@ -156,6 +167,11 @@
           "high": "gpt-6.1-sol"
         },
         "approver-llm": {
+          "low": "gpt-6-luna",
+          "medium": "gpt-6-luna",
+          "high": "gpt-6.1-sol"
+        },
+        "worker": {
           "low": "gpt-6-luna",
           "medium": "gpt-6-luna",
           "high": "gpt-6.1-sol"

@@ -47,6 +47,8 @@ test('providers.claude and providers.codex declare the same lanes, when lanes ex
 
 // Role bodies are neutral (factory/roles/); `.claude/agents/` holds thin wrappers with the frontmatter.
 const roles = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
+// The job worker (worker mode) writes one file per stage, so the one-file checks below skip it; test/worker-mode.test.js covers it.
+const singleRoles = roles.filter((role) => role !== 'worker');
 
 test('every role has one Claude wrapper and one Codex profile pointing at that same role body, and no profile is orphaned', () => {
   assert.ok(roles.length > 0);
@@ -98,11 +100,11 @@ test('each orchestrator skill creates jobs with its own provider, never the conf
 });
 
 test('the output table covers exactly the roles that exist', () => {
-  assert.deepEqual(Object.keys(OUTPUT).sort(), roles);
+  assert.deepEqual(Object.keys(OUTPUT).sort(), singleRoles);
 });
 
 test('every Claude role wires a Stop hook to ensure-output for the file it owns', () => {
-  for (const role of roles) {
+  for (const role of singleRoles) {
     const text = read(`.claude/agents/eminzo-${role}.md`);
     const roleBody = read(`factory/roles/${role}.md`);
     const { file, token, samples } = OUTPUT[role];
@@ -128,7 +130,7 @@ test('hook regexes reject near-miss first lines', () => {
     builder: ['STATUS: READYX', 'STATUS: BLOCKEDX', 'STATUS: DONE'],
     approver: ['APPROVED', 'ESCALATED'],
   };
-  for (const role of roles) {
+  for (const role of singleRoles) {
     const misses = nearMiss[role] ?? ['VERDICT: PASSED', 'VERDICT: CHANGESX', 'VERDICT:PASS', 'verdict: PASS'];
     const hook = stopCommands(read(`.claude/agents/eminzo-${role}.md`)).find((c) => c.includes('ensure-output'));
     const regex = new RegExp(/ensure-output '[^']+' '([^']+)'/.exec(hook)[1]);
@@ -162,7 +164,7 @@ const TOKENS = {
 };
 
 test('every Codex profile names its own output file and tokens', () => {
-  for (const role of roles) {
+  for (const role of singleRoles) {
     const profile = read(`.codex/agents/eminzo-${role}.toml`);
     const path = OUTPUT[role].file.replace('{job}', 'factory/jobs/<id>').replace('{round}', 'factory/jobs/<id>/round-N');
     assert.ok(profile.includes(`head -1 ${path}`), `eminzo-${role}.toml must run head -1 ${path}`);

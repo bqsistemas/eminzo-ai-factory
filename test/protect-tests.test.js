@@ -74,7 +74,7 @@ test('malformed input or a repo without config fails open (the gate is the backs
 test('only the Claude builder declares the hook; Codex profiles have none and the gate stays their backstop', () => {
   const builder = readFileSync(join(repo, '.claude/agents/eminzo-builder.md'), 'utf8');
   assert.match(builder, /PreToolUse:\n    - matcher: Edit\|Write\|MultiEdit\|NotebookEdit\n      hooks:\n        - type: command\n          command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/protect-tests'/);
-  for (const f of readdirSync(join(repo, '.claude/agents')).filter((n) => n !== 'eminzo-builder.md')) {
+  for (const f of readdirSync(join(repo, '.claude/agents')).filter((n) => !['eminzo-builder.md', 'eminzo-worker.md'].includes(n))) {
     assert.doesNotMatch(readFileSync(join(repo, '.claude/agents', f), 'utf8'), /protect-tests/, f);
   }
   for (const f of readdirSync(join(repo, '.codex/agents'))) assert.doesNotMatch(readFileSync(join(repo, '.codex/agents', f), 'utf8'), /protect-tests|PreToolUse/, f);

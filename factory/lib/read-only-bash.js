@@ -8,10 +8,15 @@
 //   - command or process substitution (`$( )`, backquotes, `<( )`, `>( )`), which could hide any command.
 // It refuses like guard-tests does: exit 2 with the reason on stderr; exit 0 allows. Unlike guard-tests it fails
 // closed: input it cannot read is refused, because the whole point is that the agent cannot write.
+// `read-only-bash --by-stage` is the job worker's form: the worker also builds, so the shell is read-only only while the
+// job's stage in job.json (read now, from the job named in the agent's transcript) is intake or spec; at build it is free
+// (guard-tests and protect-tests still apply). When the stage cannot be read the hook allows: the spec and intake roles still forbid writes.
 // Codex has no hooks: the role text is its only guard.
 import { readFileSync } from 'node:fs';
 
+import { folders } from './ensure-output.js';
 import { simpleCommands } from './guard-tests.js';
+import { READ_ONLY_STAGES, jobStageOf, workerStageOf } from './job-stage.js';
 import { isMain } from './util.js';
 
 /** Programs that only read. */
@@ -193,7 +198,15 @@ export function decide(input) {
   return verdictFor(command);
 }
 
-function main() {
+/** True when the worker's job is at a stage where it must not write (intake or spec); false when it builds or the stage is unknown. */
+export function workerReadOnlyNow(input) {
+  const transcript = typeof input?.agent_transcript_path === 'string' ? input.agent_transcript_path : input?.transcript_path;
+  const job = typeof transcript === 'string' ? folders(transcript).job : undefined;
+  const stage = job ? workerStageOf(jobStageOf(job)) : null;
+  return stage !== null && READ_ONLY_STAGES.includes(stage);
+}
+
+function main(args = process.argv.slice(2)) {
   let input;
   try {
     input = JSON.parse(readFileSync(0, 'utf8'));
@@ -201,6 +214,7 @@ function main() {
     process.stderr.write(`${reasonFor('the hook input is not JSON')}\n`);
     return 2;
   }
+  if (args.includes('--by-stage') && !workerReadOnlyNow(input)) return 0;
   const verdict = decide(input);
   if (verdict.deny) {
     process.stderr.write(`${verdict.deny}\n`);

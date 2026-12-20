@@ -45,6 +45,7 @@ function messageUsd(message, prices) {
 
 const ROLE = /^[a-z][a-z0-9-]*$/;
 const UNASSIGNED = 'unassigned';
+const WORKER_ROLE = 'eminzo-worker';
 const FILE_ROLE = { 'intake.md': 'intake', 'spec.md': 'spec-writer', 'build.md': 'builder', 'decision.md': 'approver' };
 
 /** Role from the file an agent writes: its deliverable names it. */
@@ -62,6 +63,11 @@ export function transcriptRole(agentType, lines) {
     const named = typeof hook === 'string' ? /^SubagentStart:([a-z][a-z0-9-]*)$/.exec(hook)?.[1] : null;
     if (named) return named;
   }
+  // The job worker (worker mode) writes intake.md, spec.md and build.md in one session: the file it wrote first must not
+  // book it as `intake`. Its prompt has a `Stage:` and a `Resume: a fresh worker` line, which no other agent's has. (A later PR splits it per stage.)
+  const first = lines.find((e) => e?.type === 'user');
+  const opening = promptText(first?.message?.content);
+  if (/^Stage: (intake|spec|build)$/m.test(opening) && /^Resume: a fresh worker /m.test(opening)) return WORKER_ROLE;
   for (const e of lines) {
     const blocks = e?.type === 'assistant' && Array.isArray(e.message?.content) ? e.message.content : [];
     for (const block of blocks) {

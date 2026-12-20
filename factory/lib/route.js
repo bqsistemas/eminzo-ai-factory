@@ -63,6 +63,16 @@ export function stageModels(config, provider = config?.default_provider ?? DEFAU
   return result;
 }
 
+/**
+ * The model of the job worker (worker mode) for a risk: `models.worker` of the provider (a string, or `{low, medium, high}`),
+ * else the builder's routed model. The worker starts at `medium`, before intake has rated the job.
+ */
+export function workerModel(config, provider = config?.default_provider ?? DEFAULT_PROVIDER, risk = 'medium') {
+  if (!RISKS.includes(risk)) throw new Error(`unknown risk: ${risk}`);
+  const resolved = providerConfig(config, provider);
+  return pickModel(resolved.models?.worker ?? resolved.routing?.builder, risk, 'worker', provider);
+}
+
 /** The lane rule from the root config, e.g. `{ reviewers: ['code'], spec: false, approver: 'script' }`. */
 export function laneRule(config, lane) {
   const rule = config?.lanes?.[lane];

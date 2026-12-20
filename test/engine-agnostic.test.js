@@ -16,12 +16,12 @@ import { isolatedHomeEnv } from './helpers/temp-home.js';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
 const list = (dir, ext) => readdirSync(join(repo, dir)).filter((f) => f.endsWith(ext)).sort();
-const ROLES = ['approver', 'builder', 'intake', 'review-code', 'review-security', 'review-ui', 'review-ux', 'spec-writer'];
+const ROLES = ['approver', 'builder', 'intake', 'review-code', 'review-security', 'review-ui', 'review-ux', 'spec-writer', 'worker'];
 const frontmatter = (text) => /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
 const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
-test('the eight role bodies live in factory/roles/ without frontmatter', () => {
+test('the role bodies live in factory/roles/ without frontmatter', () => {
   assert.deepEqual(list('factory/roles', '.md').map((f) => f.slice(0, -3)), ROLES);
   for (const role of ROLES) {
     const text = read(`factory/roles/${role}.md`);
