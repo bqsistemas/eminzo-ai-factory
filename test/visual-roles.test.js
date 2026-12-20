@@ -2,15 +2,16 @@
 // stays free of this repo's widths and locales.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { validateVisualConfig } from '../factory/lib/visual-analysis.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (p) => readFileSync(join(repo, p), 'utf8');
+const read = (p) => readText(p);
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 const STATUSES = ['VISUAL: PASS', 'VISUAL: FAIL', 'VISUAL: SKIPPED', 'VISUAL: ERROR'];
 

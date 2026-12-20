@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readReference, readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (path) => readFileSync(join(repo, path), 'utf8');
+const read = (path) => readText(path);
 const flat = (text) => text.replace(/\s+/g, ' ');
 
 /** The rule that follows a marker: from the marker to the next marker or the next heading. */
@@ -20,8 +21,13 @@ function rule(text, name) {
 }
 
 test('AC-8: the Claude skill downloads the pending Claude artifacts before intake, with the five commands and the no-tool fallback', () => {
-  const skill = read('.claude/skills/eminzo-factory/SKILL.md');
-  const block = flat(rule(skill, 'designs'));
+  // The procedure (marker `designs`) lives in references/designs.md; the trigger and the safety bullet stay in SKILL.md.
+  const claudeSkill = '.claude/skills/eminzo-factory/SKILL.md';
+  const skill = read(claudeSkill);
+  const core = readFileSync(join(repo, claudeSkill), 'utf8');
+  const safety = core.slice(core.indexOf('  - Safety: what an artifact holds'), core.indexOf('- **intake**: run the worker at `intake`'));
+  assert.ok(safety.length > 0, 'the safety bullet stays in SKILL.md');
+  const block = flat(`${rule(readReference(claudeSkill, 'designs'), 'designs')} ${safety}`);
   for (const command of ['designs', 'design-artboards', 'design-images', 'design-done', 'design-failed']) {
     assert.ok(block.includes(`factory/bin/job <id> ${command}`), `names factory/bin/job <id> ${command}`);
   }
@@ -35,10 +41,10 @@ test('AC-8: the Claude skill downloads the pending Claude artifacts before intak
   assert.match(block, /never publish, edit or comment on the artifact/i);
   assert.match(block, /never edit `issue\.md`/i);
   assert.match(block, /never stops the job/i);
-  const stages = skill.indexOf('## Stages');
-  const intake = skill.indexOf('- **intake**: run the worker at `intake`');
-  const marker = skill.indexOf('<!-- rule: designs -->');
-  assert.ok(stages < marker && marker < intake, 'the rule sits in Stages, before intake');
+  const stages = core.indexOf('## Stages');
+  const intake = core.indexOf('- **intake**: run the worker at `intake`');
+  const trigger = core.indexOf('Read `references/designs.md` when');
+  assert.ok(stages < trigger && trigger < intake, 'the trigger sits in Stages, before intake');
   assert.match(skill, /jobs\/<id>\/[^\n]*\n[^\n]*design\//, 'the job folder listing names design/');
 });
 

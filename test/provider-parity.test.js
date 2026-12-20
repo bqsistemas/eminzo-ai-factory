@@ -14,14 +14,15 @@
 //   marker may not.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { acceptsFirstLine } from '../factory/lib/stage-contracts.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (path) => readFileSync(join(repo, path), 'utf8');
+const read = (path) => readText(path);
 const config = JSON.parse(read('factory/config.json'));
 const claude = config.providers.claude;
 const codex = config.providers.codex;

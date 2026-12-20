@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, lstatSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, ok, intaken, xsToBuild, xsToGate, commitInWorktree } from './helpers/lane-xs-harness.js';
+import { readText } from './helpers/skill-text.js';
 
 async function atGate(t) {
   const id = await intaken(t, { intake: { size: 'm' } });
@@ -94,7 +95,7 @@ describe('keepBuild guards and promote', { concurrency: true }, () => {
 });
 
 describe('the skills and the builder role describe the move', () => {
-  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const read = (p) => readText(p).replace(/\s+/g, ' ');
   const skills = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
   test('a fresh worker resumes through the engine Resume line (round-<round - 1>/build.md), never from a root build.md', () => {

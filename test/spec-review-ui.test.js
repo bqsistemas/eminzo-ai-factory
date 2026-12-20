@@ -1,14 +1,14 @@
 // Job 162: the spec review on the dashboard, in the skills, the spec writer's role and the README.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 
 import { STAGE_COLUMNS, laneTone } from '../factory/activity.js';
 import { derivePipeline } from '../factory/job-files.js';
 import { headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { readText } from './helpers/skill-text.js';
 
-const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
+const read = (rel) => readText(rel);
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 const PREFIX = { '.claude/skills/eminzo-factory/SKILL.md': '/eminzo-factory', '.agents/skills/eminzo-factory/SKILL.md': '$eminzo-factory' };
 

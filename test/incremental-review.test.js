@@ -11,10 +11,11 @@ import { roundChipsHtml, roundsOf } from '../factory/activity.js';
 import { citedPaths } from '../factory/lib/job.js';
 import { stageModels } from '../factory/lib/route.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 // Whitespace is collapsed so the checks do not depend on where a line wraps.
-const read = (path) => readFileSync(join(repo, path), 'utf8').replace(/\s+/g, ' ');
+const read = (path) => readText(path).replace(/\s+/g, ' ');
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 const REVIEWERS = ['review-code', 'review-security', 'review-ui', 'review-ux'];

@@ -14,8 +14,8 @@ import { PARTIAL, installManifestPath, readInstallManifest, tilde } from './path
 
 const sha256 = (data) => createHash('sha256').update(data).digest('hex');
 
-/** Folders install creates that uninstall may remove when they end up empty. */
-const OWN_DIRS = ['.claude/skills/eminzo-factory', '.agents/skills/eminzo-factory', '.claude/skills/eminzo-product', '.agents/skills/eminzo-product', '.eminzo'];
+/** Folders install creates that uninstall may remove when they end up empty (rmdir is not recursive: a folder comes before its parent). */
+export const OWN_DIRS = ['.claude/skills/eminzo-factory/references', '.agents/skills/eminzo-factory/references', '.claude/skills/eminzo-factory', '.agents/skills/eminzo-factory', '.claude/skills/eminzo-product', '.agents/skills/eminzo-product', '.eminzo'];
 
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : [join(dir, e.name)]));

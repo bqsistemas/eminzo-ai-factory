@@ -6,6 +6,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobView } from '../factory/lib/state/jobs.js';
 import { repo, setup, ok, refused, intaken, xsToBuild, xsToGate } from './helpers/lane-xs-harness.js';
+import { readText } from './helpers/skill-text.js';
 
 const READY = 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n';
 
@@ -219,7 +220,7 @@ describe('gate>build keeps the round', { concurrency: true }, () => {
   });
 
   test('AC-11: the builder role and both skills describe the retry', () => {
-    const read = (f) => readFileSync(join(repo, f), 'utf8');
+    const read = (f) => readText(f);
     assert.match(read('factory/roles/builder.md'), /Gate failed: read round-<N>\/gate-fail-<k>\.md/);
     for (const f of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
       const text = read(f);
@@ -286,7 +287,7 @@ describe('lane xs retries the gate inside the lane', { concurrency: true }, () =
 
   test('AC-4: both skills no longer list GATE: FAIL as an xs promotion trigger', () => {
     for (const f of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
-      const text = readFileSync(join(repo, f), 'utf8');
+      const text = readText(f);
       const rule = text.slice(text.indexOf('<!-- rule: xs-promotion -->')).slice(0, 700);
       assert.doesNotMatch(rule, /the usual way back: `GATE: FAIL`/, f);
       assert.match(rule, /VERDICT: CHANGES/, f);
