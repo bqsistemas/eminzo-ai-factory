@@ -78,12 +78,12 @@ test('the test-only capability grant never applies outside a temp-dir fixture', 
   const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' };
   const run = (root) => spawnSync(process.execPath, ['-e', code], { cwd: process.cwd(), encoding: 'utf8', env: { ...env, FACTORY_ROOT: root } }).stdout;
   assert.equal(run(process.cwd()), 'false');
-  const { mkdtempSync } = await import('node:fs');
+  const { tempDir } = await import('./helpers/tmp.js');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
-  assert.equal(run(mkdtempSync(join(tmpdir(), 'caps-'))), 'true');
+  assert.equal(run(tempDir('caps-')), 'true');
   // No FACTORY_ROOT (the cwd is never the engine root), and a temp dir too short to mean anything, are never fixtures.
-  const dir = mkdtempSync(join(tmpdir(), 'caps-'));
+  const dir = tempDir('caps-');
   const bare = { ...env };
   delete bare.FACTORY_ROOT;
   assert.equal(spawnSync(process.execPath, ['-e', code.replace('./factory', `${process.cwd()}/factory`)], { cwd: dir, encoding: 'utf8', env: bare }).stdout, 'false');

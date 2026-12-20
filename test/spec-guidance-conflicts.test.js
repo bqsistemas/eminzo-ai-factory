@@ -110,6 +110,7 @@ test('revise-spec with the conflicts still listed: to build is refused again', (
   writeFileSync(notes, 'please reconsider\n');
   ok(t.job(ID, 'revise-spec', '--notes-file', notes));
   assert.equal(t.json().stage, 'spec');
+  t.writeSpec(`${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}`); // the revised spec still lists them
   const res = t.job(ID, 'to', 'build');
   assert.equal(res.status, 1, res.stdout);
   assert.match(res.stderr, /Guidance conflicts/);

@@ -40,8 +40,22 @@ export function reasonProblem(reason, plan) {
   return null;
 }
 
-/** `job.worker_sessions` with one more record; the older ones are copied as they are. */
+/** How many session records a job keeps; the attempt counter (`job.attempt.n`) is what counts every worker ever started. */
+export const SESSIONS_KEPT = 20;
+
+/** The number of the attempt the job is at; a job from before attempts counts the sessions it recorded. */
+export const attemptNumber = (job) => (Number.isInteger(job.attempt?.n) ? job.attempt.n : undefined);
+
+/** The tag the stage output must carry: the attempt number with the stage and round the job is at; undefined for a job from before attempts. */
+export const attemptTag = (job) => (attemptNumber(job) === undefined ? undefined : `${attemptNumber(job)}/${job.stage}/${job.round ?? 0}`);
+
+/** The next attempt: one more than the last, for the stage and round the worker starts at. */
+export function nextAttempt(job, { reason, at }) {
+  return { n: (attemptNumber(job) ?? sessionsOf(job).length) + 1, stage: job.stage, round: job.round ?? null, reason, at };
+}
+
+/** `job.worker_sessions` with one more record, the last SESSIONS_KEPT kept; the older ones are copied as they are. */
 export function recordSession(job, { reason, model, provider, at }) {
   const record = { stage: job.stage, round: job.round ?? null, model: model ?? null, provider: provider ?? null, reason, at };
-  return [...sessionsOf(job), record];
+  return [...sessionsOf(job), record].slice(-SESSIONS_KEPT);
 }

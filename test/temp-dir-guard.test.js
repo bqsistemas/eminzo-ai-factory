@@ -13,6 +13,8 @@ const testDir = join(root, 'test');
 export const ALLOWED = {
   'test/helpers/tmp.js': 'the helper itself',
   'test/temp-dir-guard.test.js': 'names mkdtemp to look for it',
+  'test/isolation.test.js': 'needs a folder outside the OS temp dir, which the Codex sandbox allows, to prove a denied write',
+  'test/build-isolation.test.js': 'needs a folder outside the OS temp dir (the sandbox allows tmp) to prove a denied write, and writes a child test script that makes its own temp dir',
 };
 
 function files(dir) {

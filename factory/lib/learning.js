@@ -11,6 +11,7 @@ import { formatSpan } from './report.js';
 import { BLOCKER_LINE } from './round-context.js';
 import { sectionLines } from './section.js';
 import { jobDir, readText, writeAtomic } from './util.js';
+import { stripAttemptMarker } from './stage-check.js';
 
 export const MAX_RECORD_LINES = 40;
 export const MAX_LINE_CHARS = 160;
@@ -160,7 +161,7 @@ export function buildLearning({ job, files = {} }) {
 /** Every file of the job folder the record reads, keyed by its path relative to the folder. */
 function readJobFiles(folder) {
   const files = {};
-  const take = (rel) => { const text = readText(join(folder, rel)); if (text !== null) files[rel] = text; };
+  const take = (rel) => { const text = readText(join(folder, rel)); if (text !== null) files[rel] = stripAttemptMarker(text); };
   for (const rel of ['spec.md', 'build.md', 'decision.md']) take(rel);
   for (const dir of existsSync(folder) ? readdirSync(folder).filter((n) => /^round-\d+$/.test(n) && statSync(join(folder, n)).isDirectory()) : []) {
     for (const name of readdirSync(join(folder, dir))) if (/^(?:checks(?:-[\w.-]+)?|gate-fail-\d+(?:-[\w.-]+)?|review-[a-z][\w-]*)\.md$/.test(name)) take(`${dir}/${name}`);

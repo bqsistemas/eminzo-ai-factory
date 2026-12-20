@@ -34,7 +34,7 @@ describe('build.md moves into its round folder when the next round starts', { co
     t.write(id, 'round-1/build-gate-fail-1.md', 'old\n');
     t.write(id, 'round-1/checks.md', 'GATE: FAIL\n');
     ok(t, await t.job(id, 'to', 'build'));
-    assert.equal(readFileSync(join(dir, 'round-1/build-gate-fail-1.md'), 'utf8'), 'new\n');
+    assert.match(readFileSync(join(dir, 'round-1/build-gate-fail-1.md'), 'utf8'), /^new\n(\n<!-- attempt: [^>]*-->\n)?$/); // the worker's marker travels with it
 
     const t2 = setup();
     const id2 = await atGate(t2);

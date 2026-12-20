@@ -23,7 +23,7 @@
 //   job <id> isolation                 the job's isolation policy for its stage (where the worker may write) and the Codex settings that apply it
 //   job <id> publish [<message>]       at build: the engine commits, pushes factory/<id> (no force) and opens the draft PR, outside the worker's sandbox
 //   job <id> worker                    the model the worker should run on now and whether its session is kept or must be new (it only escalates, never downgrades)
-//   job <id> worker started <reason>   records a fresh worker session (first, lost-session, runtime, model-escalation, isolation, recovery, stage)
+//   job <id> worker started <reason>   records a fresh worker session and its attempt (first, lost-session, runtime, model-escalation, isolation, recovery, stage)
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
@@ -98,9 +98,9 @@ import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
 import { roleSection, stageRoleText } from './stage-role.js';
 import { isWorkerStage, stageContract } from './stage-contracts.js';
-import { enteredAt, outputProblems } from './stage-check.js';
+import { attemptMarker, enteredAt, outputProblems, stripAttemptMarker } from './stage-check.js';
 import { snapshotOf, sourceProblems } from './source-state.js';
-import { SESSION_REASONS, reasonProblem, recordSession, sessionPlan } from './worker-session.js';
+import { SESSION_REASONS, attemptTag, nextAttempt, reasonProblem, recordSession, sessionPlan } from './worker-session.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { engineGitTimeout, relatedRepos as relatedReposWith, remoteFor } from './related.js';
@@ -531,7 +531,7 @@ function removeWorktree(c, job) {
 // --- shared transition steps --------------------------------------------------
 
 function readIntake(c, job, expected) {
-  const text = readText(file(c, job, 'intake.md'));
+  const text = stripAttemptMarker(readText(file(c, job, 'intake.md')));
   if (text === null) throw new Refused('intake.md is missing');
   let intake;
   try {
@@ -1205,7 +1205,7 @@ export function specDeviations(text) {
     }
     if (flaky) continue;
     const line = normalize(raw);
-    if (line && !/^none\.?$/i.test(line)) out.push(line);
+    if (line && !/^none\.?$/i.test(line) && !attemptMarker(line)) out.push(line);
   }
   return out;
 }
@@ -2250,7 +2250,7 @@ function specNow(c, job) {
   } catch {
     throw new Refused('spec.md is missing');
   }
-  const text = bytes.toString('utf8');
+  const text = stripAttemptMarker(bytes.toString('utf8'));
   if (!text.trim()) throw new Refused('spec.md is missing');
   return { text, sha256: createHash('sha256').update(bytes).digest('hex') };
 }
@@ -2940,8 +2940,8 @@ export function approvalFacts(id, root = factoryRoot()) {
     reviewRounds: Object.fromEntries(lenses.flatMap((lens) => { const r = latestVerdict(c, job, lens, job.round)?.round; return r ? [[lens, r]] : []; })),
     gate: gateOf(file(c, job, `round-${job.round}/checks.md`)),
     deviations: specDeviations(readText(file(c, job, 'build.md')) ?? ''),
-    spec: readText(file(c, job, 'spec.md')),
-    intake: readText(file(c, job, 'intake.md')),
+    spec: stripAttemptMarker(readText(file(c, job, 'spec.md'))),
+    intake: stripAttemptMarker(readText(file(c, job, 'intake.md'))),
     dir: jobDir(root, id),
   };
 }
@@ -3316,7 +3316,7 @@ export function buildGraph({ transitions = TRANSITIONS } = {}) {
 /** The facts the PR's Factory record shows, read from job.json and the job folder. */
 function recordFacts(c, job) {
   const xs = job.lane === 'xs';
-  const specText = readText(file(c, job, xs ? 'intake.md' : 'spec.md'));
+  const specText = stripAttemptMarker(readText(file(c, job, xs ? 'intake.md' : 'spec.md')));
   const acLines = specText === null ? null : xs ? (sectionLines(specText, 'Scope') ?? []).map((l) => l.text) : specCriteriaLines(specText);
   const verdictsNow = { ...Object.fromEntries(Object.entries(job.carried ?? {}).map(([l, p]) => [l, p.verdict])), ...(job.reviews ?? {}) };
   const decisionText = job.decision ?? firstLine(file(c, job, 'decision.md'))?.match(/^(APPROVE|ESCALATE)\b/)?.[1] ?? null;
@@ -3541,7 +3541,9 @@ function newJob(c, n, requestedProvider) {
   const job = {
     id, issue: n, title, pr: null, branch: `factory/${id}`, worktree: join(c.root, '.worktrees', id),
     engine_version: engineVersion(), port, stage: 'intake', round: 0, max_rounds: c.config.max_rounds ?? 3,
-    provider, intake: null, agents: null, models: { ...stageModels(c.config, provider), worker: workerModel(c.config, provider) }, gate: null, reviews: {}, history: [],
+    provider, intake: null, agents: null, models: { ...stageModels(c.config, provider), worker: workerModel(c.config, provider) },
+    attempt: { n: 0, stage: 'intake', round: 0, reason: null, at: now() }, // bound from the start: no output closes a stage before a worker starts
+    gate: null, reviews: {}, history: [],
     ...(xsRequested(issue) ? { xs_requested: true } : {}),
     ...(baseFixRequested(issue) ? { base_fix: true } : {}),
     decision: null, note: '', parked_from: null, cost_usd: null,
@@ -3706,6 +3708,7 @@ function workerPrompt(c, id, { withRole = false, resume = false } = {}) {
     `Branch: factory/${job.id}`,
     ...(isWorkerStage(job.stage) ? [`Stage: ${job.stage}`] : []),
     ...(resume ? [resumeLine(c, job, folder)] : []),
+    ...(isWorkerStage(job.stage) && attemptTag(job) !== undefined ? [`Attempt: ${attemptTag(job)} (end the output file with <!-- attempt: ${attemptTag(job)} -->)`] : []),
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
@@ -3746,6 +3749,7 @@ function stageProblems(c, job) {
   const path = file(c, job, stageContract(stage).output);
   const problems = outputProblems(stage, {
     line: firstLine(path), mtimeMs: (() => { try { return statSync(path).mtimeMs; } catch { return NaN; } })(), entered: enteredAt(job),
+    marker: attemptMarker(readText(path)), attempt: attemptTag(job),
   });
   if (stageContract(stage).permission === 'read') {
     if (stage === 'spec' && !(job.worktree && existsSync(job.worktree))) {
@@ -3885,6 +3889,7 @@ function workerStarted(c, id, reason) {
   if (!SESSION_REASONS.includes(reason)) throw new Usage(`job <id> worker started <${SESSION_REASONS.join('|')}>`);
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
+  if (!isWorkerStage(job.stage)) throw new Refused(`the job is at ${job.stage}, which the worker does not own; a worker is started at intake, spec or build`);
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
   let plan;
   try {
@@ -3896,9 +3901,11 @@ function workerStarted(c, id, reason) {
   const problem = reasonProblem(reason, plan);
   if (problem) throw new Refused(problem);
   // The model a fresh worker runs on is the one the plan names for it (escalated or the first one), never a downgrade.
-  job.worker_sessions = recordSession(job, { reason, model: plan.model, provider, at: now() });
+  const at = now();
+  job.attempt = nextAttempt(job, { reason, at }); // the worker before this one is no longer the current attempt
+  job.worker_sessions = recordSession(job, { reason, model: plan.model, provider, at });
   saveJob(c, job);
-  return `worker session ${job.worker_sessions.length} (${reason}) recorded at ${job.stage}; recreated ${job.worker_sessions.length - 1} time${job.worker_sessions.length === 2 ? '' : 's'}`;
+  return `worker session ${job.attempt.n} (${reason}) recorded at ${job.stage}; recreated ${job.attempt.n - 1} time${job.attempt.n === 2 ? '' : 's'}`;
 }
 
 /** `job <id> role`: the full role of the stage the job is at, for a worker that lost it (after a compaction). */

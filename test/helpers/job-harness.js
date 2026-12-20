@@ -116,9 +116,16 @@ function setup({ viewer = 'factory-owner' } = {}) {
     raw: (id) => readFileSync(join(jobsDir, id, 'job.json'), 'utf8'),
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
-    write(id, rel, text) {
+    // A stage output written for a job that has an attempt ends with that attempt's marker (what a real worker does), unless it
+    // already carries one or `raw` is set (a test of the missing marker).
+    write(id, rel, text, { raw = false } = {}) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && !raw && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     issue(n, fields = {}) {

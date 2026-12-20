@@ -19,7 +19,7 @@ import { planOf, probe, sandboxTool, shellQuote, wrapCommand } from './sandbox.j
 import { nameSlug } from './repos.js';
 import { verdictFor as readOnly } from './read-only-bash.js';
 import { isWorkerStage, stageContract } from './stage-contracts.js';
-import { factoryRoot, installedEngine, isMain, loadConfig, readText } from './util.js';
+import { engineDir, factoryRoot, installedEngine, isMain, loadConfig, readText } from './util.js';
 
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const tag = (text) => `stage-guard: ${text}`;
@@ -131,7 +131,7 @@ function engineCall(command, id, root) {
   const m = ENGINE_CALL.exec(command.trim());
   if (!m || m[1] !== id) return null;
   const installed = installedEngine();
-  const entry = installed ? join(installed, 'lib/job.js') : join(root, 'factory/lib/job.js');
+  const entry = join(engineDir(root), 'lib/job.js');
   if (!existsSync(entry)) return { deny: tag('the engine to run `job <id> publish` cannot be resolved (no installed engine and no factory/lib/job.js in the main checkout); nothing was run') };
   const env = `FACTORY_ROOT=${shellQuote(root)}${installed ? ` EMINZO_ENGINE=${shellQuote(installed)}` : ''}`;
   return { command: `${env} ${shellQuote(process.execPath)} ${shellQuote(entry)} ${m[1]} ${m[2]}` };
