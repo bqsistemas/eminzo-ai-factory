@@ -48,6 +48,26 @@ describe('build isolation with the real OS sandbox', { skip }, () => {
     assert.equal(readFileSync(join(s.job, 'build.md'), 'utf8'), 'STATUS: READY\n');
   });
 
+  test('a shell that starts in the MAIN checkout runs in the job worktree; `cd ..` and writes to the main checkout stay denied', () => {
+    const s = buildSetup();
+    const fromMain = (command) => {
+      const v = decide({ tool_name: 'Bash', tool_input: { command }, cwd: s.root, agent_transcript_path: s.transcript }, s.env, { probe: true });
+      assert.equal(v.allow, true, v.deny);
+      return spawnSync('/bin/sh', ['-c', v.updatedInput.command], { cwd: s.root, encoding: 'utf8', env: { ...BASE_ENV, ...GIT_ENV } });
+    };
+    const pwd = fromMain('pwd');
+    assert.equal(pwd.status, 0, pwd.stderr);
+    assert.equal(pwd.stdout.trim(), realpathSync(s.worktree));
+    assert.equal(fromMain('echo x > made.txt').status, 0);
+    assert.equal(existsSync(join(s.worktree, 'made.txt')), true, 'it wrote in the worktree, not in the main checkout');
+    assert.equal(existsSync(join(s.root, 'made.txt')), false);
+    for (const command of ['cd .. && cd .. && echo x > escaped.txt', `echo x > ${join(s.root, 'src/app.js')}`, `cd ${s.root} && touch escaped.txt`]) {
+      assert.notEqual(fromMain(command).status, 0, command);
+    }
+    assert.equal(existsSync(join(s.root, 'escaped.txt')), false);
+    assert.equal(readFileSync(join(s.root, 'src/app.js'), 'utf8'), 'x\n');
+  });
+
   test('a write in the main checkout is denied, however it is made; reads stay open', () => {
     const s = buildSetup();
     const mainFile = join(s.root, 'src/app.js');

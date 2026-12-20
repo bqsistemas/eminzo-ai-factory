@@ -92,12 +92,18 @@ function places({ root, jobRel, job }) {
   const id = jobRel.split('/').pop();
   const main = realOr(root);
   const dirs = [join(main, '.worktrees', id)];
-  if (Array.isArray(job.repos)) {
-    for (const r of job.repos) {
-      if (r && !r.main && !r.merged && typeof r.name === 'string') dirs.push(join(main, '.worktrees', 'repos', nameSlug(r.name), id));
+  const byName = new Map();
+  const repos = Array.isArray(job.repos) ? job.repos.filter((r) => r && typeof r.name === 'string') : [];
+  const primary = repos.find((r) => r.main);
+  if (primary) byName.set(primary.name.toLowerCase(), dirs[0]);
+  for (const r of repos) {
+    if (!r.main && !r.merged) {
+      const dir = join(main, '.worktrees', 'repos', nameSlug(r.name), id);
+      dirs.push(dir);
+      byName.set(r.name.toLowerCase(), dir);
     }
   }
-  return { main, dirs: dirs.map(realOr), files: ['build.md', 'plan.md'].map((f) => join(main, jobRel, f)) };
+  return { main, dirs: dirs.map(realOr), byName: new Map([...byName].map(([k, d]) => [k, realOr(d)])), files: ['build.md', 'plan.md'].map((f) => join(main, jobRel, f)) };
 }
 
 const isAuthorized = (path, p) => p.dirs.some((d) => inside(path, d)) || p.files.includes(path);
@@ -138,23 +144,50 @@ function engineCall(command, id, root) {
 }
 
 /**
- * Bash at build: the session cwd must be inside an authorized worktree, the builder's own guard (no full suite) applies, and then
- * the command is rewritten to run inside the OS sandbox of the job's isolation policy (isolation.js, sandbox.js). If the sandbox
- * is missing or the probe shows it does not work, there is no build shell. There is no way to turn it off.
+ * The directory a build command runs in, or `{ deny }`. The worker is a background subagent whose shell starts in the MAIN checkout,
+ * so the harness chooses the directory: a session cwd already inside an authorized worktree is kept; a cwd in the main checkout
+ * (outside every job worktree) becomes the job's worktree: the only one, or for a multi-repo job the repository the engine was told
+ * is active (`job <id> building <name>`, job.building). Anything else (a bad cwd, another job's worktree, a folder outside the
+ * checkout, no or an unknown active repository, a worktree that is not there) is denied: nothing falls back to the main checkout.
  */
-function buildBash(ctx, input, opts = {}) {
+function executionDir(ctx, p, input) {
   const denied = (why) => ({ deny: tag(`the build stage's shell works only in this job's worktree (${why})`) });
-  const p = places(ctx);
   if (!validCwd(input.cwd)) return denied('the hook did not get the session cwd');
   const cwd = realResolve('/', input.cwd);
-  if (!p.dirs.some((d) => inside(cwd, d))) return denied(`the shell starts in ${input.cwd}, which is not in it`);
-  const suite = guardTests(input);
-  if (suite.deny) return suite;
+  if (p.dirs.some((d) => inside(cwd, d))) return { cwd, redirected: false };
+  if (!inside(cwd, p.main)) return denied(`the shell starts in ${input.cwd}, which is not in it`);
+  if (inside(cwd, join(p.main, '.worktrees'))) return denied(`the shell starts in ${input.cwd}, a worktree of another job, which is not this job's`);
+  let dir = p.dirs[0];
+  const named = ctx.job.building?.repo;
+  const active = typeof named === 'string' ? p.byName.get(named.toLowerCase()) : undefined;
+  // A named active repository must resolve (a merged or foreign one is refused); with several repositories one must be named.
+  if ((named !== undefined && !active) || (p.dirs.length > 1 && !active)) {
+    return denied(`the job has no valid active repository; run \`job ${ctx.jobRel.split('/').pop()} building <name>\` first`);
+  }
+  if (active) dir = active;
+  if (!existsSync(dir) || !statSync(dir).isDirectory()) return denied(`its worktree ${dir} does not exist`);
+  return { cwd: dir, redirected: true };
+}
+
+/**
+ * Bash at build: the harness picks the execution directory (executionDir), the builder's own guard (no full suite) sees that
+ * directory, and then the command is rewritten to run there inside the OS sandbox of the job's isolation policy (isolation.js,
+ * sandbox.js). If the sandbox is missing or the probe shows it does not work, there is no build shell. There is no way to turn it off.
+ */
+function buildBash(ctx, input, opts = {}) {
+  const p = places(ctx);
   const command = input.tool_input?.command;
-  if (typeof command !== 'string') return suite;
   const id = ctx.jobRel.split('/').pop();
-  const engine = engineCall(command, id, p.main);
+  // The engine calls do not depend on the cwd (the hook runs the engine itself, pinned to the main checkout): a multi-repo worker
+  // can name its active repository before it has one.
+  const engine = typeof command === 'string' ? engineCall(command, id, p.main) : null;
   if (engine) return engine.deny ? engine : { allow: true, updatedInput: { ...input.tool_input, command: engine.command } };
+  const where = executionDir(ctx, p, input);
+  if (where.deny) return where;
+  const { cwd } = where;
+  const suite = guardTests({ ...input, cwd });
+  if (suite.deny) return suite;
+  if (typeof command !== 'string') return suite;
   const platform = opts.platform ?? process.platform;
   const tool = opts.tool ?? sandboxTool(platform);
   const plan = planOf(isolationPolicy({ root: ctx.root, config: loadConfigSafe(ctx.root) }, { ...ctx.job, id }, { home: opts.home }), p.main, platform);
@@ -162,7 +195,10 @@ function buildBash(ctx, input, opts = {}) {
   if (!checked.ok) return { deny: tag(`the build shell must run in an OS sandbox and cannot (${checked.reason}); nothing was run`) };
   const wrapped = wrapCommand(command, plan, cwd, tool);
   if (wrapped.deny) return { deny: tag(`the build shell must run in an OS sandbox and cannot (${wrapped.deny}); nothing was run`) };
-  return { allow: true, updatedInput: { ...input.tool_input, command: wrapped.command } };
+  // bwrap starts in `cwd` itself (--chdir); sandbox-exec keeps the caller's directory, so a redirect is a subshell `cd` outside it
+  // (the path is single-quoted; the worker's command stays the byte-for-byte argument of `bash -c`).
+  const run = where.redirected && tool.kind === 'sandbox-exec' ? `(cd ${shellQuote(cwd)} && ${wrapped.command})` : wrapped.command;
+  return { allow: true, updatedInput: { ...input.tool_input, command: run } };
 }
 
 /** The factory config of the checkout, or {} when it cannot be read: then no cache is authorized (never more permissive). */
