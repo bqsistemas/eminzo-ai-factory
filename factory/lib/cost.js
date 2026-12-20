@@ -64,9 +64,10 @@ export function transcriptRole(agentType, lines) {
     if (named) return named;
   }
   // The job worker (worker mode) writes intake.md, spec.md and build.md in one session: the file it wrote first must not
-  // book it as `intake`. Its prompt has a `Stage:` line, which no other agent's has. (A later PR splits it per stage.)
+  // book it as `intake`. Its prompt has a `Stage:` and a `Resume: a fresh worker` line, which no other agent's has. (A later PR splits it per stage.)
   const first = lines.find((e) => e?.type === 'user');
-  if (/^Stage: (intake|spec|build)$/m.test(promptText(first?.message?.content))) return WORKER_ROLE;
+  const opening = promptText(first?.message?.content);
+  if (/^Stage: (intake|spec|build)$/m.test(opening) && /^Resume: a fresh worker /m.test(opening)) return WORKER_ROLE;
   for (const e of lines) {
     const blocks = e?.type === 'assistant' && Array.isArray(e.message?.content) ? e.message.content : [];
     for (const block of blocks) {
