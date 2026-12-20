@@ -187,7 +187,8 @@ silent, an accepted ADR decides. Departing from an accepted ADR is a spec deviat
    - Push only `factory/<job-id>`. Never push `<base-branch>`, never force-push, never merge a branch other than `<base>` (and `<base>` only when a
      `Rework:` line or a sync note asks), never mark the PR ready; the factory scripts do that.
 9. On a later round, fix every blocker. If you disagree with a finding, say why in
-   build.md instead of ignoring it. If a note asks you to sync with the base, run
+   build.md instead of ignoring it. For every finding that carries a `Proof:` or a reproduce step, re-run that proof after the fix and
+   record its result in `## Review responses`; a fix whose proof still fails is not done. If a note asks you to sync with the base, run
    `git fetch origin && git merge <base>` in the worktree, resolve the
    conflicts there, commit and push.
 

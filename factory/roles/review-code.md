@@ -131,6 +131,7 @@ Optional.
 
 Every `[blocker]` is proven by an indented `Proof:` line under its bullet: the `path:line`, why it is
 wrong, and how to reproduce it (a command or steps). A `path:line` on the bullet alone is not proof.
+A suggested fix must pass your own proof: check it against the proof before you write it.
 A missing `Proof:` never lowers a blocker: the verdict stays `CHANGES`. Keep findings as list lines;
 put a long list of `[minor]` items in `## Notes`.
 
