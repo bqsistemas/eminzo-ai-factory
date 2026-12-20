@@ -8,6 +8,7 @@ import { join } from 'node:path';
 
 import { ID, MAIN, git, ok, refused, setup } from './helpers/repos-job.js';
 import { issue, pr } from './helpers/fake-gh-repos.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 const MAIN_SLUG = `acme/${MAIN}`;
 const BRANCH = `factory/${ID}`;
@@ -126,6 +127,7 @@ test('with auto_merge off nothing says the factory merges', () => {
   const t = atBuild();
   const again = JSON.parse(readFileSync(join(t.root, 'factory/config.json'), 'utf8'));
   writeFileSync(join(t.root, 'factory/config.json'), JSON.stringify({ ...again, auto_merge: false }));
+  enterStage(t.root, ID); // the config belongs to the state the build starts from: the main checkout must not change during build
   ok(t.job(ID, 'to', 'gate'));
   for (const slug of ['acme/api', MAIN_SLUG]) assert.doesNotMatch(t.prs(slug)[0].body, /the factory merges/);
 });
@@ -207,7 +209,7 @@ test('a timeout talking to a related repository refuses and writes nothing', () 
 });
 
 test('a single-repository job opens nothing and keeps Closes', () => {
-  const t = setup({ spec: '# Spec\n\n## Goal\nx\n\n## Acceptance criteria\n- AC-1: y\n', ghState: { repos: { [MAIN_SLUG]: { labels: [], issues: [issue(312)], prs: [pr(10, { headRefName: BRANCH, baseRefName: 'main', body: 'Closes #312' })] } } } });
+  const t = setup({ spec: '# Spec: Test\n\n## Goal\nx\n\n## Acceptance criteria\n- AC-1: y\n', ghState: { repos: { [MAIN_SLUG]: { labels: [], issues: [issue(312)], prs: [pr(10, { headRefName: BRANCH, baseRefName: 'main', body: 'Closes #312' })] } } } });
   ok(t.job(ID, 'to', 'build'));
   assert.equal(t.json().repos, undefined);
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');

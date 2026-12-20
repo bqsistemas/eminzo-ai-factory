@@ -15,7 +15,7 @@ async function approvedWith(t, { risk = 'low', surfaces = 'none', decision = 'AP
   const id = ok(t, await t.job('new', '7'));
   t.write(id, 'intake.md', INTAKE('ACCEPT', risk, surfaces));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1 [test]: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1 [test]: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);

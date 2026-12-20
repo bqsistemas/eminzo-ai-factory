@@ -36,7 +36,7 @@ async function atSpec(t) {
   const id = ok(t, await t.job('new', '7'));
   t.write(id, 'intake.md', INTAKE('ACCEPT'));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
   return id;
 }
 

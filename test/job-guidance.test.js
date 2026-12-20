@@ -10,7 +10,7 @@ import * as lane from './helpers/lane-xs-harness.js';
 import { tempDir } from './helpers/tmp.js';
 
 const put = (root, rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
-const SPEC = '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n';
+const SPEC = '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n';
 
 function commitGuides(t) {
   put(t.root, 'CLAUDE.md', '# Rules\nUse the logger.\n');

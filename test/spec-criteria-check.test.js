@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 
 import { specCriteriaProblems } from '../factory/lib/selfcheck.js';
 import { tempDir } from './helpers/tmp.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -82,6 +83,7 @@ function setup(spec, { team = {}, risk = 'high' } = {}) {
   };
   writeFileSync(join(jobDir, 'job.json'), JSON.stringify(job));
   writeFileSync(join(jobDir, 'spec.md'), spec);
+  enterStage(root, ID);
   const gh = join(dir, 'gh');
   writeFileSync(gh, `#!${process.execPath}\nprocess.exit(0);\n`);
   chmodSync(gh, 0o755);

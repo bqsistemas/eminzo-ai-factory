@@ -69,6 +69,35 @@ Transitions: `TRANSITIONS` (J ~2911) holds one handler per `from>to`. `stage_log
 
 A live probe of Codex hooks inside subagents, and of continuing a subagent, decides whether these capabilities stay unverified (worker-first PR 3).
 
+## Isolation
+
+The build stage writes code, so it is isolated by an OS sandbox, not by reading the shell command (a static reading cannot see where `python -c`, `rsync` or a script saved in /tmp will write). The engine defines the policy (`factory/lib/isolation.js`, `job <id> isolation` prints it) and each runtime applies it:
+
+- **Writable:** this job's worktrees (the main one and those of its other repositories), this stage's artifacts in the main checkout (`build.md`, `plan.md`), the OS temp folders and the caches `sandbox.writable` of `factory/config.json` names (absolute or `~/` paths; empty by default, no implicit home cache). Everything else is read-only: the main checkout, other jobs' worktrees and folders, `.git`. Reads and the network stay open.
+- **Per job:** every wrapped call carries its own job's policy, so two workers of one orchestrator session cannot write each other's worktree.
+- **Git:** worktrees share metadata with the main checkout, so the sandbox grants no write on `.git`. `git status/diff/log` work; commits, pushes and merges do not. `job <id> publish [<message>]` runs outside the sandbox, at build only: it checks each worktree is on `factory/<id>` in the right repository (a rewritten `.git` pointer is refused), commits without git hooks, refuses protected tests and AI attribution, pushes `factory/<id>` without force and, for a job of one repository, opens the draft PR if there is none. The Claude hook lets exactly `factory/bin/job <this-id> publish ['<message>']`, `eminzo job <this-id> publish ...` and `... building <name>` run unwrapped (recognized by exact spelling, no shell syntax, and rewritten to the main checkout's own engine, never a copy in the worktree). Any other build Bash is wrapped.
+- **No sandbox, no shell:** the hook probes the sandbox before every build call (a no-op must run, a write into the main checkout must fail). A missing tool, an unsupported OS or a failed probe denies the command; there is no opt-out.
+- **Complements, does not replace:** the Edit/Write path guards, protect-tests, the engine's close check on every transition, and the worktree snapshot of the read-only stages (spec, and intake once a worktree exists), compared with the state at stage entry (`job <id> rebaseline` re-takes it when a job has none). The main checkout is not snapshotted: a person may work in it.
+
+| Runtime / OS | Status | How it was verified |
+| --- | --- | --- |
+| Claude Code, macOS | verified | `sandbox-exec` with an SBPL profile, run for real in `test/build-isolation.test.js`: write allowed in the job worktree, denied in the main checkout, in another job's worktree and in a folder outside the temp folders; bash, python, node and perl children inherit it; `node --test` runs; two jobs in parallel; `publish` commits and pushes to a local bare remote |
+| Claude Code, Linux | implemented, not run | `bwrap` command is built and unit-tested (`--ro-bind / /`, binds for the writable set); the real tests skip when `bwrap` is missing, as on the machine that wrote them |
+| Codex, macOS | sandbox verified, per-subagent use unverified | `codex sandbox -c sandbox_mode="workspace-write" -c sandbox_workspace_write.writable_roots=[...]` (codex-cli 0.177.4, no model run) honors the policy and children inherit it (`test/isolation.test.js`). `.codex/agents/*.toml` and `codex exec --sandbox` could not be checked without a model run, so `osSandbox` is `unverified` and counts as missing |
+| Windows | not supported, pending validation | no sandbox tool is wired; build Bash is denied |
+
+**The engine refuses to start build without a verified sandbox:** every transition into build, and `job <id> worker` at build, is refused with "build needs a verified OS sandbox for <provider>" when the runtime's `osSandbox` capability is not true. Today that means a Codex job cannot enter build until its per-subagent sandbox is verified with a live model run.
+
+Residual limits (the sandbox restricts writes, nothing more):
+- The network, credentials (`~/.ssh`, `gh` auth) and IPC stay open, so a worker could still `git push` or call `gh` outside `publish`. Backstops: the gate, the reviewers and branch protections of the remote.
+- The temp folders are shared between jobs (and with the rest of the machine): one job can read or overwrite another's temp files.
+- Linux binds `build.md` and `plan.md` only when they already exist (the Write tool still writes them), and bwrap runs without a pid namespace.
+- The probe costs about two process spawns per build Bash call.
+- Claude's native `/sandbox` nests badly with `sandbox-exec`: the probe fails and the shell is denied (fail closed).
+- The edit tools are path-guarded, including a refusal to write `<worktree>/.git`; they are not in the sandbox.
+
+Limits: Edit, Write and the other tools that do not go through Bash are not in the sandbox (the path guards cover them); Claude's own native `/sandbox` is session-wide and cannot be scoped to one subagent, and a sandbox started inside it fails the probe, which denies the shell; Linux binds need existing files, so a `build.md` not written yet is not writable from Bash (use Write); Codex lists directories, so its writable root is the whole job folder, `job.json` included (the engine's check validates the stage output); `git merge` and rebases in the worktree need the engine or the orchestrator (the builder writes `STATUS: BLOCKED`); the sandbox is a kernel-level write restriction, not a secrecy one.
+
 ## Gaps the worker must close
 
 | Gap | PR |

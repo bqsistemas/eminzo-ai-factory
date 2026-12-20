@@ -44,7 +44,8 @@ async function world({ web, sync = 'on', paired = true } = {}) {
 }
 
 /** job.json without what differs between two runs by itself (times, temp folders). */
-const normalized = (w, id) => w.t.raw(id).replaceAll(w.t.dir, '<dir>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>');
+// stage_source holds commit ids and hashes of each world's own repository: they differ between two worlds by design.
+const normalized = (w, id) => w.t.raw(id).replaceAll(w.t.dir, '<dir>').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>').replace(/"(head|hash)": "[0-9a-f]{40,64}"/g, '"$1": "<id>"');
 
 async function timed(w, ...args) {
   const start = Date.now();

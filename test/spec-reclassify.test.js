@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 
 import { reclassifiedSurfaces } from '../factory/lib/job.js';
 import { tempDir } from './helpers/tmp.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -20,13 +21,15 @@ function jobAtSpec(specText, intakeOverrides = {}) {
   mkdirSync(join(dir, 'factory/jobs/001-x'), { recursive: true });
   writeFileSync(join(dir, 'factory/config.json'), JSON.stringify({ ...JSON.parse(configText), base: 'origin/main' }));
   const job = {
-    id: '001-x', issue: 1, title: 'x', stage: 'spec', round: 0, max_rounds: 3, provider: 'claude', lane: 'normal',
+    id: '001-x', issue: 1, title: 'x', worktree: join(dir, 'worktree'), stage: 'spec', round: 0, max_rounds: 3, provider: 'claude', lane: 'normal',
     intake: { decision: 'ACCEPT', rescoped: false, risk: 'medium', surfaces: [], ...intakeOverrides },
     agents: { builder: 'sonnet', reviewers: { code: 'sonnet' } },
     models: { builder: 'sonnet', reviewers: { code: 'sonnet' } },
   };
   writeFileSync(join(dir, 'factory/jobs/001-x/job.json'), JSON.stringify(job));
+  mkdirSync(join(dir, 'worktree'));
   writeFileSync(join(dir, 'factory/jobs/001-x/spec.md'), specText);
+  enterStage(dir, '001-x');
   return dir;
 }
 

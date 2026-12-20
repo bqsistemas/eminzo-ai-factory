@@ -30,13 +30,3 @@ export function outputProblems(stage, { line, mtimeMs, entered }) {
   }
   return problems;
 }
-
-/** Intake and spec read the code only: the worktree must show no change and no commit beyond its base. */
-export function sourceProblems(stage, { dirty, ahead }) {
-  if (stageContract(stage).permission !== 'read') return [];
-  if (typeof dirty !== 'boolean' || !Number.isInteger(ahead) || ahead < 0) return ['cannot verify the source: git gave no usable answer'];
-  const problems = [];
-  if (dirty) problems.push(`source changed before build: the worktree has uncommitted changes during ${stage}`);
-  if (ahead > 0) problems.push(`source changed before build: the worktree has ${ahead} commit${ahead === 1 ? '' : 's'} beyond its base during ${stage}`);
-  return problems;
-}
