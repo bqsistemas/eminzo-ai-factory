@@ -331,9 +331,10 @@ Intake, spec and build (every round) are done by ONE agent per job, `eminzo-work
 background, one stage at a time as the `Stage:` line of its prompt says. Before every stage or round:
 1. `factory/bin/job <id> worker` prints `model: <m>` and `session: keep` or `session: new (<reason>)`.
 2. **Spawn** (`subagent_type: "eminzo-worker"`, `name: "eminzo-worker-<id>"`, `model: <m>`, `run_in_background: true`) when the plan says
-   `session: new` or no such agent is alive (a new session or a compaction lost it), with `job <id> prompt --with-role`
-   (plus `--resume` unless it is the job's first worker). Then `job <id> worker started <reason>`: the printed one (`first`, `runtime`,
-   `model-escalation`), `lost-session` when the agent is gone, `recovery` when resuming after a human park.
+   `session: new` or no such agent is alive (a new session or a compaction lost it), by first running `job <id> worker started <reason>`
+   (it starts a new attempt): the printed one (`first`, `runtime`, `model-escalation`), `lost-session` when the agent is gone, `recovery`
+   when resuming after a human park. Then pass it `job <id> prompt --with-role` (plus `--resume` unless it is the job's first worker); its
+   `Attempt:` line is the marker the output file must end with. Forward `job <id> prompt` output unmodified: it carries the Attempt line.
 3. **Otherwise** `SendMessage` to it: at a new stage (spec, build round 1) the output of `job <id> prompt --with-role`; for a later
    build round or a failed gate, `job <id> prompt` (no role: the worker keeps it) plus the **build** text.
 4. When it replies, run `factory/bin/job <id> check`; only on `ok <stage>: ...` run the transition. On `refused:` send the worker back

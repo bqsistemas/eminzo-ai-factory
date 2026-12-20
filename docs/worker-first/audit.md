@@ -103,6 +103,30 @@ Residual limits (the sandbox restricts writes, nothing more):
 
 Limits: Edit, Write and the other tools that do not go through Bash are not in the sandbox (the path guards cover them); Claude's own native `/sandbox` is session-wide and cannot be scoped to one subagent, and a sandbox started inside it fails the probe, which denies the shell; Linux binds need existing files, so a `build.md` not written yet is not writable from Bash (use Write); Codex lists directories, so its writable root is the whole job folder, `job.json` included (the engine's check validates the stage output); `git merge` and rebases in the worktree need the engine or the orchestrator (the builder writes `STATUS: BLOCKED`); the sandbox is a kernel-level write restriction, not a secrecy one.
 
+## Recovery
+
+Every `job <id> worker started <reason>` starts an execution attempt: `job.attempt = {n, stage, round, reason, at}`, `n` counting
+every worker the job ever started (`worker_sessions` keeps only the last 20 records). `job <id> prompt` prints
+`Attempt: <n>/<stage>/<round> (end the output file with <!-- attempt: <n>/<stage>/<round> -->)` after the Stage and Resume lines (stage
+and round are the job's when the prompt is printed), and the stage output must end with that marker. `job <id> check` and every transition out of a worker stage refuse an output with no marker or another attempt's
+marker, so a late write from a lost or replaced worker, or an output of another stage or round (same `n`, kept session), never closes the stage. The mtime-after-stage-entry rule still applies on top.
+A kept session keeps its attempt across stages; a fresh worker (lost-session, recovery, model-escalation, runtime, stage) gets the next
+one, so the orchestrator runs `worker started` before `prompt`. `job new` starts the job at attempt 0, so skipping `worker started` does not fall back to the mtime rule. Migration: a job with no
+`attempt` field (created before this change) keeps the mtime rule alone; its first `worker started` turns the binding on. `worker started`
+is refused outside intake, spec and build. The marker is stripped from the text the engine posts to GitHub or parses (spec review, intake
+comment, plan, approver facts, learnings). A repeated `worker started` bumps `n` again: the earlier prompt is then refused, a safe failure.
+A provider switch, an xs promotion, a rework and a revise-spec do not bump `n` (the stage and round binding covers them); after a switch
+the orchestrator records `worker started runtime`.
+
+Verified (test/worker-recovery.test.js): for pending intake, pending spec, initial build, build after a failed gate and build after
+reviewer findings, a `lost-session` and a `recovery` start gives attempt n+1, keeps the round, names the right `Resume:` files, refuses
+the old attempt's output, accepts the new one and posts nothing on GitHub; a needs-human park and resume, and a model escalation
+(`worker` says `session: new (model-escalation)`), do the same; two jobs keep separate attempts, sessions and files; `prompt --with-role`
+gives a compacted worker its stage, role and attempt. `lost-session` and `recovery` are the orchestrator's decisions, so
+`job <id> worker` still prints `keep` for them: only first, runtime and model-escalation come from the plan. Not covered: a worker
+that omits the marker is refused, but nothing stops a live worker from copying another attempt's marker (the engine binds, it does not
+authenticate).
+
 ## Gaps the worker must close
 
 | Gap | PR |

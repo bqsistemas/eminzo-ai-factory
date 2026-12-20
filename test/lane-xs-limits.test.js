@@ -71,6 +71,7 @@ describe('review fixes: resume paths and the lanes.xs.spec flag', { concurrency:
     ok(t, await t.job(id, 'promote'));
     t.write(id, 'job.json', JSON.stringify({ ...t.json(id), stage: 'intake', round: 2 }));
     enterStage(t.root, id);
+    t.write(id, 'intake.md', t.read(id, 'intake.md').replace(/\n+<!-- attempt: [^>]*-->\n$/, '\n')); // a worker's new intake, marked for round 2
     assert.equal(ok(t, await t.job(id, 'lane')), 'normal');
     await refused(t, id, 'to', 'build');
     ok(t, await t.job(id, 'to', 'spec'));

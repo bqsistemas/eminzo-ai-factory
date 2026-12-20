@@ -118,9 +118,15 @@ function setup() {
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     path: (id, rel) => join(jobsDir, id, rel),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
+    // A stage output of a job with an attempt ends with that attempt's marker, as a real worker's does.
     write(id, rel, text) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     setBody: (n, body) => setState((s) => { s.prs.find((p) => p.number === n).body = body; }),

@@ -82,8 +82,8 @@ the entry it is `approver.high`).
 **Job worker.** `eminzo-worker` does intake, spec and build (every round), one stage at a time. Codex cannot continue a
 subagent, so start a FRESH worker for every stage and build round:
 1. `factory/bin/job <id> worker` prints `model: <m>`; spawn with it (ignore the session line: every worker here is fresh).
-2. Spawn `eminzo-worker` with the output of `factory/bin/job <id> prompt --with-role --resume`, then run
-   `factory/bin/job <id> worker started stage`.
+2. Run `factory/bin/job <id> worker started stage` (it starts a new attempt), then spawn `eminzo-worker` with the output of
+   `factory/bin/job <id> prompt --with-role --resume`: its `Attempt:` line is the one the output file must end with. Forward `job <id> prompt` output unmodified: it carries the Attempt line.
 3. When it replies, run `factory/bin/job <id> check` (it also refuses a source changed before build: Codex has no hook);
    only on `ok <stage>: ...` run the transition. On `refused:` start a fresh worker (`--with-role --resume`) with the refusal,
    at most twice; then park as for any broken output.
