@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { tempDir } from './tmp.js';
 import { tempHomeEnv } from './temp-home.js';
+import { ship } from './ship.js';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -177,6 +178,7 @@ async function toGate(t, id, pr = 31) {
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);
+  ship(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
 }
 
@@ -202,4 +204,4 @@ function assertNoIssueTextEdits(calls) {
   }
 }
 
-export { repo, configText, GIT_ENV, CHECKS, fakeGh, runAsync, git, setup, ok, refused, INTAKE, toGate, gateToApprove, assertNoIssueTextEdits };
+export { repo, configText, GIT_ENV, CHECKS, fakeGh, runAsync, git, setup, ok, refused, INTAKE, ship, toGate, gateToApprove, assertNoIssueTextEdits };

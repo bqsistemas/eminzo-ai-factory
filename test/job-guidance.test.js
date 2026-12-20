@@ -8,6 +8,7 @@ import { pinJob } from '../factory/lib/guidance.js';
 import { git, setup, ok, INTAKE } from './helpers/job-harness.js';
 import * as lane from './helpers/lane-xs-harness.js';
 import { tempDir } from './helpers/tmp.js';
+import { ready } from './helpers/ship.js';
 
 const put = (root, rel, text) => { mkdirSync(dirname(join(root, rel)), { recursive: true }); writeFileSync(join(root, rel), text); };
 const SPEC = '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n';
@@ -33,6 +34,7 @@ async function toReview(t, id) {
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
+  ready(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
 }
 

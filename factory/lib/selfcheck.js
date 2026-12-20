@@ -9,6 +9,9 @@
 // 2. Uncommitted changes. The worktree holds none (gate.js' rule).
 // 3. AI attribution. No commit since the merge-base of the base and HEAD has a message line that starts with `Co-Authored-By:` or
 //    `Claude-Session:` (any case): the builder role forbids them in every repository (commit-attribution.js).
+// 4. An empty round. At the build stage the attempt has at least one new commit since the reference head the engine last gated or
+//    reviewed (round-delta.js: the same check `job <id> to gate` makes, read from git, never from build.md). The push is not checked
+//    here: the builder pushes after selfcheck.
 //
 // Warnings (printed, exit 0)
 // 4. AC coverage. Each `AC-n` of the job's spec (spec.md; in lane xs the `## Scope` of intake.md)
@@ -54,6 +57,7 @@ import { projectMapStatus } from './project-map.js';
 import { generatedChecks, repoBase } from './repos.js';
 import { sectionLines } from './section.js';
 import { attributionProblems } from './commit-attribution.js';
+import { deltaProblems } from './round-delta.js';
 import { DEFAULT_AC_PATTERN, baseRef, jobDir, loadConfig, readText, run } from './util.js';
 
 export { DEFAULT_AC_PATTERN };
@@ -383,7 +387,9 @@ export function planFindings(root, job) {
  */
 export function selfcheckFindings(root, job, config) {
   const found = isMultiRepo(job) ? multiRepoFindings(root, job, config) : singleRepoFindings(root, job, config);
-  return { ...found, problems: [...found.problems, ...contextProblems(root, job)] };
+  // The round's change from git (the same check build>gate makes), only while the builder is building; the push comes after selfcheck.
+  const delta = job.stage === 'build' ? deltaProblems(config, job, { pushed: false }) : [];
+  return { ...found, problems: [...found.problems, ...delta, ...contextProblems(root, job)] };
 }
 
 /**

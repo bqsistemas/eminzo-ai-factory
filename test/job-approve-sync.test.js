@@ -7,7 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { git, setup, ok, refused, INTAKE, toGate, gateToApprove } from './helpers/job-harness.js';
+import { git, setup, ok, refused, INTAKE, ship, toGate, gateToApprove } from './helpers/job-harness.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
 describe('factory/bin/job', { concurrency: true }, () => {
@@ -106,6 +106,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
     t.pr(66, `factory/${id}`, { isCrossRepository: true, headRepositoryOwner: { login: 'attacker' } });
+    ship(t, id);
     await refused(t, id, 'to', 'gate'); // only the fork PR exists
     t.pr(67, `factory/${id}`, { isCrossRepository: false, headRepositoryOwner: { login: 'someone-else' } });
     await refused(t, id, 'to', 'gate'); // same-repo flag but another owner

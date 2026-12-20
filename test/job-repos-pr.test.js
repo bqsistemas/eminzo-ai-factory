@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { ID, MAIN, git, ok, refused, setup } from './helpers/repos-job.js';
+import { ID, MAIN, git, ok, refused, setup, ship } from './helpers/repos-job.js';
 import { issue, pr } from './helpers/fake-gh-repos.js';
 
 const MAIN_SLUG = `acme/${MAIN}`;
@@ -136,6 +136,7 @@ test('a second run finds the PRs, opens nothing and edits nothing', () => {
   const before = JSON.stringify(t.fake.state().repos);
   t.patch((j) => { j.stage = 'build'; });
   t.fake.resetLog();
+  for (const dir of [t.wt('api'), t.wt('docs'), t.worktree]) ship(t, dir);
   ok(t.job(ID, 'to', 'gate'));
   assert.equal(t.calls('create').length, 0);
   assert.equal(t.calls('edit').length, 0);
@@ -211,6 +212,7 @@ test('a single-repository job opens nothing and keeps Closes', () => {
   ok(t.job(ID, 'to', 'build'));
   assert.equal(t.json().repos, undefined);
   writeFileSync(join(t.jobDir, 'build.md'), 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
+  ship(t);
   ok(t.job(ID, 'to', 'gate'));
   assert.equal(t.fake.calls().filter((c) => c.args[0] === 'pr' && (c.args[1] === 'create' || (c.args[1] === 'edit' && !c.args.includes('--add-label')))).length, 0);
   assert.equal(t.fake.state().repos[MAIN_SLUG].prs[0].body, 'Closes #312');

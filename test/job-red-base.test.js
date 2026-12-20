@@ -285,10 +285,11 @@ test('a job that was never held and failed on its own code gets no merge, no pus
   await t.gate(id);
   t.pushMain({ 'other.txt': 'main moved on\n' }, 'feat: main moves');
   const branchBefore = git(t.json(id).worktree, 'rev-parse', 'HEAD');
+  const pushedBefore = git(t.origin, 'rev-parse', '--verify', '--quiet', `factory/${id}`); // what build>gate pushed
   const res = await t.base(id);
   assert.match(res.stdout.trim(), /^own: /);
   assert.equal(git(t.json(id).worktree, 'rev-parse', 'HEAD'), branchBefore, 'nothing was merged');
-  assert.throws(() => git(t.origin, 'rev-parse', '--verify', '--quiet', `factory/${id}`), 'nothing was pushed');
+  assert.equal(git(t.origin, 'rev-parse', '--verify', '--quiet', `factory/${id}`), pushedBefore, 'nothing was pushed');
   assert.equal(t.read(id, 'round-1/checks.md').split('\n')[0], 'GATE: FAIL');
   assert.equal(ok(t, await t.job(id, 'to', 'build')), `${id} build`);
 });

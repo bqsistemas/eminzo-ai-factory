@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, setup, ok, refused, INTAKE } from './helpers/job-harness.js';
+import { ready } from './helpers/ship.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
 describe('factory/bin/job', { concurrency: true }, () => {
@@ -30,6 +31,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     return id;
   }
@@ -48,6 +50,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     verdictFiles(t, id, 1, { code: 'PASS', security: 'PASS', ux: 'PASS', ui: 'CHANGES' });
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     let job = t.json(id);
@@ -72,6 +75,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     verdictFiles(t, id, 1, { code: 'PASS', ui: 'CHANGES' });
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui']);
@@ -93,6 +97,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     verdictFiles(t, id, 1, { code: 'PASS', ux: 'PASS', ui: 'CHANGES' });
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui']);
@@ -107,6 +112,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     verdictFiles(t, id, 1, { code: 'PASS', ux: 'CHANGES', ui: 'PASS' });
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ux']);
@@ -116,6 +122,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     assert.equal(job.round, 3);
     assert.deepEqual(job.history[1], { gate: 'PASS', reviews: { code: 'PASS', ux: 'CHANGES' }, carried: { ui: { verdict: 'PASS', round: 1 } } });
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 3);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ux'], 'ux CHANGES in R2 reruns in R3; ui still carried from R1');
@@ -128,6 +135,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     t.write(id, 'round-1/checks.md', 'GATE: FAIL\n');
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 1);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui', 'ux'], 'no lens was ever reviewed: all run');
@@ -138,6 +146,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     t.setPr(31, { reviews: [{ author: { login: 'owner' }, authorAssociation: 'OWNER', state: 'CHANGES_REQUESTED', body: 'Rework the header.' }] });
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n'); // the builder writes a new build.md each round
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui', 'ux'], 'a human round reruns every lens');
@@ -162,6 +171,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     git(wt, 'commit', '-q', '-m', 'round two work');
     assert.match(await prompt(t, id), new RegExp(`^Previous round head: ${head1}$`, 'm'));
     t.write(id, 'build.md', 'STATUS: READY\n\n## Spec deviations\nNone\n');
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     await startRound(t, id, 2);
     assert.deepEqual(t.json(id).round_heads, { 1: head1, 2: git(wt, 'rev-parse', 'HEAD') });

@@ -14,6 +14,7 @@ import { gateFacts } from '../factory/lib/red-base.js';
 import { personMergeReasons } from '../factory/lib/job.js';
 import { gateFixture } from './helpers/gate-fixture.js';
 import { building, ok, setup } from './helpers/check-reuse-harness.js';
+import { ready } from './helpers/ship.js';
 
 // Runs are counted in <root>/../count; the first run of a gate fails (exit 3), the next passes. Outside every worktree.
 const COUNT = 'echo run >> "$FACTORY_ROOT/../count"\n';
@@ -115,6 +116,7 @@ test('to review records a flaky gate in job.gate_flaky', async () => {
   const { id } = await building(t);
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(31, `factory/${id}`);
+  ready(t, id);
   ok(await t.job(id, 'to', 'gate'));
   ok(await t.bin('gate', [id]));
   assert.match(t.read(id, 'round-1/checks.md'), /^Flaky: /m);

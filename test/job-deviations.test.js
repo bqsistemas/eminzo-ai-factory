@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { specDeviations } from '../factory/lib/job.js';
 import { setup, ok, INTAKE } from './helpers/job-harness.js';
+import { ready } from './helpers/ship.js';
 
 // Every test builds its own FACTORY_ROOT, so they run concurrently.
 describe('factory/bin/job', { concurrency: true }, () => {
@@ -29,6 +30,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     return id;
   }
@@ -46,6 +48,7 @@ describe('factory/bin/job', { concurrency: true }, () => {
       'AC-2: the header shows "N/A" instead of "Unavailable", because the ui review of round 1 found the long label overflowing at 360px', '',
       '## PR', '#31', '',
     ].join('\n'));
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate')); // a free-text deviation never blocks: the reviewers and the approver judge it
     await startRound(t, id, 2);
     assert.deepEqual(Object.keys(t.json(id).reviews).sort(), ['code', 'ui']);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobView } from '../factory/lib/state/jobs.js';
+import { ready } from './helpers/ship.js';
 import { repo, setup, ok, refused, intaken, xsToBuild, xsToGate } from './helpers/lane-xs-harness.js';
 
 const READY = 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n';
@@ -40,6 +41,7 @@ async function failGate(t, id, n = 1) {
 }
 async function backToGate(t, id) {
   t.write(id, 'build.md', READY);
+  ready(t, id);
   ok(t, await t.job(id, 'to', 'gate'));
 }
 
@@ -211,6 +213,7 @@ describe('gate>build keeps the round', { concurrency: true }, () => {
     assert.equal(jobView(t.json(id)).gate_retries, 3, 'metrics see the earlier retries');
     // the fresh budget really is fresh, and the total keeps growing
     t.write(id, 'build.md', READY);
+    ready(t, id);
     ok(t, await t.job(id, 'to', 'gate'));
     t.write(id, `round-${t.json(id).round}/checks.md`, 'GATE: FAIL\n');
     ok(t, await t.job(id, 'to', 'build'));

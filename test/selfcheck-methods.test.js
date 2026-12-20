@@ -216,7 +216,9 @@ test('risk high keeps strict TDD even for a config-only change', () => {
 
 test('a branch with no change at all passes the behavior rule', () => {
   const t = setup({ acs: ['- AC-1 [inspect]: b'] });
-  assert.equal(t.selfcheck().status, 0);
+  const res = t.selfcheck();
+  assert.doesNotMatch(res.stdout, /warning: /, 'the behavior rule says nothing');
+  assert.match(res.stdout, /selfcheck: no new commits since the base/, 'the only finding is the empty round');
 });
 
 test('lane xs: the criteria of intake ## Scope carry methods the same way', () => {

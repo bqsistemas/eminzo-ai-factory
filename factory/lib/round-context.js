@@ -8,6 +8,7 @@ import { isMultiRepo, jobRepos } from '../job-repos.js';
 import { MIN_MEDIAN_JOBS } from './gate-runs.js';
 import { formatSpan } from './report.js';
 import { repoBase } from './repos.js';
+import { deltaSection } from './round-delta.js';
 import { sectionLines } from './section.js';
 import { baseRef, firstLine, jobDir, readText, run } from './util.js';
 
@@ -44,8 +45,8 @@ function acceptanceCriteria(root, job) {
   return lines.map((l) => l.text.trim()).filter((t) => AC_LINE.test(t));
 }
 
-/** `[blocker]` lines of the previous round's reviews whose verdict was CHANGES, prefixed with the lens. */
-function openBlockers(root, job) {
+/** The `[blocker]` lines of the previous round's reviews whose verdict was CHANGES: `{ lens, text, proof }` (text is the line without its bullet). */
+function blockerItems(root, job) {
   const dir = join(jobDir(root, job.id), `round-${job.round - 1}`);
   if (job.round < 2 || !existsSync(dir)) return [];
   const out = [];
@@ -58,10 +59,15 @@ function openBlockers(root, job) {
       // The indented `Proof:` lines right under the bullet travel with it: the builder needs the repro.
       const proof = [];
       for (let j = i + 1; j < lines.length && /^\s+Proof:/.test(lines[j]); j++) proof.push(`  ${lines[j].trim()}`);
-      out.push([`- ${lens}: ${line.trim().replace(/^[-*]\s*/, '')}`, ...proof].join('\n'));
+      out.push({ lens, text: line.trim().replace(/^[-*]\s*/, ''), proof });
     });
   }
   return out;
+}
+
+/** `[blocker]` lines of the previous round's reviews whose verdict was CHANGES, prefixed with the lens. */
+function openBlockers(root, job) {
+  return blockerItems(root, job).map((b) => [`- ${b.lens}: ${b.text}`, ...b.proof].join('\n'));
 }
 
 /**
@@ -150,6 +156,7 @@ export function roundContext(root, config, job, warnings = [], measure = null) {
       `# Round context (round ${job.round})`,
       '',
       ...jobRepos(job).filter((r) => !r.merged).flatMap((entry) => repoSections(config, job, entry)),
+      ...deltaSection(config, job, blockerItems(root, job)),
       '## Acceptance criteria',
       '',
       ...capped(acceptanceCriteria(root, job), 'None found.'),
@@ -199,6 +206,7 @@ export function roundContext(root, config, job, warnings = [], measure = null) {
     '',
     ...(roundLines.length ? capped(roundLines, 'None.') : ['None.']),
     '',
+    ...deltaSection(config, job, blockerItems(root, job)),
     '## Acceptance criteria',
     '',
     ...capped(acceptanceCriteria(root, job), 'None found.'),
