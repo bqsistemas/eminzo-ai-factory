@@ -102,6 +102,9 @@ Residual limits (the sandbox restricts writes, nothing more):
 - Claude's native `/sandbox` nests badly with `sandbox-exec`: the probe fails and the shell is denied (fail closed).
 - The edit tools are path-guarded, including a refusal to write `<worktree>/.git`; they are not in the sandbox.
 
+- **Hook failure:** the stage-guard hook is registered with `onFailure: block`. Without it Claude Code runs the original command, unsandboxed, when the hook crashes (exit 1) or times out (verified on Claude Code 2.1.353). A normal `updatedInput` rewrite still runs, and no `permissionDecision` is needed in auto mode. The sandbox probe also fails closed when the effective directory does not exist.
+- **Untrusted project folders:** Claude Code skips the frontmatter hooks of an agent whose definition comes from an untrusted project folder ("Skipping frontmatter hooks for agent ... not trusted"). The worker is installed user-level (`~/.claude/agents`), which is not subject to that; a project-level `eminzo-worker.md` in an untrusted folder would run without the guard. Documented only; there is no mechanism for it.
+
 Limits: Edit, Write and the other tools that do not go through Bash are not in the sandbox (the path guards cover them); Claude's own native `/sandbox` is session-wide and cannot be scoped to one subagent, and a sandbox started inside it fails the probe, which denies the shell; Linux binds need existing files, so a `build.md` not written yet is not writable from Bash (use Write); Codex lists directories, so its writable root is the whole job folder, `job.json` included (the engine's check validates the stage output); `git merge` and rebases in the worktree need the engine or the orchestrator (the builder writes `STATUS: BLOCKED`); the sandbox is a kernel-level write restriction, not a secrecy one.
 
 ## Recovery

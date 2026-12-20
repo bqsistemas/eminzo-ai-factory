@@ -241,7 +241,7 @@ const PROTECT_MATCHER = 'Edit|Write|MultiEdit|NotebookEdit';
 export function repoClaudeAgent(role, meta, { claude, shared }) {
   check(role, meta);
   const folder = meta.scope === 'job' ? '<job folder>' : '<round folder>';
-  const hook = (cmd) => `        - type: command\n          command: ${cmd}`;
+  const hook = (cmd, extra = '') => `        - type: command\n          command: ${cmd}${extra}`;
   const stop = [];
   stop.push(hook(meta.stages
     ? '"\\"$CLAUDE_PROJECT_DIR\\"/factory/bin/ensure-output --stage"'
@@ -253,8 +253,9 @@ export function repoClaudeAgent(role, meta, { claude, shared }) {
   if (meta.guardTests) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/guard-tests'`)}`);
   // A role with `readOnlyBash` gets a shell to explore the code, and a Bash PreToolUse hook that refuses anything that writes.
   if (meta.readOnlyBash) matchers.push(`    - matcher: Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/read-only-bash'`)}`);
+  // `onFailure: block`: Claude Code otherwise runs the original command, unsandboxed, when the hook crashes or times out.
   // A role with `stageGuard` (the job worker) gets ONE hook for the edit family and Bash that applies the policy of the job's real stage.
-  if (meta.stageGuard) matchers.push(`    - matcher: ${PROTECT_MATCHER}|Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/stage-guard'`)}`);
+  if (meta.stageGuard) matchers.push(`    - matcher: ${PROTECT_MATCHER}|Bash\n      hooks:\n${hook(`'"$CLAUDE_PROJECT_DIR"/factory/bin/stage-guard'`, '\n          onFailure: block')}`);
   const pre = matchers.length ? [`  PreToolUse:\n${matchers.join('\n')}`] : [];
   const hooks = [`  Stop:\n    - hooks:\n${stop.join('\n')}`, ...pre].join('\n'); // Stop stays first: the desktop parses it
   const vars = { ...parts(role, meta, shared, { path: meta.stages ? folder : `${folder}/${meta.file}`, hookNote: '', stopHook: true, provider: 'claude' }), hooks, 'omit-claude-md': meta.guidance ? '\nomitClaudeMd: true' : '' };

@@ -98,10 +98,11 @@ export function wrapCommand(command, plan, cwd, tool) {
  * inside another, or one that does not block, never lets a command through.)
  */
 export function probe(plan, cwd, tool) {
+  if (!existsSync(cwd)) return { reason: `the directory the command would run in does not exist (${cwd})` };
   const run = (command) => {
     const wrapped = wrapCommand(command, plan, cwd, tool);
     if (wrapped.deny) return { reason: wrapped.deny };
-    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000, cwd: existsSync(cwd) ? cwd : undefined });
+    return spawnSync('/bin/sh', ['-c', wrapped.command], { encoding: 'utf8', timeout: 10_000, cwd });
   };
   const noop = run('exit 0');
   if (noop.reason) return noop;

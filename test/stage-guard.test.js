@@ -9,7 +9,8 @@ import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, renameSync
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { shellQuote } from '../factory/lib/sandbox.js';
+import { shellQuote, planOf, probe } from '../factory/lib/sandbox.js';
+import { isolationPolicy } from '../factory/lib/isolation.js';
 
 import { decide } from '../factory/lib/stage-guard.js';
 import { GIT_ENV, ID, buildSetup, git, setup } from './helpers/guard-job.js';
@@ -399,6 +400,13 @@ test('the sandbox probe runs in the effective directory, so it exercises the cd 
   const v = bashAt(s, 'ls', s.root, { platform: 'darwin', tool: { kind: 'sandbox-exec', path: script } });
   assert.match(v.deny, /must run in an OS sandbox and cannot/);
   assert.equal(readFileSync(rec, 'utf8').trim(), realpathSync(s.worktree));
+});
+
+test('the sandbox probe fails closed when the effective directory does not exist', () => {
+  const s = buildSetup();
+  const plan = planOf(isolationPolicy({ root: s.root, config: {} }, { id: ID, stage: 'build' }), s.root, 'darwin');
+  const v = probe(plan, join(s.root, 'no-such-dir'), { kind: 'sandbox-exec', path: '/usr/bin/true' });
+  assert.match(v.reason, /does not exist/);
 });
 
 test('build Bash: a missing sandbox still means no shell when the cwd is the main checkout', () => {

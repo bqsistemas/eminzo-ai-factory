@@ -13,6 +13,7 @@ hooks:
       hooks:
         - type: command
           command: '"$CLAUDE_PROJECT_DIR"/factory/bin/stage-guard'
+          onFailure: block
 omitClaudeMd: true
 ---
 Read `factory/roles/worker.md` and follow it exactly: it is your full role. The hooks above are the only Claude-specific part.
