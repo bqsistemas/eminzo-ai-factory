@@ -35,6 +35,7 @@ test('Codex role profiles map one-to-one to the existing Claude role contracts',
     'eminzo-review-ui.toml': 'review-ui',
     'eminzo-review-code.toml': 'review-code',
     'eminzo-approver.toml': 'approver',
+    'eminzo-worker.toml': 'worker',
   };
   assert.deepEqual(readdirSync(agentsDir).sort(), Object.keys(expected).sort());
   for (const [file, role] of Object.entries(expected)) {

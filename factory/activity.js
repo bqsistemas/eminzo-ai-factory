@@ -18,6 +18,7 @@ export const AGENTS = Object.freeze({
   'review-ui': agent('review-ui', 'UI review'),
   'review-code': agent('review-code', 'Code review'),
   approver: agent('approver', 'Approver'),
+  worker: agent('worker', 'Worker'),
 });
 
 /** Board columns, in pipeline order: [stage, label]. */

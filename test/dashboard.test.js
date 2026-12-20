@@ -70,7 +70,7 @@ test('AC-3: idle, unknown, and malformed jobs have no running agents', () => {
 
 test('AC-4: AGENTS matches .claude/agents/ with distinct, non-empty labels and icons', async () => {
   const fromFiles = (await agentNames()).sort();
-  assert.equal(fromFiles.length, 8, 'eight agent files');
+  assert.equal(fromFiles.length, 9, 'nine agent files');
   assert.deepEqual(Object.keys(AGENTS).sort(), fromFiles);
 
   for (const [name, { label, icon }] of Object.entries(AGENTS)) {
@@ -81,7 +81,7 @@ test('AC-4: AGENTS matches .claude/agents/ with distinct, non-empty labels and i
     assert.doesNotMatch(icon, /https?:|url\(|href|src=/i, `${name} icon has no external reference`);
   }
   const icons = Object.values(AGENTS).map((a) => a.icon);
-  assert.equal(new Set(icons).size, 8, 'eight distinct icons');
+  assert.equal(new Set(icons).size, 9, 'nine distinct icons');
 });
 
 test('AC-5: agentsHtml renders one labelled badge per running agent', () => {

@@ -15,14 +15,19 @@
 // consumed still cannot finish without its file, and nothing can loop forever.
 // Not verified: whether this Stop hook runs when an agent ends with SubagentHandback. This suite cannot
 // prove it, so the orchestrator's own `head -1` check of the file (the SKILLs) is the authority.
+//
+// `ensure-output --stage` (the job worker's hook) takes no file: it reads the stage from job.json of the job folder the
+// prompt names and checks that stage's output against the contract in stage-contracts.js. A stage the worker does not
+// own, a missing or unreadable job.json, or no job context all pass, like the other no-context paths.
 // Existing hook patterns are accepted verbatim, but only these fixed contracts are executable.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 
+import { isWorkerStage, stageContract } from './stage-contracts.js';
 import { Usage, factoryRoot, firstLine, isMain, readText, runCli } from './util.js';
 
-const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input)';
+const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input) | ensure-output --stage';
 // Blocks per agent transcript before the hook lets go.
 const MAX_BLOCKS = 2;
 const JOB_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
@@ -132,9 +137,27 @@ function folders(transcriptPath) {
   return {};
 }
 
+/** The stage in the job.json of a job folder of the main checkout; null when it cannot be read. */
+function jobStage(jobRel) {
+  let text;
+  try {
+    text = readText(join(factoryRoot(), jobRel, 'job.json'));
+  } catch {
+    return null;
+  }
+  try {
+    return JSON.parse(text ?? 'null')?.stage ?? null;
+  } catch {
+    // Fail open as with any unreadable job context, but say so: a corrupt job.json turns this check off.
+    process.stderr.write(`factory output contract: ${jobRel}/job.json is not valid JSON; the stage check is skipped.\n`);
+    return null;
+  }
+}
+
 function main(args) {
-  if (args.length !== 2) throw new Usage(USAGE);
-  const [template, pattern] = args;
+  const byStage = args[0] === '--stage';
+  if (byStage ? args.length !== 1 : args.length !== 2) throw new Usage(USAGE);
+  let [template, pattern] = args;
 
   const input = hookInput();
   // Only the agent's own transcript identifies its job; the main session's never does.
@@ -153,6 +176,16 @@ function main(args) {
     process.stderr.write(message);
     return 2;
   };
+  if (byStage) {
+    // Nothing to resolve against without an agent transcript, a job folder or a readable stage the worker owns.
+    if (!counter) return 0;
+    const jobRel = folders(transcript).job;
+    const stage = jobRel ? jobStage(jobRel) : null;
+    if (!isWorkerStage(stage)) return 0;
+    const contract = stageContract(stage);
+    template = `${jobRel}/${contract.output}`;
+    pattern = contract.firstLine;
+  }
   const regex = CONTRACTS.get(pattern);
   if (!regex) return fail(`factory output contract: unsupported first-line regex ${JSON.stringify(pattern)}.\n`);
 

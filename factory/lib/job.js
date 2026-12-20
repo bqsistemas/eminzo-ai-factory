@@ -16,7 +16,8 @@
 //   job <id> sync                      refresh gate/reviews from round files, cost from transcripts
 //   job <id> profile                   the builder's time by kind of command (wait, check, git, other) from its
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
-//   job <id> prompt                    the worker prompt contract, with Base, Base branch and Language
+//   job <id> prompt [--with-role]      the worker prompt contract, with Base, Base branch and Language; a worker stage adds a first `Stage:` line, and --with-role appends that stage's role
+//   job <id> role                      the role of the job's current worker stage (intake, spec or build)
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
@@ -85,6 +86,8 @@ import { hasLessonsSection, parseLast } from './lessons.js';
 import { computeMetrics, metricsText } from './metrics.js';
 import { overlapReport, overlaps } from './overlap.js';
 import { span } from './stacks.js';
+import { roleSection, stageRoleText } from './stage-role.js';
+import { isWorkerStage } from './stage-contracts.js';
 import { acsByRepo, normalizePlan, otherRepositories, parsePlan, planSummary, validatePlan } from './plan.js';
 import { knownRepoNames, mainRepoSlug } from './related-repos.js';
 import { engineGitTimeout, relatedRepos as relatedReposWith, remoteFor } from './related.js';
@@ -3590,17 +3593,20 @@ function budgetLine(c, job) {
 }
 
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
-function workerPrompt(c, id) {
+function workerPrompt(c, id, withRole = false) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
+  const role = withRole ? roleSection(c.root, job.stage) : ''; // refuses a stage the worker does not own, before any output
   const { base, branch } = baseRef(c.config);
   // Absolute paths of the main checkout, derived from the id (never from job.json): a relative one would resolve against the
   // worktree an agent works in, where no job folder exists.
   const folder = `${join(c.root, 'factory/jobs', job.id)}/`;
   return [
+    // Job folder, Round folder and Branch stay the first contiguous lines: cost.js reads them as the header.
     `Job folder: ${folder}`,
     ...(job.round >= 1 ? [`Round folder: ${folder}round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
+    ...(isWorkerStage(job.stage) ? [`Stage: ${job.stage}`] : []),
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
@@ -3622,7 +3628,14 @@ function workerPrompt(c, id) {
     ...(!job.guidance && job.round >= 1 && Object.keys(job.agents?.reviewers ?? {}).length && existsSync(join(c.root, 'factory/review.md')) ? ['Review policy: factory/review.md (main checkout)'] : []),
     ...contextLines(c, job),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
-  ].join('\n');
+  ].join('\n') + role;
+}
+
+/** `job <id> role`: the full role of the stage the job is at, for a worker that lost it (after a compaction). */
+function stageRole(c, id) {
+  const { job } = loadJob(c, id);
+  assertNotLegacy(job);
+  return stageRoleText(c.root, job.stage);
 }
 
 /** One `Context` line per context worktree, in order of name, and `moved` when the commit changed this round. The path is derived, never read from job.json. */
@@ -3714,7 +3727,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt [--with-role] | job <id> role | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -3807,8 +3820,10 @@ function main(args) {
     out = sync(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'profile' && args.length === 2) {
     out = profileJob(context(), first);
-  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && args.length === 2) {
-    out = workerPrompt(context(), first);
+  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && (args.length === 2 || (args.length === 3 && third === '--with-role'))) {
+    out = workerPrompt(context(), first, args.length === 3);
+  } else if (JOB_ID.test(first ?? '') && second === 'role' && args.length === 2) {
+    out = stageRole(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'building' && args.length === 3) {
     out = building(context(), first, third);
   } else if (JOB_ID.test(first ?? '') && second === 'merges' && args.length === 2) {

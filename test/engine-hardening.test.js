@@ -147,6 +147,7 @@ test('job <id> prompt prints the whole worker contract with Base, Base branch an
     `Job folder: ${join(s.root, 'factory/jobs', s.id)}/`,
     `Round folder: ${join(s.root, 'factory/jobs', s.id)}/round-2/`,
     `Branch: factory/${s.id}`,
+    'Stage: build',
     `Worktree: ${s.worktree}`,
     'Issue: #12',
     'Port: 3007',
