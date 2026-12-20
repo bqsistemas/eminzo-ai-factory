@@ -5,6 +5,7 @@
 import { readdirSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
+import { claudePriceKey } from './prices.js';
 import { readText } from './util.js';
 
 const count = (n) => (Number.isFinite(n) && n > 0 ? n : 0);
@@ -28,17 +29,18 @@ export function promptText(content) {
   return content.map((block) => (typeof block?.text === 'string' ? block.text : '')).join('\n');
 }
 
-/** USD of one assistant message, or null when its model has no price. */
-function messageUsd(message, aliases, prices) {
-  const model = typeof message.model === 'string' ? message.model : '';
-  const alias = aliases.find((a) => model.includes(a));
-  if (!alias) return null;
-  const p = prices[alias];
+/** USD of one assistant message, or null when its model has no price. The most specific price key wins (claudePriceKey). */
+function messageUsd(message, prices) {
+  const key = claudePriceKey(message.model, Object.keys(prices ?? {}));
+  if (key === null) return null;
+  const p = prices[key];
   const u = message.usage;
-  return (count(u.input_tokens) * p.input
-    + count(u.output_tokens) * p.output
-    + count(u.cache_creation_input_tokens) * p.cache_write
-    + count(u.cache_read_input_tokens) * p.cache_read) / 1e6;
+  const split = u.cache_creation;
+  const hasSplit = split && (Number.isFinite(split.ephemeral_5m_input_tokens) || Number.isFinite(split.ephemeral_1h_input_tokens));
+  const writes = hasSplit
+    ? count(split.ephemeral_5m_input_tokens) * p.cache_write + count(split.ephemeral_1h_input_tokens) * (p.cache_write_1h ?? p.cache_write)
+    : count(u.cache_creation_input_tokens) * p.cache_write;
+  return (count(u.input_tokens) * p.input + count(u.output_tokens) * p.output + writes + count(u.cache_read_input_tokens) * p.cache_read) / 1e6;
 }
 
 const ROLE = /^[a-z][a-z0-9-]*$/;
@@ -129,12 +131,11 @@ function* jobMessages(transcripts, jobId) {
  * @returns {{cost_usd: number, by_role: Record<string, number>, by_round: Record<string, number>}}
  */
 export function jobCostBreakdown(transcripts, jobId, prices) {
-  const aliases = Object.keys(prices ?? {});
   const byRole = new Map(), byRound = new Map();
   let total = 0;
   for (const { message, role, round, repeat } of jobMessages(transcripts, jobId)) {
     if (!message.usage || repeat) continue; // usage repeats on every content block
-    const usd = messageUsd(message, aliases, prices);
+    const usd = messageUsd(message, prices);
     if (usd === null) continue;
     total += usd;
     add(byRole, role, usd);
@@ -156,12 +157,11 @@ const addLeaf = (map, key, delta) => {
  * same roles and rounds. tool_calls counts `tool_use` blocks once per block id.
  */
 export function jobUsageBreakdown(transcripts, jobId, prices) {
-  const aliases = Object.keys(prices ?? {});
+  const keys = Object.keys(prices ?? {});
   const byRole = new Map(), byRound = new Map();
   const tools = new Set();
   for (const { message, role, round, repeat } of jobMessages(transcripts, jobId)) {
-    const model = typeof message.model === 'string' ? message.model : '';
-    if (!message.usage || !aliases.some((a) => model.includes(a))) continue;
+    if (!message.usage || claudePriceKey(message.model, keys) === null) continue;
     const u = message.usage;
     const blocks = Array.isArray(message.content) ? message.content : [];
     const calls = blocks.filter((b) => {
@@ -193,7 +193,6 @@ export function jobCost(transcripts, jobId, prices) {
  * else its person did there), so this is reported apart and never split across jobs.
  */
 export function orchestratorCost(dir, prices) {
-  const aliases = Object.keys(prices ?? {});
   let sessions = 0, total = 0;
   let names;
   try {
@@ -216,7 +215,7 @@ export function orchestratorCost(dir, prices) {
       const message = e?.type === 'assistant' ? e.message : null;
       if (!message?.usage || (message.id && seen.has(message.id))) continue;
       if (message.id) seen.add(message.id);
-      total += messageUsd(message, aliases, prices) ?? 0;
+      total += messageUsd(message, prices) ?? 0;
     }
     sessions += 1;
   }

@@ -220,7 +220,7 @@ Capability switches (`clarify`, `code_index`, `memory`, `issue_comments`) are of
 | `protected_tests` | `[]` | Tests the builder cannot edit |
 | `learnings` | `{ "share": true }` | `{ "share": false }` keeps each job's learning record on your machine instead of sharing it on the `factory/learnings` branch |
 
-Routing, models, lanes and prices are in the same file. See the [user guide](docs/guide.md) for spec review, run mode and issue claims.
+Routing, models and lanes are in the same file. Model prices are not: they are general (engine defaults, overridable in `~/.eminzo/config.json`; see [Cost](docs/guide.md#cost-and-model-prices)). See the [user guide](docs/guide.md) for spec review, run mode and issue claims.
 
 ## Guardrails
 

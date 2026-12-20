@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 import { codexAccounting, codexJobCost, codexJobUsage, jobCostBreakdown, jobUsageBreakdown } from '../factory/lib/cost.js';
 import { tempDir } from './helpers/tmp.js';
-import { isolatedHomeEnv } from './helpers/temp-home.js';
+import { homeConfigEnv, writeHomeConfig } from './helpers/temp-home.js';
 
 const PRICES = { opus: { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 } };
 const ID = '009-usage';
@@ -127,16 +127,18 @@ test('codexAccounting returns exactly what the two single-purpose functions retu
 });
 
 // ---- job sync -----------------------------------------------------------------------
-function syncFixture(job, config) {
+// `prices` is the general config (~/.eminzo/config.json): `{ prices }` for Claude, `{ codex_prices }` for Codex.
+function syncFixture(job, prices) {
+  const home = homeConfigEnv(prices);
   const base = tempDir('usage-sync-');
   const put = (file, text) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, text); };
   const jobFile = join(base, 'factory/jobs', job.id, 'job.json');
   put(jobFile, JSON.stringify({ stage: 'build', round: 1, reviews: {}, ...job, worktree: join(base, '.worktrees', job.id) }));
-  put(join(base, 'factory/config.json'), JSON.stringify(config));
+  put(join(base, 'factory/config.json'), '{}'); // a repository config carries no prices
   const run = (env) => spawnSync(fileURLToPath(new URL('../factory/bin/job', import.meta.url)), [job.id, 'sync'], {
-    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, ...env },
+    encoding: 'utf8', env: { ...process.env, ...home, FACTORY_ROOT: base, ...env },
   });
-  return { base, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
+  return { base, home, put, run, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
 }
 
 test('job sync writes usage_by_agent next to cost_by_agent for Claude, and keeps cost_by_agent identical', () => {
@@ -165,14 +167,14 @@ test('job sync keeps the known cost and usage when the transcripts are pruned, a
   assert.deepEqual(pruned.usage_by_agent, first.usage_by_agent);
   assert.deepEqual(pruned.cost_by_agent, first.cost_by_agent);
 
-  const cx = syncFixture({ id: ID, provider: 'codex' }, { providers: { codex: { prices: CPRICES } } });
+  const cx = syncFixture({ id: ID, provider: 'codex' }, { codex_prices: CPRICES });
   const sessions = join(cx.base, 'sessions');
   const wt = join(cx.base, '.worktrees', ID);
   cx.put(join(sessions, 'rollout.jsonl'), session('s-build', [prompt(contract(1, 'builder')), ev('turn_context', { cwd: wt, model: 'model' }), snap(1000, 100)])
     .replace(`"cwd":"${cjob.worktree}"`, `"cwd":"${wt}"`));
   assert.equal(cx.run({ FACTORY_CODEX_SESSIONS: sessions }).status, 0);
   assert.deepEqual(cx.read().usage_by_agent.by_role.builder, leaf(1000, 100, 0, null, null));
-  cx.put(join(cx.base, 'factory/config.json'), JSON.stringify({ providers: { codex: { prices: {} } } }));
+  writeHomeConfig(cx.home, {});
   assert.equal(cx.run({ FACTORY_CODEX_SESSIONS: sessions }).status, 0);
   assert.equal(Object.hasOwn(cx.read(), 'usage_by_agent'), false);
 });

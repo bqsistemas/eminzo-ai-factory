@@ -5,22 +5,20 @@ escritor de `job.json` y `board.json`. No se requiere un proceso adicional.
 
 ## Configuration
 
-Los precios Claude existentes siguen en `prices`, sin cambios. Para Codex,
-configurá `providers.codex.prices` con claves que coincidan exactamente con
+Los precios no viven en el `factory/config.json` de cada repositorio: son
+generales. El motor trae una tabla por defecto (`factory/lib/prices.js`, con
+`gpt-6-luna` y `gpt-6.1-sol`) y `~/.eminzo/config.json` puede sobrescribir o
+agregar modelos en `codex_prices`, con claves que coincidan exactamente con
 `turn_context.model` del rollout y valores USD por millón de tokens:
 
 ```json
 {
-  "providers": {
-    "codex": {
-      "prices": {
-        "your-exact-model-id": {
-          "input": 10,
-          "cache_read": 2,
-          "cache_write": 5,
-          "output": 20
-        }
-      }
+  "codex_prices": {
+    "your-exact-model-id": {
+      "input": 10,
+      "cache_read": 2,
+      "cache_write": 5,
+      "output": 20
     }
   }
 }
@@ -28,8 +26,10 @@ configurá `providers.codex.prices` con claves que coincidan exactamente con
 
 **Los números del ejemplo son sintéticos, no tarifas del proveedor.** Cargá las
 tarifas verificadas de tu cuenta. Los cuatro valores deben ser números finitos
-no negativos; cero explícito es válido. El mapa predeterminado está vacío:
-Factory no inventa tarifas para los aliases locales `gpt-6-*`.
+no negativos; cero explícito es válido. Una entrada mal formada se ignora con un
+aviso. Un modelo sin precio deja el costo `unavailable`: Factory no inventa
+tarifas. Un `providers.codex.prices` que quede en el `factory/config.json` de un
+repositorio se ignora y `eminzo doctor` avisa que se movió.
 
 ## Sources and attribution
 

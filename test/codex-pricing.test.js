@@ -2,9 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { codexJobCost } from '../factory/lib/cost.js';
+import { DEFAULT_CODEX_PRICES, DEFAULT_PRICES } from '../factory/lib/prices.js';
 
 const config = JSON.parse(readFileSync(new URL('../factory/config.json', import.meta.url)));
-const prices = config.providers.codex.prices;
+// Prices are general: the engine defaults (and ~/.eminzo/config.json), never this repository's factory/config.json.
+const prices = DEFAULT_CODEX_PRICES;
 const root = '/repo';
 const job = { id: '036-pricing', worktree: `${root}/.worktrees/036-pricing` };
 const usage = {
@@ -45,11 +47,8 @@ test('AC-4: missing session association or exact model price remains unavailable
   }
 });
 
-test('AC-5: Claude provider pricing remains unchanged', () => {
-  assert.deepEqual(config.prices, {
-    fable: { input: 0, output: 0, cache_write: 0, cache_read: 0 },
-    opus: { input: 5, output: 25, cache_write: 6.25, cache_read: 0.5 },
-    sonnet: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
-    haiku: { input: 1, output: 5, cache_write: 1.25, cache_read: 0.1 },
-  });
+test('AC-5: the repository config carries no prices; the Claude defaults live in the engine', () => {
+  assert.equal(Object.hasOwn(config, 'prices'), false);
+  assert.equal(Object.hasOwn(config.providers.codex, 'prices'), false);
+  assert.deepEqual(DEFAULT_PRICES.opus, DEFAULT_PRICES['opus-5-5']);
 });

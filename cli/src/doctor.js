@@ -31,6 +31,7 @@ const { relatedReposProblems } = await engineModule('related-repos.js');
 const { setupStatus } = await engineModule('setup-status.js');
 const { adrCheckStatus } = await engineModule('adr-checks.js');
 const { probeSqlite } = await engineModule('index-db.js');
+const { legacyRepoPrices } = await engineModule('prices.js');
 
 // The root instruction files every agent reads. Advice only: the working tree is read, not the pinned commit.
 const ROOT_GUIDES = ['CLAUDE.md', 'AGENTS.md'];
@@ -308,6 +309,10 @@ export function checks({ version, home, env = process.env, cwd = process.cwd(), 
       add('engine', 'fail', 'engine range', err.message, info);
     }
   }
+  try {
+    const legacy = legacyRepoPrices(JSON.parse(readFileSync(configFile, 'utf8')));
+    if (legacy.length) add('legacy_prices', 'warn', 'model prices', `factory/config.json still has ${legacy.join(', ')}; the engine ignores them. Prices come from the engine defaults and ~/.eminzo/config.json (prices, codex_prices); remove them from the repository`, { label: 'Model prices' });
+  } catch { /* an unreadable config is reported by the engine range check */ }
   const related = { config: addRelatedRepos(add, configFile) };
   let project = '';
   try { project = readFileSync(join(root, 'factory', 'project.md'), 'utf8'); } catch { /* missing */ }

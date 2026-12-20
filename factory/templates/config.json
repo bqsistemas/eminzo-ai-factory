@@ -47,10 +47,6 @@
       }
     },
     "codex": {
-      "prices": {
-        "gpt-6-luna": { "input": 0.10, "output": 0.50, "cache_read": 0.01, "cache_write": 0.125 },
-        "gpt-6.1-sol": { "input": 2.00, "output": 10.00, "cache_read": 0.10, "cache_write": 2.50 }
-      },
       "models": {
         "intake": "gpt-6-luna",
         "spec-writer": { "low": "gpt-6-luna", "medium": "gpt-6-luna", "high": "gpt-6.1-sol" },
@@ -68,12 +64,6 @@
         }
       }
     }
-  },
-  "prices": {
-    "fable": { "input": 0, "output": 0, "cache_write": 0, "cache_read": 0 },
-    "opus": { "input": 5, "output": 25, "cache_write": 6.25, "cache_read": 0.5 },
-    "sonnet": { "input": 3, "output": 15, "cache_write": 3.75, "cache_read": 0.3 },
-    "haiku": { "input": 1, "output": 5, "cache_write": 1.25, "cache_read": 0.1 }
   },
   "review_paths": {
     "ui": ["**/*.css", "**/*.html"],

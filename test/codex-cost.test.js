@@ -11,7 +11,7 @@ import { stageDetails } from '../factory/job-files.js';
 import { formatCost, headerStats } from '../factory/header-stats.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
 import { tempDir } from './helpers/tmp.js';
-import { isolatedHomeEnv } from './helpers/temp-home.js';
+import { homeConfigEnv, writeHomeConfig } from './helpers/temp-home.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const root = '/repo';
@@ -41,14 +41,15 @@ function fixture(t) {
   const write = (file, value) => { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, value); };
   const id = job.id;
   const stored = { ...job, worktree: join(base, '.worktrees', id), stage: 'build', issue: 44, round: 1, reviews: {}, cost_usd: 0 };
-  write(join(base, 'factory/config.json'), JSON.stringify({ prices: { opus: price }, providers: { codex: { prices } } }));
+  write(join(base, 'factory/config.json'), JSON.stringify({}));
+  const home = homeConfigEnv({ prices: { opus: price }, codex_prices: prices }); // prices are general, not the repository's
   write(join(base, 'factory/jobs', id, 'job.json'), JSON.stringify(stored));
   write(join(sessions, '2026/10/30/rollout.jsonl'), rollout([context(), snapshot()], { cwd: stored.worktree }));
   const cli = (...args) => spawnSync(join(repo, 'factory/bin/job'), args, {
-    encoding: 'utf8', env: { ...process.env, ...isolatedHomeEnv(), FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions, FACTORY_TRANSCRIPTS: transcripts },
+    encoding: 'utf8', env: { ...process.env, ...home, FACTORY_ROOT: base, FACTORY_CODEX_SESSIONS: sessions, FACTORY_TRANSCRIPTS: transcripts },
   });
   const readJob = () => JSON.parse(readFileSync(join(base, 'factory/jobs', id, 'job.json'), 'utf8'));
-  return { base, sessions, transcripts, write, cli, readJob, stored };
+  return { base, home, sessions, transcripts, write, cli, readJob, stored };
 }
 
 test('AC-1: Codex sync prices uncached input, cache read/write and output without double-counting reasoning', (t) => {
@@ -118,7 +119,7 @@ test('AC-4: missing prices/models/usage and invalid counters yield null, not a f
 
 test('AC-4: sync persists unavailable state in job and board without leaking rollout text', (t) => {
   const f = fixture(t);
-  f.write(join(f.base, 'factory/config.json'), JSON.stringify({ providers: { codex: { prices: {} } } }));
+  writeHomeConfig(f.home, {}); // no price for the model: unavailable
   const res = f.cli(job.id, 'sync');
   assert.equal(res.status, 0, res.stderr);
   assert.match(res.stdout, /unavailable/);
