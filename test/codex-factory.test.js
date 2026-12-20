@@ -25,11 +25,8 @@ test('Codex factory skill exposes the same commands and state invariants', () =>
   assert.match(skill, /Claude.*Codex|Codex.*Claude/s);
 });
 
-test('Codex role profiles map one-to-one to the existing Claude role contracts', () => {
+test('Codex profiles map one-to-one to the agents (the worker, the reviewers, the approver); the stage roles have no profile', () => {
   const expected = {
-    'eminzo-intake.toml': 'intake',
-    'eminzo-spec-writer.toml': 'spec-writer',
-    'eminzo-builder.toml': 'builder',
     'eminzo-review-security.toml': 'review-security',
     'eminzo-review-ux.toml': 'review-ux',
     'eminzo-review-ui.toml': 'review-ui',

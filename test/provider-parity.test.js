@@ -18,6 +18,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { acceptsFirstLine } from '../factory/lib/stage-contracts.js';
+
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
 const config = JSON.parse(read('factory/config.json'));
@@ -46,13 +48,17 @@ test('providers.claude and providers.codex declare the same lanes, when lanes ex
 });
 
 // Role bodies are neutral (factory/roles/); `.claude/agents/` holds thin wrappers with the frontmatter.
-const roles = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
+// The stage roles (intake, spec-writer, builder) have no agent: the worker receives them with `job <id> prompt --with-role`.
+const STAGE_ROLES = ['builder', 'intake', 'spec-writer'];
+const allRoles = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).map((f) => f.slice(0, -3)).sort();
+const roles = allRoles.filter((role) => !STAGE_ROLES.includes(role));
 
 // The job worker owns one output per stage, not one file (test/worker-agent.test.js covers it), so the single-file tables below skip it.
 const fileRoles = roles.filter((role) => role !== 'worker');
 
 test('every role has one Claude wrapper and one Codex profile pointing at that same role body, and no profile is orphaned', () => {
   assert.ok(roles.length > 0);
+  for (const role of STAGE_ROLES) assert.ok(allRoles.includes(role), `${role} stays as a role file for \`job <id> role\``);
   const profiles = readdirSync(join(repo, '.codex/agents')).filter((f) => f.endsWith('.toml')).sort();
   assert.deepEqual(profiles, roles.map((role) => `eminzo-${role}.toml`));
   for (const role of roles) {
@@ -75,9 +81,6 @@ test('both orchestrator skills carry the same set of rule markers', () => {
 
 // P0-2: the output contract. file = what the role owns; token = its first-line protocol.
 const OUTPUT = {
-  intake: { file: '{job}/intake.md', token: /^(ACCEPT|NEEDS-INFO|REJECT)\b/, samples: ['ACCEPT', 'NEEDS-INFO', 'REJECT'] },
-  'spec-writer': { file: '{job}/spec.md', token: /^# Spec: /, samples: ['# Spec: Dark mode'] },
-  builder: { file: '{job}/build.md', token: /^STATUS: (READY|BLOCKED)\b/, samples: ['STATUS: READY', 'STATUS: BLOCKED'] },
   'review-code': { file: '{round}/review-code.md', token: /^VERDICT: (PASS|CHANGES)\b/, samples: ['VERDICT: PASS', 'VERDICT: CHANGES'] },
   'review-security': { file: '{round}/review-security.md', token: /^VERDICT: (PASS|CHANGES)\b/, samples: ['VERDICT: PASS', 'VERDICT: CHANGES'] },
   'review-ui': { file: '{round}/review-ui.md', token: /^VERDICT: (PASS|CHANGES)\b/, samples: ['VERDICT: PASS', 'VERDICT: CHANGES'] },
@@ -126,9 +129,6 @@ test('every Claude role wires a Stop hook to ensure-output for the file it owns'
 
 test('hook regexes reject near-miss first lines', () => {
   const nearMiss = {
-    intake: ['ACCEPTED', 'REJECTED', 'NEEDS-INFOS'],
-    'spec-writer': ['# Spec:', '#Spec: x'],
-    builder: ['STATUS: READYX', 'STATUS: BLOCKEDX', 'STATUS: DONE'],
     approver: ['APPROVED', 'ESCALATED'],
   };
   for (const role of fileRoles) {
@@ -139,10 +139,22 @@ test('hook regexes reject near-miss first lines', () => {
   }
 });
 
-test('the builder has no nudge Stop hook, only ensure-output', () => {
-  const commands = stopCommands(read('.claude/agents/eminzo-builder.md'));
+test('the worker has no nudge Stop hook, only ensure-output (per stage)', () => {
+  const commands = stopCommands(read('.claude/agents/eminzo-worker.md'));
   assert.ok(!commands.some((c) => c.includes('factory/bin/nudge')));
-  assert.ok(commands.some((c) => c.includes('factory/bin/ensure-output')));
+  assert.ok(commands.some((c) => /factory\/bin\/ensure-output --stage/.test(c)));
+});
+
+test('the stage first lines the worker is held to accept their tokens and reject near misses', () => {
+  const samples = {
+    intake: [['ACCEPT', 'NEEDS-INFO', 'REJECT'], ['ACCEPTED', 'REJECTED', 'NEEDS-INFOS']],
+    spec: [['# Spec: Dark mode'], ['# Spec:', '#Spec: x']],
+    build: [['STATUS: READY', 'STATUS: BLOCKED'], ['STATUS: READYX', 'STATUS: BLOCKEDX', 'STATUS: DONE']],
+  };
+  for (const [stage, [good, bad]] of Object.entries(samples)) {
+    for (const line of good) assert.ok(acceptsFirstLine(stage, line), `${stage} accepts ${line}`);
+    for (const line of bad) assert.ok(!acceptsFirstLine(stage, line), `${stage} rejects ${line}`);
+  }
 });
 
 test('every Claude wrapper has the Before you finish section (generated from the template)', () => {
@@ -159,10 +171,7 @@ test('every Claude wrapper has the Before you finish section (generated from the
 });
 
 // What each Codex profile must show: the full path of its own file and its own tokens.
-const TOKENS = {
-  intake: ['ACCEPT', 'NEEDS-INFO', 'REJECT'], 'spec-writer': ['# Spec: '],
-  builder: ['STATUS: READY', 'STATUS: BLOCKED'], approver: ['APPROVE', 'ESCALATE'],
-};
+const TOKENS = { approver: ['APPROVE', 'ESCALATE'] };
 
 test('every Codex profile names its own output file and tokens', () => {
   for (const role of fileRoles) {

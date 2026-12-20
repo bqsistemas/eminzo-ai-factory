@@ -88,11 +88,16 @@ The build stage writes code, so it is isolated by an OS sandbox, not by reading 
 
 **The engine refuses to start build without a verified sandbox:** every transition into build, and `job <id> worker` at build, is refused with "build needs a verified OS sandbox for <provider>" when the runtime's `osSandbox` capability is not true. Today that means a Codex job cannot enter build until its per-subagent sandbox is verified with a live model run.
 
+**The live probe at build entry.** A true capability is not enough: the same adapter probe the hook runs (`checkSandbox` in `factory/lib/sandbox.js`) also runs at every transition into build (after the stage close check, so a close-check refusal is never hidden) and at `job <id> worker` at build. Failure modes, each with its own reason in the refusal: the sandbox tool is missing (`sandbox-exec` on macOS, `bwrap` on Linux); the probe cannot run a command, which usually means the engine itself runs inside another sandbox (run the orchestrator outside Claude's or Codex's own sandbox) or, on Ubuntu 24.04 and later, that unprivileged user namespaces are blocked for `bwrap` (an AppArmor policy); the sandbox starts but does not block a write into the main checkout; the OS has no sandbox (Windows). Cost: 2 process spawns per build entry or worker call (about 70 ms on macOS), plus 2 per build Bash call in the hook.
+
+**Codex until it is verified.** `job new` (including a `default_provider` of codex), `job new --provider codex` and `job <id> provider codex` are refused with "codex cannot build yet: its OS sandbox is not verified"; the same capability unblocks them when `osSandbox` becomes true. A job already at build whose provider has no verified sandbox gets no worker: the refusal names the way out, `job <id> provider claude`, or parking it with `job <id> to needs-human`. A build worker that reports `STATUS: BLOCKED os-sandbox: <reason>` is parked with `needs-human`; `job <id> promote` refuses it.
+
+**The test-only override.** `EMINZO_TEST_RUNTIME_CAPS=codex:osSandbox` grants a capability only when `NODE_TEST_CONTEXT` is set (`node --test` sets it), `FACTORY_ROOT` is set and its real path is inside the real path of the OS temp folder (itself at least two path segments deep). A real repository is never under the temp folder, so the variable cannot reach one.
+
 Residual limits (the sandbox restricts writes, nothing more):
 - The network, credentials (`~/.ssh`, `gh` auth) and IPC stay open, so a worker could still `git push` or call `gh` outside `publish`. Backstops: the gate, the reviewers and branch protections of the remote.
 - The temp folders are shared between jobs (and with the rest of the machine): one job can read or overwrite another's temp files.
 - Linux binds `build.md` and `plan.md` only when they already exist (the Write tool still writes them), and bwrap runs without a pid namespace.
-- The probe costs about two process spawns per build Bash call.
 - Claude's native `/sandbox` nests badly with `sandbox-exec`: the probe fails and the shell is denied (fail closed).
 - The edit tools are path-guarded, including a refusal to write `<worktree>/.git`; they are not in the sandbox.
 

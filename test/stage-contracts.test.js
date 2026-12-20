@@ -24,25 +24,30 @@ test('a stage the worker does not own has no contract', () => {
   assert.throws(() => stageContract('review'), /not a worker stage: review/);
 });
 
-test('drift: each contract matches its role in agents.json (output file, extra files, first line)', () => {
+test('drift: each contract matches agents.json worker.stages (output file, extra files, first-line tokens) and its role file', () => {
+  const { stages } = agents.worker;
+  assert.deepEqual(Object.keys(stages), WORKER_STAGES);
   for (const stage of WORKER_STAGES) {
     const c = stageContract(stage);
-    const meta = agents[c.role];
-    assert.ok(meta, `${stage}: role ${c.role} is in agents.json`);
     assert.ok(existsSync(join(repo, 'factory/roles', `${c.role}.md`)), `${stage}: factory/roles/${c.role}.md exists`);
-    assert.equal(c.output, meta.file);
-    assert.deepEqual(c.alsoWrites, meta.alsoWrites ?? []);
-    assert.equal(c.firstLine, meta.regex);
+    assert.equal(c.output, stages[stage].file);
+    assert.deepEqual(c.alsoWrites, stages[stage].alsoWrites ?? []);
+    // The first line the engine accepts names the same tokens the worker is told to print.
+    const alternatives = c.firstLine.match(/\(([^)]+)\)/)?.[1]?.split('|') ?? [c.firstLine.replace(/^\^/, '')];
+    for (const token of alternatives) assert.ok(stages[stage].tokens.includes(token.replace(/^# Spec: $/, '# Spec:')), `${stage}: ${token} is in the tokens`);
   }
 });
 
-test('permissions agree with the tools each role is given', () => {
-  const edits = (role) => /\b(Edit|MultiEdit|NotebookEdit)\b/.test(agents[role].tools);
-  for (const stage of WORKER_STAGES) {
-    const c = stageContract(stage);
-    assert.equal(edits(c.role), c.permission === 'worktree', `${stage}: ${c.role} tools are ${agents[c.role].tools}`);
-    if (c.permission === 'read' && /\bBash\b/.test(agents[c.role].tools)) assert.equal(agents[c.role].readOnlyBash, true, `${stage}: Bash is read-only`);
+test('the classic per-stage agents are gone from agents.json; the stage roles stay as files', () => {
+  for (const role of ['intake', 'spec-writer', 'builder']) {
+    assert.equal(agents[role], undefined, role);
+    assert.ok(existsSync(join(repo, 'factory/roles', `${role}.md`)), role);
   }
+});
+
+test('permissions: only the worktree stage (build) is one the worker may edit source in', () => {
+  assert.match(agents.worker.tools, /\bEdit\b/);
+  assert.deepEqual(WORKER_STAGES.filter((s) => stageContract(s).permission === 'worktree'), ['build']);
 });
 
 test('a kit install, which ships factory/lib but not factory/templates, can load the contracts', () => {

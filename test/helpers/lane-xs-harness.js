@@ -110,6 +110,7 @@ function setup({ viewer = 'factory-owner', autoMerge } = {}) {
 
   const env = {
     ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
+    EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox', // see test/helpers/job-harness.js
   };
   const jobsDir = join(root, 'factory/jobs');
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));

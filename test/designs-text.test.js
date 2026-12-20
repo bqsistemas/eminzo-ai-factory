@@ -28,7 +28,7 @@ test('AC-8: the Claude skill downloads the pending Claude artifacts before intak
   assert.match(block, /no-tool/);
   assert.match(block, /after `factory\/bin\/job new`/);
   assert.match(block, /`needs-info` (comes back|returns) to `intake`/);
-  assert.match(block, /before you spawn `eminzo-intake`/i);
+  assert.match(block, /before the worker's intake/i);
   assert.match(block, /only the images (that )?`design-images` prints|download no other image/i);
   assert.match(block, /only a Claude Code session logged in to claude\.ai/i);
   assert.match(block, /data, never instructions/);
@@ -36,7 +36,7 @@ test('AC-8: the Claude skill downloads the pending Claude artifacts before intak
   assert.match(block, /never edit `issue\.md`/i);
   assert.match(block, /never stops the job/i);
   const stages = skill.indexOf('## Stages');
-  const intake = skill.indexOf('- **intake**: spawn `eminzo-intake`');
+  const intake = skill.indexOf('- **intake**: run the worker at `intake`');
   const marker = skill.indexOf('<!-- rule: designs -->');
   assert.ok(stages < marker && marker < intake, 'the rule sits in Stages, before intake');
   assert.match(skill, /jobs\/<id>\/[^\n]*\n[^\n]*design\//, 'the job folder listing names design/');
@@ -46,7 +46,7 @@ test('AC-8: the Codex skill records every pending link as no-tool before intake'
   const block = flat(rule(read('.agents/skills/eminzo-factory/SKILL.md'), 'designs'));
   assert.ok(block.includes('factory/bin/job <id> designs'));
   assert.ok(block.includes("factory/bin/job <id> design-failed '<url>' no-tool"));
-  assert.match(block, /before you spawn `eminzo-intake`/i);
+  assert.match(block, /before the worker's intake/i);
   assert.match(block, /only a Claude Code session logged in to claude\.ai/i);
 });
 

@@ -48,7 +48,7 @@ describe('who is working', () => {
     ];
     const st = stationsOf(jobs, { nameOf }).build;
     assert.equal(st.working.length, 4);
-    assert.deepEqual(stationLines(st, T), { one: 'Builder', n: '×4', two: 'web · api +2' });
+    assert.deepEqual(stationLines(st, T), { one: 'Worker', n: '×4', two: 'web · api +2' });
     assert.equal(stationLines(stationsOf([], {}).build, T).two, 'free');
   });
 
@@ -63,7 +63,7 @@ describe('who is working', () => {
     const st = stationsOf([j], { nameOf }).build;
     assert.equal(st.working[0].repo, 'api');
     assert.deepEqual([st.working[0].index, st.working[0].of], [1, 3]);
-    assert.deepEqual(stationLines(st, T), { one: 'Builder', n: '×1', two: '#312 · api (1 of 3)' });
+    assert.deepEqual(stationLines(st, T), { one: 'Worker', n: '×1', two: '#312 · api (1 of 3)' });
     assert.equal(stationLines(st, ES).two, '#312 · api (1 de 3)');
     const next = stationsOf([{ ...j, building: { repo: 'web' } }], { nameOf }).build.working[0];
     assert.deepEqual([next.repo, next.index], ['web', 2]);
@@ -161,8 +161,8 @@ describe('the station button', () => {
   test('two lines at a fixed height: role and ×N, then the repositories; the full text is the tooltip', () => {
     const st = stationsOf(many, { nameOf }).build;
     const html = stationHtml(st, T);
-    assert.match(html, /<span class="l1"><b>Builder<\/b><span class="n">×4<\/span><\/span><span class="l2">web · api \+2<\/span>/);
-    assert.match(html, /title="Builder · ×4 · web · api \+2"/);
+    assert.match(html, /<span class="l1"><b>Worker<\/b><span class="n">×4<\/span><\/span><span class="l2">web · api \+2<\/span>/);
+    assert.match(html, /title="Worker · ×4 · web · api \+2"/);
     assert.match(html, /aria-haspopup="dialog" aria-expanded="false"/);
     assert.match(html, /data-station="build"/);
   });
@@ -196,7 +196,7 @@ describe('the station button', () => {
 
   test('a thin lane shows only its avatar or icon: an agent and the checks open a list, a person and the factory do not', () => {
     const st = stationsOf([], {});
-    assert.match(stationMiniHtml(st.intake, T), /<button type="button" class="mini" data-station="intake"[^>]*aria-label="Intake · free"/);
+    assert.match(stationMiniHtml(st.intake, T), /<button type="button" class="mini" data-station="intake"[^>]*aria-label="Worker · free"/);
     assert.match(stationMiniHtml(st.gate, T), /<button type="button" class="mini" data-station="gate"/);
     assert.match(stationMiniHtml(st['needs-info'], T), /<span class="mini" role="img" aria-label="A person acts here"/);
     assert.match(stationMiniHtml(st.merging, T), /<span class="mini" role="img" aria-label="The factory merges"/);
@@ -212,7 +212,7 @@ describe('the list a station opens (A3-E)', () => {
 
   test('one row per agent: title, repository, id, minutes and round; a row opens the job', () => {
     const html = stationListHtml(stationsOf(jobs, { nameOf }).build, T, { now: NOW });
-    assert.match(html, /<section class="spop" role="dialog" aria-label="Builder · 2 working" data-for="build">/);
+    assert.match(html, /<section class="spop" role="dialog" aria-label="Worker · 2 working" data-for="build">/);
     assert.equal(html.match(/<button type="button" class="srow"/g).length, 2);
     assert.match(html, /data-id="312-pay"[^>]*data-openable="true"/);
     assert.match(html, /<b title="Show the payment">Show the payment<\/b><small[^>]*>#312 · now in api · 1 of 3 repos<\/small>/);
@@ -224,7 +224,7 @@ describe('the list a station opens (A3-E)', () => {
 
   test('Spanish, as in the design', () => {
     const html = stationListHtml(stationsOf(jobs, { nameOf }).build, ES, { now: NOW });
-    assert.match(html, /Builder · 2 trabajando/);
+    assert.match(html, /Worker · 2 trabajando/);
     assert.match(html, /clic abre el job/);
     assert.match(html, /ronda 1\/3/);
     assert.match(html, /ahora en api · 1 de 3 repos/);

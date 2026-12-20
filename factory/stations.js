@@ -11,11 +11,11 @@ const fill = (template, values) => String(template ?? '').replace(/\{(\w+)\}/g, 
 
 /** The kinds of station by stage. `none` stages (Merged, Rejected) have no station. */
 export const STATIONS = Object.freeze({
-  intake: Object.freeze({ kind: 'agent', agent: 'intake' }),
+  intake: Object.freeze({ kind: 'agent', agent: 'worker' }),
   'needs-info': Object.freeze({ kind: 'person', action: 'actReply' }),
-  spec: Object.freeze({ kind: 'agent', agent: 'spec-writer' }),
+  spec: Object.freeze({ kind: 'agent', agent: 'worker' }),
   'spec-review': Object.freeze({ kind: 'person', action: 'actReviewSpec' }),
-  build: Object.freeze({ kind: 'agent', agent: 'builder' }),
+  build: Object.freeze({ kind: 'agent', agent: 'worker' }),
   gate: Object.freeze({ kind: 'machine', role: 'checks' }),
   review: Object.freeze({ kind: 'agents' }),
   approve: Object.freeze({ kind: 'agent', agent: 'approver' }),
@@ -39,6 +39,7 @@ export const AGENT_LOOK = Object.freeze({
   intake: Object.freeze({ color: '#38bdf8', label: 'roleIntake' }),
   'spec-writer': Object.freeze({ color: '#8b5cf6', label: 'roleSpec' }),
   builder: Object.freeze({ color: '#f59e0b', label: 'roleBuilder' }),
+  worker: Object.freeze({ color: '#0891b2', label: 'roleWorker' }),
   approver: Object.freeze({ color: '#22c55e', label: 'roleApprover' }),
   ...Object.fromEntries(LENSES.map((l) => [l.agent, Object.freeze({ color: l.color, label: l.label, lens: l.key })])),
 });
@@ -58,7 +59,7 @@ function workItem(job, agent, nameOf) {
   let repo = job.repository && nameOf ? nameOf(job.repository) ?? null : null;
   let index = null;
   let of = null;
-  if (agent === 'builder' && isMultiRepo(job)) {
+  if (agent === 'worker' && job.stage === 'build' && isMultiRepo(job)) {
     const repos = jobRepos(job);
     const at = repos.findIndex((r) => r.name === (job.building?.repo ?? repos.find((r2) => !r2.merged)?.name));
     if (at >= 0) { repo = repos[at].name; index = at + 1; of = repos.length; }

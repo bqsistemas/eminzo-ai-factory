@@ -90,9 +90,10 @@ const pillHtml = ([tone, label], href = null) => (href
   : `<span class="pill ${tone}">${esc(label)}</span>`);
 
 function agentsText(job, T) {
+  const worker = job.models?.worker;
   const builder = job.models?.builder ?? (typeof job.agents?.builder === 'string' ? job.agents.builder : null);
   const lenses = Object.keys(isObject(job.agents?.reviewers) ? job.agents.reviewers : isObject(job.reviews) ? job.reviews : {});
-  const parts = [builder ? `${text(T, 'drawerBuilder')} ${builder}` : null, lenses.length ? `${text(T, 'drawerReviewers')} ${lenses.join(', ')}` : null].filter(Boolean);
+  const parts = [worker ? `${text(T, 'drawerWorker')} ${worker}` : builder ? `${text(T, 'drawerBuilder')} ${builder}` : null, lenses.length ? `${text(T, 'drawerReviewers')} ${lenses.join(', ')}` : null].filter(Boolean);
   return parts.length ? parts.join(' · ') : '—';
 }
 

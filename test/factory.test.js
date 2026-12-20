@@ -15,21 +15,18 @@ const read = (rel) => readFileSync(join(repo, rel), 'utf8');
 const frontmatter = (text) => text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
 const field = (front, name) => front.match(new RegExp(`^${name}:\\s*(.+)$`, 'm'))?.[1].trim();
 
-test('AC-8: nine agents; intake runs on fable without Bash, Edit or WebFetch; builder declares hooks but no nudge', () => {
+test('AC-8: six agents (the worker, four reviewers, the approver); the worker declares hooks but no nudge; no classic stage agent is left', () => {
   const dir = join(repo, '.claude/agents');
   const files = readdirSync(dir).filter((f) => f.endsWith('.md'));
-  assert.equal(files.length, 9, 'nine agent files');
+  assert.equal(files.length, 6, 'six agent files');
+  for (const gone of ['intake', 'spec-writer', 'builder']) assert.ok(!files.includes(`eminzo-${gone}.md`), `eminzo-${gone} is not an agent any more`);
 
-  const intake = frontmatter(read('.claude/agents/eminzo-intake.md'));
-  assert.equal(field(intake, 'name'), 'eminzo-intake');
-  assert.equal(field(intake, 'model'), 'fable');
-  const tools = field(intake, 'tools').split(',').map((s) => s.trim());
-  for (const banned of ['Bash', 'Edit', 'WebFetch']) assert.ok(!tools.includes(banned), `intake has no ${banned}`);
+  const worker = frontmatter(read('.claude/agents/eminzo-worker.md'));
+  assert.equal(field(worker, 'name'), 'eminzo-worker');
+  assert.doesNotMatch(worker, /factory\/bin\/nudge/, 'the worker does not run the nudge at stop');
+  assert.match(worker, /^hooks:/m, 'worker frontmatter declares hooks');
 
-  const builder = frontmatter(read('.claude/agents/eminzo-builder.md'));
-  assert.doesNotMatch(builder, /factory\/bin\/nudge/, 'the builder no longer runs the nudge at stop');
-  assert.match(builder, /^hooks:/m, 'builder frontmatter declares hooks');
-
+  // The six agents plus the three classic stage characters, kept for old jobs' history and the stage cards.
   assert.equal(Object.keys(AVATARS).length, 9);
   assert.equal(Object.keys(AGENTS).length, 9);
   assert.equal(new Set(Object.values(AVATARS).map((a) => a.color)).size, 9, 'distinct avatar colours');

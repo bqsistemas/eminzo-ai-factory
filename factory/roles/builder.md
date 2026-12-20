@@ -238,6 +238,8 @@ change. When there is none, write `None`. Don't deviate silently and don't devia
 taste. The reviewers and the approver judge each deviation, and any deviation sends the
 job to a person or the LLM approver before the merge.
 
+If the OS sandbox denies your shell (a command fails with a sandbox denial such as "Operation not permitted" on a path outside your worktree that you were not asked to write), do not try to get around it: write `STATUS: BLOCKED os-sandbox: <reason>` on the first line.
+
 Use `STATUS: BLOCKED` on the first line, with the reason right under it, only if
 the spec can't be met as written, or a repeated gate failure (same message twice) cannot
 be reproduced (say what you tried). The orchestrator then hands the job to a human; in

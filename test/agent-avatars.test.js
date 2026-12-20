@@ -17,9 +17,9 @@ const agentsIn = (html) => [...html.matchAll(/data-agent="([^"]+)"/g)].map((m) =
 describe('the agent of every avatar', () => {
   test('a station of one agent marks its avatars with that agent, lit or free', () => {
     const st = stationsOf([job('1-a', 'build'), job('2-b', 'build')]);
-    assert.deepEqual(agentsIn(stationHtml(st.build, T)), ['builder', 'builder']);
-    assert.deepEqual(agentsIn(stationHtml(stationsOf([]).intake, T)), ['intake']);
-    assert.deepEqual(agentsIn(stationMiniHtml(stationsOf([]).spec, T)), ['spec-writer']);
+    assert.deepEqual(agentsIn(stationHtml(st.build, T)), ['worker', 'worker']);
+    assert.deepEqual(agentsIn(stationHtml(stationsOf([]).intake, T)), ['worker']);
+    assert.deepEqual(agentsIn(stationMiniHtml(stationsOf([]).spec, T)), ['worker']);
     assert.deepEqual(agentsIn(stationMiniHtml(stationsOf([]).approve, T)), ['approver']);
   });
 
@@ -33,7 +33,7 @@ describe('the agent of every avatar', () => {
   test('the rows of a list name their agent, and a free lens row names its lens', () => {
     const st = stationsOf([job('3-c', 'review', { reviews: { code: 'PASS', ui: 'pending' } })]);
     assert.deepEqual(agentsIn(stationListHtml(st.review, T, { now: NOW })), ['review-code', 'review-ui', 'review-security', 'review-ux']);
-    assert.deepEqual(agentsIn(stationListHtml(stationsOf([job('1-a', 'build')]).build, T, { now: NOW })), ['builder']);
+    assert.deepEqual(agentsIn(stationListHtml(stationsOf([job('1-a', 'build')]).build, T, { now: NOW })), ['worker']);
   });
 
   test('the machine and the people have no agent', () => {
@@ -44,7 +44,7 @@ describe('the agent of every avatar', () => {
   });
 
   test('the corner avatars of a card name their agents; the checks avatar names none', () => {
-    assert.deepEqual(agentsIn(cornerAvatarsHtml({ stage: 'build' }, T)), ['builder']);
+    assert.deepEqual(agentsIn(cornerAvatarsHtml({ stage: 'build' }, T)), ['worker']);
     assert.deepEqual(agentsIn(cornerAvatarsHtml({ stage: 'review', reviews: { code: 'pending', ux: 'pending' } }, T)).sort(), ['review-code', 'review-ux']);
     assert.deepEqual(agentsIn(cornerAvatarsHtml({ stage: 'gate' }, T, { checking: true })), []);
   });

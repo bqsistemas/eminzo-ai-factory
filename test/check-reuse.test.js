@@ -10,12 +10,10 @@ import { join } from 'node:path';
 import { repo, CHECKS, setup, ok, building } from './helpers/check-reuse-harness.js';
 import { tempDir } from './helpers/tmp.js';
 
-test('Claude and Codex builders read a role that runs only targeted tests, never the checks or the nudge', () => {
+test('the builder role (delivered to the job worker) runs only targeted tests, never the checks or the nudge', () => {
   const role = readFileSync(join(repo, 'factory/roles/builder.md'), 'utf8');
-  const codex = readFileSync(join(repo, '.codex/agents/eminzo-builder.toml'), 'utf8');
   assert.doesNotMatch(role, /Run the repo's checks with `factory\/bin\/nudge/);
   assert.match(role, /never run `factory\/checks\.sh`, the nudge/i);
-  assert.match(codex, /factory\/roles\/builder\.md/);
 });
 
 const NO_BACKGROUND = /run_in_background|pgrep|\bsleep\b/;
@@ -24,9 +22,9 @@ test('the builder role never says to background or poll anything', () => {
   assert.doesNotMatch(readFileSync(join(repo, 'factory/roles/builder.md'), 'utf8'), NO_BACKGROUND);
 });
 
-test('the Codex builder profile reads that role and never says to background anything', () => {
-  const profile = readFileSync(join(repo, '.codex/agents/eminzo-builder.toml'), 'utf8');
-  assert.match(profile, /factory\/roles\/builder\.md/);
+test('the Codex worker profile reads its role and never says to background anything', () => {
+  const profile = readFileSync(join(repo, '.codex/agents/eminzo-worker.toml'), 'utf8');
+  assert.match(profile, /factory\/roles\/worker\.md/);
   assert.doesNotMatch(profile, NO_BACKGROUND);
 });
 

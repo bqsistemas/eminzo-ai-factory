@@ -5,7 +5,7 @@ import { planInstall, gitignoreText, GITIGNORE_HEADER } from '../cli/src/install
 const kit = {
   kitVersion: '0.1.0+abc123abc123',
   files: [
-    { path: '.claude/agents/eminzo-builder.md', sha256: 'h1' },
+    { path: '.claude/agents/eminzo-worker.md', sha256: 'h1' },
     { path: 'factory/bin/setup', sha256: 'h2' },
     { path: 'factory/lib/util.js', sha256: 'h3' },
   ],
@@ -44,8 +44,8 @@ test('scripts under factory/bin are copied executable, the rest with the default
 });
 
 test('it never overwrites: an existing file becomes skip-existing, kit files and generated files alike', () => {
-  const plan = ops({ existing: ['.claude/agents/eminzo-builder.md', 'factory/config.json', 'factory/checks.sh'] });
-  assert.deepEqual(byOp(plan, 'skip-existing').map((o) => o.path).sort(), ['.claude/agents/eminzo-builder.md', 'factory/checks.sh', 'factory/config.json']);
+  const plan = ops({ existing: ['.claude/agents/eminzo-worker.md', 'factory/config.json', 'factory/checks.sh'] });
+  assert.deepEqual(byOp(plan, 'skip-existing').map((o) => o.path).sort(), ['.claude/agents/eminzo-worker.md', 'factory/checks.sh', 'factory/config.json']);
   assert.deepEqual(byOp(plan, 'copy').map((o) => o.path), ['factory/bin/setup', 'factory/lib/util.js']);
   assert.equal(plan.some((o) => (o.op === 'copy' || o.op === 'write') && o.path === 'factory/config.json'), false);
 });
@@ -54,7 +54,7 @@ test('the manifest records the kit version, the hashes of what was copied and wh
   const plan = ops({ existing: ['factory/lib/util.js'] });
   const m = JSON.parse(plan.at(-1).content);
   assert.equal(m.kitVersion, kit.kitVersion);
-  assert.deepEqual(m.files, [{ path: '.claude/agents/eminzo-builder.md', sha256: 'h1' }, { path: 'factory/bin/setup', sha256: 'h2' }]);
+  assert.deepEqual(m.files, [{ path: '.claude/agents/eminzo-worker.md', sha256: 'h1' }, { path: 'factory/bin/setup', sha256: 'h2' }]);
   assert.deepEqual(m.skipped, ['factory/lib/util.js']);
 });
 

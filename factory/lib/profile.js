@@ -99,7 +99,12 @@ export function classify(command, compiled = compilePatterns()) {
   return 'other';
 }
 
-const isBuilder = (role) => String(role ?? '').replace(/^(?:eminzo|factory)-/, '') === 'builder';
+// The job worker also builds, but its transcript holds intake and spec too (until the per-stage split): its time is its own kind,
+// `worker` in time_by_kind, and never folded into the builder's, so jobs from before the worker stay comparable.
+const roleKind = (role) => {
+  const name = String(role ?? '').replace(/^(?:eminzo|factory)-/, '');
+  return name === 'builder' || name === 'worker' ? name : null;
+};
 const minutes = (ms) => Math.round(ms / 6000) / 10;
 
 /** Total length of a set of [start, end] intervals, overlaps counted once (parallel commands share wall time). */
@@ -142,6 +147,7 @@ export function jobProfile(transcripts, jobId, patterns) {
   const open = new Map();
   let found = 0;
   const busy = [];
+  const worker = { found: 0, busy: [], intervals: [], commands: 0 };
   let background = 0;
   let untimed = 0;
   for (const item of transcripts) {
@@ -150,9 +156,12 @@ export function jobProfile(transcripts, jobId, patterns) {
     const lines = entries(text);
     const first = lines.find((e) => e?.type === 'user');
     if (!first || !promptText(first.message?.content).includes(needle)) continue;
-    if (!isBuilder(transcriptRole(typeof item === 'string' ? undefined : item.agentType, lines))) continue;
-    found += 1;
-    busy.push(...busySpans(lines.map((e) => Date.parse(e?.timestamp)).filter(Number.isFinite)));
+    const role = roleKind(transcriptRole(typeof item === 'string' ? undefined : item.agentType, lines));
+    if (!role) continue;
+    const isWorker = role === 'worker';
+    if (isWorker) worker.found += 1;
+    else found += 1;
+    (isWorker ? worker.busy : busy).push(...busySpans(lines.map((e) => Date.parse(e?.timestamp)).filter(Number.isFinite)));
     for (const e of lines) {
       const at = Date.parse(e?.timestamp);
       const blocks = Array.isArray(e?.message?.content) ? e.message.content : [];
@@ -170,6 +179,7 @@ export function jobProfile(transcripts, jobId, patterns) {
           const call = open.get(b.tool_use_id);
           open.delete(b.tool_use_id);
           if (!Number.isFinite(at) || !Number.isFinite(call.at) || at < call.at) { untimed += 1; continue; }
+          if (isWorker) { worker.intervals.push([call.at, at]); worker.commands += 1; continue; }
           count[call.kind] += 1;
           intervals[call.kind].push([call.at, at]);
         }
@@ -178,11 +188,14 @@ export function jobProfile(transcripts, jobId, patterns) {
   }
   untimed += open.size; // a call that never got a result (the builder stopped, or the result is missing)
   return {
-    transcripts: found,
+    transcripts: found + worker.found,
     // Active time: the busy spans plus every timed command (a long foreground check is busy, not idle), counted once.
     builder_minutes: minutes(unionMs([...busy, ...KINDS.flatMap((k) => intervals[k])])),
-    time_by_kind: Object.fromEntries(KINDS.map((k) => [k, minutes(unionMs(intervals[k]))])),
-    commands_by_kind: count,
+    time_by_kind: {
+      ...Object.fromEntries(KINDS.map((k) => [k, minutes(unionMs(intervals[k]))])),
+      ...(worker.found ? { worker: minutes(unionMs([...worker.busy, ...worker.intervals])) } : {}),
+    },
+    commands_by_kind: { ...count, ...(worker.found ? { worker: worker.commands } : {}) },
     background_commands: background,
     untimed_commands: untimed,
   };

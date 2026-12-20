@@ -16,14 +16,14 @@
 //   job <id> sync                      refresh gate/reviews from round files, cost from transcripts
 //   job <id> profile                   the builder's time by kind of command (wait, check, git, other) from its
 //                                      Claude transcripts, stored in job.json as time_by_kind (Codex: not supported)
-//   job <id> prompt [--with-role]      the worker prompt contract, with Base, Base branch and Language; a worker stage adds a first `Stage:` line, and --with-role appends that stage's role
+//   job <id> prompt [--with-role] [--resume]  the worker prompt contract, with Base, Base branch and Language; a worker stage adds a first `Stage:` line, --with-role appends that stage's role, --resume adds a `Resume: read <files> first.` line for a fresh worker
 //   job <id> role                      the role of the job's current worker stage (intake, spec or build)
 //   job <id> check                     the engine's close check of the current worker stage: output exists, first line, fresh, and (spec) the source untouched
 //   job <id> rebaseline                human: takes the source snapshot of a read-only stage again (a job without one, or one that stored a git error)
 //   job <id> isolation                 the job's isolation policy for its stage (where the worker may write) and the Codex settings that apply it
 //   job <id> publish [<message>]       at build: the engine commits, pushes factory/<id> (no force) and opens the draft PR, outside the worker's sandbox
 //   job <id> worker                    the model the worker should run on now and whether its session is kept or must be new (it only escalates, never downgrades)
-//   job <id> worker started <reason>   records a fresh worker session (first, lost-session, runtime, model-escalation, isolation, recovery)
+//   job <id> worker started <reason>   records a fresh worker session (first, lost-session, runtime, model-escalation, isolation, recovery, stage)
 //   job <id> building <name>           several repositories, at build: which repository the builder is on (display only, the stage stays)
 //   job <id> merges                    several repositories, at awaiting-merge: reads every PR, records the merged ones and prints waiting|ready|merged|closed|unknown (the stage stays)
 //   job <id> lane                      "xs" or "normal: <reason>", from intake.md (a read, nothing is written)
@@ -86,6 +86,7 @@ import { gate as runGate, processWarnings, protectedChanges, uncommitted } from 
 import { protectedMatcher } from './protect-tests.js';
 import { codexSettings, isolationPolicy } from './isolation.js';
 import { capabilities } from './runtimes.js';
+import { checkSandbox } from './sandbox.js';
 import { diffEntries, globRegex, isTestFile, scopeTokens, xsLimitProblems } from './diff.js';
 import { KNOWN_SURFACES, parseIntake } from './intake.js';
 import { guidanceConflicts, pinJob } from './guidance.js';
@@ -2581,6 +2582,10 @@ function promote(c, id) {
   if (!(job.round < job.max_rounds)) {
     throw new Refused(`no round left to promote into (max_rounds ${job.max_rounds}); run: ${engineCommand('job')} ${id} to needs-human --note <reason>`);
   }
+  // A worker whose shell the OS sandbox denied needs a person, not a bigger lane: the engine enforces what the skills say.
+  if (['build.md', `round-${job.round}/build.md`].some((f) => firstLine(file(c, job, f))?.startsWith('STATUS: BLOCKED os-sandbox:'))) {
+    throw new Refused(`build.md says the OS sandbox denied the worker's shell; promote cannot help: run: ${engineCommand('job')} ${id} to needs-human --note <reason>`);
+  }
   refreshFromFiles(c, job);
   if (job.stage === 'gate') { recordGateExit(c, job); assertBaseAnswered(c, job); }
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
@@ -2588,6 +2593,7 @@ function promote(c, id) {
   job.models = { ...stageModels(c.config, provider, job.intake.risk), ...job.agents, worker: job.agents.builder };
   job.lane = 'normal';
   job.promoted_from = 'xs';
+  job.promoted_round = job.round; // the xs round the promotion came from, for the next worker's Resume line
   delete job.lane_reason;
   nextRound(c, job);
   clearDecision(c, job);
@@ -2797,6 +2803,7 @@ function switchProvider(c, id, provider) {
   let models;
   try {
     providerConfig(c.config, provider);
+    assertProviderCanBuild(provider);
     if (job.intake) {
       agents = route(c.config, job.intake, provider, lane);
       models = { ...stageModels(c.config, provider, job.intake.risk), ...agents, worker: agents.builder };
@@ -3266,11 +3273,11 @@ export const EXTRA_TRANSITIONS = Object.freeze([
 ]);
 
 const STAGE_INFO = {
-  intake: { kind: 'agent', agent: 'intake', group: 'active' },
+  intake: { kind: 'agent', agent: 'worker', group: 'active' },
   'needs-info': { kind: 'parked', group: 'parked' },
-  spec: { kind: 'agent', agent: 'spec-writer', group: 'active' },
+  spec: { kind: 'agent', agent: 'worker', group: 'active' },
   'spec-review': { kind: 'parked', group: 'parked' },
-  build: { kind: 'agent', agent: 'builder', group: 'active' },
+  build: { kind: 'agent', agent: 'worker', group: 'active' },
   gate: { kind: 'script', script: 'factory/bin/gate', group: 'active' },
   review: { kind: 'agents', agents: 'routed reviewers', group: 'active' },
   approve: { kind: 'agent-or-script', agent: 'approver', script: 'factory/bin/approve', group: 'active' },
@@ -3432,15 +3439,31 @@ function assertNotLegacy(job) {
 }
 
 /** What a handler returns when it decided the final stage itself (even if that is the stage it started at). */
+const hasOsSandbox = (provider) => {
+  try { return capabilities(provider).osSandbox === true; } catch { return false; } // an unknown runtime has no sandbox
+};
+
+/** A job is never created on, or switched to, a runtime that could not build it (the same capability as assertBuildSandbox). */
+function assertProviderCanBuild(provider, way = '') {
+  if (!hasOsSandbox(provider)) throw new Refused(`${provider} cannot build yet: its OS sandbox is not verified; see docs/worker-first/audit.md Isolation${way}`);
+}
+
 /**
  * The build stage runs only where the job's runtime has a verified OS sandbox (runtimes.js `osSandbox`): without one the worker's shell
  * would write anywhere, so the engine refuses, whatever the orchestrator does. An unknown runtime has none.
  */
-function assertBuildSandbox(c, job) {
+function assertBuildSandbox(c, job, { live = true } = {}) {
   const provider = job.provider ?? c.config.default_provider ?? DEFAULT_PROVIDER;
-  let ok = false;
-  try { ok = capabilities(provider).osSandbox === true; } catch { /* an unknown runtime has no sandbox */ }
-  if (!ok) throw new Refused(`build needs a verified OS sandbox for ${provider}; see docs/worker-first/audit.md Isolation`);
+  if (!hasOsSandbox(provider)) {
+    throw new Refused(`build needs a verified OS sandbox for ${provider}; see docs/worker-first/audit.md Isolation; to go on, run: ${engineCommand('job')} ${job.id} provider claude (or park the job: ${engineCommand('job')} ${job.id} to needs-human --note <reason>)`);
+  }
+  // The declared capability is not enough: the same probe the build hook runs must pass here (one probe per call, it does not depend on the provider).
+  const probed = live ? checkSandbox(isolationPolicy(c, { ...job, stage: 'build' }), c.root) : { ok: true };
+  // "The tool is missing" and "the probe could not run" are different problems with different fixes.
+  const why = String(probed.reason ?? '').startsWith('the sandbox probe could not run a command')
+    ? `${probed.reason} (the engine may itself be running inside a sandbox: run the orchestrator outside Claude's or Codex's own sandbox, or user namespaces are blocked on this Linux)`
+    : probed.reason;
+  if (!probed.ok) throw new Refused(`build needs a verified OS sandbox for ${provider}: ${why}; see docs/worker-first/audit.md Isolation`);
 }
 
 const STAGE_SET = Symbol('stage-set');
@@ -3456,14 +3479,14 @@ function transition(c, id, to, note) {
   } else {
     const handler = TRANSITIONS[`${from}>${to}`];
     if (!handler) throw new Refused(`${from} → ${to} is not allowed`);
-    if (to === 'build') assertBuildSandbox(c, job);
     // The engine's own close check of a worker stage, whatever the runtime: intake and spec leave to any stage, build only to the gate
-    // (build>merged and build>rejected follow the PR, not the worker).
+    // (build>merged and build>rejected follow the PR, not the worker). It runs before the sandbox probe, so its refusal is never hidden.
     if (isWorkerStage(from) && (from !== 'build' || to === 'gate')) assertStageCloses(c, job);
+    if (to === 'build') assertBuildSandbox(c, job);
     job.note = ''; // in memory only; a refusal never saves
     const result = handler(c, job); // may set its own note, or (merging) its final stage
     if (job.stage === from && result !== STAGE_SET) job.stage = to;
-    if (job.stage === 'build' && from !== 'build') assertBuildSandbox(c, job); // a lane that lands in build with the provider the handler set
+    if (job.stage === 'build' && from !== 'build') assertBuildSandbox(c, job, { live: to !== 'build' }); // a lane that lands in build with the provider the handler set (the probe ran above when to is build)
     if (note && job.stage !== 'needs-human') job.note = note;
   }
   if (job.stage === 'build' && from !== 'build') {
@@ -3496,6 +3519,7 @@ function newJob(c, n, requestedProvider) {
     }
     return existing.id;
   }
+  assertProviderCanBuild(provider, requestedProvider ? '' : `; the default provider is ${provider}: pass --provider claude`);
   const issue = fetchIssue(c, n);
   checkTrusted(issue);
   const dir = join(c.root, 'factory/jobs');
@@ -3640,10 +3664,36 @@ function budgetLine(c, job) {
   return [`Budget: round ${job.round} of ${job.max_rounds}; ${left} gate ${left === 1 ? 'retry' : 'retries'} left`];
 }
 
+/**
+ * `Resume: read <files> first.`: what a fresh worker reads to pick the stage up, built from the stage contract and the job state
+ * (absolute paths in the main checkout). A rework or failed gate is named by the Rework and Gate failed lines of the block.
+ */
+function resumeLine(c, job, folder) {
+  const at = (name) => `${folder}${name}`;
+  let files;
+  let tail = '';
+  if (job.stage === 'intake') files = [at('issue.md')];
+  else if (job.stage === 'spec') {
+    // A revise-spec edits the spec that exists; a promoted xs job writes its spec on top of what the xs round already built.
+    files = [at('issue.md'), at('intake.md'), ...(job.spec_notes ? [at('spec.md'), at(SPEC_NOTES)] : [])];
+    const xsRound = `round-${job.promoted_round ?? job.round - 1}/build.md`; // jobs promoted before `promoted_round` was recorded: the round before this one
+    if (job.promoted_from === 'xs' && existsSync(file(c, job, xsRound))) files.push(at(xsRound));
+  }
+  else {
+    files = [job.lane === 'xs' ? at('intake.md') : at('spec.md'), ...(existsSync(file(c, job, 'plan.md')) ? [at('plan.md')] : [])];
+    if (job.round >= 2) {
+      files.push(`${at(`round-${job.round - 1}/build.md`)} (## Notes for the next round)`);
+      tail = `, then the rest of ${at(`round-${job.round - 1}/`)}`;
+    }
+  }
+  return `Resume: read ${files.join(', ')}${tail} first.`;
+}
+
 /** The worker prompt contract of a job, one field per line. Unknown fields are left out. */
-function workerPrompt(c, id, withRole = false) {
+function workerPrompt(c, id, { withRole = false, resume = false } = {}) {
   const { job } = loadJob(c, id);
   assertNotLegacy(job);
+  if (resume && !isWorkerStage(job.stage)) throw new Refused(`the job is at ${job.stage}, which the worker does not own; --resume applies to intake, spec and build`);
   const role = withRole ? roleSection(c.root, job.stage) : ''; // refuses a stage the worker does not own, before any output
   const { base, branch } = baseRef(c.config);
   // Absolute paths of the main checkout, derived from the id (never from job.json): a relative one would resolve against the
@@ -3655,6 +3705,7 @@ function workerPrompt(c, id, withRole = false) {
     ...(job.round >= 1 ? [`Round folder: ${folder}round-${job.round}/`] : []),
     `Branch: factory/${job.id}`,
     ...(isWorkerStage(job.stage) ? [`Stage: ${job.stage}`] : []),
+    ...(resume ? [resumeLine(c, job, folder)] : []),
     ...(job.worktree ? [`Worktree: ${job.worktree}`] : []),
     ...dependenciesLines(job),
     `Issue: #${job.issue}`,
@@ -3677,6 +3728,12 @@ function workerPrompt(c, id, withRole = false) {
     ...contextLines(c, job),
     ...(isMultiRepo(job) ? repoLines(c, job) : []),
   ].join('\n') + role;
+}
+
+/** The flags of `job <id> prompt` (`--with-role`, `--resume`, each at most once, any order), or null when anything else is passed. */
+function promptFlags(flags) {
+  if (new Set(flags).size !== flags.length || flags.some((f) => !['--with-role', '--resume'].includes(f))) return null;
+  return { withRole: flags.includes('--with-role'), resume: flags.includes('--resume') };
 }
 
 /**
@@ -3940,7 +3997,7 @@ function designCommand(c, id, command, args) {
   return line;
 }
 
-const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt [--with-role] | job <id> role | job <id> check | job <id> rebaseline | job <id> isolation | job <id> publish [<message>] | job <id> worker [started <reason>] | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
+const USAGE = 'job new <issue> [--provider <name>] | job run-mode | job label-prs | job config [<key>] | job <id> to <stage> [--note <text>] | job <id> sync | job <id> profile | job <id> prompt [--with-role] [--resume] | job <id> role | job <id> check | job <id> rebaseline | job <id> isolation | job <id> publish [<message>] | job <id> worker [started <reason>] | job <id> overlap | job <id> base [--fresh] | job <id> lane | job <id> promote | job <id> building <name> | job <id> merges | job <id> selfcheck | job <id> approve-spec | job <id> revise-spec --notes-file <path> | job <id> provider <name> | job <id> designs | job <id> design-artboards <url> | job <id> design-images <url> | job <id> design-done <url> <folder> | job <id> design-failed <url> <reason> | job index rebuild | job index status | job checks-lock [--json] | job graph | job summary [--orchestrator] | job lessons [--last N] [--dry-run] [--backfill] | job metrics [--last N] [--json] | job metrics delivery [--days <n> | --from <date>] [--to <date>] [--weeks <n>] [--json]';
 
 /** `job <id> selfcheck`: warnings, then one line per problem, or `selfcheck: ok`. Exit 1 on any problem. */
 function selfcheck(c, id) {
@@ -4033,8 +4090,8 @@ function main(args) {
     out = sync(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'profile' && args.length === 2) {
     out = profileJob(context(), first);
-  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && (args.length === 2 || (args.length === 3 && third === '--with-role'))) {
-    out = workerPrompt(context(), first, args.length === 3);
+  } else if (JOB_ID.test(first ?? '') && second === 'prompt' && promptFlags(args.slice(2))) {
+    out = workerPrompt(context(), first, promptFlags(args.slice(2)));
   } else if (JOB_ID.test(first ?? '') && second === 'role' && args.length === 2) {
     out = stageRole(context(), first);
   } else if (JOB_ID.test(first ?? '') && second === 'rebaseline' && args.length === 2) {

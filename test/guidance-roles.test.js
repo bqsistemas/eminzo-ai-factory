@@ -18,6 +18,8 @@ const source = () => ({
   shared: read('factory/templates/agent-shared.md'),
 });
 const count = (text, part) => text.split(part).length - 1;
+// Agents that carry the guidance text: the stage roles (spec-writer, builder) are delivered through the worker, which has it once.
+const GUIDED_AGENTS = ['worker', 'review-code', 'review-security', 'review-ui', 'review-ux', 'approver'];
 
 test('the shared guidance text states the precedence, the ignored process instructions, the map-wins rule and folder instructions', () => {
   const g = sharedFragments(source().shared).guidance;
@@ -32,19 +34,21 @@ test('the shared guidance text states the precedence, the ignored process instru
   assert.doesNotMatch(g, /\n/, 'one line, so a wrapper grows by one line');
 });
 
-test('every guided role gets the text once in each provider; intake gets none', () => {
+test('every guided agent gets the text once in each provider; the stage roles have no agent', () => {
   const s = source();
   const g = sharedFragments(s.shared).guidance;
   const files = repoAgents(s);
-  for (const role of GUIDED) {
+  for (const role of GUIDED_AGENTS) {
     assert.equal(s.meta[role].guidance, true, `${role} is marked guided`);
     for (const rel of [`.claude/agents/eminzo-${role}.md`, `.codex/agents/eminzo-${role}.toml`]) {
       assert.equal(count(files[rel], g), 1, `${rel} carries the guidance text once`);
       assert.equal(count(read(rel), g), 1, `committed ${rel} is generated`);
     }
   }
-  assert.ok(!s.meta.intake.guidance);
-  for (const rel of ['.claude/agents/eminzo-intake.md', '.codex/agents/eminzo-intake.toml']) assert.equal(count(files[rel], g), 0);
+  for (const role of ['intake', 'spec-writer', 'builder']) {
+    assert.equal(s.meta[role], undefined, `${role} has no agent data`);
+    for (const rel of [`.claude/agents/eminzo-${role}.md`, `.codex/agents/eminzo-${role}.toml`]) assert.equal(files[rel], undefined, `${rel} is not generated`);
+  }
 });
 
 test('the generator fails when a guided role has no shared guidance text', () => {

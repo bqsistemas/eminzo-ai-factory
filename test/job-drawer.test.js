@@ -62,6 +62,11 @@ describe('the summary', () => {
     assert.match(repoSummaryHtml(waiting, T, { autoMerge: false }), /your turn to merge 3 PR/);
   });
 
+  test('a worker job names the worker model; an old job still names its builder', () => {
+    const w = repoSummaryHtml({ ...waiting, models: { worker: 'opus' } }, T, { repoUrl: REPO });
+    assert.match(w, /<dt>Agents<\/dt><dd>worker opus · reviewers code, ui<\/dd>/);
+  });
+
   test('the table: Repo, Changes (with its criteria), Checks and PR with who merges', () => {
     assert.deepEqual([...html.matchAll(/<th>([^<]+)<\/th>/g)].map((m) => m[1]), ['Repo', 'Changes', 'Checks', 'PR']);
     const rows = [...html.matchAll(/<tr data-repo="([^"]+)">([\s\S]*?)<\/tr>/g)].map((m) => [m[1], ...[...m[2].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((c) => text(c[1]))]);

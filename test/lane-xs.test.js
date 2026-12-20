@@ -133,6 +133,7 @@ describe('P0-6: the xs lane itself', { concurrency: true }, () => {
     t.issue(7);
     const id = ok(t, await t.job('new', '7', '--provider', 'codex'));
     t.write(id, 'intake.md', INTAKE());
+    t.env.EMINZO_TEST_RUNTIME_CAPS = ''; // the capability the rest of the suite grants codex
     const res = await refused(t, id, 'to', 'build');
     assert.match(res.stderr, /build needs a verified OS sandbox for codex/);
   });

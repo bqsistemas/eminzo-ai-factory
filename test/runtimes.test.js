@@ -71,3 +71,21 @@ test('a runtime without preventive hooks declares how each critical restriction 
 test('the engine check is never optional, whatever the runtime can do', () => {
   for (const name of Object.keys(RUNTIMES)) assert.equal(workerPlan(name).engineCheck, true, name);
 });
+
+test('the test-only capability grant never applies outside a temp-dir fixture', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const code = "import('./factory/lib/runtimes.js').then((m) => process.stdout.write(String(m.capabilities('codex').osSandbox)))";
+  const env = { ...process.env, NODE_TEST_CONTEXT: 'child-v8', EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' };
+  const run = (root) => spawnSync(process.execPath, ['-e', code], { cwd: process.cwd(), encoding: 'utf8', env: { ...env, FACTORY_ROOT: root } }).stdout;
+  assert.equal(run(process.cwd()), 'false');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  assert.equal(run(mkdtempSync(join(tmpdir(), 'caps-'))), 'true');
+  // No FACTORY_ROOT (the cwd is never the engine root), and a temp dir too short to mean anything, are never fixtures.
+  const dir = mkdtempSync(join(tmpdir(), 'caps-'));
+  const bare = { ...env };
+  delete bare.FACTORY_ROOT;
+  assert.equal(spawnSync(process.execPath, ['-e', code.replace('./factory', `${process.cwd()}/factory`)], { cwd: dir, encoding: 'utf8', env: bare }).stdout, 'false');
+  assert.equal(spawnSync(process.execPath, ['-e', code], { cwd: process.cwd(), encoding: 'utf8', env: { ...env, FACTORY_ROOT: dir, TMPDIR: '/' } }).stdout, 'false');
+});
