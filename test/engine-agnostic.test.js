@@ -15,23 +15,25 @@ import { tempDir } from './helpers/tmp.js';
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (path) => readFileSync(join(repo, path), 'utf8');
 const list = (dir, ext) => readdirSync(join(repo, dir)).filter((f) => f.endsWith(ext)).sort();
-const ROLES = ['approver', 'builder', 'intake', 'review-code', 'review-security', 'review-ui', 'review-ux', 'spec-writer'];
+const ROLES = ['approver', 'builder', 'intake', 'review-code', 'review-security', 'review-ui', 'review-ux', 'spec-writer', 'worker'];
+// The stage roles (intake, spec-writer, builder) have no agent: the worker receives them with `job <id> prompt --with-role`.
+const AGENT_ROLES = ROLES.filter((role) => !['intake', 'spec-writer', 'builder'].includes(role));
 const frontmatter = (text) => /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '';
 const body = (text) => text.replace(/^---\n[\s\S]*?\n---\n/, '');
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
-test('the eight role bodies live in factory/roles/ without frontmatter', () => {
+test('the nine role bodies live in factory/roles/ without frontmatter', () => {
   assert.deepEqual(list('factory/roles', '.md').map((f) => f.slice(0, -3)), ROLES);
   for (const role of ROLES) {
     const text = read(`factory/roles/${role}.md`);
     assert.ok(!text.startsWith('---'), `${role} body must not carry frontmatter`);
     assert.doesNotMatch(text, /\*\*Before you finish\*\*/, `${role}: the finish block comes from the template`);
-    assert.match(read(`.claude/agents/eminzo-${role}.md`), /\*\*Before you finish\*\*/, `${role} wrapper has the Before you finish section`);
+    if (AGENT_ROLES.includes(role)) assert.match(read(`.claude/agents/eminzo-${role}.md`), /\*\*Before you finish\*\*/, `${role} wrapper has the Before you finish section`);
   }
 });
 
 test('every Claude wrapper keeps the frontmatter and only points to the neutral role body', () => {
-  for (const role of ROLES) {
+  for (const role of AGENT_ROLES) {
     const text = read(`.claude/agents/eminzo-${role}.md`);
     const front = frontmatter(text);
     for (const key of ['name', 'description', 'tools', 'model', 'hooks']) {
@@ -44,7 +46,7 @@ test('every Claude wrapper keeps the frontmatter and only points to the neutral 
 });
 
 test('every Codex profile points to factory/roles/<role>.md and not to .claude/', () => {
-  for (const role of ROLES) {
+  for (const role of AGENT_ROLES) {
     const profile = read(`.codex/agents/eminzo-${role}.toml`);
     assert.ok(profile.includes(`factory/roles/${role}.md`), `${role} profile must point to factory/roles`);
     assert.ok(!profile.includes('.claude/'), `${role} profile must not depend on .claude/`);
@@ -54,8 +56,8 @@ test('every Codex profile points to factory/roles/<role>.md and not to .claude/'
 // Guard: nothing in the engine layer may name this repo's base branch or lean on Claude's folder.
 const ENGINE_FILES = () => [
   ...ROLES.map((r) => `factory/roles/${r}.md`),
-  ...ROLES.map((r) => `.claude/agents/eminzo-${r}.md`),
-  ...ROLES.map((r) => `.codex/agents/eminzo-${r}.toml`),
+  ...AGENT_ROLES.map((r) => `.claude/agents/eminzo-${r}.md`),
+  ...AGENT_ROLES.map((r) => `.codex/agents/eminzo-${r}.toml`),
   ...SKILLS,
 ];
 
@@ -68,7 +70,7 @@ test('guard: no engine file hardcodes origin/main or --base main', () => {
 });
 
 test('guard: Codex files never read .claude/agents/', () => {
-  for (const file of [...ROLES.map((r) => `.codex/agents/eminzo-${r}.toml`), '.agents/skills/eminzo-factory/SKILL.md']) {
+  for (const file of [...AGENT_ROLES.map((r) => `.codex/agents/eminzo-${r}.toml`), '.agents/skills/eminzo-factory/SKILL.md']) {
     assert.ok(!read(file).includes('.claude/agents'), `${file} references .claude/agents`);
   }
 });
@@ -101,7 +103,7 @@ test('both skills pass Base and Base branch in the worker prompt and preflight o
 
 test('the builder runs only its targeted tests; the gate runs the full checks, and neither skill runs the nudge before to gate', () => {
   const role = read('factory/roles/builder.md');
-  assert.match(read('.codex/agents/eminzo-builder.toml'), /factory\/roles\/builder\.md/);
+  assert.match(read('.codex/agents/eminzo-worker.toml'), /factory\/roles\/worker\.md/);
   assert.match(role, /never run `factory\/checks\.sh`/i);
   assert.match(role, /STATUS: READY[^\n]*targeted tests pass/);
   assert.match(role, /gate runs the full checks/);

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readReference, readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const SKILLS = {
@@ -13,12 +14,15 @@ const SKILLS = {
 };
 
 for (const [provider, { path, cmd }] of Object.entries(SKILLS)) {
-  const text = readFileSync(join(repo, path), 'utf8');
+  const text = readText(path);
+  // The setup procedure and the red-base details live in references/; each test reads the core marker window plus its reference.
+  const setupRef = readReference(path, 'setup');
+  const redBaseRef = readReference(path, 'red-base');
 
   test(`${provider}: ${cmd} is mandatory and refreshes project.md with technical LLM analysis`, () => {
     const at = text.indexOf('<!-- rule: setup-command -->');
     assert.ok(at >= 0, 'setup-command marker');
-    const near = text.slice(at, at + 3500);
+    const near = `${text.slice(at, at + 1500)}\n${setupRef}`;
     assert.ok(near.includes(cmd), `names ${cmd}`);
     assert.match(near, /factory\/bin\/setup/);
     assert.match(near, /factory\/bin\/init/);
@@ -34,11 +38,11 @@ for (const [provider, { path, cmd }] of Object.entries(SKILLS)) {
   });
 
   test(`${provider}: AC-4: setup describes the related repositories, reading only what the main repository uses`, () => {
-    const setupAt = text.indexOf('<!-- rule: setup-command -->');
-    const at = text.indexOf('<!-- rule: setup-related -->');
-    const baseAt = text.indexOf('<!-- rule: base-check -->');
-    assert.ok(at > setupAt && at < baseAt, 'setup-related sits between setup-command and base-check');
-    const block = text.slice(at, baseAt).replace(/\s+/g, ' ');
+    assert.ok(text.includes('<!-- rule: setup-command -->'), 'setup-command marker stays in SKILL.md');
+    const at = setupRef.indexOf('<!-- rule: setup-related -->');
+    const baseAt = setupRef.indexOf('<!-- rule: base-check -->');
+    assert.ok(at >= 0 && at < baseAt, 'setup-related sits before base-check in references/setup.md');
+    const block = setupRef.slice(at, baseAt).replace(/\s+/g, ' ');
     assert.match(block, /factory\/bin\/related/);
     assert.match(block, /`\[\]`/);
     assert.match(block, /only .{0,40}`ok`|`ok` entr/i);
@@ -61,10 +65,9 @@ for (const [provider, { path, cmd }] of Object.entries(SKILLS)) {
   });
 
   test(`${provider}: setup checks the base once, runs it through the engine, and asks before it creates the fix issue`, () => {
-    const setupAt = text.indexOf('<!-- rule: setup-command -->');
-    const at = text.indexOf('<!-- rule: base-check -->');
-    assert.ok(at > setupAt && at - setupAt < 7000, 'base-check marker follows the setup command');
-    const near = text.slice(at, at + 3000);
+    const at = setupRef.indexOf('<!-- rule: base-check -->');
+    assert.ok(at >= 0, 'base-check marker sits in references/setup.md');
+    const near = setupRef.slice(at, at + 3000);
     assert.match(near, /factory\/bin\/init checks/);
     assert.match(near, /factory\/bin\/base`/);
     assert.match(near, /base: PASS/);
@@ -85,7 +88,7 @@ for (const [provider, { path, cmd }] of Object.entries(SKILLS)) {
   test(`${provider}: the gate asks whether the base fails the same checks before a job goes back to the builder`, () => {
     const at = text.indexOf('<!-- rule: red-base -->');
     assert.ok(at >= 0, 'red-base marker');
-    const near = text.slice(at, at + 3000);
+    const near = `${text.slice(at, at + 3000)}\n${redBaseRef}`;
     for (const token of ['factory/bin/job <id> base', 'own:', 'wait:', 'resumed: GATE: PASS', 'resumed: GATE: FAIL', 'needs-human:', 'base_wait']) {
       assert.ok(near.includes(token), `names ${token}`);
     }

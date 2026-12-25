@@ -103,6 +103,8 @@ function setup({ viewer = 'factory-owner' } = {}) {
 
   const env = {
     ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
+    // Tests of codex's own behavior (routing, cost, ...) run as if its sandbox were verified; the refusal tests clear this.
+    EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox',
   };
   const jobsDir = join(root, 'factory/jobs');
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
@@ -114,9 +116,16 @@ function setup({ viewer = 'factory-owner' } = {}) {
     raw: (id) => readFileSync(join(jobsDir, id, 'job.json'), 'utf8'),
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
-    write(id, rel, text) {
+    // A stage output written for a job that has an attempt ends with that attempt's marker (what a real worker does), unless it
+    // already carries one or `raw` is set (a test of the missing marker).
+    write(id, rel, text, { raw = false } = {}) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && !raw && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     issue(n, fields = {}) {
@@ -172,7 +181,7 @@ const INTAKE = (decision, risk = 'low', surfaces = 'none') =>
 async function toGate(t, id, pr = 31) {
   t.write(id, 'intake.md', INTAKE('ACCEPT'));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Cart\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);

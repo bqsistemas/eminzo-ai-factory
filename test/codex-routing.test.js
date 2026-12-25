@@ -48,13 +48,13 @@ test('job new persists the selected provider for Codex before intake routing', (
   const result = spawnSync(join(repo, 'factory/bin/job'), ['new', '7', '--provider', 'codex'], {
     cwd: repo,
     encoding: 'utf8',
-    env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh },
+    env: { ...process.env, FACTORY_ROOT: root, FACTORY_GH: gh, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' },
   });
   assert.equal(result.status, 0, result.stderr);
   const id = result.stdout.trim();
   const job = JSON.parse(readFileSync(join(root, 'factory/jobs', id, 'job.json'), 'utf8'));
   assert.equal(job.provider, 'codex');
   assert.deepEqual(job.models, {
-    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna',
+    intake: 'gpt-6-luna', 'spec-writer': 'gpt-6-luna', approver: 'script', 'approver-llm': 'gpt-6-luna', worker: 'gpt-6-luna',
   });
 });

@@ -90,6 +90,23 @@ test('the breakdown is deterministic: input order does not change it', () => {
   assert.equal(JSON.stringify(a), JSON.stringify(b));
 });
 
+// The job worker does intake, spec and build in one transcript: the agent type wins over the first file it wrote (intake.md).
+const writeIntake = jsonl(
+  user(folder),
+  line({ type: 'assistant', message: { id: 'w1', model: 'claude-sonnet-4-5', role: 'assistant', usage: { input_tokens: 0, output_tokens: 100_000 },
+    content: [{ type: 'tool_use', name: 'Write', input: { file_path: `/repo/factory/jobs/${ID}/intake.md`, content: 'ACCEPT' } }] } }),
+);
+
+test('a worker transcript is attributed to the role "worker", by agent type or by its SubagentStart hook, never to intake', () => {
+  for (const agentType of ['eminzo-worker', 'worker']) {
+    const result = jobCostBreakdown([{ agentType, text: writeIntake }], ID, PRICES);
+    assert.deepEqual(Object.keys(result.by_role), ['worker'], agentType);
+    close(result.by_role.worker, 1.5);
+  }
+  const hooked = jsonl(user(folder), line({ type: 'attachment', attachment: { type: 'hook_success', hookName: 'SubagentStart:eminzo-worker' } }), say('h1', 'claude-sonnet-4-5', 100_000));
+  assert.deepEqual(Object.keys(jobCostBreakdown([hooked], ID, PRICES).by_role), ['worker']);
+});
+
 test('jobCost still returns the plain total (string transcripts keep working)', () => {
   assert.equal(typeof jobCost([BUILDER.text, REVIEW], ID, PRICES), 'number');
   close(jobCost([BUILDER.text, REVIEW], ID, PRICES), 25 + 10 + 3);

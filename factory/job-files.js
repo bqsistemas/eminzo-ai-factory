@@ -13,8 +13,10 @@ const SOURCE_STAGE = Object.freeze({
   'needs-human': 'needs-human', merged: 'merge',
 });
 const STAGE_AGENTS = Object.freeze({ intake: 'intake', spec: 'spec-writer', build: 'builder', gate: 'builder', review: 'reviewers', approve: 'approver', merge: 'approver' });
+const WORKER_STAGES = new Set(['intake', 'spec', 'build']);
 const REVIEWERS = Object.freeze(['security', 'ux', 'ui', 'code']);
 const STAGE_ROLES = Object.freeze({
+  // The older roles stay for the history of jobs that ran before the job worker; `worker` is shown once, see workerHome.
   intake: ['intake'], spec: ['spec-writer'], build: ['builder'], gate: [],
   review: REVIEWERS.map((lens) => `review-${lens}`), approve: ['approver'], merge: ['approver'],
 });
@@ -79,13 +81,43 @@ export function derivePipeline(job) {
 /** Stages that no longer wait: complete, or skipped by the lane. */
 const passedOver = (pipeline) => pipeline.filter((item) => item.state === 'complete' || item.state === 'skipped').length;
 
+/** The one card that shows the job worker's cost (it covers intake, spec and build): build once reached, else the first stage the job has. */
+function workerHome(pipeline) {
+  const build = pipeline.find((item) => item.key === 'build');
+  if (build && ['complete', 'active', 'blocked'].includes(build.state)) return 'build';
+  return (pipeline.find((item) => item.state !== 'skipped') || pipeline[0]).key;
+}
+
+/** The money of a cost that may be unknown: null is "n/a", never $0.00. */
+const money = (value) => (Number.isFinite(value) && value >= 0 ? `$${value.toFixed(2)}` : 'n/a');
+
+/** "intake $0.25, spec $0.30, build r1 $0.70, unattributed $0.05" from cost_by_agent.by_stage, or null (an old job has none). */
+function workerSplit(costByAgent) {
+  const rows = Array.isArray(costByAgent.by_stage) ? costByAgent.by_stage.filter((e) => isObject(e) && typeof e.stage === 'string') : [];
+  if (!rows.length) return null;
+  const groups = new Map();
+  for (const e of rows) {
+    const label = Number.isInteger(e.round) && e.round >= 1 ? `${e.stage} r${e.round}` : e.stage;
+    const known = Number.isFinite(e.cost) && e.cost >= 0 && groups.get(label) !== null;
+    groups.set(label, known ? (groups.get(label) ?? 0) + e.cost : null); // one unknown cost makes the whole group unknown
+  }
+  const parts = [...groups].map(([label, cost]) => `${label} ${money(cost)}`);
+  const lost = costByAgent.unattributed;
+  const lostTokens = isObject(lost?.tokens) && Object.values(lost.tokens).some((n) => Number.isFinite(n) && n > 0);
+  if (lostTokens || (Number.isFinite(lost?.cost) && lost.cost > 0)) parts.push(`unattributed ${money(lost?.cost)}`);
+  return parts.join(', ');
+}
+
 /** "role $x.xx, ..." for the roles of one stage, or null when job.cost_by_agent has nothing for it. */
-function agentCost(job, stageKey) {
+function agentCost(job, stageKey, pipeline) {
   if (!costAvailable(job) || !isObject(job.cost_by_agent) || !isObject(job.cost_by_agent.by_role)) return null;
   const byRole = job.cost_by_agent.by_role;
   const parts = (STAGE_ROLES[stageKey] || [])
     .filter((role) => Object.hasOwn(byRole, role) && Number.isFinite(byRole[role]) && byRole[role] >= 0)
     .map((role) => `${role.replace(/^review-/, '')} $${byRole[role].toFixed(2)}`);
+  if (stageKey === workerHome(pipeline) && Object.hasOwn(byRole, 'worker') && Number.isFinite(byRole.worker) && byRole.worker >= 0) {
+    parts.push(`worker $${byRole.worker.toFixed(2)} (${workerSplit(job.cost_by_agent) ?? 'intake, spec and build'})`);
+  }
   return parts.length ? parts.join(', ') : null;
 }
 
@@ -97,6 +129,12 @@ export function builderTime(job, text) {
     .filter(([k]) => Number.isFinite(t[k]) && t[k] > 0) // a kind with no time is left out
     .map(([k, label]) => `${label} ${t[k].toFixed(1)}`);
   return parts.length ? `${parts.join(' · ')} ${text?.timeUnit || 'min'}` : null;
+}
+
+/** "worker 12.3 min" from job.time_by_kind.worker, a line of its own (never added to the builder's), or null. */
+export function workerTime(job, text) {
+  const t = isObject(job) && isObject(job.time_by_kind) ? job.time_by_kind.worker : null;
+  return Number.isFinite(t) && t > 0 ? `${text?.timeWorker || 'worker'} ${t.toFixed(1)} ${text?.timeUnit || 'min'}` : null;
 }
 
 export function stageDetails(job, stageKey, now = Date.now(), text) {
@@ -117,14 +155,14 @@ export function stageDetails(job, stageKey, now = Date.now(), text) {
   const models = isObject(source.models) ? source.models : {};
   const agent = agentKey === 'reviewers'
     ? REVIEWERS.filter((name) => Object.hasOwn(agents.reviewers || {}, name)).map((name) => `${name}: ${agents.reviewers[name]}`).join(', ')
-    : display(models[agentKey] || agents[agentKey]);
+    : display((WORKER_STAGES.has(selected.key) && models.worker) || models[agentKey] || agents[agentKey]); // the job worker first, the old role for old jobs
   const reviewers = isObject(agents.reviewers)
     ? REVIEWERS.filter((name) => Object.hasOwn(agents.reviewers, name)).map((name) => `${name}: ${agents.reviewers[name]}`).join(', ') || DASH
     : DASH;
   return {
     key: selected.key, label: selected.label, status: current.state[0].toUpperCase() + current.state.slice(1),
     issue, title: display(source.title), provider: display(source.provider), stage: display(source.stage), progress: `${completed}/${CANVAS_STAGES.length} stages`,
-    duration: elapsed, cost, agentCost: agentCost(source, selected.key), builderTime: selected.key === 'build' ? builderTime(source, text) : null, agent, round: number(source.round) && source.round > 0 ? String(source.round) : DASH,
+    duration: elapsed, cost, agentCost: agentCost(source, selected.key, pipeline), builderTime: selected.key === 'build' ? builderTime(source, text) : null, workerTime: selected.key === 'build' ? workerTime(source, text) : null, agent, round: number(source.round) && source.round > 0 ? String(source.round) : DASH,
     reviewers, branch: display(source.branch), pr, note: display(source.note),
   };
 }

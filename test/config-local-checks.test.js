@@ -21,11 +21,12 @@ describe('config.local.json', { concurrency: true }, () => {
     assert.equal(local[local.findIndex((l) => l.startsWith('Base branch: ')) + 1], 'Language: pt');
   });
 
-  test('AC-6: the 8 roles read the language from the prompt Language: line, not from factory/config.json', () => {
+  test('AC-6: every agent reads the language from the prompt Language: line, not from factory/config.json', () => {
     const sentence = 'Write prose in the configured language; keep technical terms and protocol tokens in English.';
     // The language paragraph is generated into every agent (factory/templates/agent-shared.md), not written in the roles.
-    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
-    assert.equal(files.length, 16);
+    const stageRoles = ['intake.md', 'spec-writer.md', 'builder.md']; // delivered through the worker: no agent of their own
+    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md') && !stageRoles.includes(f)).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
+    assert.equal(files.length, 12);
     for (const f of files) {
       const text = readFileSync(join(repo, f), 'utf8');
       assert.ok(text.includes(sentence), `${f} keeps the sentence`);

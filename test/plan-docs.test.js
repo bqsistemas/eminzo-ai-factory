@@ -2,9 +2,9 @@
 // spec approval. The parsed grammar itself is pinned in plan.test.js and intake-repositories.test.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readText } from './helpers/skill-text.js';
 
-const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const read = (path) => readText(path);
 
 for (const path of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
   test(`${path}: a plan that names other repositories goes to spec review and the person approves`, () => {

@@ -253,10 +253,10 @@ test('AC-4: the template runs everything when the list cannot be read (grep erro
   assert.deepEqual(template('focused', '', { asDir: true }), { status: 0, testsRan: true, skipped: false });
 });
 
-test('AC-3: the generated Claude builder (eminzo install) has no nudge Stop hook: the full checks run only in the gate', async () => {
+test('AC-3: the generated Claude worker (eminzo install) has no nudge Stop hook: the full checks run only in the gate', async () => {
   const { claudeAgent } = await import(join(repo, 'cli/src/adapters.js'));
-  const source = readFileSync(join(repo, '.claude/agents/eminzo-builder.md'), 'utf8');
-  const out = claudeAgent(source, { role: readFileSync(join(repo, 'factory/roles/builder.md'), 'utf8'), roleName: 'builder', version: '1.0.0' });
+  const source = readFileSync(join(repo, '.claude/agents/eminzo-worker.md'), 'utf8');
+  const out = claudeAgent(source, { role: readFileSync(join(repo, 'factory/roles/worker.md'), 'utf8'), roleName: 'worker', version: '1.0.0' });
   assert.doesNotMatch(out, /command: .*eminzo nudge/);
   assert.match(out, /command: .*eminzo ensure-output/);
 });
@@ -264,7 +264,7 @@ test('AC-3: the generated Claude builder (eminzo install) has no nudge Stop hook
 test('the providers say it: the builder runs targeted tests, the gate runs the full checks, no skill nudges before the gate', () => {
   const read = (f) => readFileSync(join(repo, f), 'utf8');
   assert.doesNotMatch(read('.agents/skills/eminzo-factory/SKILL.md'), /run `factory\/bin\/nudge <id> --full`/);
-  assert.match(read('.codex/agents/eminzo-builder.toml'), /factory\/roles\/builder\.md/);
+  assert.match(read('.codex/agents/eminzo-worker.toml'), /factory\/roles\/worker\.md/);
   assert.match(read('factory/roles/builder.md'), /test files you wrote or changed/);
   assert.match(read('factory/roles/builder.md'), /gate runs the full checks/);
 });

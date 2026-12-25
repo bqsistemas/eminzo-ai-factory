@@ -128,6 +128,20 @@ test('AC-1: minutes and commands per kind match the transcript', () => {
   assert.equal(profile.builder_minutes, 9.2);
 });
 
+test('the job worker has its own kind in time_by_kind and is not folded into the builder time', () => {
+  const profile = jobProfile([
+    transcript([['npm test', 1, 4]]),
+    transcript([['npm test', 1, 30, { id: 'w0' }]], { role: 'eminzo-worker' }),
+  ], ID);
+  assert.equal(profile.time_by_kind.check, 3, 'the builder check time is the builder only');
+  assert.equal(profile.time_by_kind.worker, 30);
+  assert.equal(profile.builder_minutes, 4);
+  assert.equal(profile.transcripts, 2);
+  assert.equal(profile.commands_by_kind.worker, 1);
+  assert.equal(profile.commands_by_kind.check, 1, 'the builder commands are the builder only');
+  assert.equal(Object.hasOwn(jobProfile([transcript([['npm test', 1, 4]])], ID).time_by_kind, 'worker'), false, 'old jobs keep their four kinds');
+});
+
 test('only the builder of this job counts; a command with no result is not timed', () => {
   const profile = jobProfile([
     transcript([['npm test', 1, 3]]),
@@ -198,7 +212,7 @@ test('a Codex job says profile is not supported and writes nothing', () => {
   assert.equal(t.job().time_by_kind, undefined);
 });
 
-import { builderTime, stageDetails } from '../factory/job-files.js';
+import { builderTime, stageDetails, workerTime } from '../factory/job-files.js';
 import { tempDir } from './helpers/tmp.js';
 
 test('AC-4: the dashboard shows the builder time on the build stage, localized', () => {
@@ -212,4 +226,13 @@ test('AC-4: the dashboard shows the builder time on the build stage, localized',
   assert.equal(stageDetails(job, 'gate').builderTime, null, 'only on the build stage');
   const html = readFileSync(join(repo, 'factory/dashboard.html'), 'utf8');
   assert.equal(html.match(/"timeUnit":/g).length, 3, 'en, es and pt');
+});
+
+test('the dashboard shows the worker time as its own line, never inside the builder time', () => {
+  const job = { id: ID, time_by_kind: { wait: 0, check: 3, git: 0, other: 0, worker: 12.34 } };
+  assert.equal(workerTime(job), 'worker 12.3 min');
+  assert.equal(builderTime(job), 'checks 3.0 min');
+  assert.equal(stageDetails(job, 'build').workerTime, 'worker 12.3 min');
+  assert.equal(stageDetails(job, 'gate').workerTime, null);
+  assert.equal(workerTime({ id: ID, time_by_kind: { check: 1 } }), null, 'old jobs have none');
 });

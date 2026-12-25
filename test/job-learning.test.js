@@ -14,7 +14,7 @@ async function finishedJob(t, outcome) {
   t.write(id, 'round-1/checks.md', 'GATE: PASS\n');
   t.write(id, 'round-1/review-code.md', 'VERDICT: CHANGES\n- [blocker] src/cart.ts:12 the cart is read from localStorage\n');
   t.write(id, 'decision.md', 'APPROVE\n\n## Lessons\n- Use the project logger, not console.log.\n');
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n\n## Product map impact\n- Checkout: the checkout has 2 steps (was 3).\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n\n## Product map impact\n- Checkout: the checkout has 2 steps (was 3).\n');
   t.setPr(31, { state: outcome === 'merged' ? 'MERGED' : 'CLOSED' });
   assert.equal(ok(t, await t.job(id, 'to', outcome)), `${id} ${outcome}`);
   return id;

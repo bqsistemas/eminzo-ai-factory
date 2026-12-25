@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { readText } from './helpers/skill-text.js';
 
 for (const file of ['docs/guide.md', 'cli/README.md']) {
   test(`AC-8: ${file} documents related_repos, related_checkouts and the doctor check`, () => {
@@ -50,7 +51,7 @@ test('the guide says related checkouts are read-only for jobs and that eminzo re
 });
 
 test('roles and both orchestrator skills carry the related repositories read-only rule', () => {
-  const text = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const text = (f) => readText(f);
   assert.match(text('factory/roles/builder.md'), /\*\*Related repositories\.\*\*[^]*never create, edit, delete or move a file there[^]*Codex has no such hook/);
   for (const role of ['intake', 'spec-writer']) {
     assert.match(text(`factory/roles/${role}.md`), /\*\*Related repositories\.\*\* When your prompt lists[^]*Never write there/, role);
@@ -58,8 +59,8 @@ test('roles and both orchestrator skills carry the related repositories read-onl
   for (const skill of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
     const s = text(skill);
     assert.match(s, /<!-- rule: related-context -->/, skill);
-    assert.match(s, /from the main checkout[^]*if the command fails or does not print a JSON list, add nothing and continue/i, skill);
-    assert.match(s, /factory\/bin\/related[^]*eminzo-intake[^]*eminzo-spec-writer[^]*read-only[^]*factory: installed[^]*factory: not-installed/, skill);
+    assert.match(s, /from the main checkout[^]*(fails or prints no JSON list|fails or does not print a JSON list), add nothing and continue/i, skill);
+    assert.match(s, /factory\/bin\/related[^]*(intake or spec worker|intake or spec prompt)[^]*read-only[^]*factory: installed[^]*factory: not-installed/, skill);
   }
-  for (const f of ['.claude/agents/eminzo-builder.md', '.codex/agents/eminzo-builder.toml']) assert.match(text(f), /related repository's checkout/, f);
+  for (const f of ['.claude/agents/eminzo-worker.md', '.codex/agents/eminzo-worker.toml']) assert.match(text(f), /related repository's checkout/, f);
 });

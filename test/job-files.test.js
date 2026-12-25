@@ -68,6 +68,19 @@ test('the stage shows the cost of its own agent', () => {
   assert.equal(stageDetails(costJob, 'intake').agentCost, 'intake $0.25');
 });
 
+test('the job worker cost shows once, on the build card, labeled as covering intake, spec and build', () => {
+  const job = { ...costJob, cost_by_agent: { by_role: { worker: 1.5, builder: 2.5 }, by_round: { 1: 4 } } };
+  for (const stage of ['intake', 'spec', 'gate']) assert.equal(stageDetails(job, stage).agentCost, null);
+  assert.equal(stageDetails(job, 'build').agentCost, 'builder $2.50, worker $1.50 (intake, spec and build)');
+});
+
+test('a job that never reached build shows the worker cost on its first stage card', () => {
+  const job = { ...costJob, stage: 'spec', cost_by_agent: { by_role: { worker: 0.5 }, by_round: { 1: 0.5 } } };
+  assert.equal(stageDetails(job, 'intake').agentCost, 'worker $0.50 (intake, spec and build)');
+  assert.equal(stageDetails(job, 'spec').agentCost, null);
+  assert.equal(stageDetails(job, 'build').agentCost, null);
+});
+
 test('the review stage lists every reviewer lens that has a cost', () => {
   assert.equal(stageDetails(costJob, 'review').agentCost, 'ui $0.50, code $0.75');
 });
@@ -90,4 +103,41 @@ test('malformed amounts are ignored', () => {
   assert.equal(stageDetails(bad, 'build').agentCost, null);
   assert.equal(stageDetails(bad, 'intake').agentCost, null);
   assert.equal(stageDetails(bad, 'review').agentCost, null);
+});
+
+test('a worker job at intake and spec shows the worker model; an old job still shows its role model', () => {
+  const job = { id: '1-a', stage: 'spec', models: { worker: 'opus' } };
+  for (const stage of ['intake', 'spec', 'build']) assert.equal(stageDetails(job, stage).agent, 'opus');
+  assert.equal(stageDetails({ id: '2-b', stage: 'build', models: { builder: 'fable' } }, 'build').agent, 'fable');
+});
+
+// Worker-first metrics: the worker's cost split by stage and round (cost_by_agent.by_stage), with what was not attributed.
+const tok = { input: 1, output: 1, cache_read: 0, cache_write: 0 };
+const staged = (extra = {}) => ({
+  ...costJob, stage: 'build',
+  cost_by_agent: {
+    by_role: { worker: 1.5 }, by_round: { 1: 1.5 },
+    by_stage: [
+      { stage: 'intake', round: 0, tokens: tok, cost: 0.25, model: 'm' }, { stage: 'spec', round: 0, tokens: tok, cost: 0.3, model: 'm' },
+      { stage: 'build', round: 1, tokens: tok, cost: 0.6, model: 'm' }, { stage: 'build', round: 1, tokens: tok, cost: 0.1, model: 'm2' },
+      { stage: 'build', round: 2, tokens: tok, cost: null, model: 'm' },
+    ],
+    unattributed: { tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, cost: 0 },
+    ...extra,
+  },
+});
+
+test('the worker line splits its cost by stage and round when the job has by_stage', () => {
+  assert.equal(stageDetails(staged(), 'build').agentCost,
+    'worker $1.50 (intake $0.25, spec $0.30, build r1 $0.70, build r2 n/a)');
+});
+
+test('the worker line names the unattributed part only when there is one, and keeps the old line without by_stage', () => {
+  const un = staged({ unattributed: { tokens: tok, cost: 0.05 } });
+  assert.match(stageDetails(un, 'build').agentCost, /, unattributed \$0\.05\)$/);
+  const unknown = staged({ unattributed: { tokens: tok, cost: null } });
+  assert.match(stageDetails(unknown, 'build').agentCost, /, unattributed n\/a\)$/);
+  const old = { ...costJob, stage: 'build', cost_by_agent: { by_role: { worker: 1.5 }, by_round: { 1: 1.5 } } };
+  assert.equal(stageDetails(old, 'build').agentCost, 'worker $1.50 (intake, spec and build)');
+  assert.equal(stageDetails({ ...staged(), cost_by_agent: { by_role: { worker: 1.5 }, by_round: {}, by_stage: 'junk' } }, 'build').agentCost, 'worker $1.50 (intake, spec and build)');
 });

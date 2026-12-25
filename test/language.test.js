@@ -119,9 +119,15 @@ function setup({ viewer = 'factory-owner', language } = {}) {
     raw: (id) => readFileSync(join(jobsDir, id, 'job.json'), 'utf8'),
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
+    // A stage output of a job with an attempt ends with that attempt's marker, as a real worker's does.
     write(id, rel, text) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     issue(n, fields = {}) {
@@ -177,7 +183,7 @@ const INTAKE = (decision, risk = 'low', surfaces = 'none') =>
 async function toGate(t, id, pr = 31) {
   t.write(id, 'intake.md', INTAKE('ACCEPT'));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);
@@ -247,7 +253,7 @@ describe('job 020: language', { concurrency: true }, () => {
     const id = ok(t, await t.job('new', '7'));
     t.write(id, 'intake.md', 'ACCEPT\nRISK: low\nSURFACES: none\nRESCOPED: no\n\n## Alcance\nSolo el botón.\n');
     ok(t, await t.job(id, 'to', 'spec'));
-    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+    t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Cambios\n- Listo.\n\n## Spec deviations\nNone\n');
     t.pr(31, `factory/${id}`);
@@ -324,8 +330,9 @@ describe('job 020: language', { concurrency: true }, () => {
   test('AC-7: every agent file states the language rule and SKILL.md documents it', () => {
     const sentence = 'Write prose in the configured language; keep technical terms and protocol tokens in English.';
     // The language paragraph is generated into every agent (factory/templates/agent-shared.md), not written in the roles.
-    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md')).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
-    assert.equal(files.length, 16);
+    const stageRoles = ['intake.md', 'spec-writer.md', 'builder.md']; // delivered through the worker: no agent of their own
+    const files = readdirSync(join(repo, 'factory/roles')).filter((f) => f.endsWith('.md') && !stageRoles.includes(f)).flatMap((f) => [`.claude/agents/eminzo-${f}`, `.codex/agents/eminzo-${f.replace(/\.md$/, '.toml')}`]);
+    assert.equal(files.length, 12);
     for (const f of files) {
       const text = readFileSync(join(repo, f), 'utf8');
       assert.ok(text.includes(sentence), `${f} sentence`);

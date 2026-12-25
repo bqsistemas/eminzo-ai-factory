@@ -9,7 +9,7 @@ import { claudeAgent, repoAgents, sharedFragments } from '../cli/src/adapters.js
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel) => readFileSync(join(repo, rel), 'utf8');
-const GUIDED = ['spec-writer', 'builder', 'review-code', 'review-security', 'review-ui', 'review-ux', 'approver'];
+const GUIDED = ['worker', 'review-code', 'review-security', 'review-ui', 'review-ux', 'approver']; // every agent: the stage roles have none
 const source = () => ({
   meta: JSON.parse(read('factory/templates/agents.json')),
   claude: read('factory/templates/agent-claude.md'),
@@ -25,11 +25,10 @@ test('omitClaudeMd is set on the guided Claude agents and only there, from the s
     assert.match(front(files[`.claude/agents/eminzo-${role}.md`]), /^omitClaudeMd: true$/m, role);
     assert.match(front(read(`.claude/agents/eminzo-${role}.md`)), /^omitClaudeMd: true$/m, `committed ${role}`);
   }
-  assert.doesNotMatch(front(files['.claude/agents/eminzo-intake.md']), /omitClaudeMd/);
   for (const rel of Object.keys(files).filter((f) => f.endsWith('.toml'))) assert.doesNotMatch(files[rel], /omitClaudeMd/, 'Codex has no equivalent');
   // one source of truth: dropping the flag drops the field
-  const meta = { ...s.meta, builder: { ...s.meta.builder, guidance: false } };
-  assert.doesNotMatch(front(repoAgents({ ...s, meta })['.claude/agents/eminzo-builder.md']), /omitClaudeMd/);
+  const meta = { ...s.meta, worker: { ...s.meta.worker, guidance: false } };
+  assert.doesNotMatch(front(repoAgents({ ...s, meta })['.claude/agents/eminzo-worker.md']), /omitClaudeMd/);
 });
 
 test('the installed Claude agents keep the field', () => {

@@ -131,6 +131,8 @@ const SCHEMA = {
       properties: { files_median: { type: ['number', 'null'], minimum: 0 }, lines_median: { type: ['number', 'null'], minimum: 0 }, jobs: { type: 'integer', minimum: 0 } } },
     changes_by_lens: { type: 'object', additionalProperties: counted },
     minutes_by_kind: { type: 'object', additionalProperties: { type: 'object', required: ['total', 'jobs'], additionalProperties: false, properties: { total: { type: 'number', minimum: 0 }, jobs: { type: 'integer', minimum: 1 } } } },
+    worker_continuity: { type: 'object', required: ['jobs', 'recreations', 'by_reason'], additionalProperties: false,
+      properties: { jobs: { type: 'integer', minimum: 0 }, recreations: { type: 'integer', minimum: 0 }, by_reason: { type: 'object', additionalProperties: { type: 'integer', minimum: 1 } } } },
     repeated_lessons: { type: 'array', items: { type: 'object', required: ['text', 'count'], additionalProperties: false, properties: { text: { type: 'string' }, count: { type: 'integer', minimum: 2 } } } },
   },
 };

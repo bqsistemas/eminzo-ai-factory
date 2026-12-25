@@ -110,6 +110,7 @@ function setup({ viewer = 'factory-owner', autoMerge } = {}) {
 
   const env = {
     ...process.env, ...GIT_ENV, FACTORY_ROOT: root, FACTORY_GH: gh, FACTORY_TRANSCRIPTS: join(dir, 'transcripts'),
+    EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox', // see test/helpers/job-harness.js
   };
   const jobsDir = join(root, 'factory/jobs');
   const state = () => JSON.parse(readFileSync(stateFile, 'utf8'));
@@ -121,9 +122,15 @@ function setup({ viewer = 'factory-owner', autoMerge } = {}) {
     raw: (id) => readFileSync(join(jobsDir, id, 'job.json'), 'utf8'),
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
+    // A stage output of a job with an attempt ends with that attempt's marker, as a real worker's does.
     write(id, rel, text) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     issue(n, fields = {}) {
@@ -170,6 +177,7 @@ async function refused(t, id, ...args) {
   assert.equal(res.status, 1, `expected refusal for ${args.join(' ')}, got ${res.status}: ${res.stdout}${res.stderr}`);
   assert.match(res.stderr, /^refused: /m);
   assert.equal(t.raw(id), before, `job.json byte-identical after ${args.join(' ')}`);
+  return res;
 }
 
 

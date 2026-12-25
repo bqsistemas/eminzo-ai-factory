@@ -63,6 +63,16 @@ export function stageModels(config, provider = config?.default_provider ?? DEFAU
   return result;
 }
 
+/**
+ * The model of the job's worker before intake has routed the job: the provider's `models.worker` when it has one, else its
+ * builder routing at `risk` (`medium` until intake has rated the job). After intake the routed builder model is what counts.
+ */
+export function workerModel(config, provider = config?.default_provider ?? DEFAULT_PROVIDER, risk = 'medium') {
+  if (!RISKS.includes(risk)) throw new Error(`unknown risk: ${risk}`);
+  const resolved = providerConfig(config, provider);
+  return pickModel(resolved.models?.worker ?? resolved.routing?.builder, risk, 'worker', provider);
+}
+
 /** The lane rule from the root config, e.g. `{ reviewers: ['code'], spec: false, approver: 'script' }`. */
 export function laneRule(config, lane) {
   const rule = config?.lanes?.[lane];

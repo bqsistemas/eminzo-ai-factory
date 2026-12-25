@@ -25,7 +25,7 @@ Day to day, in Claude Code: /eminzo-factory setup | run | issue <n> | rework <n>
   | approve-spec <n> | revise-spec <n> <notes>   (Codex: $eminzo-factory ...)
 
 Engine commands (the skill and agents call these; they run on the repository of the current directory):
-  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | dashboard | init | related | sync | status | setup | profile
+  eminzo job | gate | approve | route | visual | nudge | ensure-output | protect-tests | guard-tests | read-only-bash | stage-guard | dashboard | init | related | sync | status | setup | profile
   eminzo base [--quiet]                  do the repo's checks pass on the base branch? (PASS, FAIL or UNKNOWN; exit 0, 1, 3);
                                          progress on stderr (--quiet turns it off), the answer on stdout; Ctrl+C stops it clean
   eminzo sync login [--json]             pair this computer with a workspace of the web (sync.url; the credential goes to

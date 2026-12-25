@@ -6,7 +6,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { decideLane } from '../factory/lib/route.js';
+import { decideLane, route } from '../factory/lib/route.js';
 import { parseIntake } from '../factory/lib/job.js';
 import { setup, ok, refused, config, INTAKE, LABELED, intaken, xsToBuild, xsToGate, approveScript, commitInWorktree } from './helpers/lane-xs-harness.js';
 
@@ -122,8 +122,20 @@ describe('P0-6: the xs lane itself', { concurrency: true }, () => {
     t.issue(7);
     const id = ok(t, await t.job('new', '7', '--provider', 'codex'));
     t.write(id, 'intake.md', INTAKE());
-    ok(t, await t.job(id, 'to', 'build'));
-    assert.deepEqual(t.json(id).agents, { builder: 'gpt-6-luna', reviewers: { code: 'gpt-6-luna' } });
+    assert.equal(ok(t, await t.job(id, 'lane')).trim(), 'xs');
+    const intake = parseIntake(INTAKE());
+    assert.equal(decideLane(config, intake, 'codex').lane, 'xs');
+    assert.deepEqual(route(config, intake, 'codex', 'xs'), { builder: 'gpt-6-luna', reviewers: { code: 'gpt-6-luna' } });
+  });
+
+  test('worker-first: a codex job cannot enter build until its OS sandbox is verified', async () => {
+    const t = setup();
+    t.issue(7);
+    const id = ok(t, await t.job('new', '7', '--provider', 'codex'));
+    t.write(id, 'intake.md', INTAKE());
+    t.env.EMINZO_TEST_RUNTIME_CAPS = ''; // the capability the rest of the suite grants codex
+    const res = await refused(t, id, 'to', 'build');
+    assert.match(res.stderr, /build needs a verified OS sandbox for codex/);
   });
 
   test('job prompt prints Lane: xs and names intake.md as the spec', async () => {

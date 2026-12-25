@@ -12,6 +12,7 @@ import { acPattern, checksFor, prepareCommand } from '../factory/lib/stacks.js';
 import { configText } from '../cli/src/enable.js';
 import { detectChecks } from '../cli/src/installer/checks.js';
 import { tempDir } from './helpers/tmp.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const CONFIG = '{\n  "selfcheck": { "ac_pattern": "AC-\\\\d+" }\n}\n';
@@ -498,7 +499,7 @@ test('suggestion: nothing when the key exists (even an empty list), when no know
 
 test('suggestion: both skills tell the orchestrator to show it, like the Nx one, and never write it', () => {
   for (const f of ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md']) {
-    const text = readFileSync(join(repo, f), 'utf8');
+    const text = readText(f);
     const rule = text.slice(text.indexOf('<!-- rule: base-check -->')).slice(0, 2200);
     assert.match(rule, /suite_commands/, f);
     assert.match(rule, /Never write/i, f);

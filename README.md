@@ -34,7 +34,7 @@
 
 ## What Eminzo does
 
-You label a GitHub issue `factory`. Eminzo runs it through a fixed pipeline (**intake → spec → build → gate → review → approve → merge**), with one agent per role and your own checks in the middle, and it ends as a merged pull request, a pull request waiting for you, a question on the issue, or a rejection.
+You label a GitHub issue `factory`. Eminzo runs it through a fixed pipeline (**intake → spec → build → gate → review → approve → merge**), with one job worker (intake, spec and build are its roles) and your own checks in the middle, and it ends as a merged pull request, a pull request waiting for you, a question on the issue, or a rejection.
 
 - **It uses what you already have.** The engine is an npm command, `eminzo`, that runs inside your Claude Code or Codex session. Your models, your subscription, your repository.
 - **Your repository keeps only its own files:** `factory/config.json`, `factory/checks.sh` and `factory/project.md`. The engine never lands in your code.
@@ -71,10 +71,10 @@ flowchart LR
 
 | Stage | Who acts | What it leaves |
 |---|---|---|
-| Intake | `intake` agent | Accept, needs info or reject, with the risk and the surfaces the change touches |
-| Spec | `spec-writer` | `spec.md` with numbered, testable acceptance criteria |
-| Build | `builder` | `plan.md`, the tests that prove the `[test]` criteria at the lowest level, the code and a draft PR, in its own worktree |
-| Gate | `factory/checks.sh` | Pass or fail of your own checks; a failure sends the job back to the builder, unless the base branch fails the same checks: then the job waits for the issue that fixes it |
+| Intake | worker, role `intake` | Accept, needs info or reject, with the risk and the surfaces the change touches |
+| Spec | worker, role `spec-writer` | `spec.md` with numbered, testable acceptance criteria |
+| Build | worker, role `builder` | `plan.md`, the tests that prove the `[test]` criteria at the lowest level, the code and a draft PR, in its own worktree |
+| Gate | `factory/checks.sh` | Pass or fail of your own checks; a failure sends the job back to the worker, unless the base branch fails the same checks: then the job waits for the issue that fixes it |
 | Review | Routed reviewers | One verdict per reviewer and round |
 | Approve | Approver (a script or an agent) | `decision.md`: APPROVE, or ESCALATE to you |
 | Merge | `gh pr merge` | The merged PR, after syncing with the base branch and a second gate |
@@ -91,11 +91,11 @@ Trivial changes can take the **light lane** (`xs`): no spec and one code review.
   <img src=".github/assets/agents.png" alt="The eight Eminzo agents" width="880">
 </p>
 
-| Agent | What it does | When it runs |
+| Role | What it does | When it runs |
 |---|---|---|
-| `intake` | Reads the issue as quoted data and decides: accept, ask for information or reject. | Every job |
-| `spec-writer` | Turns the issue into numbered acceptance criteria that can be tested. | Normal lane |
-| `builder` | Writes the plan, the tests that prove each `[test]` criterion (reusing existing tests, at the cheapest level), then the code, in its own worktree. | Every job |
+| `intake` (worker role) | Reads the issue as quoted data and decides: accept, ask for information or reject. | Every job |
+| `spec-writer` (worker role) | Turns the issue into numbered acceptance criteria that can be tested. | Normal lane |
+| `builder` (worker role) | Writes the plan, the tests that prove each `[test]` criterion (reusing existing tests, at the cheapest level), then the code, in its own worktree. | Every job |
 | `review-code` | Checks the change against the spec, test quality and conventions. | Every job |
 | `review-security` | Looks for vulnerabilities in the change. | When it touches a security surface |
 | `review-ui` | Reviews layout, styling and consistency of rendered interface. | When it touches rendered UI |
@@ -357,7 +357,7 @@ Any stack. `factory/checks.sh` holds your repository's own checks, so the gate r
 <details>
 <summary><strong>What happens when a job fails?</strong></summary>
 
-A failed gate sends the job back to the builder for another round, unless the base branch fails the same checks: then the job waits at the gate, without spending a round, until the `factory:base-fix` issue is fixed. A branch that conflicts with the base only on `factory/project.md` also goes back to the builder, who merges the base and keeps both sides' entries. After `max_rounds`, or when the approver escalates, the job stops as a pull request waiting for you. A job that needs more information is parked as a question on the issue.
+A failed gate sends the job back to the worker for another round, unless the base branch fails the same checks: then the job waits at the gate, without spending a round, until the `factory:base-fix` issue is fixed. A branch that conflicts with the base only on `factory/project.md` also goes back to the builder, who merges the base and keeps both sides' entries. After `max_rounds`, or when the approver escalates, the job stops as a pull request waiting for you. A job that needs more information is parked as a question on the issue.
 </details>
 
 ## Documentation

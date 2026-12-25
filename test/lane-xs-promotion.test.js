@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repo, configText, git, setup, ok, refused, config, LABELED, intaken, xsToBuild, xsToGate, approveScript, toApprove } from './helpers/lane-xs-harness.js';
+import { readText } from './helpers/skill-text.js';
 
 describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
   // Each trigger leaves the job at a different stage; promote is the only way forward.
@@ -74,7 +75,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     await triggers['gate FAIL'](t, id);
     ok(t, await t.job(id, 'promote'));
     await refused(t, id, 'to', 'build'); // spec.md is still missing
-    t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+    t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
     ok(t, await t.job(id, 'to', 'build'));
     assert.equal(t.json(id).round, 2, 'the round counter continued');
     assert.match(ok(t, await t.job(id, 'prompt')), /^Promoted from: xs$/m);
@@ -134,10 +135,13 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
     writeFileSync(join(worktree, 'app.txt'), 'branch\n');
     git(worktree, 'add', '.');
     git(worktree, 'commit', '-q', '-m', 'feat: branch');
-    writeFileSync(join(t.root, 'app.txt'), 'main\n');
-    git(t.root, 'add', '.');
-    git(t.root, 'commit', '-q', '-m', 'feat: main');
-    git(t.root, 'push', '-q', 'origin', 'main');
+    // The base moves from another clone: the main checkout of the job must not change while it builds.
+    const other = join(t.dir, 'other-clone');
+    git(t.dir, 'clone', '-q', t.origin, other);
+    writeFileSync(join(other, 'app.txt'), 'main\n');
+    git(other, 'commit', '-q', '-am', 'feat: main');
+    git(other, 'push', '-q', 'origin', 'main');
+    git(t.root, 'fetch', '-q', 'origin');
     await toApprove(t, id);
     const res = await approveScript(t, id);
     assert.match(res.stdout, /^escalate: .*conflict/);
@@ -157,7 +161,7 @@ describe('P0-6: promotion to the normal lane', { concurrency: true }, () => {
 });
 
 describe('P0-6 and P1-1: roles and skills state the lane and the script approver', { concurrency: true }, () => {
-  const text = (path) => readFileSync(join(repo, path), 'utf8').replace(/\s+/g, ' ');
+  const text = (path) => readText(path).replace(/\s+/g, ' ');
   const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
   for (const file of SKILLS) {
@@ -199,12 +203,27 @@ describe('P0-6 and P1-1: roles and skills state the lane and the script approver
 
   // The Codex profiles no longer restate these rules: they read the role (generated, see sync-agents.test.js).
   test('the roles the Codex profiles read carry the lane xs rules', () => {
-    for (const role of ['builder', 'review-code']) {
-      assert.match(text(`factory/roles/${role}.md`), /Lane: xs/);
-      assert.match(text(`.codex/agents/eminzo-${role}.toml`), new RegExp(`factory/roles/${role}\\.md`));
-    }
+    for (const role of ['builder', 'review-code']) assert.match(text(`factory/roles/${role}.md`), /Lane: xs/);
+    // The builder role reaches the worker with `prompt --with-role`; only review-code has a profile of its own.
+    assert.match(text('.codex/agents/eminzo-review-code.toml'), /factory\/roles\/review-code\.md/);
+    assert.match(text('.codex/agents/eminzo-worker.toml'), /factory\/roles\/worker\.md/);
     assert.match(text('factory/roles/spec-writer.md'), /Promoted from: xs/);
     assert.match(text('factory/roles/intake.md'), /Line 5 is `xs`, `s`, `m` or `l`/);
   });
 });
 
+
+describe('an os-sandbox BLOCKED is never promoted', () => {
+  test('promote refuses when build.md says the OS sandbox denied the shell, and records the xs round otherwise', async () => {
+    const t = setup();
+    const id = await xsToBuild(t);
+    t.write(id, 'build.md', 'STATUS: BLOCKED os-sandbox: the shell was denied\n');
+    const before = t.raw(id);
+    const res = await refused(t, id, 'promote');
+    assert.match(res.stderr, /OS sandbox denied/);
+    assert.equal(t.raw(id), before);
+    t.write(id, 'build.md', 'STATUS: BLOCKED\n\nNeeds a new file.\n');
+    ok(t, await t.job(id, 'promote'));
+    assert.equal(t.json(id).promoted_round, 1);
+  });
+});

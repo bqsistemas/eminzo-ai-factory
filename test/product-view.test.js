@@ -132,8 +132,8 @@ describe('machineActivity', () => {
     assert.equal(result.schema, 1);
     assert.equal(result.agents_total, 4);
     assert.deepEqual(result.by_repository, [
-      { repository: 'acme/web', agents: [{ role: 'builder', job: '001-a' }, { role: 'review-code', job: '002-b' }, { role: 'review-security', job: '002-b' }] },
-      { repository: 'else/other', agents: [{ role: 'spec-writer', job: '004-d' }] },
+      { repository: 'acme/web', agents: [{ role: 'worker', job: '001-a' }, { role: 'review-code', job: '002-b' }, { role: 'review-security', job: '002-b' }] },
+      { repository: 'else/other', agents: [{ role: 'worker', job: '004-d' }] },
     ]);
     assert.deepEqual(result.checks, { state: 'free' });
     assert.deepEqual(result.index, { available: true });

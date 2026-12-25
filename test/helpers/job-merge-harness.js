@@ -118,9 +118,15 @@ function setup({ viewer = 'factory-owner', autoMerge } = {}) {
     raw: (id) => readFileSync(join(jobsDir, id, 'job.json'), 'utf8'),
     json: (id) => JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8')),
     read: (id, rel) => readFileSync(join(jobsDir, id, rel), 'utf8'),
+    // A stage output of a job with an attempt ends with that attempt's marker, as a real worker's does.
     write(id, rel, text) {
       const file = join(jobsDir, id, rel);
       mkdirSync(dirname(file), { recursive: true });
+      const stem = rel.match(/^(intake|spec|build)\.md$/)?.[1];
+      if (stem && typeof text === 'string' && !/<!-- attempt: \d+\/[a-z-]+\/\d+ -->\s*$/.test(text)) {
+        const job = JSON.parse(readFileSync(join(jobsDir, id, 'job.json'), 'utf8'));
+        if (Number.isInteger(job.attempt?.n)) text += `\n<!-- attempt: ${job.attempt.n}/${stem}/${job.round ?? 0} -->\n`;
+      }
       writeFileSync(file, text);
     },
     issue(n, fields = {}) {
@@ -176,7 +182,7 @@ const INTAKE = (decision, risk = 'low', surfaces = 'none') =>
 async function toGate(t, id, pr = 31) {
   t.write(id, 'intake.md', INTAKE('ACCEPT'));
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   t.write(id, 'build.md', 'STATUS: READY\n\n# Build\n\n## Spec deviations\nNone\n');
   t.pr(pr, `factory/${id}`);

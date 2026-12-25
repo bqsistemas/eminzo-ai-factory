@@ -15,25 +15,22 @@ const read = (rel) => readFileSync(join(repo, rel), 'utf8');
 const frontmatter = (text) => text.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? '';
 const field = (front, name) => front.match(new RegExp(`^${name}:\\s*(.+)$`, 'm'))?.[1].trim();
 
-test('AC-8: eight agents; intake runs on fable without Bash, Edit or WebFetch; builder declares hooks but no nudge', () => {
+test('AC-8: six agents (the worker, four reviewers, the approver); the worker declares hooks but no nudge; no classic stage agent is left', () => {
   const dir = join(repo, '.claude/agents');
   const files = readdirSync(dir).filter((f) => f.endsWith('.md'));
-  assert.equal(files.length, 8, 'eight agent files');
+  assert.equal(files.length, 6, 'six agent files');
+  for (const gone of ['intake', 'spec-writer', 'builder']) assert.ok(!files.includes(`eminzo-${gone}.md`), `eminzo-${gone} is not an agent any more`);
 
-  const intake = frontmatter(read('.claude/agents/eminzo-intake.md'));
-  assert.equal(field(intake, 'name'), 'eminzo-intake');
-  assert.equal(field(intake, 'model'), 'fable');
-  const tools = field(intake, 'tools').split(',').map((s) => s.trim());
-  for (const banned of ['Bash', 'Edit', 'WebFetch']) assert.ok(!tools.includes(banned), `intake has no ${banned}`);
+  const worker = frontmatter(read('.claude/agents/eminzo-worker.md'));
+  assert.equal(field(worker, 'name'), 'eminzo-worker');
+  assert.doesNotMatch(worker, /factory\/bin\/nudge/, 'the worker does not run the nudge at stop');
+  assert.match(worker, /^hooks:/m, 'worker frontmatter declares hooks');
 
-  const builder = frontmatter(read('.claude/agents/eminzo-builder.md'));
-  assert.doesNotMatch(builder, /factory\/bin\/nudge/, 'the builder no longer runs the nudge at stop');
-  assert.match(builder, /^hooks:/m, 'builder frontmatter declares hooks');
-
-  assert.equal(Object.keys(AVATARS).length, 8);
-  assert.equal(Object.keys(AGENTS).length, 8);
-  assert.equal(new Set(Object.values(AVATARS).map((a) => a.color)).size, 8, 'distinct avatar colours');
-  assert.equal(new Set(Object.values(AGENTS).map((a) => a.label)).size, 8, 'distinct agent labels');
+  // The six agents plus the three classic stage characters, kept for old jobs' history and the stage cards.
+  assert.equal(Object.keys(AVATARS).length, 9);
+  assert.equal(Object.keys(AGENTS).length, 9);
+  assert.equal(new Set(Object.values(AVATARS).map((a) => a.color)).size, 9, 'distinct avatar colours');
+  assert.equal(new Set(Object.values(AGENTS).map((a) => a.label)).size, 9, 'distinct agent labels');
   assert.equal(AGENTS.intake.label, 'Intake');
 });
 
@@ -71,7 +68,7 @@ test('AC-8: checks.sh and every factory/bin script are executable; checks.sh run
   exec('factory/checks.sh');
   assert.match(read('factory/checks.sh'), /^npm test\b/m);
   const bins = readdirSync(join(repo, 'factory/bin'));
-  assert.deepEqual(bins.sort(), ['approve', 'base', 'dashboard', 'ensure-output', 'gate', 'guard-tests', 'init', 'job', 'mcp', 'nudge', 'profile', 'protect-tests', 'read-only-bash', 'related', 'route', 'selfcheck', 'setup', 'status', 'sync', 'visual']);
+  assert.deepEqual(bins.sort(), ['approve', 'base', 'dashboard', 'ensure-output', 'gate', 'guard-tests', 'init', 'job', 'mcp', 'nudge', 'profile', 'protect-tests', 'read-only-bash', 'related', 'route', 'selfcheck', 'setup', 'stage-guard', 'status', 'sync', 'visual']);
   for (const bin of bins) {
     exec(`factory/bin/${bin}`);
     assert.ok(statSync(join(repo, 'factory/bin', bin)).isFile());
@@ -96,7 +93,7 @@ test('AC-8: checks.sh and every factory/bin script are executable; checks.sh run
 
 test('AC-8: SKILL.md documents the v2 commands and keeps the v1 rules', () => {
   const skill = read('.claude/skills/eminzo-factory/SKILL.md');
-  for (const text of ['/eminzo-factory run', '/eminzo-factory issue', '/eminzo-factory rework', 'WAIT FOR ALL', 'run_in_background', 'SendMessage']) {
+  for (const text of ['/eminzo-factory run', '/eminzo-factory issue', '/eminzo-factory rework', 'WAIT FOR ALL', 'SendMessage']) {
     assert.ok(skill.includes(text), `SKILL.md contains ${text}`);
   }
   for (const text of ['/factory approve', '/factory next', '/eminzo-factory next']) {

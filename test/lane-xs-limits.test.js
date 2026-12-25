@@ -8,6 +8,7 @@ import { chmodSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { decideLane } from '../factory/lib/route.js';
 import { git, setup, ok, refused, config, xsToBuild, xsToGate, commitInWorktree } from './helpers/lane-xs-harness.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 describe('review fixes: the script enforces the xs limits at build to gate', { concurrency: true }, () => {
   const attacks = {
@@ -69,6 +70,8 @@ describe('review fixes: resume paths and the lanes.xs.spec flag', { concurrency:
     const id = await xsToBuild(t);
     ok(t, await t.job(id, 'promote'));
     t.write(id, 'job.json', JSON.stringify({ ...t.json(id), stage: 'intake', round: 2 }));
+    enterStage(t.root, id);
+    t.write(id, 'intake.md', t.read(id, 'intake.md').replace(/\n+<!-- attempt: [^>]*-->\n$/, '\n')); // a worker's new intake, marked for round 2
     assert.equal(ok(t, await t.job(id, 'lane')), 'normal');
     await refused(t, id, 'to', 'build');
     ok(t, await t.job(id, 'to', 'spec'));

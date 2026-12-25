@@ -165,13 +165,13 @@ test('AC-6: it fails open with a note when it cannot decide', () => {
   assert.match(away.stderr, /guard-tests: not enforced/);
 });
 
-test('AC-8: the generated Claude builder agent has the PreToolUse Bash hook; the other roles do not', () => {
-  const builder = readFileSync(join(repo, '.claude/agents/eminzo-builder.md'), 'utf8');
-  assert.match(builder, /PreToolUse:[\s\S]*- matcher: Bash\n {6}hooks:\n {8}- type: command\n {10}command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/guard-tests'/);
-  for (const role of ['intake', 'spec-writer', 'review-code', 'review-security', 'review-ui', 'review-ux', 'approver']) {
+test('AC-8: the guard-tests hook is a stage-guard concern now: no agent declares it, and the worker stays guarded by stage-guard', () => {
+  const worker = readFileSync(join(repo, '.claude/agents/eminzo-worker.md'), 'utf8');
+  assert.match(worker, /PreToolUse:[\s\S]*- hooks:|PreToolUse:\n {4}- matcher: Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\n {6}hooks:\n {8}- type: command\n {10}command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/stage-guard'/);
+  for (const role of ['review-code', 'review-security', 'review-ui', 'review-ux', 'approver']) {
     assert.doesNotMatch(readFileSync(join(repo, `.claude/agents/eminzo-${role}.md`), 'utf8'), /guard-tests/, role);
   }
-  const codex = readFileSync(join(repo, '.codex/agents/eminzo-builder.toml'), 'utf8');
+  const codex = readFileSync(join(repo, '.codex/agents/eminzo-worker.toml'), 'utf8');
   assert.doesNotMatch(codex, /guard-tests/);
 });
 

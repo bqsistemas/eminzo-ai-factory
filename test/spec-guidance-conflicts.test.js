@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 import { guidanceConflicts } from '../factory/lib/guidance.js';
 import { tempDir } from './helpers/tmp.js';
+import { enterStage } from './helpers/stage-entry.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const configText = readFileSync(join(repo, 'factory/config.json'), 'utf8');
@@ -42,6 +43,7 @@ function setup({ spec, team = {} }) {
     gate: null, reviews: {}, history: [], decision: null, note: '', parked_from: null, cost_usd: 0,
   }, null, 2));
   writeFileSync(join(jobDir, 'spec.md'), spec);
+  enterStage(root, ID);
   const stateFile = join(dir, 'gh-state.json');
   const gh = join(dir, 'gh');
   writeFileSync(stateFile, '{}');
@@ -108,6 +110,7 @@ test('revise-spec with the conflicts still listed: to build is refused again', (
   writeFileSync(notes, 'please reconsider\n');
   ok(t.job(ID, 'revise-spec', '--notes-file', notes));
   assert.equal(t.json().stage, 'spec');
+  t.writeSpec(`${HEAD}\n## Guidance conflicts\n${CONFLICT}\n${ACS}`); // the revised spec still lists them
   const res = t.job(ID, 'to', 'build');
   assert.equal(res.status, 1, res.stdout);
   assert.match(res.stderr, /Guidance conflicts/);

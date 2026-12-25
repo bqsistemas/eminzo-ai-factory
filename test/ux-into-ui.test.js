@@ -8,10 +8,11 @@ import { fileURLToPath } from 'node:url';
 
 import { decideLane, route, KNOWN_SURFACES } from '../factory/lib/route.js';
 import { parseIntake } from '../factory/lib/job.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const config = JSON.parse(readFileSync(join(repo, 'factory/config.json'), 'utf8'));
-const read = (p) => readFileSync(join(repo, p), 'utf8');
+const read = (p) => readText(p);
 const flat = (p) => read(p).replace(/\s+/g, ' ');
 const lenses = (provider, surfaces, risk = 'medium') => Object.keys(route(config, { risk, surfaces }, provider)).length && Object.keys(route(config, { risk, surfaces }, provider).reviewers).sort();
 

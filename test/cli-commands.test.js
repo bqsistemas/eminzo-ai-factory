@@ -6,6 +6,7 @@ import { before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -196,12 +197,12 @@ test('install writes the adapters under HOME, is idempotent, and records what it
 
   const first = t.run(['install']);
   assert.equal(first.status, 0, first.stderr);
-  for (const rel of ['.claude/skills/eminzo-factory/SKILL.md', '.claude/agents/eminzo-builder.md', '.agents/skills/eminzo-factory/SKILL.md', '.codex/agents/eminzo-builder.toml']) {
+  for (const rel of ['.claude/skills/eminzo-factory/SKILL.md', '.claude/agents/eminzo-worker.md', '.agents/skills/eminzo-factory/SKILL.md', '.codex/agents/eminzo-worker.toml']) {
     assert.ok(existsSync(join(t.home, rel)), rel);
   }
   const manifest = JSON.parse(readFileSync(join(t.home, '.eminzo/install.json'), 'utf8'));
   assert.equal(manifest.version, version);
-  assert.equal(manifest.files.length, 20);
+  assert.equal(manifest.files.length, 44);
 
   const again = t.run(['install']);
   assert.equal(again.status, 0, again.stderr);
@@ -212,20 +213,46 @@ test('install writes the adapters under HOME, is idempotent, and records what it
 test('install keeps a file it did not write or that the user changed, unless --force', () => {
   const t = sandbox();
   mkdirSync(join(t.home, '.claude/agents'), { recursive: true });
-  writeFileSync(join(t.home, '.claude/agents/eminzo-intake.md'), 'mine\n');
+  writeFileSync(join(t.home, '.claude/agents/eminzo-approver.md'), 'mine\n');
   const res = t.run(['install']);
   assert.equal(res.status, 1);
-  assert.match(res.stdout, /skip ~\/\.claude\/agents\/eminzo-intake\.md \(not written by eminzo\)/);
-  assert.equal(readFileSync(join(t.home, '.claude/agents/eminzo-intake.md'), 'utf8'), 'mine\n');
-  assert.ok(existsSync(join(t.home, '.claude/agents/eminzo-builder.md')), 'the rest is installed');
+  assert.match(res.stdout, /skip ~\/\.claude\/agents\/eminzo-approver\.md \(not written by eminzo\)/);
+  assert.equal(readFileSync(join(t.home, '.claude/agents/eminzo-approver.md'), 'utf8'), 'mine\n');
+  assert.ok(existsSync(join(t.home, '.claude/agents/eminzo-worker.md')), 'the rest is installed');
 
-  writeFileSync(join(t.home, '.claude/agents/eminzo-builder.md'), 'edited\n');
+  writeFileSync(join(t.home, '.claude/agents/eminzo-worker.md'), 'edited\n');
   const changed = t.run(['install']);
-  assert.match(changed.stdout, /skip ~\/\.claude\/agents\/eminzo-builder\.md \(changed since eminzo installed it\)/);
+  assert.match(changed.stdout, /skip ~\/\.claude\/agents\/eminzo-worker\.md \(changed since eminzo installed it\)/);
   const forced = t.run(['install', '--force']);
   assert.equal(forced.status, 0, forced.stderr);
-  assert.notEqual(readFileSync(join(t.home, '.claude/agents/eminzo-builder.md'), 'utf8'), 'edited\n');
-  assert.notEqual(readFileSync(join(t.home, '.claude/agents/eminzo-intake.md'), 'utf8'), 'mine\n');
+  assert.notEqual(readFileSync(join(t.home, '.claude/agents/eminzo-worker.md'), 'utf8'), 'edited\n');
+  assert.notEqual(readFileSync(join(t.home, '.claude/agents/eminzo-approver.md'), 'utf8'), 'mine\n');
+});
+
+test('install keeps a retired classic agent the user changed and names it in a warning; an untouched one is removed', () => {
+  const t = sandbox();
+  t.run(['install']);
+  const manifestFile = join(t.home, '.eminzo/install.json');
+  const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+  const hash = (text) => createHash('sha256').update(text).digest('hex');
+  const plant = (rel, text, recordedAs) => {
+    writeFileSync(join(t.home, rel), text);
+    manifest.files.push({ path: rel, sha256: hash(recordedAs) });
+  };
+  plant('.claude/agents/eminzo-builder.md', 'edited\n', 'as installed\n');
+  plant('.claude/agents/eminzo-intake.md', 'as installed\n', 'as installed\n');
+  writeFileSync(manifestFile, JSON.stringify(manifest));
+  const res = t.run(['install']);
+  assert.match(res.stdout, /keep ~\/\.claude\/agents\/eminzo-builder\.md \(changed since eminzo installed it\)/);
+  assert.match(res.stdout, /warning: ~\/\.claude\/agents\/eminzo-builder\.md is a retired factory agent .* delete it by hand/);
+  assert.ok(existsSync(join(t.home, '.claude/agents/eminzo-builder.md')));
+  assert.equal(existsSync(join(t.home, '.claude/agents/eminzo-intake.md')), false);
+  assert.doesNotMatch(res.stdout, /warning: .*eminzo-intake/);
+  // One that was never recorded is named too, and left alone.
+  writeFileSync(join(t.home, '.codex/agents/eminzo-spec-writer.toml'), 'by hand\n');
+  const third = t.run(['install']);
+  assert.match(third.stdout, /warning: ~\/\.codex\/agents\/eminzo-spec-writer\.toml is a retired factory agent/);
+  assert.equal(readFileSync(join(t.home, '.codex/agents/eminzo-spec-writer.toml'), 'utf8'), 'by hand\n');
 });
 
 test('engine commands refuse adapters installed by another version', () => {
@@ -241,15 +268,15 @@ test('engine commands refuse adapters installed by another version', () => {
 test('uninstall removes only the unchanged files install wrote', () => {
   const t = sandbox();
   t.run(['install']);
-  writeFileSync(join(t.home, '.claude/agents/eminzo-builder.md'), 'edited\n');
+  writeFileSync(join(t.home, '.claude/agents/eminzo-worker.md'), 'edited\n');
   mkdirSync(join(t.home, '.claude/agents'), { recursive: true });
   writeFileSync(join(t.home, '.claude/agents/other.md'), 'not ours\n');
   const res = t.run(['uninstall']);
   assert.equal(res.status, 0, res.stderr);
-  assert.match(res.stdout, /keep ~\/\.claude\/agents\/eminzo-builder\.md \(changed since eminzo installed it\)/);
+  assert.match(res.stdout, /keep ~\/\.claude\/agents\/eminzo-worker\.md \(changed since eminzo installed it\)/);
   assert.equal(existsSync(join(t.home, '.claude/skills/eminzo-factory')), false);
-  assert.equal(existsSync(join(t.home, '.claude/agents/eminzo-intake.md')), false);
-  assert.ok(existsSync(join(t.home, '.claude/agents/eminzo-builder.md')));
+  assert.equal(existsSync(join(t.home, '.claude/agents/eminzo-approver.md')), false);
+  assert.ok(existsSync(join(t.home, '.claude/agents/eminzo-worker.md')));
   assert.ok(existsSync(join(t.home, '.claude/agents/other.md')));
   assert.equal(existsSync(join(t.home, '.eminzo/install.json')), false);
 });
@@ -287,7 +314,7 @@ test('a partial install (a skipped file) blocks engine commands until a full one
   const t = sandbox();
   const root = repoWith(t.dir);
   mkdirSync(join(t.home, '.claude/agents'), { recursive: true });
-  writeFileSync(join(t.home, '.claude/agents/eminzo-intake.md'), 'mine\n');
+  writeFileSync(join(t.home, '.claude/agents/eminzo-approver.md'), 'mine\n');
   assert.equal(t.run(['install']).status, 1);
   assert.equal(JSON.parse(readFileSync(join(t.home, '.eminzo/install.json'), 'utf8')).version, 'partial');
   const res = t.run(['job', 'summary'], { cwd: root });

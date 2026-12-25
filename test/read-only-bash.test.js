@@ -132,11 +132,10 @@ test('it fails closed: input that is not JSON, or a Bash call with no command, i
   assert.equal(empty.status, 2);
 });
 
-test('the generated Claude spec writer has Bash with the read-only hook; Codex profiles carry no hooks', () => {
-  const spec = readFileSync(join(repo, '.claude/agents/eminzo-spec-writer.md'), 'utf8');
-  assert.match(spec, /^tools: Read, Grep, Glob, Bash, Write$/m);
-  assert.match(spec, /PreToolUse:\n {4}- matcher: Bash\n {6}hooks:\n {8}- type: command\n {10}command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/read-only-bash'/);
-  for (const f of readdirSync(join(repo, '.claude/agents')).filter((f) => f !== 'eminzo-spec-writer.md')) {
+test('no agent wires read-only-bash itself (the worker reaches it through stage-guard at intake and spec); Codex profiles carry no hooks', () => {
+  const worker = readFileSync(join(repo, '.claude/agents/eminzo-worker.md'), 'utf8');
+  assert.match(worker, /PreToolUse:\n {4}- matcher: Edit\|Write\|MultiEdit\|NotebookEdit\|Bash\n {6}hooks:\n {8}- type: command\n {10}command: '"\$CLAUDE_PROJECT_DIR"\/factory\/bin\/stage-guard'/);
+  for (const f of readdirSync(join(repo, '.claude/agents'))) {
     assert.doesNotMatch(readFileSync(join(repo, '.claude/agents', f), 'utf8'), /read-only-bash/, f);
   }
   for (const f of readdirSync(join(repo, '.codex/agents'))) assert.doesNotMatch(readFileSync(join(repo, '.codex/agents', f), 'utf8'), /read-only-bash/, f);

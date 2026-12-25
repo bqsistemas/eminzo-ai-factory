@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { route, stageModels } from '../factory/lib/route.js';
+import { route, stageModels, workerModel } from '../factory/lib/route.js';
 import { tempDir } from './helpers/tmp.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
@@ -37,7 +37,7 @@ function setup(job) {
 
 function run(root, ...args) {
   return spawnSync(join(repo, 'factory/bin/job'), args, {
-    cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    cwd: repo, encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' },
   });
 }
 
@@ -51,7 +51,7 @@ test('provider claude rebinds a Codex job: re-routes agents and models from its 
   const job = read(root);
   assert.equal(job.provider, 'claude');
   assert.deepEqual(job.agents, { builder: 'opus', reviewers: { code: 'sonnet', security: 'opus' } });
-  assert.deepEqual(job.models, { ...stageModels(config, 'claude', 'high'), ...job.agents });
+  assert.deepEqual(job.models, { ...stageModels(config, 'claude', 'high'), ...job.agents, worker: job.agents.builder });
   // The stage machine is untouched.
   for (const key of ['stage', 'round', 'pr', 'note', 'parked_from', 'lane', 'intake']) {
     assert.deepEqual(job[key], codexJob()[key], key);
@@ -96,7 +96,7 @@ test('a job still at intake gets only the stage models of the new provider', () 
   assert.equal(res.status, 0, res.stderr);
   const job = read(root);
   assert.equal(job.agents, null);
-  assert.deepEqual(job.models, stageModels(config, 'claude'));
+  assert.deepEqual(job.models, { ...stageModels(config, 'claude'), worker: workerModel(config, 'claude') });
 });
 
 test('a lane xs job is routed with the new provider lane models and keeps the script approver', () => {

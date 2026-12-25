@@ -47,10 +47,10 @@ function syncRoot(transcriptFiles, jobFields) {
     reviews: {}, history: [], decision: null, note: '', started: '2026-11-02T14:00:00Z', finished: null, ...jobFields,
   }));
   const sync = () => spawnSync(join(repo, 'factory/bin/job'), [ID, 'sync'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts },
+    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, FACTORY_TRANSCRIPTS: transcripts, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' },
   });
   const summary = () => spawnSync(join(repo, 'factory/bin/job'), ['summary'], {
-    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root },
+    encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' },
   });
   return { root, sync, summary, read: () => JSON.parse(readFileSync(jobFile, 'utf8')) };
 }
@@ -130,7 +130,7 @@ test('AC-4: provider claude resets the cost to pending; provider codex stays una
     cost_usd: null, cost_status: 'unavailable', cost_reason: 'no_associated_usage', cost_by_agent: { builder: { usd: 1 } },
     started: '2026-11-01T00:00:00.000Z', finished: null, updated: '2026-11-01T00:00:00.000Z',
   }));
-  const run = (...args) => spawnSync(join(repo, 'factory/bin/job'), [ID, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root } });
+  const run = (...args) => spawnSync(join(repo, 'factory/bin/job'), [ID, ...args], { encoding: 'utf8', env: { ...process.env, FACTORY_ROOT: root, EMINZO_TEST_RUNTIME_CAPS: 'codex:osSandbox' } });
   const read = () => JSON.parse(readFileSync(jobFile, 'utf8'));
   assert.equal(run('provider', 'claude').status, 0);
   let job = read();

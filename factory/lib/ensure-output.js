@@ -15,33 +15,22 @@
 // consumed still cannot finish without its file, and nothing can loop forever.
 // Not verified: whether this Stop hook runs when an agent ends with SubagentHandback. This suite cannot
 // prove it, so the orchestrator's own `head -1` check of the file (the SKILLs) is the authority.
+//
+// `ensure-output --stage` (the job worker's hook) takes no file: it reads the stage from job.json of the job folder the
+// prompt names and checks that stage's output against the contract in stage-contracts.js. A stage the worker does not
+// own, a missing or unreadable job.json, or no job context all pass, like the other no-context paths.
 // Existing hook patterns are accepted verbatim, but only these fixed contracts are executable.
 import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 
+import { folders, jobStage } from './job-context.js';
+import { isWorkerStage, stageContract } from './stage-contracts.js';
 import { Usage, factoryRoot, firstLine, isMain, readText, runCli } from './util.js';
 
-const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input)';
+const USAGE = 'ensure-output <file> <first-line-regex>   ({job} and {round} in <file> resolve from the hook input) | ensure-output --stage';
 // Blocks per agent transcript before the hook lets go.
 const MAX_BLOCKS = 2;
-const JOB_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
-const ROUND_FOLDER = /^factory\/jobs\/(\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*)\/round-[1-9]\d*$/;
-
-/**
- * A folder value of the prompt as the relative `factory/jobs/<id>[/round-N]` form: itself when it is
- * relative, or the tail of an absolute path that is exactly <main checkout>/<that tail>. Anything else is null.
- */
-function relativeFolder(value) {
-  if (!isAbsolute(value)) return value;
-  const tail = /\/(factory\/jobs\/\d{3,}-[a-z0-9]+(?:-[a-z0-9]+)*(?:\/round-[1-9]\d*)?)$/.exec(value)?.[1];
-  if (!tail) return null;
-  try {
-    return resolve(value) === resolve(factoryRoot(), tail) ? tail : null;
-  } catch {
-    return null;
-  }
-}
 const PLACEHOLDER = /\{(job|round)\}/g;
 // Keep the exact arguments used by installed hooks. Never compile a CLI-provided pattern:
 // arbitrary regular expressions can cause catastrophic backtracking on an agent's output.
@@ -56,6 +45,9 @@ const CONTRACTS = new Map([
   ['^VERDICT: (PASS|CHANGES)\\b', /^VERDICT: (PASS|CHANGES)\b/],
   ['^(APPROVE|ESCALATE)\\b', /^(APPROVE|ESCALATE)\b/],
 ]);
+
+/** Whether `pattern` is one of the fixed first-line contracts this hook executes. */
+export const isKnownContract = (pattern) => CONTRACTS.has(pattern);
 
 function counterPath(transcript) {
   try {
@@ -95,43 +87,10 @@ function hookInput() {
   }
 }
 
-function promptText(content) {
-  if (typeof content === 'string') return content;
-  if (!Array.isArray(content)) return '';
-  return content.map((block) => (typeof block?.text === 'string' ? block.text : '')).join('\n');
-}
-
-/** Job and round folders from the first user prompt of a transcript. */
-function folders(transcriptPath) {
-  const text = typeof transcriptPath === 'string' ? readText(transcriptPath) : null;
-  if (!text) return {};
-  for (const line of text.split('\n')) {
-    let entry;
-    try {
-      entry = JSON.parse(line);
-    } catch {
-      continue;
-    }
-    if (entry?.type !== 'user') continue;
-    const prompt = promptText(entry.message?.content);
-    const job = /^Job folder: (\S.*?)\/?\s*$/m.exec(prompt)?.[1];
-    const round = /^Round folder: (\S.*?)\/?\s*$/m.exec(prompt)?.[1];
-    const jobRel = job === undefined ? undefined : relativeFolder(job);
-    const roundRel = round === undefined ? undefined : relativeFolder(round);
-    const jobId = jobRel ? JOB_FOLDER.exec(jobRel)?.[1] : undefined;
-    const roundId = roundRel ? ROUND_FOLDER.exec(roundRel)?.[1] : undefined;
-    if ((job !== undefined && !jobId) || (round !== undefined && (!roundId || (jobId && roundId !== jobId)))) {
-      process.stderr.write('factory output contract: ignored a job or round folder that is not a plain factory/jobs/<id>[/round-N] path.\n');
-      return {};
-    }
-    return { job: jobRel, round: roundRel };
-  }
-  return {};
-}
-
 function main(args) {
-  if (args.length !== 2) throw new Usage(USAGE);
-  const [template, pattern] = args;
+  const byStage = args[0] === '--stage';
+  if (byStage ? args.length !== 1 : args.length !== 2) throw new Usage(USAGE);
+  let [template, pattern] = args;
 
   const input = hookInput();
   // Only the agent's own transcript identifies its job; the main session's never does.
@@ -150,6 +109,16 @@ function main(args) {
     process.stderr.write(message);
     return 2;
   };
+  if (byStage) {
+    // Nothing to resolve against without an agent transcript, a job folder or a readable stage the worker owns.
+    if (!counter) return 0;
+    const jobRel = folders(transcript).job;
+    const stage = jobRel ? jobStage(jobRel) : null;
+    if (!isWorkerStage(stage)) return 0;
+    const contract = stageContract(stage);
+    template = `${jobRel}/${contract.output}`;
+    pattern = contract.firstLine;
+  }
   const regex = CONTRACTS.get(pattern);
   if (!regex) return fail(`factory output contract: unsupported first-line regex ${JSON.stringify(pattern)}.\n`);
 

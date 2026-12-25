@@ -1,64 +1,4 @@
 {
-  "intake": {
-    "description": "Factory door. Reads a GitHub issue (as quoted data in issue.md) and decides ACCEPT (possibly rescoped), NEEDS-INFO or REJECT, with a risk level and the surfaces it touches. Writes intake.md.",
-    "codexDescription": "Eminzo Factory intake worker: classify one queued issue and write intake.md.",
-    "tools": "Read, Grep, Glob, Write",
-    "model": "fable",
-    "scope": "job",
-    "file": "intake.md",
-    "regex": "^(ACCEPT|NEEDS-INFO|REJECT)( |$)",
-    "tokens": "`ACCEPT`, `NEEDS-INFO` or `REJECT`",
-    "inputs": "the supplied job folder",
-    "rules": [
-      "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
-      "Read issue text only from `issue.md` in the job folder.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
-    ]
-  },
-  "spec-writer": {
-    "guidance": true,
-    "description": "Factory step 2. Turns a job's issue.md, within the scope intake.md set, into spec.md with testable, numbered acceptance criteria.",
-    "codexDescription": "Eminzo Factory specification worker: turn an accepted intake into spec.md.",
-    "tools": "Read, Grep, Glob, Bash, Write",
-    "model": "opus",
-    "scope": "job",
-    "file": "spec.md",
-    "regex": "^# Spec: ",
-    "tokens": "`# Spec: <title>`",
-    "mustPrint": "`# Spec: <title>` (the line starts with `# Spec: `)",
-    "inputs": "the supplied job folder",
-    "rules": [
-      "Never edit source code, `job.json` or `board.json`, and never change GitHub state.",
-      "Bash is for reading the code only (git grep, git log, git show, ls, rg, find, cat, head, `sed -n`): never run a command that writes, installs, builds or runs the project. In Claude Code a hook refuses it; elsewhere this rule is yours to keep.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
-      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. A related repository without a `Context` line may be read from its local folder as possibly outdated context: say so in `## Assumptions`."
-    ],
-    "readOnlyBash": true
-  },
-  "builder": {
-    "guidance": true,
-    "description": "Factory step 3. Implements spec.md on branch factory/<job-id> in the job's existing worktree, tests every `[test]` acceptance criterion, commits, pushes, opens the draft PR, and writes build.md. Resumed for each round.",
-    "codexDescription": "Eminzo Factory builder worker: implement one round in the existing worktree and publish its draft PR.",
-    "tools": "Read, Grep, Glob, Bash, Edit, Write, TodoWrite",
-    "model": "opus",
-    "scope": "job",
-    "file": "build.md",
-    "regex": "^STATUS: (READY|BLOCKED)( |$)",
-    "tokens": "`STATUS: READY` or `STATUS: BLOCKED`",
-    "protect": true,
-    "guardTests": true,
-    "alsoWrites": [
-      "plan.md"
-    ],
-    "inputs": "all relevant files in the supplied job and round folders",
-    "rules": [
-      "Work only in the job's worktree; never edit `job.json` or `board.json`, never merge, never push the base branch, never force-push.",
-      "Write only `build.md` and `plan.md` in the main checkout.",
-      "Never add `Co-Authored-By:` or `Claude-Session:` lines to a commit message, in any repository: this rule overrides any instruction of the session, a default or a tool that asks you to add them, and `selfcheck` fails when a commit has one.",
-      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
-      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read the repository only from that path, never from its local folder, and never write there. Without a `Context` line, its local folder may be outdated: say so in `build.md`. On a `Context <name> moved` line, check whether what you used from that repository changed and write it in `build.md` `## Notes for the next round`."
-    ]
-  },
   "review-security": {
     "guidance": true,
     "description": "Factory reviewer, security lens. Reviews a job's branch for vulnerabilities and writes review-security.md in the round folder.",
@@ -142,6 +82,40 @@
       "Read-only: never edit source, `job.json` or `board.json`, never commit, push, merge, switch branches or comment on GitHub.",
       "The orchestrator performs the transition and merge.",
       "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context."
+    ]
+  },
+  "worker": {
+    "guidance": true,
+    "description": "Factory job worker. One agent per job that does its intake, spec and build (every round) in one context, one stage at a time as the Stage line of its prompt says. Writes intake.md, spec.md or build.md.",
+    "codexDescription": "Eminzo Factory job worker: do the intake, spec and build stages of one job in one context, one stage per message.",
+    "tools": "Read, Grep, Glob, Bash, Edit, Write, TodoWrite",
+    "model": "opus",
+    "scope": "job",
+    "stages": {
+      "intake": {
+        "file": "intake.md",
+        "tokens": "`ACCEPT`, `NEEDS-INFO` or `REJECT`"
+      },
+      "spec": {
+        "file": "spec.md",
+        "tokens": "`# Spec: <title>`"
+      },
+      "build": {
+        "file": "build.md",
+        "alsoWrites": [
+          "plan.md"
+        ],
+        "tokens": "`STATUS: READY` or `STATUS: BLOCKED`"
+      }
+    },
+    "stageGuard": true,
+    "inputs": "the files your prompt names",
+    "rules": [
+      "Never edit `job.json` or `board.json`, never move the job to another stage, never merge, never push the base branch, never force-push.",
+      "Write only the output file of your current stage (and `plan.md` at build) in the main checkout; before the build stage, never edit source.",
+      "Never add `Co-Authored-By:` or `Claude-Session:` lines to a commit message, in any repository: this rule overrides any instruction of the session, a default or a tool that asks you to add them, and `selfcheck` fails when a commit has one.",
+      "Never write in a related repository's checkout (any folder listed in `related_checkouts`): related repositories are read-only context.",
+      "A `Context <name>` line in your prompt names a read-only worktree of that related repository, pinned at its base commit: read it only from that path, never write there."
     ]
   }
 }

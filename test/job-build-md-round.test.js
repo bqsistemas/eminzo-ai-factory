@@ -4,11 +4,12 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, lstatSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setup, ok, intaken, xsToBuild, xsToGate, commitInWorktree } from './helpers/lane-xs-harness.js';
+import { readText } from './helpers/skill-text.js';
 
 async function atGate(t) {
   const id = await intaken(t, { intake: { size: 'm' } });
   ok(t, await t.job(id, 'to', 'spec'));
-  t.write(id, 'spec.md', '# Spec\n\n## Acceptance criteria\n- AC-1: it works.\n');
+  t.write(id, 'spec.md', '# Spec: Test\n\n## Acceptance criteria\n- AC-1: it works.\n');
   ok(t, await t.job(id, 'to', 'build'));
   await xsToGate(t, id);
   return id;
@@ -34,7 +35,7 @@ describe('build.md moves into its round folder when the next round starts', { co
     t.write(id, 'round-1/build-gate-fail-1.md', 'old\n');
     t.write(id, 'round-1/checks.md', 'GATE: FAIL\n');
     ok(t, await t.job(id, 'to', 'build'));
-    assert.equal(readFileSync(join(dir, 'round-1/build-gate-fail-1.md'), 'utf8'), 'new\n');
+    assert.match(readFileSync(join(dir, 'round-1/build-gate-fail-1.md'), 'utf8'), /^new\n(\n<!-- attempt: [^>]*-->\n)?$/); // the worker's marker travels with it
 
     const t2 = setup();
     const id2 = await atGate(t2);
@@ -94,14 +95,17 @@ describe('keepBuild guards and promote', { concurrency: true }, () => {
 });
 
 describe('the skills and the builder role describe the move', () => {
-  const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8').replace(/\s+/g, ' ');
+  const read = (p) => readText(p).replace(/\s+/g, ' ');
   const skills = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 
-  test('a fresh builder resumes from round-<round - 1>/build.md, never from a root build.md', () => {
+  test('a fresh worker resumes through the engine Resume line (round-<round - 1>/build.md), never from a root build.md', () => {
     for (const p of skills) {
       const text = read(p);
-      assert.match(text, /Resume: read round-<round - 1>\/build\.md \(## Notes for the next round\) and the rest of round-<round - 1>\/ first\./, p);
+      assert.match(text, /--with-role/, p);
+      assert.match(text, /--resume/, p);
+      assert.match(text, /`Resume:` line/, p);
       assert.doesNotMatch(text, /Resume: read build\.md/, p);
+      assert.doesNotMatch(text, /Resume: read round-<round - 1>\/build\.md/, `${p} leaves the Resume text to the engine`);
     }
     assert.match(read('factory/roles/builder.md'), /start with your own `round-<N-1>\/build\.md`/);
   });

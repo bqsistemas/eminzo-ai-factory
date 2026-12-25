@@ -2,26 +2,27 @@
 // stays free of this repo's widths and locales.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { validateVisualConfig } from '../factory/lib/visual-analysis.js';
 import { dashboardSource } from './helpers/dashboard-source.js';
+import { readText } from './helpers/skill-text.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
-const read = (p) => readFileSync(join(repo, p), 'utf8');
+const read = (p) => readText(p);
 const SKILLS = ['.claude/skills/eminzo-factory/SKILL.md', '.agents/skills/eminzo-factory/SKILL.md'];
 const STATUSES = ['VISUAL: PASS', 'VISUAL: FAIL', 'VISUAL: SKIPPED', 'VISUAL: ERROR'];
 
-test('builder runs factory/bin/visual for a ui surface before STATUS: READY, fixes only FAIL, in the role and the Codex wrapper', () => {
+test('builder runs factory/bin/visual for a ui surface before STATUS: READY, fixes only FAIL, in the role the worker receives', () => {
   const role = read('factory/roles/builder.md');
   assert.match(role, /factory\/bin\/visual <job-id>/);
   assert.match(role, /surfaces include `ui`[^]*?before[^]*?STATUS: READY/);
   for (const status of STATUSES) assert.ok(role.includes(`\`${status}\``), `builder names ${status}`);
   assert.match(role, /Fix only\s+`FAIL`/);
-  // The Codex profile no longer restates the step: it reads this role (sync-agents.test.js proves the generated profile).
-  assert.match(read('.codex/agents/eminzo-builder.toml'), /factory\/roles\/builder\.md/);
+  // No profile restates the step: the worker receives this role with `job <id> prompt --with-role`.
+  assert.match(read('.codex/agents/eminzo-worker.toml'), /factory\/roles\/worker\.md/);
 });
 
 test('review-ui sweeps every condition on a first review and reports all blockers at once, for any project', () => {
